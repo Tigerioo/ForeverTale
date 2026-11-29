@@ -23,7 +23,7 @@ def create_app(db_path: Path | str | None = None) -> FastAPI:
     resolved_db = Path(db_path or os.environ.get("AZEROTH_CHRONICLE_DB", str(DEFAULT_DB_PATH)))
     analytics = ChronicleAnalytics(resolved_db)
 
-    app = FastAPI(title="Azeroth Chronicle · 艾泽拉斯行纪", version="0.1.0")
+    app = FastAPI(title="Azeroth Chronicle · 艾泽拉斯行纪", version="0.3.0")
 
     def _guid(character: str | None) -> str:
         g = analytics.resolve_char_guid(character)
