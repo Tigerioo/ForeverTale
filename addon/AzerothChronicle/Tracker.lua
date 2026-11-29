@@ -26,7 +26,101 @@ AC.state = {
     sessionXpGained = 0,
     lastXp = 0,
     lastXpMax = 0,
+    xpSamples = {},          -- { { ts = epoch, gain = xp }, ... } rolling 15-min window
+    sprintNotifiedLevel = 0, -- prevents repeating 90% sprint pill for same level
+    avengedInSession = {},   -- [killerName] = true
+    knownZones = nil,        -- cached set of zones already recorded in DB
 }
+
+-- Build a Lua pattern from Blizzard's localized COMBATLOG_XPGAIN_FIRSTPERSON ("%s死亡，你获得%d点经验值。")
+local XP_GAIN_PATTERNS = {
+    "^(.+)死亡，你获得",
+    "^(.+)死亡了，你获得",
+    "^(.+) dies, you gain",
+}
+if type(COMBATLOG_XPGAIN_FIRSTPERSON) == "string" then
+    local pat = COMBATLOG_XPGAIN_FIRSTPERSON
+        :gsub("([%(%)%.%%%+%-%*%?%[%]%^%$])", "%%%1")
+        :gsub("%%%%s", "(.+)")
+        :gsub("%%%%d", "%%d+")
+    table.insert(XP_GAIN_PATTERNS, 1, "^" .. pat)
+end
+
+function AC.GetCurrentZoneLiveStats()
+    local _, zone = AC.GetPlayerMapInfo()
+    local sec = 0
+    if AC.db and AC.db.summary and AC.db.summary.levelZoneSeconds then
+        sec = AC.db.summary.levelZoneSeconds[zone] or 0
+    elseif AC.state.currentZone and AC.state.currentZone.zone == zone then
+        sec = AC.state.currentZone.activeSeconds or 0
+    end
+    return zone, sec
+end
+
+function AC.EstimateLevelETA()
+    local xp = UnitXP("player") or 0
+    local xpMax = math.max(1, UnitXPMax("player") or 1)
+    local remaining = math.max(0, xpMax - xp)
+    if remaining == 0 then
+        return 0, 0
+    end
+
+    local now = AC.Now()
+    local cutoff = now - 900 -- 15-minute rolling window
+    local samples = AC.state.xpSamples
+    while #samples > 0 and samples[1].ts < cutoff do
+        table.remove(samples, 1)
+    end
+
+    local totalGain = 0
+    for _, s in ipairs(samples) do
+        totalGain = totalGain + (s.gain or 0)
+    end
+
+    if #samples >= 2 and totalGain > 0 then
+        local span = math.max(60, now - samples[1].ts)
+        local ratePerSec = totalGain / span
+        if ratePerSec > 0 then
+            return math.floor(remaining / ratePerSec), ratePerSec * 3600
+        end
+    end
+
+    -- Fallback: current level average rate
+    local lvlSec = AC.db and AC.db.summary and AC.db.summary.levelPlayedSec or 0
+    if xp > 0 and lvlSec >= 120 then
+        local ratePerSec = xp / lvlSec
+        if ratePerSec > 0 then
+            return math.floor(remaining / ratePerSec), ratePerSec * 3600
+        end
+    end
+
+    return nil, 0
+end
+
+local function EnsureKnownZones()
+    if AC.state.knownZones or not AC.db then
+        return
+    end
+    local set = {}
+    for _, zs in ipairs(AC.db.zoneSessions or {}) do
+        if zs.zone then
+            set[zs.zone] = true
+        end
+    end
+    AC.state.knownZones = set
+end
+
+local function HasBeenKilledBy(npcName)
+    if not AC.db or not npcName or npcName == "" then
+        return false
+    end
+    for _, dr in ipairs(AC.db.deathRecords or {}) do
+        if dr.killerName == npcName then
+            return true
+        end
+    end
+    return false
+end
 
 -- ============================================================================
 -- 1. Safe RequestTimePlayed (DO NOT overwrite ChatFrame_DisplayTimePlayed!
@@ -109,6 +203,13 @@ local function SwitchZoneIfNeeded(now)
         return
     end
     FlushCurrentZone(now)
+    EnsureKnownZones()
+    if AC.state.knownZones and zone ~= "" and zone ~= "未知区域" and not AC.state.knownZones[zone] then
+        AC.state.knownZones[zone] = true
+        if AC.ShowCompanionPill and AC.state.session and (now - (AC.state.session.loginAt or now)) > 10 then
+            AC.ShowCompanionPill("Interface\\Icons\\INV_Misc_Map_01", "探索新足迹：首次踏足 " .. zone)
+        end
+    end
     AC.state.currentZone = {
         mapId = mapID,
         zone = zone,
@@ -117,6 +218,7 @@ local function SwitchZoneIfNeeded(now)
         enteredAt = now,
         activeSeconds = 0,
     }
+    if AC.RefreshHUD then AC.RefreshHUD() end
 end
 
 local function TrackPartyCompanions(dt)
@@ -183,6 +285,9 @@ local function StartHeartbeat()
 
         if AC.RefreshUI and AC.uiFrame and AC.uiFrame:IsShown() then
             AC.RefreshUI()
+        end
+        if AC.RefreshHUD then
+            AC.RefreshHUD()
         end
     end)
 end
@@ -258,6 +363,18 @@ local function RecordMobKill(npcId, npcName, rank)
     AC.db.summary.totalKills = (AC.db.summary.totalKills or 0) + 1
     AC.state.sessionKills = AC.state.sessionKills + 1
     AC.state.lastTriggerSource = { kind = "kill", label = "击杀 " .. npcName }
+
+    -- Nemesis revenge companion pill!
+    if HasBeenKilledBy(npcName) and not AC.state.avengedInSession[npcName] then
+        AC.state.avengedInSession[npcName] = true
+        if AC.ShowCompanionPill then
+            AC.ShowCompanionPill("Interface\\Icons\\INV_Sword_04", "宿敌复仇！成功反杀 " .. npcName)
+        end
+    end
+
+    if AC.RefreshHUD then
+        AC.RefreshHUD()
+    end
 end
 
 local function PushRecentDamage(sourceName, spellName, amount)
@@ -317,15 +434,18 @@ AC.RegisterEvent("COMBAT_LOG_EVENT_UNFILTERED", function()
 end)
 
 -- Source B: XP Gain chat fallback (100% immune to CLEU/Secret Value restrictions while leveling!)
--- Chinese WoW format: "XX死亡，你获得120点经验值。" / English: "XX dies, you gain 120 experience."
 AC.RegisterEvent("CHAT_MSG_COMBAT_XP_GAIN", function(msg)
     if not AC.IsSafeValue(msg) or type(msg) ~= "string" then
         return
     end
-    -- Only use if CLEU didn't already log the exact same kill within this second
-    local mobName = msg:match("^(.+)死亡，你获得") or msg:match("^(.+) dies, you gain")
+    local mobName = nil
+    for _, pat in ipairs(XP_GAIN_PATTERNS) do
+        mobName = msg:match(pat)
+        if mobName and mobName ~= "" then
+            break
+        end
+    end
     if mobName and mobName ~= "" then
-        -- Avoid double counting when CLEU is active: check if lastTriggerSource just logged this mob
         if AC.state.lastTriggerSource and AC.state.lastTriggerSource.label == ("击杀 " .. mobName) then
             return
         end
@@ -454,11 +574,12 @@ AC.RegisterEvent("TIME_PLAYED_MSG", function(totalTime, levelTime)
 
     AC.db.summary.totalPlayedSec = total
     AC.db.summary.levelPlayedSec = lvl
+    if AC.RefreshHUD then AC.RefreshHUD() end
 end)
 
 AC.RegisterEvent("PLAYER_XP_UPDATE", function()
     local cur = UnitXP("player") or 0
-    local maxXp = UnitXPMax("player") or 1
+    local maxXp = math.max(1, UnitXPMax("player") or 1)
     local gain = 0
     if cur >= AC.state.lastXp then
         gain = cur - AC.state.lastXp
@@ -469,8 +590,22 @@ AC.RegisterEvent("PLAYER_XP_UPDATE", function()
     AC.state.lastXpMax = maxXp
     if gain > 0 then
         AC.state.sessionXpGained = AC.state.sessionXpGained + gain
+        table.insert(AC.state.xpSamples, { ts = AC.Now(), gain = gain })
         if AC.state.session then
             AC.state.session.xpGained = (AC.state.session.xpGained or 0) + gain
+        end
+    end
+
+    -- 90% sprint companion pill (once per level)
+    local lv = UnitLevel("player") or 1
+    local pct = math.floor((cur / maxXp) * 100)
+    if pct >= 90 and AC.state.sprintNotifiedLevel ~= lv then
+        AC.state.sprintNotifiedLevel = lv
+        if AC.ShowCompanionPill then
+            AC.ShowCompanionPill(
+                "Interface\\Icons\\Spell_Holy_BlessedRecovery",
+                string.format("冲刺时刻！距离 Lv.%d 仅剩 %d%%", lv + 1, 100 - pct)
+            )
         end
     end
 end)

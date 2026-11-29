@@ -4,7 +4,7 @@
 ## Notes: Local-first World of Warcraft growth companion & journey recorder for WoW Classic: Forever (1.60.1).
 ## Notes-zhCN: 魔兽世界无限服个人成长伴侣：无感记录升级轨迹、地图足迹、任务、击杀宿敌、金币流向与冒险随笔。
 ## Author: Tigerio
-## Version: 0.1.0
+## Version: 0.2.0
 ## IconTexture: Interface\Icons\INV_Misc_Book_09
 ## SavedVariables: AzerothChronicleDB
 ## SavedVariablesPerCharacter: AzerothChronicleCharDB
@@ -13,3 +13,4 @@ Core.lua
 Tracker.lua
 Commands.lua
 UI.lua
+HUD.lua

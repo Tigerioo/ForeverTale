@@ -4,7 +4,7 @@
 local ADDON_NAME, AC = ...
 _G.AzerothChronicle = AC
 
-AC.VERSION = "0.1.0"
+AC.VERSION = "0.2.0"
 AC.SCHEMA_VERSION = 1
 
 -- ============================================================================
@@ -194,11 +194,17 @@ function AC.InitDB()
         autoScreenshotOnLevelUp = false,
         showLevelUpToast = true,
         trackZoneIntervalSec = 15,
-        uiTheme = "forever_native", -- "forever_native" | "modern_gold" | "parchment"
+        uiTheme = "forever_native",
         minimapAngle = 220,
+        hudMode = "ribbon",       -- "ribbon" (方案A) | "card" (方案B) | "off"
+        hudLocked = false,
+        hudCombatFade = true,
     }
-    if not AzerothChronicleDB.settings.uiTheme then
-        AzerothChronicleDB.settings.uiTheme = "forever_native"
+    if not AzerothChronicleDB.settings.hudMode then
+        AzerothChronicleDB.settings.hudMode = "ribbon"
+    end
+    if AzerothChronicleDB.settings.hudCombatFade == nil then
+        AzerothChronicleDB.settings.hudCombatFade = true
     end
     if not AzerothChronicleDB.settings.minimapAngle then
         AzerothChronicleDB.settings.minimapAngle = 220

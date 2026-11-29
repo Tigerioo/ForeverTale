@@ -675,11 +675,18 @@ function AC.BuildUI()
     f.footer:SetTextColor(0.76, 0.72, 0.65)
     f.footer:SetText("本地数据就绪 · 下线自动同步")
 
-    local exportBtn = CreatePillButton(f, "导出复盘", 86, 24, ShowExportRecapDialog)
+    local exportBtn = CreatePillButton(f, "导出复盘", 82, 24, ShowExportRecapDialog)
     exportBtn:SetPoint("BOTTOMRIGHT", f, "BOTTOMRIGHT", -16, 11)
 
-    local noteBtn = CreatePillButton(f, "记随笔", 74, 24, ShowNoteDialog)
+    local noteBtn = CreatePillButton(f, "记随笔", 70, 24, ShowNoteDialog)
     noteBtn:SetPoint("RIGHT", exportBtn, "LEFT", -8, 0)
+
+    local hudBtn = CreatePillButton(f, "切换HUD", 76, 24, function()
+        if AC.CycleHUDMode then
+            AC.CycleHUDMode(false)
+        end
+    end)
+    hudBtn:SetPoint("RIGHT", noteBtn, "LEFT", -8, 0)
 
     AC.uiFrame = f
     return f
