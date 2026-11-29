@@ -1,0 +1,21 @@
+# Python & uv
+.venv/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+*.egg-info/
+dist/
+build/
+
+# Local SQLite databases & personal saves
+*.db
+*.db-shm
+*.db-wal
+*.sqlite
+*.sqlite3
+
+# macOS / Editors
+.DS_Store
+.idea/
+.vscode/
+*.swp

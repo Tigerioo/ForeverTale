@@ -1,0 +1,642 @@
+"""Growth Companion analytics query engine backed by local SQLite."""
+
+from __future__ import annotations
+
+import json
+import re
+import sqlite3
+from datetime import datetime
+from pathlib import Path
+from typing import Any
+
+from .db import DEFAULT_DB_PATH, get_connection, init_db
+
+_FORBIDDEN_SQL_RE = re.compile(
+    r"\b(INSERT|UPDATE|DELETE|DROP|ALTER|CREATE|REPLACE|TRUNCATE|ATTACH|DETACH|PRAGMA|VACUUM|REINDEX)\b",
+    re.IGNORECASE,
+)
+
+
+def _copper_to_gold(copper: int) -> float:
+    return round(copper / 10000.0, 2)
+
+
+def _sec_to_hours(sec: int) -> float:
+    return round(sec / 3600.0, 2)
+
+
+class ChronicleAnalytics:
+    """High-level growth-companion analytics over the local SQLite database."""
+
+    def __init__(self, db_path: Path | str = DEFAULT_DB_PATH) -> None:
+        self.db_path = Path(db_path)
+        init_db(self.db_path)
+
+    def _conn(self) -> sqlite3.Connection:
+        return get_connection(self.db_path)
+
+    def list_characters(self) -> list[dict[str, Any]]:
+        with self._conn() as conn:
+            rows = conn.execute(
+                """
+                SELECT char_guid, name, realm, faction, race, class_token, class_name,
+                       game_flavor, current_level, total_played_sec, last_money_copper, updated_at
+                FROM characters
+                ORDER BY updated_at DESC
+                """
+            ).fetchall()
+        return [
+            {
+                **dict(r),
+                "total_played_hours": _sec_to_hours(r["total_played_sec"]),
+                "gold_balance": _copper_to_gold(r["last_money_copper"]),
+            }
+            for r in rows
+        ]
+
+    def resolve_char_guid(self, character: str | None = None) -> str | None:
+        chars = self.list_characters()
+        if not chars:
+            return None
+        if not character:
+            return chars[0]["char_guid"]
+        q = character.strip().lower()
+        for c in chars:
+            if c["char_guid"].lower() == q or c["name"].lower() == q:
+                return c["char_guid"]
+        for c in chars:
+            if q in c["name"].lower() or q in c["realm"].lower():
+                return c["char_guid"]
+        return None
+
+    def get_character_overview(self, char_guid: str) -> dict[str, Any]:
+        with self._conn() as conn:
+            ch = conn.execute("SELECT * FROM characters WHERE char_guid = ?", (char_guid,)).fetchone()
+            if not ch:
+                return {"error": f"Character not found: {char_guid}"}
+
+            quest_count = conn.execute(
+                "SELECT COUNT(*) FROM quest_events WHERE char_guid = ?", (char_guid,)
+            ).fetchone()[0]
+            total_kills = conn.execute(
+                "SELECT COALESCE(SUM(kill_count), 0) FROM combat_stats WHERE char_guid = ?", (char_guid,)
+            ).fetchone()[0]
+            total_deaths = conn.execute(
+                "SELECT COUNT(*) FROM death_records WHERE char_guid = ?", (char_guid,)
+            ).fetchone()[0]
+            unique_zones = conn.execute(
+                "SELECT COUNT(DISTINCT zone_name) FROM zone_sessions WHERE char_guid = ?", (char_guid,)
+            ).fetchone()[0]
+
+            level_rows = conn.execute(
+                """
+                SELECT level, reached_at, level_played_sec, total_played_sec, zone_name, trigger_source
+                FROM level_history
+                WHERE char_guid = ?
+                ORDER BY level ASC
+                """,
+                (char_guid,),
+            ).fetchall()
+
+            top_zones = conn.execute(
+                """
+                SELECT zone_name, SUM(active_seconds) AS total_sec, COUNT(DISTINCT level) AS levels_visited
+                FROM zone_sessions
+                WHERE char_guid = ?
+                GROUP BY zone_name
+                ORDER BY total_sec DESC
+                LIMIT 8
+                """,
+                (char_guid,),
+            ).fetchall()
+
+            top_nemesis = conn.execute(
+                """
+                SELECT killer_name, COUNT(*) AS deaths_caused
+                FROM death_records
+                WHERE char_guid = ? AND killer_name != ''
+                GROUP BY killer_name
+                ORDER BY deaths_caused DESC
+                LIMIT 1
+                """,
+                (char_guid,),
+            ).fetchone()
+
+            nemesis_info = None
+            if top_nemesis:
+                revenge = conn.execute(
+                    """
+                    SELECT COALESCE(SUM(kill_count), 0)
+                    FROM combat_stats
+                    WHERE char_guid = ? AND npc_name = ?
+                    """,
+                    (char_guid, top_nemesis["killer_name"]),
+                ).fetchone()[0]
+                nemesis_info = {
+                    "killer_name": top_nemesis["killer_name"],
+                    "deaths_caused": top_nemesis["deaths_caused"],
+                    "revenge_kills": revenge,
+                }
+
+            top_companion = conn.execute(
+                """
+                SELECT companion_name, class_name, together_seconds
+                FROM party_companions
+                WHERE char_guid = ?
+                ORDER BY together_seconds DESC
+                LIMIT 1
+                """,
+                (char_guid,),
+            ).fetchone()
+
+            recent_milestones = conn.execute(
+                """
+                SELECT level, occurred_at, milestone_type, title, zone_name, screenshot_path
+                FROM milestones
+                WHERE char_guid = ?
+                ORDER BY occurred_at DESC
+                LIMIT 8
+                """,
+                (char_guid,),
+            ).fetchall()
+
+        return {
+            "character": {
+                **dict(ch),
+                "total_played_hours": _sec_to_hours(ch["total_played_sec"]),
+                "gold_balance": _copper_to_gold(ch["last_money_copper"]),
+            },
+            "kpis": {
+                "total_played_hours": _sec_to_hours(ch["total_played_sec"]),
+                "quest_count": quest_count,
+                "unique_zones": unique_zones,
+                "gold_balance": _copper_to_gold(ch["last_money_copper"]),
+                "total_kills": total_kills,
+                "total_deaths": total_deaths,
+            },
+            "level_curve": [
+                {
+                    "level": r["level"],
+                    "reached_at": r["reached_at"],
+                    "hours": _sec_to_hours(r["level_played_sec"]),
+                    "seconds": r["level_played_sec"],
+                    "zone": r["zone_name"],
+                    "trigger": r["trigger_source"],
+                }
+                for r in level_rows
+            ],
+            "top_zones": [
+                {
+                    "zone_name": r["zone_name"],
+                    "hours": _sec_to_hours(r["total_sec"]),
+                    "seconds": r["total_sec"],
+                    "levels_visited": r["levels_visited"],
+                }
+                for r in top_zones
+            ],
+            "top_nemesis": nemesis_info,
+            "top_companion": (
+                {
+                    "name": top_companion["companion_name"],
+                    "class_name": top_companion["class_name"],
+                    "hours": _sec_to_hours(top_companion["together_seconds"]),
+                }
+                if top_companion
+                else None
+            ),
+            "recent_milestones": [dict(r) for r in recent_milestones],
+        }
+
+    def get_level_journey(
+        self, char_guid: str, from_level: int = 1, to_level: int = 60
+    ) -> dict[str, Any]:
+        with self._conn() as conn:
+            levels = conn.execute(
+                """
+                SELECT level, reached_at, level_played_sec, total_played_sec, zone_name, trigger_source
+                FROM level_history
+                WHERE char_guid = ? AND level BETWEEN ? AND ?
+                ORDER BY level ASC
+                """,
+                (char_guid, from_level, to_level),
+            ).fetchall()
+
+            zones = conn.execute(
+                """
+                SELECT zone_name, SUM(active_seconds) AS sec
+                FROM zone_sessions
+                WHERE char_guid = ? AND level BETWEEN ? AND ?
+                GROUP BY zone_name
+                ORDER BY sec DESC
+                LIMIT 6
+                """,
+                (char_guid, from_level, to_level),
+            ).fetchall()
+
+            quests = conn.execute(
+                """
+                SELECT COUNT(*) AS cnt, COALESCE(SUM(xp_reward), 0) AS xp,
+                       COALESCE(SUM(copper_reward), 0) AS copper
+                FROM quest_events
+                WHERE char_guid = ? AND level BETWEEN ? AND ?
+                """,
+                (char_guid, from_level, to_level),
+            ).fetchone()
+
+            kills = conn.execute(
+                """
+                SELECT npc_name, npc_rank, SUM(kill_count) AS cnt
+                FROM combat_stats
+                WHERE char_guid = ? AND level BETWEEN ? AND ?
+                GROUP BY npc_name, npc_rank
+                ORDER BY cnt DESC
+                LIMIT 6
+                """,
+                (char_guid, from_level, to_level),
+            ).fetchall()
+
+            deaths = conn.execute(
+                """
+                SELECT level, zone_name, killer_name, killing_spell, died_at
+                FROM death_records
+                WHERE char_guid = ? AND level BETWEEN ? AND ?
+                ORDER BY died_at ASC
+                """,
+                (char_guid, from_level, to_level),
+            ).fetchall()
+
+            gold_in = conn.execute(
+                """
+                SELECT COALESCE(SUM(delta_copper), 0)
+                FROM gold_ledger
+                WHERE char_guid = ? AND level BETWEEN ? AND ? AND delta_copper > 0
+                """,
+                (char_guid, from_level, to_level),
+            ).fetchone()[0]
+
+            gold_out = conn.execute(
+                """
+                SELECT COALESCE(SUM(ABS(delta_copper)), 0)
+                FROM gold_ledger
+                WHERE char_guid = ? AND level BETWEEN ? AND ? AND delta_copper < 0
+                """,
+                (char_guid, from_level, to_level),
+            ).fetchone()[0]
+
+            milestones = conn.execute(
+                """
+                SELECT level, occurred_at, milestone_type, title, zone_name
+                FROM milestones
+                WHERE char_guid = ? AND level BETWEEN ? AND ?
+                ORDER BY occurred_at ASC
+                """,
+                (char_guid, from_level, to_level),
+            ).fetchall()
+
+        total_sec = sum(r["level_played_sec"] for r in levels)
+        total_zone_sec = sum(r["sec"] for r in zones) or 1
+        span_days = 0
+        if len(levels) >= 2:
+            t0 = datetime.fromisoformat(levels[0]["reached_at"])
+            t1 = datetime.fromisoformat(levels[-1]["reached_at"])
+            span_days = max(1, (t1 - t0).days + 1)
+        elif len(levels) == 1:
+            span_days = 1
+
+        return {
+            "range": {"from_level": from_level, "to_level": to_level},
+            "summary": {
+                "levels_recorded": len(levels),
+                "total_hours": _sec_to_hours(total_sec),
+                "calendar_span_days": span_days,
+                "quests_completed": quests["cnt"],
+                "quest_gold_earned": _copper_to_gold(quests["copper"]),
+                "total_gold_earned": _copper_to_gold(gold_in),
+                "total_gold_spent": _copper_to_gold(gold_out),
+                "death_count": len(deaths),
+            },
+            "top_zones": [
+                {
+                    "zone_name": r["zone_name"],
+                    "hours": _sec_to_hours(r["sec"]),
+                    "share_pct": round(r["sec"] * 100.0 / total_zone_sec, 1),
+                }
+                for r in zones
+            ],
+            "top_kills": [dict(r) for r in kills],
+            "deaths": [dict(r) for r in deaths],
+            "milestones": [dict(r) for r in milestones],
+            "levels": [
+                {
+                    "level": r["level"],
+                    "reached_at": r["reached_at"],
+                    "hours": _sec_to_hours(r["level_played_sec"]),
+                    "zone": r["zone_name"],
+                    "trigger": r["trigger_source"],
+                }
+                for r in levels
+            ],
+        }
+
+    def get_zone_footprint(self, char_guid: str, zone_name: str | None = None) -> dict[str, Any]:
+        with self._conn() as conn:
+            if zone_name:
+                sessions = conn.execute(
+                    """
+                    SELECT level, subzone_name, entered_at, active_seconds
+                    FROM zone_sessions
+                    WHERE char_guid = ? AND zone_name LIKE ?
+                    ORDER BY entered_at ASC
+                    """,
+                    (char_guid, f"%{zone_name}%"),
+                ).fetchall()
+                quests = conn.execute(
+                    """
+                    SELECT quest_title, level, turned_in_at, copper_reward
+                    FROM quest_events
+                    WHERE char_guid = ? AND zone_name LIKE ?
+                    ORDER BY turned_in_at ASC
+                    LIMIT 30
+                    """,
+                    (char_guid, f"%{zone_name}%"),
+                ).fetchall()
+                deaths = conn.execute(
+                    """
+                    SELECT level, killer_name, killing_spell, died_at
+                    FROM death_records
+                    WHERE char_guid = ? AND zone_name LIKE ?
+                    ORDER BY died_at ASC
+                    """,
+                    (char_guid, f"%{zone_name}%"),
+                ).fetchall()
+                total_sec = sum(r["active_seconds"] for r in sessions)
+                return {
+                    "zone_query": zone_name,
+                    "total_hours": _sec_to_hours(total_sec),
+                    "visit_count": len(sessions),
+                    "levels_visited": sorted({r["level"] for r in sessions}),
+                    "quest_count": len(quests),
+                    "death_count": len(deaths),
+                    "sample_quests": [dict(r) for r in quests[:12]],
+                    "deaths": [dict(r) for r in deaths],
+                }
+
+            rows = conn.execute(
+                """
+                SELECT zs.zone_name,
+                       SUM(zs.active_seconds) AS total_sec,
+                       MIN(zs.entered_at) AS first_visited,
+                       MIN(zs.level) AS min_level,
+                       MAX(zs.level) AS max_level,
+                       (SELECT COUNT(*) FROM quest_events q
+                        WHERE q.char_guid = zs.char_guid AND q.zone_name = zs.zone_name) AS quests,
+                       (SELECT COUNT(*) FROM death_records d
+                        WHERE d.char_guid = zs.char_guid AND d.zone_name = zs.zone_name) AS deaths
+                FROM zone_sessions zs
+                WHERE zs.char_guid = ?
+                GROUP BY zs.zone_name
+                ORDER BY total_sec DESC
+                """,
+                (char_guid,),
+            ).fetchall()
+
+        return {
+            "zones": [
+                {
+                    "zone_name": r["zone_name"],
+                    "hours": _sec_to_hours(r["total_sec"]),
+                    "seconds": r["total_sec"],
+                    "first_visited": r["first_visited"],
+                    "level_band": f"Lv.{r['min_level']}-{r['max_level']}",
+                    "quests": r["quests"],
+                    "deaths": r["deaths"],
+                }
+                for r in rows
+            ]
+        }
+
+    def get_nemesis_and_kills(self, char_guid: str, top_n: int = 10) -> dict[str, Any]:
+        with self._conn() as conn:
+            nemesis_rows = conn.execute(
+                """
+                SELECT killer_name, COUNT(*) AS deaths_caused,
+                       GROUP_CONCAT(DISTINCT zone_name) AS zones,
+                       MIN(level) AS first_level, MAX(level) AS last_level
+                FROM death_records
+                WHERE char_guid = ? AND killer_name != ''
+                GROUP BY killer_name
+                ORDER BY deaths_caused DESC
+                LIMIT ?
+                """,
+                (char_guid, top_n),
+            ).fetchall()
+
+            nemesis_list = []
+            for r in nemesis_rows:
+                revenge = conn.execute(
+                    """
+                    SELECT COALESCE(SUM(kill_count), 0)
+                    FROM combat_stats
+                    WHERE char_guid = ? AND npc_name = ?
+                    """,
+                    (char_guid, r["killer_name"]),
+                ).fetchone()[0]
+                nemesis_list.append(
+                    {
+                        "killer_name": r["killer_name"],
+                        "deaths_caused": r["deaths_caused"],
+                        "revenge_kills": revenge,
+                        "avenged": revenge > 0,
+                        "zones": r["zones"],
+                        "level_range": f"Lv.{r['first_level']}-{r['last_level']}",
+                    }
+                )
+
+            top_hunted = conn.execute(
+                """
+                SELECT npc_name, npc_rank, SUM(kill_count) AS total_kills
+                FROM combat_stats
+                WHERE char_guid = ?
+                GROUP BY npc_name, npc_rank
+                ORDER BY total_kills DESC
+                LIMIT ?
+                """,
+                (char_guid, top_n),
+            ).fetchall()
+
+            companions = conn.execute(
+                """
+                SELECT companion_name, class_name, together_seconds, last_seen_at
+                FROM party_companions
+                WHERE char_guid = ?
+                ORDER BY together_seconds DESC
+                LIMIT ?
+                """,
+                (char_guid, top_n),
+            ).fetchall()
+
+        return {
+            "nemesis": nemesis_list,
+            "top_hunted": [dict(r) for r in top_hunted],
+            "companions": [
+                {
+                    "name": r["companion_name"],
+                    "class_name": r["class_name"],
+                    "hours": _sec_to_hours(r["together_seconds"]),
+                    "last_seen_at": r["last_seen_at"],
+                }
+                for r in companions
+            ],
+        }
+
+    def get_gold_analytics(self, char_guid: str) -> dict[str, Any]:
+        with self._conn() as conn:
+            by_cat = conn.execute(
+                """
+                SELECT category,
+                       SUM(CASE WHEN delta_copper > 0 THEN delta_copper ELSE 0 END) AS income_c,
+                       SUM(CASE WHEN delta_copper < 0 THEN ABS(delta_copper) ELSE 0 END) AS expense_c,
+                       COUNT(*) AS tx_count
+                FROM gold_ledger
+                WHERE char_guid = ?
+                GROUP BY category
+                ORDER BY (income_c + expense_c) DESC
+                """,
+                (char_guid,),
+            ).fetchall()
+
+            by_level = conn.execute(
+                """
+                SELECT level, MAX(balance_copper) AS peak_balance_c,
+                       SUM(CASE WHEN delta_copper > 0 THEN delta_copper ELSE 0 END) AS income_c,
+                       SUM(CASE WHEN delta_copper < 0 THEN ABS(delta_copper) ELSE 0 END) AS expense_c
+                FROM gold_ledger
+                WHERE char_guid = ?
+                GROUP BY level
+                ORDER BY level ASC
+                """,
+                (char_guid,),
+            ).fetchall()
+
+            biggest_expense = conn.execute(
+                """
+                SELECT level, zone_name, category, delta_copper, recorded_at
+                FROM gold_ledger
+                WHERE char_guid = ? AND delta_copper < 0
+                ORDER BY delta_copper ASC
+                LIMIT 5
+                """,
+                (char_guid,),
+            ).fetchall()
+
+            richest_day = conn.execute(
+                """
+                SELECT substr(recorded_at, 1, 10) AS day, SUM(delta_copper) AS net_c
+                FROM gold_ledger
+                WHERE char_guid = ?
+                GROUP BY day
+                ORDER BY net_c DESC
+                LIMIT 1
+                """,
+                (char_guid,),
+            ).fetchone()
+
+        return {
+            "by_category": [
+                {
+                    "category": r["category"],
+                    "income_gold": _copper_to_gold(r["income_c"]),
+                    "expense_gold": _copper_to_gold(r["expense_c"]),
+                    "tx_count": r["tx_count"],
+                }
+                for r in by_cat
+            ],
+            "net_worth_by_level": [
+                {
+                    "level": r["level"],
+                    "balance_gold": _copper_to_gold(r["peak_balance_c"]),
+                    "income_gold": _copper_to_gold(r["income_c"]),
+                    "expense_gold": _copper_to_gold(r["expense_c"]),
+                }
+                for r in by_level
+            ],
+            "biggest_expenses": [
+                {
+                    "level": r["level"],
+                    "zone": r["zone_name"],
+                    "category": r["category"],
+                    "spent_gold": _copper_to_gold(abs(r["delta_copper"])),
+                    "recorded_at": r["recorded_at"],
+                }
+                for r in biggest_expense
+            ],
+            "richest_day": (
+                {"day": richest_day["day"], "net_gold": _copper_to_gold(richest_day["net_c"])}
+                if richest_day
+                else None
+            ),
+        }
+
+    def get_milestones(
+        self,
+        char_guid: str,
+        milestone_type: str | None = None,
+        from_level: int | None = None,
+        to_level: int | None = None,
+    ) -> list[dict[str, Any]]:
+        clauses = ["char_guid = ?"]
+        params: list[Any] = [char_guid]
+        if milestone_type:
+            clauses.append("milestone_type = ?")
+            params.append(milestone_type)
+        if from_level is not None:
+            clauses.append("level >= ?")
+            params.append(from_level)
+        if to_level is not None:
+            clauses.append("level <= ?")
+            params.append(to_level)
+
+        sql = f"""
+            SELECT level, occurred_at, milestone_type, title, zone_name, subzone_name,
+                   detail_json, screenshot_path
+            FROM milestones
+            WHERE {' AND '.join(clauses)}
+            ORDER BY occurred_at DESC
+        """
+        with self._conn() as conn:
+            rows = conn.execute(sql, params).fetchall()
+        out = []
+        for r in rows:
+            item = dict(r)
+            try:
+                item["detail"] = json.loads(item.pop("detail_json") or "{}")
+            except json.JSONDecodeError:
+                item["detail"] = {}
+            out.append(item)
+        return out
+
+    def query_readonly_sql(self, sql: str, limit: int = 100) -> dict[str, Any]:
+        """Execute a strictly read-only SELECT/WITH SQL query against SQLite."""
+        cleaned = sql.strip().rstrip(";")
+        if not cleaned:
+            raise ValueError("SQL query must not be empty.")
+        if ";" in cleaned:
+            raise ValueError("Only a single SELECT statement is allowed.")
+        upper = cleaned.upper()
+        if not (upper.startswith("SELECT ") or upper.startswith("WITH ")):
+            raise ValueError("Only SELECT / WITH read-only queries are permitted.")
+        if _FORBIDDEN_SQL_RE.search(cleaned):
+            raise ValueError("Query contains forbidden non-read-only SQL keywords.")
+
+        uri = f"file:{self.db_path}?mode=ro"
+        conn = sqlite3.connect(uri, uri=True)
+        conn.row_factory = sqlite3.Row
+        try:
+            rows = conn.execute(cleaned).fetchmany(limit)
+            return {
+                "row_count": len(rows),
+                "truncated": len(rows) == limit,
+                "rows": [dict(r) for r in rows],
+            }
+        finally:
+            conn.close()

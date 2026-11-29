@@ -1,0 +1,193 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Azeroth Chronicle · 艾泽拉斯行纪</title>
+  <link rel="stylesheet" href="/static/styles.css" />
+</head>
+<body>
+  <div class="app-shell">
+    <aside class="sidebar">
+      <div class="brand">
+        <div class="brand-icon">✦</div>
+        <div>
+          <div class="brand-title">Azeroth Chronicle</div>
+          <div class="brand-sub">艾泽拉斯行纪 · 无限服伴侣</div>
+        </div>
+      </div>
+
+      <div class="char-box">
+        <label class="char-label" for="charSelect">当前角色</label>
+        <select id="charSelect" class="char-select"></select>
+        <div id="charMeta" class="char-meta">加载中…</div>
+      </div>
+
+      <nav class="nav">
+        <button class="nav-item active" data-view="overview">◈ 冒险总览</button>
+        <button class="nav-item" data-view="chronicle">◷ 升级编年史</button>
+        <button class="nav-item" data-view="zones">◎ 地图足迹</button>
+        <button class="nav-item" data-view="nemesis">⚔ 宿敌与战友</button>
+        <button class="nav-item" data-view="gold">◈ 财富账本</button>
+        <button class="nav-item" data-view="mcp">✧ AI 史官 (MCP)</button>
+      </nav>
+
+      <div class="sidebar-footer">
+        <span class="dot-green"></span>
+        <span>100% 本机 SQLite 存储</span>
+      </div>
+    </aside>
+
+    <main class="main">
+      <div id="emptyState" class="empty-state hidden">
+        <div class="empty-card">
+          <h2>欢迎来到艾泽拉斯行纪</h2>
+          <p>本地数据库里还没有冒险记录。你可以先同步 <code>AzerothChronicle.lua</code>，或一键加载一段 Lv.1–60 无限服圣骑士演示旅程立即体验。</p>
+          <button id="seedDemoBtn" class="btn-gold">一键加载 Lv.1–60 演示数据</button>
+        </div>
+      </div>
+
+      <!-- View 1: Overview -->
+      <section id="view-overview" class="view active">
+        <div class="kpi-grid" id="kpiGrid"></div>
+
+        <div class="grid-2-wide">
+          <div class="card">
+            <div class="card-header">
+              <h3>每级升级耗时趋势</h3>
+              <span class="muted">单位：小时 · 悬停查看升级详情</span>
+            </div>
+            <div id="levelChart" class="chart-wrap"></div>
+          </div>
+
+          <div class="card">
+            <div class="card-header">
+              <h3>成长里程碑</h3>
+              <span class="muted">高光时刻与冒险随笔</span>
+            </div>
+            <div id="milestoneTimeline" class="timeline"></div>
+          </div>
+        </div>
+
+        <div class="grid-2-equal">
+          <div class="card">
+            <div class="card-header">
+              <h3>停留最久地图 TOP 6</h3>
+              <span class="muted">已自动剔除 AFK 挂机时间</span>
+            </div>
+            <div id="topZonesBars" class="bar-list"></div>
+          </div>
+
+          <div class="card">
+            <div class="card-header">
+              <h3>冒险趣味档案</h3>
+              <span class="muted">你的专属艾泽拉斯记忆点</span>
+            </div>
+            <div id="funProfile" class="fun-grid"></div>
+          </div>
+        </div>
+      </section>
+
+      <!-- View 2: Level Chronicle -->
+      <section id="view-chronicle" class="view">
+        <div class="card">
+          <div class="card-header">
+            <h3>等级段旅程切片</h3>
+            <div class="inline-controls">
+              <label>Lv.<input id="fromLevel" type="number" min="1" max="60" value="30" /></label>
+              <span>→</span>
+              <label>Lv.<input id="toLevel" type="number" min="1" max="60" value="40" /></label>
+              <button id="queryJourneyBtn" class="btn-gold-sm">查看该阶段</button>
+            </div>
+          </div>
+          <div id="journeySummary" class="slice-stats"></div>
+          <div id="journeyZones" class="stacked-bar-wrap"></div>
+          <div id="journeyTable" class="table-wrap"></div>
+        </div>
+      </section>
+
+      <!-- View 3: Zones -->
+      <section id="view-zones" class="view">
+        <div class="card">
+          <div class="card-header">
+            <h3>艾泽拉斯地图足迹全览</h3>
+            <span class="muted">停留时长 · 活跃等级段 · 任务数 · 阵亡热点</span>
+          </div>
+          <div id="zonesTable" class="table-wrap"></div>
+        </div>
+      </section>
+
+      <!-- View 4: Nemesis & Companions -->
+      <section id="view-nemesis" class="view">
+        <div class="grid-2-equal">
+          <div class="card">
+            <div class="card-header">
+              <h3>最大宿敌榜 &amp; 复仇进度</h3>
+              <span class="muted">杀你最多次的怪物，你报仇了吗？</span>
+            </div>
+            <div id="nemesisList" class="table-wrap"></div>
+          </div>
+          <div class="card">
+            <div class="card-header">
+              <h3>黄金搭档 &amp; 击杀榜</h3>
+              <span class="muted">并肩作战的战友与猎杀记录</span>
+            </div>
+            <div id="companionsList" class="table-wrap"></div>
+            <h4 class="subhead">击杀最多生物 TOP 8</h4>
+            <div id="huntedList" class="table-wrap"></div>
+          </div>
+        </div>
+      </section>
+
+      <!-- View 5: Gold Ledger -->
+      <section id="view-gold" class="view">
+        <div class="grid-2-equal">
+          <div class="card">
+            <div class="card-header">
+              <h3>金币收支来源拆解</h3>
+              <span id="richestDayBadge" class="badge-gold"></span>
+            </div>
+            <div id="goldCategoryTable" class="table-wrap"></div>
+          </div>
+          <div class="card">
+            <div class="card-header">
+              <h3>最大单笔开销</h3>
+              <span class="muted">买马 / 学技能 / 修理黑洞</span>
+            </div>
+            <div id="biggestExpenseTable" class="table-wrap"></div>
+          </div>
+        </div>
+        <div class="card">
+          <div class="card-header">
+            <h3>随等级变化的净资产曲线（金币）</h3>
+          </div>
+          <div id="goldChart" class="chart-wrap"></div>
+        </div>
+      </section>
+
+      <!-- View 6: MCP Guide -->
+      <section id="view-mcp" class="view">
+        <div class="card">
+          <div class="card-header">
+            <h3>AI 史官 MCP Server 接入指南</h3>
+            <span class="badge-gold">stdio · 零云端上传</span>
+          </div>
+          <p class="mcp-desc">
+            将以下配置添加到你的 AI 客户端（Antigravity / Claude Desktop / Cursor 等）的 MCP 配置中，即可直接用自然语言向「艾泽拉斯史官」提问你的本机 SQLite 冒险记录：
+          </p>
+          <pre id="mcpSnippet" class="code-block"></pre>
+          <h4 class="subhead">推荐开场提问</h4>
+          <div class="prompt-pills">
+            <span class="pill">“帮我回顾一下我 30 到 40 级是怎么升上来的？最难忘的瞬间是什么？”</span>
+            <span class="pill">“我在哪张地图待的时间最久？在那做了多少任务、死了几次？”</span>
+            <span class="pill">“我升级路上最大的宿敌是谁？后来我反杀报仇了吗？”</span>
+            <span class="pill">“结合我的里程碑和随笔，给我写一篇 Lv.1 到 60 的个人艾泽拉斯传记。”</span>
+          </div>
+        </div>
+      </section>
+    </main>
+  </div>
+
+  <script src="/static/app.js"></script>
+</body>
+</html>

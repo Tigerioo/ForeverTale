@@ -1,0 +1,71 @@
+"""Tests for FastAPI Web Companion endpoints and MCP Server tools."""
+
+from __future__ import annotations
+
+import json
+from pathlib import Path
+
+from fastapi.testclient import TestClient
+
+from azeroth_chronicle import mcp_server
+from azeroth_chronicle.sync import seed_demo_data
+from azeroth_chronicle.web_app import create_app
+
+
+def test_web_app_endpoints(tmp_path: Path) -> None:
+    db_file = tmp_path / "web.db"
+    app = create_app(db_file)
+    client = TestClient(app)
+
+    # Empty state health check & index HTML
+    assert client.get("/api/health").json()["characters"] == 0
+    assert client.get("/").status_code == 200
+
+    # Seed demo via API
+    r_seed = client.post("/api/seed-demo")
+    assert r_seed.status_code == 200
+    assert r_seed.json()["seeded"] is True
+
+    # Core analytics endpoints
+    chars = client.get("/api/characters").json()
+    assert len(chars) == 1
+    assert chars[0]["name"] == "艾尔文之光"
+
+    ov = client.get("/api/overview").json()
+    assert ov["kpis"]["quest_count"] > 500
+    assert len(ov["level_curve"]) == 59
+
+    journey = client.get("/api/journey?from_level=30&to_level=40").json()
+    assert journey["summary"]["levels_recorded"] == 11
+    assert any(z["zone_name"] == "荆棘谷" for z in journey["top_zones"])
+
+    zones = client.get("/api/zones").json()
+    assert len(zones["zones"]) >= 8
+
+    nem = client.get("/api/nemesis").json()
+    assert nem["nemesis"][0]["killer_name"] == "迪菲亚掠夺者"
+    assert nem["nemesis"][0]["avenged"] is True
+
+    gold = client.get("/api/gold").json()
+    assert any(e["category"] == "mount" for e in gold["biggest_expenses"])
+
+
+def test_mcp_server_tools(tmp_path: Path, monkeypatch) -> None:
+    db_file = tmp_path / "mcp.db"
+    seed_demo_data(db_file)
+    monkeypatch.setattr(mcp_server, "DB_PATH", db_file)
+
+    chars = json.loads(mcp_server.list_characters())
+    assert len(chars) == 1
+
+    journey = json.loads(mcp_server.get_level_journey(from_level=30, to_level=40))
+    assert journey["summary"]["levels_recorded"] == 11
+
+    nem = json.loads(mcp_server.get_nemesis_and_kills(top_n=5))
+    assert nem["nemesis"][0]["killer_name"] == "迪菲亚掠夺者"
+
+    sql_res = json.loads(mcp_server.query_chronicle_sql("SELECT COUNT(*) AS cnt FROM level_history"))
+    assert sql_res["rows"][0]["cnt"] == 59
+
+    bad_sql = json.loads(mcp_server.query_chronicle_sql("DROP TABLE level_history"))
+    assert "error" in bad_sql

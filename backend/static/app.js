@@ -1,0 +1,361 @@
+const state = {
+  characters: [],
+  activeGuid: null,
+  activeView: "overview",
+};
+
+const CAT_LABELS = {
+  quest: "任务奖励",
+  ah: "拍卖行",
+  loot: "怪物拾取",
+  vendor: "商人买卖",
+  repair: "修理装备",
+  mount: "坐骑/骑术",
+  trainer: "技能训练",
+  mail: "邮箱",
+  taxi: "飞行点",
+  other: "其他",
+};
+
+const STACK_COLORS = ["#d7a645", "#2b8a9c", "#8c6d46", "#5c6bc0", "#4ade80", "#94a3b8"];
+
+async function apiGet(path) {
+  const res = await fetch(path);
+  if (!res.ok) throw new Error(`HTTP ${res.status}`);
+  return res.json();
+}
+
+function fmtDate(iso) {
+  if (!iso) return "";
+  return iso.slice(0, 10);
+}
+
+function renderBarSVG(container, items, valueKey, labelKey, unit) {
+  if (!items.length) {
+    container.innerHTML = `<div class="muted">暂无数据</div>`;
+    return;
+  }
+  const w = Math.max(520, items.length * 16);
+  const h = 210;
+  const padL = 36, padB = 26, padT = 16, padR = 12;
+  const plotW = w - padL - padR;
+  const plotH = h - padT - padB;
+  const maxVal = Math.max(...items.map((d) => d[valueKey]), 1);
+  const barW = Math.max(4, plotW / items.length - 3);
+
+  const bars = items
+    .map((d, i) => {
+      const val = d[valueKey];
+      const bh = Math.max(2, (val / maxVal) * plotH);
+      const x = padL + i * (plotW / items.length);
+      const y = padT + plotH - bh;
+      const highlight = d[labelKey] === 40 || d[labelKey] === 60;
+      const fill = highlight ? "#f2cf7e" : "url(#goldGrad)";
+      const tip = `Lv.${d[labelKey]} · ${val}${unit}${d.zone ? ` · ${d.zone}` : ""}`;
+      return `<rect x="${x.toFixed(1)}" y="${y.toFixed(1)}" width="${barW.toFixed(1)}" height="${bh.toFixed(1)}" rx="2" fill="${fill}"><title>${tip}</title></rect>`;
+    })
+    .join("");
+
+  const xTicks = items
+    .filter((_, i) => i === 0 || i === items.length - 1 || items[i][labelKey] % 10 === 0)
+    .map((d) => {
+      const idx = items.indexOf(d);
+      const x = padL + idx * (plotW / items.length) + barW / 2;
+      return `<text x="${x.toFixed(1)}" y="${h - 6}" fill="#94a3b8" font-size="11" text-anchor="middle">Lv.${d[labelKey]}</text>`;
+    })
+    .join("");
+
+  container.innerHTML = `
+    <svg class="chart-svg" viewBox="0 0 ${w} ${h}" preserveAspectRatio="none">
+      <defs>
+        <linearGradient id="goldGrad" x1="0" y1="0" x2="0" y2="1">
+          <stop offset="0%" stop-color="#e3b659"/>
+          <stop offset="100%" stop-color="#7c5718"/>
+        </linearGradient>
+      </defs>
+      <line x1="${padL}" y1="${padT + plotH}" x2="${w - padR}" y2="${padT + plotH}" stroke="rgba(255,255,255,0.12)"/>
+      <text x="6" y="${padT + 8}" fill="#94a3b8" font-size="10">${maxVal}${unit}</text>
+      <text x="6" y="${padT + plotH}" fill="#94a3b8" font-size="10">0</text>
+      ${bars}
+      ${xTicks}
+    </svg>`;
+}
+
+async function loadOverview() {
+  const q = encodeURIComponent(state.activeGuid);
+  const data = await apiGet(`/api/overview?character=${q}`);
+  const k = data.kpis;
+  const c = data.character;
+
+  document.getElementById("charMeta").textContent =
+    `Lv.${c.current_level} ${c.race || ""} ${c.class_name || ""} · ${c.realm}`;
+
+  document.getElementById("kpiGrid").innerHTML = `
+    <div class="kpi-card"><div class="kpi-label">总冒险时长</div><div class="kpi-value">${k.total_played_hours} h</div><div class="kpi-sub">当前等级 Lv.${c.current_level}</div></div>
+    <div class="kpi-card"><div class="kpi-label">已完成任务</div><div class="kpi-value">${k.quest_count}</div><div class="kpi-sub">累计击杀 ${k.total_kills} 怪</div></div>
+    <div class="kpi-card"><div class="kpi-label">踏足地图</div><div class="kpi-value">${k.unique_zones}</div><div class="kpi-sub">累计阵亡 ${k.total_deaths} 次</div></div>
+    <div class="kpi-card"><div class="kpi-label">当前金币资产</div><div class="kpi-value">${k.gold_balance} g</div><div class="kpi-sub">版本：${c.game_flavor}</div></div>
+  `;
+
+  renderBarSVG(document.getElementById("levelChart"), data.level_curve, "hours", "level", "h");
+
+  document.getElementById("milestoneTimeline").innerHTML = data.recent_milestones.length
+    ? data.recent_milestones
+        .map(
+          (m) => `
+        <div class="tl-item">
+          <div class="tl-title">[Lv.${m.level}] ${m.title}</div>
+          <div class="tl-meta">${fmtDate(m.occurred_at)} · ${m.zone_name || "艾泽拉斯"}</div>
+        </div>`
+        )
+        .join("")
+    : `<div class="muted">在游戏里使用 /ac note 记录你的第一条冒险随笔吧！</div>`;
+
+  const maxZoneSec = Math.max(...data.top_zones.map((z) => z.seconds), 1);
+  document.getElementById("topZonesBars").innerHTML = data.top_zones
+    .slice(0, 6)
+    .map(
+      (z) => `
+      <div class="bar-row">
+        <span>${z.zone_name}</span>
+        <div class="bar-track"><div class="bar-fill" style="width:${((z.seconds / maxZoneSec) * 100).toFixed(1)}%"></div></div>
+        <span class="num">${z.hours}h</span>
+      </div>`
+    )
+    .join("");
+
+  const nem = data.top_nemesis;
+  const comp = data.top_companion;
+  document.getElementById("funProfile").innerHTML = `
+    <div class="fun-card">
+      <div class="fun-title">⚔ 最大宿敌</div>
+      <div class="fun-main">${nem ? `${nem.killer_name}（击杀你 ${nem.deaths_caused} 次）` : "尚未阵亡，无伤战神！"}</div>
+      <div class="fun-sub">${nem ? (nem.revenge_kills > 0 ? `已反杀 ${nem.revenge_kills} 次成功复仇！` : "尚未成功反杀，君子报仇十年不晚") : ""}</div>
+    </div>
+    <div class="fun-card">
+      <div class="fun-title">★ 黄金搭档</div>
+      <div class="fun-main">${comp ? `${comp.name}（${comp.class_name || "队友"}）` : "暂无组队同行记录"}</div>
+      <div class="fun-sub">${comp ? `与你并肩冒险 ${comp.hours} 小时` : "组队下本后将自动统计黄金搭档"}</div>
+    </div>
+  `;
+}
+
+async function loadJourney() {
+  const q = encodeURIComponent(state.activeGuid);
+  const lo = document.getElementById("fromLevel").value || 30;
+  const hi = document.getElementById("toLevel").value || 40;
+  const data = await apiGet(`/api/journey?character=${q}&from_level=${lo}&to_level=${hi}`);
+  const s = data.summary;
+
+  document.getElementById("journeySummary").innerHTML = `
+    <div class="slice-pill"><div class="k">阶段耗时</div><div class="v">${s.total_hours} h</div></div>
+    <div class="slice-pill"><div class="k">跨越天数</div><div class="v">${s.calendar_span_days} 天</div></div>
+    <div class="slice-pill"><div class="k">完成任务</div><div class="v">${s.quests_completed}</div></div>
+    <div class="slice-pill"><div class="k">净赚 / 支出</div><div class="v">+${s.total_gold_earned}g / -${s.total_gold_spent}g</div></div>
+  `;
+
+  document.getElementById("journeyZones").innerHTML = data.top_zones.length
+    ? `
+      <div class="stacked-bar">
+        ${data.top_zones
+          .map(
+            (z, i) =>
+              `<div style="width:${z.share_pct}%;background:${STACK_COLORS[i % STACK_COLORS.length]}" title="${z.zone_name} ${z.share_pct}%"></div>`
+          )
+          .join("")}
+      </div>
+      <div class="stacked-legend">
+        ${data.top_zones
+          .map(
+            (z, i) =>
+              `<span><i style="display:inline-block;width:9px;height:9px;border-radius:2px;background:${STACK_COLORS[i % STACK_COLORS.length]};margin-right:5px"></i>${z.zone_name} ${z.share_pct}% (${z.hours}h)</span>`
+          )
+          .join("")}
+      </div>`
+    : `<div class="muted">该等级段暂无地图足迹记录。</div>`;
+
+  document.getElementById("journeyTable").innerHTML = `
+    <table>
+      <thead><tr><th>等级</th><th>达成日期</th><th>本级耗时</th><th>升级地图</th><th>临门一脚</th></tr></thead>
+      <tbody>
+        ${data.levels
+          .map(
+            (lv) =>
+              `<tr><td><strong>Lv.${lv.level}</strong></td><td>${fmtDate(lv.reached_at)}</td><td class="num">${lv.hours} h</td><td>${lv.zone}</td><td>${lv.trigger}</td></tr>`
+          )
+          .join("")}
+      </tbody>
+    </table>`;
+}
+
+async function loadZones() {
+  const q = encodeURIComponent(state.activeGuid);
+  const data = await apiGet(`/api/zones?character=${q}`);
+  document.getElementById("zonesTable").innerHTML = `
+    <table>
+      <thead><tr><th>地图区域</th><th>累计停留</th><th>活跃等级段</th><th>首次踏足</th><th>完成任务</th><th>阵亡次数</th></tr></thead>
+      <tbody>
+        ${data.zones
+          .map(
+            (z) =>
+              `<tr><td><strong>${z.zone_name}</strong></td><td class="num">${z.hours} h</td><td>${z.level_band}</td><td>${fmtDate(z.first_visited)}</td><td class="num">${z.quests}</td><td class="num">${z.deaths}</td></tr>`
+          )
+          .join("")}
+      </tbody>
+    </table>`;
+}
+
+async function loadNemesis() {
+  const q = encodeURIComponent(state.activeGuid);
+  const data = await apiGet(`/api/nemesis?character=${q}`);
+
+  document.getElementById("nemesisList").innerHTML = data.nemesis.length
+    ? `<table>
+        <thead><tr><th>宿敌名称</th><th>杀你次数</th><th>出没区域</th><th>复仇状态</th></tr></thead>
+        <tbody>
+          ${data.nemesis
+            .map(
+              (n) =>
+                `<tr><td><strong>${n.killer_name}</strong></td><td class="num">${n.deaths_caused}</td><td>${n.zones}</td><td>${n.avenged ? `<span class="tag-ok">已反杀 ${n.revenge_kills} 次</span>` : `<span class="tag-warn">未复仇</span>`}</td></tr>`
+            )
+            .join("")}
+        </tbody>
+      </table>`
+    : `<div class="muted">暂无阵亡记录。</div>`;
+
+  document.getElementById("companionsList").innerHTML = data.companions.length
+    ? `<table>
+        <thead><tr><th>队友</th><th>职业</th><th>并肩时长</th></tr></thead>
+        <tbody>
+          ${data.companions
+            .map((c) => `<tr><td><strong>${c.name}</strong></td><td>${c.class_name}</td><td class="num">${c.hours} h</td></tr>`)
+            .join("")}
+        </tbody>
+      </table>`
+    : `<div class="muted">暂无组队同行记录。</div>`;
+
+  document.getElementById("huntedList").innerHTML = `
+    <table>
+      <thead><tr><th>怪物</th><th>类型</th><th>击杀数</th></tr></thead>
+      <tbody>
+        ${data.top_hunted
+          .slice(0, 8)
+          .map((m) => `<tr><td>${m.npc_name}</td><td>${m.npc_rank}</td><td class="num">${m.total_kills}</td></tr>`)
+          .join("")}
+      </tbody>
+    </table>`;
+}
+
+async function loadGold() {
+  const q = encodeURIComponent(state.activeGuid);
+  const data = await apiGet(`/api/gold?character=${q}`);
+  document.getElementById("richestDayBadge").textContent = data.richest_day
+    ? `最赚钱一天：${data.richest_day.day} (+${data.richest_day.net_gold}g)`
+    : "";
+
+  document.getElementById("goldCategoryTable").innerHTML = `
+    <table>
+      <thead><tr><th>收支分类</th><th>累计收入</th><th>累计支出</th><th>笔数</th></tr></thead>
+      <tbody>
+        ${data.by_category
+          .map(
+            (r) =>
+              `<tr><td>${CAT_LABELS[r.category] || r.category}</td><td class="num tag-ok">+${r.income_gold}g</td><td class="num tag-warn">-${r.expense_gold}g</td><td class="num">${r.tx_count}</td></tr>`
+          )
+          .join("")}
+      </tbody>
+    </table>`;
+
+  document.getElementById("biggestExpenseTable").innerHTML = `
+    <table>
+      <thead><tr><th>等级</th><th>分类</th><th>地点</th><th>花费</th></tr></thead>
+      <tbody>
+        ${data.biggest_expenses
+          .map(
+            (e) =>
+              `<tr><td>Lv.${e.level}</td><td>${CAT_LABELS[e.category] || e.category}</td><td>${e.zone}</td><td class="num tag-warn">-${e.spent_gold}g</td></tr>`
+          )
+          .join("")}
+      </tbody>
+    </table>`;
+
+  renderBarSVG(document.getElementById("goldChart"), data.net_worth_by_level, "balance_gold", "level", "g");
+}
+
+function renderMcpGuide() {
+  const cfg = {
+    mcpServers: {
+      "azeroth-chronicle": {
+        command: "/path/to/azeroth-chronicle/backend/.venv/bin/azeroth-mcp",
+        args: [],
+        env: {
+          AZEROTH_CHRONICLE_DB: "~/.azeroth-chronicle/chronicle.db",
+        },
+      },
+    },
+  };
+  document.getElementById("mcpSnippet").textContent = JSON.stringify(cfg, null, 2);
+}
+
+async function refreshActiveView() {
+  if (!state.activeGuid) return;
+  if (state.activeView === "overview") await loadOverview();
+  else if (state.activeView === "chronicle") await loadJourney();
+  else if (state.activeView === "zones") await loadZones();
+  else if (state.activeView === "nemesis") await loadNemesis();
+  else if (state.activeView === "gold") await loadGold();
+  else if (state.activeView === "mcp") renderMcpGuide();
+}
+
+async function bootstrap() {
+  renderMcpGuide();
+  const chars = await apiGet("/api/characters");
+  state.characters = chars;
+
+  const emptyEl = document.getElementById("emptyState");
+  const views = document.querySelectorAll(".view");
+
+  if (!chars.length) {
+    emptyEl.classList.remove("hidden");
+    views.forEach((v) => v.classList.remove("active"));
+    document.getElementById("charMeta").textContent = "暂无角色数据";
+    return;
+  }
+
+  emptyEl.classList.add("hidden");
+  const sel = document.getElementById("charSelect");
+  sel.innerHTML = chars
+    .map((c) => `<option value="${c.char_guid}">${c.name} · Lv.${c.current_level} ${c.class_name || ""}</option>`)
+    .join("");
+  state.activeGuid = chars[0].char_guid;
+
+  views.forEach((v) => v.classList.toggle("active", v.id === `view-${state.activeView}`));
+  await refreshActiveView();
+}
+
+document.querySelectorAll(".nav-item").forEach((btn) => {
+  btn.addEventListener("click", async () => {
+    state.activeView = btn.dataset.view;
+    document.querySelectorAll(".nav-item").forEach((b) => b.classList.toggle("active", b === btn));
+    if (state.activeGuid || state.activeView === "mcp") {
+      document.getElementById("emptyState").classList.add("hidden");
+      document.querySelectorAll(".view").forEach((v) => v.classList.toggle("active", v.id === `view-${state.activeView}`));
+      await refreshActiveView();
+    }
+  });
+});
+
+document.getElementById("charSelect").addEventListener("change", async (e) => {
+  state.activeGuid = e.target.value;
+  await refreshActiveView();
+});
+
+document.getElementById("queryJourneyBtn").addEventListener("click", () => loadJourney());
+
+document.getElementById("seedDemoBtn").addEventListener("click", async () => {
+  await fetch("/api/seed-demo", { method: "POST" });
+  state.activeView = "overview";
+  await bootstrap();
+});
+
+bootstrap().catch((err) => console.error("Bootstrap error:", err));

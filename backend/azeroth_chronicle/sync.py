@@ -1,0 +1,550 @@
+"""Sync SavedVariables Lua files into SQLite, watch for changes, and seed demo journeys."""
+
+from __future__ import annotations
+
+import argparse
+import re
+import time
+from datetime import datetime, timedelta, timezone
+from pathlib import Path
+from typing import Callable
+
+from watchdog.events import FileSystemEvent, FileSystemEventHandler
+from watchdog.observers import Observer
+
+from .db import DEFAULT_DB_PATH, get_connection, init_db, upsert_character_bundle
+from .lua_parser import parse_saved_variables
+
+# WoW screenshot filename format: WoWScrnShot_112826_194512.jpg (MMDDYY_HHMMSS)
+_SCREENSHOT_RE = re.compile(r"WoWScrnShot_(\d{2})(\d{2})(\d{2})_(\d{2})(\d{2})(\d{2})")
+
+DEFAULT_MAC_WOW_ROOT = Path("/Applications/World of Warcraft")
+FLAVOR_DIRS = ("_forever_", "_classic_era_", "_classic_", "_retail_")
+
+
+def _candidate_wow_roots() -> list[Path]:
+    roots: list[Path] = [DEFAULT_MAC_WOW_ROOT]
+    volumes = Path("/Volumes")
+    if volumes.exists():
+        for vol in volumes.iterdir():
+            if not vol.is_dir() or vol.name.startswith("."):
+                continue
+            for rel in ("Games/World of Warcraft", "World of Warcraft"):
+                candidate = vol / rel
+                if candidate.exists():
+                    roots.append(candidate)
+    return roots
+
+
+def discover_saved_variables(wow_root: Path | None = None) -> list[Path]:
+    """Find AzerothChronicle.lua files across installed WoW flavors (including external drives)."""
+    roots = [wow_root] if wow_root is not None else _candidate_wow_roots()
+    found: list[Path] = []
+    for root in roots:
+        if not root.exists():
+            continue
+        for flavor in FLAVOR_DIRS:
+            wtf_account = root / flavor / "WTF" / "Account"
+            if not wtf_account.exists():
+                continue
+            for lua_path in wtf_account.glob("*/SavedVariables/AzerothChronicle.lua"):
+                found.append(lua_path)
+    return sorted(set(found))
+
+
+def _build_screenshot_matcher(screenshots_dir: Path | None) -> Callable[[int | float | None], str] | None:
+    if not screenshots_dir or not screenshots_dir.exists():
+        return None
+    indexed: list[tuple[float, str]] = []
+    for f in screenshots_dir.iterdir():
+        if not f.is_file() or f.suffix.lower() not in {".jpg", ".jpeg", ".png", ".tga"}:
+            continue
+        m = _SCREENSHOT_RE.search(f.name)
+        if m:
+            mm, dd, yy, hh, mi, ss = map(int, m.groups())
+            dt = datetime(2000 + yy, mm, dd, hh, mi, ss)
+            indexed.append((dt.timestamp(), str(f)))
+        else:
+            indexed.append((f.stat().st_mtime, str(f)))
+
+    if not indexed:
+        return None
+
+    def matcher(epoch_ts: int | float | None) -> str:
+        if not isinstance(epoch_ts, (int, float)):
+            return ""
+        best_path = ""
+        best_diff = 20.0
+        for shot_ts, path in indexed:
+            diff = abs(shot_ts - float(epoch_ts))
+            if diff <= best_diff:
+                best_diff = diff
+                best_path = path
+        return best_path
+
+    return matcher
+
+
+def sync_lua_file(
+    lua_path: Path | str,
+    db_path: Path | str = DEFAULT_DB_PATH,
+    screenshots_dir: Path | None = None,
+) -> dict[str, dict[str, int]]:
+    """Parse one AzerothChronicle.lua file and upsert all characters into SQLite."""
+    path = Path(lua_path)
+    init_db(db_path)
+    raw = path.read_text(encoding="utf-8")
+    parsed = parse_saved_variables(raw)
+    root = parsed.get("AzerothChronicleDB")
+    if not isinstance(root, dict):
+        return {}
+
+    characters = root.get("characters") or {}
+    if not isinstance(characters, dict):
+        return {}
+
+    if screenshots_dir is None:
+        # Infer <wow_flavor>/Screenshots from <wow_flavor>/WTF/Account/<ACC>/SavedVariables/file.lua
+        try:
+            flavor_root = path.parents[4]
+            candidate = flavor_root / "Screenshots"
+            if candidate.exists():
+                screenshots_dir = candidate
+        except IndexError:
+            screenshots_dir = None
+
+    matcher = _build_screenshot_matcher(screenshots_dir)
+    summary: dict[str, dict[str, int]] = {}
+
+    with get_connection(db_path) as conn:
+        for char_guid, char_data in characters.items():
+            if isinstance(char_data, dict):
+                summary[str(char_guid)] = upsert_character_bundle(
+                    conn, str(char_guid), char_data, screenshot_matcher=matcher
+                )
+        conn.commit()
+    return summary
+
+
+class _SavedVarsHandler(FileSystemEventHandler):
+    def __init__(self, target_files: set[Path], db_path: Path) -> None:
+        self._targets = {p.resolve() for p in target_files}
+        self._db_path = db_path
+        self._last_sync: dict[Path, float] = {}
+
+    def on_modified(self, event: FileSystemEvent) -> None:
+        self._handle(Path(str(event.src_path)))
+
+    def on_created(self, event: FileSystemEvent) -> None:
+        self._handle(Path(str(event.src_path)))
+
+    def _handle(self, path: Path) -> None:
+        resolved = path.resolve()
+        if resolved.name != "AzerothChronicle.lua":
+            return
+        if self._targets and resolved not in self._targets:
+            return
+        now = time.monotonic()
+        if now - self._last_sync.get(resolved, 0.0) < 1.5:
+            return
+        self._last_sync[resolved] = now
+        time.sleep(0.3)  # let WoW finish flushing the file
+        try:
+            res = sync_lua_file(resolved, self._db_path)
+            print(f"[AzerothChronicle] Synced {resolved.name}: {res}", flush=True)
+        except Exception as exc:  # noqa: BLE001
+            print(f"[AzerothChronicle] Sync warning for {resolved}: {exc}", flush=True)
+
+
+def watch_saved_variables(lua_paths: list[Path], db_path: Path = DEFAULT_DB_PATH) -> None:
+    """Continuously watch SavedVariables directories and sync on every logout/reload."""
+    init_db(db_path)
+    for p in lua_paths:
+        if p.exists():
+            res = sync_lua_file(p, db_path)
+            print(f"[AzerothChronicle] Initial sync {p}: {res}", flush=True)
+
+    observer = Observer()
+    handler = _SavedVarsHandler(set(lua_paths), db_path)
+    watched_dirs = {p.parent.resolve() for p in lua_paths}
+    for d in watched_dirs:
+        d.mkdir(parents=True, exist_ok=True)
+        observer.schedule(handler, str(d), recursive=False)
+        print(f"[AzerothChronicle] Watching {d} ...", flush=True)
+
+    observer.start()
+    try:
+        while True:
+            time.sleep(1.0)
+    except KeyboardInterrupt:
+        observer.stop()
+    observer.join()
+
+
+def seed_demo_data(db_path: Path | str = DEFAULT_DB_PATH) -> dict[str, int]:
+    """Populate a rich, realistic WoW Forever Lv.1-60 journey for instant preview."""
+    init_db(db_path)
+    base_dt = datetime(2026, 10, 12, 19, 30, tzinfo=timezone.utc)
+    char_guid = "Player-Forever-0001"
+
+    # Realistic 1..60 leveling curve (zones, hours, quests, gold)
+    zone_bands = [
+        (1, 10, 1429, "艾尔文森林", "北郡修道院", "迪菲亚恶徒"),
+        (11, 18, 1436, "西部荒野", "哨兵岭", "迪菲亚掠夺者"),
+        (19, 25, 1431, "暮色森林", "夜色镇", "缝合怪"),
+        (26, 30, 1437, "湿地", "米奈希尔港", "黑铁矮人"),
+        (31, 36, 1434, "荆棘谷", "反抗军营地", "荆棘谷猛虎"),
+        (37, 40, 1419, "血色修道院", "武器库", "血色防御者"),
+        (41, 46, 1446, "塔纳利斯", "加基森", "废土游荡者"),
+        (47, 52, 1427, "灼热峡谷", "瑟银哨塔", "黑铁工头"),
+        (53, 57, 1422, "西瘟疫之地", "冰风岗", "天灾食尸鬼"),
+        (58, 60, 1423, "东瘟疫之地", "圣光之愿礼拜堂", "瘟疫犬"),
+    ]
+
+    def band_for(lv: int) -> tuple[int, str, str, str]:
+        for lo, hi, mid, zn, sub, mob in zone_bands:
+            if lo <= lv <= hi:
+                return mid, zn, sub, mob
+        return 1423, "东瘟疫之地", "圣光之愿礼拜堂", "天灾骑士"
+
+    level_history = []
+    zone_sessions = []
+    quest_events = []
+    combat_stats: dict[str, int] = {}
+    death_records = []
+    gold_ledger = []
+    milestones = []
+    sessions = []
+
+    total_played = 0
+    balance_copper = 0
+    cur_dt = base_dt
+    eid = 1
+
+    def next_id() -> int:
+        nonlocal eid
+        val = eid
+        eid += 1
+        return val
+
+    for lv in range(2, 61):
+        # Smooth upward curve with noticeable speedup right after Lv.40 mount
+        if lv <= 10:
+            lvl_sec = 900 + lv * 220
+        elif lv <= 30:
+            lvl_sec = 3200 + (lv - 10) * 280
+        elif lv <= 40:
+            lvl_sec = 8600 + (lv - 30) * 420
+        elif lv <= 45:
+            lvl_sec = 9600 + (lv - 40) * 260  # mount speedup!
+        else:
+            lvl_sec = 10800 + (lv - 45) * 450
+
+        total_played += lvl_sec
+        cur_dt = cur_dt + timedelta(hours=max(2, lvl_sec / 2400))
+        map_id, zone, subzone, mob = band_for(lv)
+        ts = int(cur_dt.timestamp())
+
+        trigger = f"完成任务：{zone}的试炼" if lv % 2 == 0 else f"击杀 {mob}"
+        level_history.append(
+            {
+                "id": next_id(),
+                "level": lv,
+                "reachedAt": ts,
+                "levelPlayedSec": lvl_sec,
+                "totalPlayedSec": total_played,
+                "mapId": map_id,
+                "zone": zone,
+                "subzone": subzone,
+                "triggerSource": trigger,
+            }
+        )
+
+        sid = f"demo-session-{lv:02d}"
+        sessions.append(
+            {
+                "sessionId": sid,
+                "loginAt": ts - lvl_sec,
+                "logoutAt": ts,
+                "activeSeconds": lvl_sec,
+                "afkSeconds": int(lvl_sec * 0.08),
+                "xpGained": lv * 1450,
+                "copperDelta": lv * 4800,
+                "startLevel": lv - 1,
+                "endLevel": lv,
+            }
+        )
+
+        # Split zone time: primary zone 78%, Stormwind/hub 22%
+        zone_sessions.append(
+            {
+                "id": next_id(),
+                "sessionId": sid,
+                "level": lv,
+                "mapId": map_id,
+                "zone": zone,
+                "subzone": subzone,
+                "enteredAt": ts - lvl_sec,
+                "leftAt": ts - int(lvl_sec * 0.22),
+                "activeSeconds": int(lvl_sec * 0.78),
+            }
+        )
+        zone_sessions.append(
+            {
+                "id": next_id(),
+                "sessionId": sid,
+                "level": lv,
+                "mapId": 1453,
+                "zone": "暴风城",
+                "subzone": "贸易区",
+                "enteredAt": ts - int(lvl_sec * 0.22),
+                "leftAt": ts,
+                "activeSeconds": int(lvl_sec * 0.22),
+            }
+        )
+
+        # Quests per level
+        q_count = 8 if lv < 20 else 11
+        for qi in range(q_count):
+            q_ts = ts - int(lvl_sec * (0.9 - qi * 0.07))
+            reward_c = (lv * 240) + qi * 110
+            quest_events.append(
+                {
+                    "id": next_id(),
+                    "questId": lv * 100 + qi,
+                    "title": f"{zone}委托 #{qi + 1}",
+                    "level": lv,
+                    "mapId": map_id,
+                    "zone": zone,
+                    "acceptedAt": q_ts - 1100,
+                    "turnedInAt": q_ts,
+                    "xpReward": lv * 165,
+                    "copperReward": reward_c,
+                }
+            )
+            balance_copper += reward_c
+            gold_ledger.append(
+                {
+                    "id": next_id(),
+                    "level": lv,
+                    "mapId": map_id,
+                    "zone": zone,
+                    "recordedAt": q_ts,
+                    "deltaCopper": reward_c,
+                    "balanceCopper": balance_copper,
+                    "category": "quest",
+                }
+            )
+
+        # AH / loot income + repair expense
+        ah_gain = lv * 14500 if lv >= 25 else lv * 3500
+        balance_copper += ah_gain
+        gold_ledger.append(
+            {
+                "id": next_id(),
+                "level": lv,
+                "mapId": 1453,
+                "zone": "暴风城",
+                "recordedAt": ts - 300,
+                "deltaCopper": ah_gain,
+                "balanceCopper": balance_copper,
+                "category": "ah" if lv >= 25 else "loot",
+            }
+        )
+        repair_cost = -(lv * 950)
+        balance_copper = max(0, balance_copper + repair_cost)
+        gold_ledger.append(
+            {
+                "id": next_id(),
+                "level": lv,
+                "mapId": map_id,
+                "zone": zone,
+                "recordedAt": ts - 120,
+                "deltaCopper": repair_cost,
+                "balanceCopper": balance_copper,
+                "category": "repair",
+            }
+        )
+
+        # Major Lv.40 mount purchase
+        if lv == 40:
+            mount_cost = -1000000  # 100g
+            balance_copper = max(250000, balance_copper + mount_cost)
+            gold_ledger.append(
+                {
+                    "id": next_id(),
+                    "level": 40,
+                    "mapId": 1453,
+                    "zone": "暴风城",
+                    "recordedAt": ts + 60,
+                    "deltaCopper": mount_cost,
+                    "balanceCopper": balance_copper,
+                    "category": "mount",
+                }
+            )
+            milestones.append(
+                {
+                    "id": next_id(),
+                    "level": 40,
+                    "occurredAt": ts + 60,
+                    "type": "first_mount",
+                    "title": "购入人生第一匹战马（告别 11 路公交！）",
+                    "mapId": 1453,
+                    "zone": "暴风城",
+                    "subzone": "旧城区",
+                    "detail": {"costGold": 100},
+                }
+            )
+
+        # Combat stats
+        d_str = cur_dt.strftime("%Y-%m-%d")
+        c_key = f"{d_str}|{lv}|{map_id}|{1000 + lv}|{mob}|normal"
+        combat_stats[c_key] = 45 + lv * 2
+        if lv == 35:
+            combat_stats[f"{d_str}|35|1434|731|虎王邦加拉什|elite"] = 1
+            milestones.append(
+                {
+                    "id": next_id(),
+                    "level": 35,
+                    "occurredAt": ts - 200,
+                    "type": "boss_kill",
+                    "title": "击败精英：虎王邦加拉什（荆棘谷猎王之路）",
+                    "mapId": 1434,
+                    "zone": "荆棘谷",
+                    "detail": {"npc": "虎王邦加拉什"},
+                }
+            )
+        if lv == 39:
+            milestones.append(
+                {
+                    "id": next_id(),
+                    "level": 39,
+                    "occurredAt": ts - 500,
+                    "type": "custom_note",
+                    "title": "和牧师【微风】连刷 11 次血色修道院，终于拿到赫洛德的护肩！",
+                    "mapId": 1419,
+                    "zone": "血色修道院",
+                    "detail": {"author": "player"},
+                }
+            )
+        if lv == 60:
+            milestones.append(
+                {
+                    "id": next_id(),
+                    "level": 60,
+                    "occurredAt": ts,
+                    "type": "level_up",
+                    "title": "达成 Lv.60 满级纪念！艾泽拉斯新征程开启",
+                    "mapId": 1423,
+                    "zone": "东瘟疫之地",
+                    "subzone": "圣光之愿礼拜堂",
+                    "detail": {"totalPlayedHours": round(total_played / 3600, 1)},
+                }
+            )
+
+    # Nemesis & dramatic deaths
+    nemesis_deaths = [
+        (14, 1436, "西部荒野", "迪菲亚掠夺者", "火球术", 142),
+        (15, 1436, "西部荒野", "迪菲亚掠夺者", "火球术", 156),
+        (15, 1436, "西部荒野", "迪菲亚掠夺者", "火球术", 164),
+        (16, 1436, "西部荒野", "迪菲亚掠夺者", "火球术", 170),
+        (16, 1436, "西部荒野", "迪菲亚掠夺者", "近战攻击", 98),
+        (17, 1436, "西部荒野", "迪菲亚掠夺者", "火球术", 185),
+        (17, 1436, "西部荒野", "迪菲亚掠夺者", "火球术", 191),
+        (33, 1434, "荆棘谷", "虎王邦加拉什", "撕扯", 412),
+        (34, 1434, "荆棘谷", "虎王邦加拉什", "猛击", 430),
+        (34, 1434, "荆棘谷", "荆棘谷猛虎", "扑击", 310),
+        (35, 1434, "荆棘谷", "血帆海盗", "枪击", 355),
+        (38, 1419, "血色修道院", "赫洛德", "旋风斩", 680),
+        (54, 1422, "西瘟疫之地", "天灾食尸鬼", "瘟疫撕咬", 520),
+        (59, 1423, "东瘟疫之地", "血色大十字军", "神圣打击", 790),
+    ]
+    for i, (lv, mid, zn, killer, spell, dmg) in enumerate(nemesis_deaths):
+        d_ts = int((base_dt + timedelta(days=i * 2 + 1)).timestamp())
+        death_records.append(
+            {
+                "id": next_id(),
+                "level": lv,
+                "mapId": mid,
+                "zone": zn,
+                "diedAt": d_ts,
+                "killerName": killer,
+                "killingSpell": spell,
+                "damageAmount": dmg,
+            }
+        )
+
+    demo_char = {
+        "meta": {
+            "charGuid": char_guid,
+            "name": "艾尔文之光",
+            "realm": "无限一区 · 铁炉堡",
+            "faction": "Alliance",
+            "race": "人类",
+            "classToken": "PALADIN",
+            "className": "圣骑士",
+            "flavor": "forever",
+            "createdAt": int(base_dt.timestamp()),
+        },
+        "summary": {
+            "currentLevel": 60,
+            "totalPlayedSec": total_played,
+            "levelPlayedSec": 0,
+            "totalKills": sum(combat_stats.values()),
+            "totalDeaths": len(death_records),
+            "totalQuests": len(quest_events),
+            "lastMoney": balance_copper,
+        },
+        "sessions": sessions,
+        "levelHistory": level_history,
+        "zoneSessions": zone_sessions,
+        "questEvents": quest_events,
+        "combatStats": combat_stats,
+        "deathRecords": death_records,
+        "goldLedger": gold_ledger,
+        "milestones": milestones,
+        "partyTime": {
+            "微风-无限一区": {"seconds": 34200, "lastSeen": int(cur_dt.timestamp()), "className": "牧师"},
+            "寒冰箭手-无限一区": {"seconds": 21600, "lastSeen": int(cur_dt.timestamp()), "className": "法师"},
+            "铁壁老王-无限一区": {"seconds": 16800, "lastSeen": int(cur_dt.timestamp()), "className": "战士"},
+        },
+    }
+
+    with get_connection(db_path) as conn:
+        counts = upsert_character_bundle(conn, char_guid, demo_char)
+        conn.commit()
+    return counts
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser(description="Azeroth Chronicle SavedVariables -> SQLite Sync CLI")
+    parser.add_argument("--lua", type=Path, help="Path to AzerothChronicle.lua")
+    parser.add_argument("--db", type=Path, default=DEFAULT_DB_PATH, help="SQLite DB path")
+    parser.add_argument("--watch", action="store_true", help="Continuously watch SavedVariables changes")
+    parser.add_argument("--seed-demo", action="store_true", help="Seed realistic Lv.1-60 Forever demo data")
+    args = parser.parse_args()
+
+    if args.seed_demo:
+        counts = seed_demo_data(args.db)
+        print(f"[AzerothChronicle] Demo journey seeded into {args.db}: {counts}")
+        return
+
+    targets = [args.lua] if args.lua else discover_saved_variables()
+    if not targets:
+        print(
+            "[AzerothChronicle] 未自动发现 AzerothChronicle.lua。\n"
+            "请先将插件安装到 WoW 无限服并登录/下线一次，或通过 --lua 指定文件路径，\n"
+            "也可以运行 `azeroth-sync --seed-demo` 先体验演示数据。"
+        )
+        return
+
+    if args.watch:
+        watch_saved_variables(targets, args.db)
+    else:
+        for p in targets:
+            res = sync_lua_file(p, args.db)
+            print(f"[AzerothChronicle] Synced {p} -> {args.db}: {res}")
+
+
+if __name__ == "__main__":
+    main()

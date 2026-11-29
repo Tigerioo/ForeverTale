@@ -1,0 +1,508 @@
+"""SQLite storage layer for Azeroth Chronicle."""
+
+from __future__ import annotations
+
+import json
+import sqlite3
+from datetime import datetime, timezone
+from pathlib import Path
+from typing import Any
+
+DEFAULT_DB_PATH = Path.home() / ".azeroth-chronicle" / "chronicle.db"
+
+SCHEMA_SQL = """
+PRAGMA foreign_keys = ON;
+
+CREATE TABLE IF NOT EXISTS characters (
+    char_guid TEXT PRIMARY KEY,
+    name TEXT NOT NULL,
+    realm TEXT NOT NULL,
+    faction TEXT DEFAULT '',
+    race TEXT DEFAULT '',
+    class_token TEXT DEFAULT '',
+    class_name TEXT DEFAULT '',
+    game_flavor TEXT DEFAULT 'forever',
+    current_level INTEGER DEFAULT 1,
+    total_played_sec INTEGER DEFAULT 0,
+    level_played_sec INTEGER DEFAULT 0,
+    last_money_copper INTEGER DEFAULT 0,
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS sessions (
+    session_id TEXT PRIMARY KEY,
+    char_guid TEXT NOT NULL REFERENCES characters(char_guid),
+    login_at TEXT NOT NULL,
+    logout_at TEXT NOT NULL,
+    active_seconds INTEGER DEFAULT 0,
+    afk_seconds INTEGER DEFAULT 0,
+    xp_gained INTEGER DEFAULT 0,
+    copper_delta INTEGER DEFAULT 0,
+    start_level INTEGER DEFAULT 1,
+    end_level INTEGER DEFAULT 1
+);
+
+CREATE TABLE IF NOT EXISTS level_history (
+    char_guid TEXT NOT NULL REFERENCES characters(char_guid),
+    source_id INTEGER NOT NULL,
+    level INTEGER NOT NULL,
+    reached_at TEXT NOT NULL,
+    level_played_sec INTEGER DEFAULT 0,
+    total_played_sec INTEGER DEFAULT 0,
+    map_id INTEGER DEFAULT 0,
+    zone_name TEXT DEFAULT '',
+    subzone_name TEXT DEFAULT '',
+    trigger_source TEXT DEFAULT '',
+    screenshot_path TEXT DEFAULT '',
+    PRIMARY KEY (char_guid, level)
+);
+
+CREATE TABLE IF NOT EXISTS zone_sessions (
+    char_guid TEXT NOT NULL REFERENCES characters(char_guid),
+    source_id INTEGER NOT NULL,
+    session_id TEXT DEFAULT '',
+    level INTEGER DEFAULT 1,
+    map_id INTEGER DEFAULT 0,
+    zone_name TEXT NOT NULL,
+    subzone_name TEXT DEFAULT '',
+    entered_at TEXT NOT NULL,
+    left_at TEXT NOT NULL,
+    active_seconds INTEGER DEFAULT 0,
+    PRIMARY KEY (char_guid, source_id)
+);
+
+CREATE TABLE IF NOT EXISTS quest_events (
+    char_guid TEXT NOT NULL REFERENCES characters(char_guid),
+    source_id INTEGER NOT NULL,
+    quest_id INTEGER NOT NULL,
+    quest_title TEXT NOT NULL,
+    level INTEGER DEFAULT 1,
+    map_id INTEGER DEFAULT 0,
+    zone_name TEXT DEFAULT '',
+    accepted_at TEXT NOT NULL,
+    turned_in_at TEXT NOT NULL,
+    xp_reward INTEGER DEFAULT 0,
+    copper_reward INTEGER DEFAULT 0,
+    PRIMARY KEY (char_guid, source_id)
+);
+
+CREATE TABLE IF NOT EXISTS combat_stats (
+    char_guid TEXT NOT NULL REFERENCES characters(char_guid),
+    stat_date TEXT NOT NULL,
+    level INTEGER NOT NULL,
+    map_id INTEGER NOT NULL,
+    npc_id INTEGER NOT NULL,
+    npc_name TEXT NOT NULL,
+    npc_rank TEXT NOT NULL DEFAULT 'normal',
+    kill_count INTEGER NOT NULL DEFAULT 0,
+    PRIMARY KEY (char_guid, stat_date, level, map_id, npc_id, npc_name, npc_rank)
+);
+
+CREATE TABLE IF NOT EXISTS death_records (
+    char_guid TEXT NOT NULL REFERENCES characters(char_guid),
+    source_id INTEGER NOT NULL,
+    level INTEGER DEFAULT 1,
+    map_id INTEGER DEFAULT 0,
+    zone_name TEXT DEFAULT '',
+    subzone_name TEXT DEFAULT '',
+    died_at TEXT NOT NULL,
+    killer_name TEXT DEFAULT '',
+    killing_spell TEXT DEFAULT '',
+    damage_amount INTEGER DEFAULT 0,
+    PRIMARY KEY (char_guid, source_id)
+);
+
+CREATE TABLE IF NOT EXISTS gold_ledger (
+    char_guid TEXT NOT NULL REFERENCES characters(char_guid),
+    source_id INTEGER NOT NULL,
+    level INTEGER DEFAULT 1,
+    map_id INTEGER DEFAULT 0,
+    zone_name TEXT DEFAULT '',
+    recorded_at TEXT NOT NULL,
+    delta_copper INTEGER NOT NULL,
+    balance_copper INTEGER NOT NULL,
+    category TEXT DEFAULT 'other',
+    PRIMARY KEY (char_guid, source_id)
+);
+
+CREATE TABLE IF NOT EXISTS milestones (
+    char_guid TEXT NOT NULL REFERENCES characters(char_guid),
+    source_id INTEGER NOT NULL,
+    level INTEGER DEFAULT 1,
+    occurred_at TEXT NOT NULL,
+    milestone_type TEXT NOT NULL,
+    title TEXT NOT NULL,
+    map_id INTEGER DEFAULT 0,
+    zone_name TEXT DEFAULT '',
+    subzone_name TEXT DEFAULT '',
+    detail_json TEXT DEFAULT '{}',
+    screenshot_path TEXT DEFAULT '',
+    PRIMARY KEY (char_guid, source_id)
+);
+
+CREATE TABLE IF NOT EXISTS party_companions (
+    char_guid TEXT NOT NULL REFERENCES characters(char_guid),
+    companion_name TEXT NOT NULL,
+    class_name TEXT DEFAULT '',
+    together_seconds INTEGER DEFAULT 0,
+    last_seen_at TEXT NOT NULL,
+    PRIMARY KEY (char_guid, companion_name)
+);
+
+CREATE INDEX IF NOT EXISTS idx_zone_sessions_char_level ON zone_sessions(char_guid, level);
+CREATE INDEX IF NOT EXISTS idx_quest_events_char_level ON quest_events(char_guid, level);
+CREATE INDEX IF NOT EXISTS idx_combat_stats_char_npc ON combat_stats(char_guid, npc_name);
+CREATE INDEX IF NOT EXISTS idx_death_records_char_killer ON death_records(char_guid, killer_name);
+CREATE INDEX IF NOT EXISTS idx_gold_ledger_char_time ON gold_ledger(char_guid, recorded_at);
+CREATE INDEX IF NOT EXISTS idx_milestones_char_time ON milestones(char_guid, occurred_at);
+"""
+
+
+def ts_to_iso(ts: int | float | str | None) -> str:
+    """Convert Unix epoch seconds (or ISO string) to UTC ISO-8601 string."""
+    if ts is None:
+        return datetime.now(timezone.utc).isoformat()
+    if isinstance(ts, str):
+        return ts
+    return datetime.fromtimestamp(float(ts), tz=timezone.utc).isoformat()
+
+
+def get_connection(db_path: Path | str = DEFAULT_DB_PATH) -> sqlite3.Connection:
+    path = Path(db_path)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    conn = sqlite3.connect(str(path))
+    conn.row_factory = sqlite3.Row
+    return conn
+
+
+def init_db(db_path: Path | str = DEFAULT_DB_PATH) -> Path:
+    path = Path(db_path)
+    with get_connection(path) as conn:
+        conn.executescript(SCHEMA_SQL)
+    return path
+
+
+def _as_list(value: Any) -> list[dict[str, Any]]:
+    if isinstance(value, list):
+        return [x for x in value if isinstance(x, dict)]
+    if isinstance(value, dict):
+        return [x for x in value.values() if isinstance(x, dict)]
+    return []
+
+
+def upsert_character_bundle(
+    conn: sqlite3.Connection,
+    char_guid: str,
+    char_data: dict[str, Any],
+    screenshot_matcher: Any | None = None,
+) -> dict[str, int]:
+    """Idempotently upsert one character's SavedVariables table into SQLite."""
+    meta = char_data.get("meta") or {}
+    summary = char_data.get("summary") or {}
+    now_iso = datetime.now(timezone.utc).isoformat()
+
+    conn.execute(
+        """
+        INSERT INTO characters (
+            char_guid, name, realm, faction, race, class_token, class_name,
+            game_flavor, current_level, total_played_sec, level_played_sec,
+            last_money_copper, created_at, updated_at
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        ON CONFLICT(char_guid) DO UPDATE SET
+            name = excluded.name,
+            realm = excluded.realm,
+            faction = excluded.faction,
+            race = excluded.race,
+            class_token = excluded.class_token,
+            class_name = excluded.class_name,
+            game_flavor = excluded.game_flavor,
+            current_level = MAX(characters.current_level, excluded.current_level),
+            total_played_sec = MAX(characters.total_played_sec, excluded.total_played_sec),
+            level_played_sec = excluded.level_played_sec,
+            last_money_copper = excluded.last_money_copper,
+            updated_at = excluded.updated_at
+        """,
+        (
+            char_guid,
+            str(meta.get("name") or "Unknown"),
+            str(meta.get("realm") or "Unknown"),
+            str(meta.get("faction") or ""),
+            str(meta.get("race") or ""),
+            str(meta.get("classToken") or ""),
+            str(meta.get("className") or ""),
+            str(meta.get("flavor") or "forever"),
+            int(summary.get("currentLevel") or 1),
+            int(summary.get("totalPlayedSec") or 0),
+            int(summary.get("levelPlayedSec") or 0),
+            int(summary.get("lastMoney") or 0),
+            ts_to_iso(meta.get("createdAt")),
+            now_iso,
+        ),
+    )
+
+    counts = {
+        "sessions": 0,
+        "levels": 0,
+        "zones": 0,
+        "quests": 0,
+        "combat_rows": 0,
+        "deaths": 0,
+        "gold_rows": 0,
+        "milestones": 0,
+        "companions": 0,
+    }
+
+    for s in _as_list(char_data.get("sessions")):
+        sid = str(s.get("sessionId") or "")
+        if not sid:
+            continue
+        conn.execute(
+            """
+            INSERT INTO sessions (
+                session_id, char_guid, login_at, logout_at, active_seconds,
+                afk_seconds, xp_gained, copper_delta, start_level, end_level
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            ON CONFLICT(session_id) DO UPDATE SET
+                logout_at = excluded.logout_at,
+                active_seconds = MAX(sessions.active_seconds, excluded.active_seconds),
+                afk_seconds = MAX(sessions.afk_seconds, excluded.afk_seconds),
+                xp_gained = MAX(sessions.xp_gained, excluded.xp_gained),
+                copper_delta = excluded.copper_delta,
+                end_level = MAX(sessions.end_level, excluded.end_level)
+            """,
+            (
+                sid,
+                char_guid,
+                ts_to_iso(s.get("loginAt")),
+                ts_to_iso(s.get("logoutAt")),
+                int(s.get("activeSeconds") or 0),
+                int(s.get("afkSeconds") or 0),
+                int(s.get("xpGained") or 0),
+                int(s.get("copperDelta") or 0),
+                int(s.get("startLevel") or 1),
+                int(s.get("endLevel") or 1),
+            ),
+        )
+        counts["sessions"] += 1
+
+    for idx, lv in enumerate(_as_list(char_data.get("levelHistory")), start=1):
+        reached_raw = lv.get("reachedAt")
+        shot = screenshot_matcher(reached_raw) if screenshot_matcher else ""
+        conn.execute(
+            """
+            INSERT INTO level_history (
+                char_guid, source_id, level, reached_at, level_played_sec,
+                total_played_sec, map_id, zone_name, subzone_name, trigger_source,
+                screenshot_path
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            ON CONFLICT(char_guid, level) DO UPDATE SET
+                level_played_sec = excluded.level_played_sec,
+                total_played_sec = MAX(level_history.total_played_sec, excluded.total_played_sec),
+                trigger_source = COALESCE(NULLIF(excluded.trigger_source, ''), level_history.trigger_source),
+                screenshot_path = COALESCE(NULLIF(excluded.screenshot_path, ''), level_history.screenshot_path)
+            """,
+            (
+                char_guid,
+                int(lv.get("id") or idx),
+                int(lv.get("level") or 1),
+                ts_to_iso(reached_raw),
+                int(lv.get("levelPlayedSec") or 0),
+                int(lv.get("totalPlayedSec") or 0),
+                int(lv.get("mapId") or 0),
+                str(lv.get("zone") or ""),
+                str(lv.get("subzone") or ""),
+                str(lv.get("triggerSource") or ""),
+                shot or str(lv.get("screenshotPath") or ""),
+            ),
+        )
+        counts["levels"] += 1
+
+    for idx, zs in enumerate(_as_list(char_data.get("zoneSessions")), start=1):
+        conn.execute(
+            """
+            INSERT INTO zone_sessions (
+                char_guid, source_id, session_id, level, map_id, zone_name,
+                subzone_name, entered_at, left_at, active_seconds
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            ON CONFLICT(char_guid, source_id) DO UPDATE SET
+                left_at = excluded.left_at,
+                active_seconds = MAX(zone_sessions.active_seconds, excluded.active_seconds)
+            """,
+            (
+                char_guid,
+                int(zs.get("id") or idx),
+                str(zs.get("sessionId") or ""),
+                int(zs.get("level") or 1),
+                int(zs.get("mapId") or 0),
+                str(zs.get("zone") or "未知区域"),
+                str(zs.get("subzone") or ""),
+                ts_to_iso(zs.get("enteredAt")),
+                ts_to_iso(zs.get("leftAt")),
+                int(zs.get("activeSeconds") or 0),
+            ),
+        )
+        counts["zones"] += 1
+
+    for idx, qe in enumerate(_as_list(char_data.get("questEvents")), start=1):
+        conn.execute(
+            """
+            INSERT INTO quest_events (
+                char_guid, source_id, quest_id, quest_title, level, map_id,
+                zone_name, accepted_at, turned_in_at, xp_reward, copper_reward
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            ON CONFLICT(char_guid, source_id) DO NOTHING
+            """,
+            (
+                char_guid,
+                int(qe.get("id") or idx),
+                int(qe.get("questId") or 0),
+                str(qe.get("title") or "未知任务"),
+                int(qe.get("level") or 1),
+                int(qe.get("mapId") or 0),
+                str(qe.get("zone") or ""),
+                ts_to_iso(qe.get("acceptedAt")),
+                ts_to_iso(qe.get("turnedInAt")),
+                int(qe.get("xpReward") or 0),
+                int(qe.get("copperReward") or 0),
+            ),
+        )
+        counts["quests"] += 1
+
+    combat_map = char_data.get("combatStats") or {}
+    if isinstance(combat_map, dict):
+        for composite_key, kill_count in combat_map.items():
+            parts = str(composite_key).split("|")
+            if len(parts) < 6:
+                continue
+            stat_date, lv_s, map_s, npc_id_s, npc_name, npc_rank = (
+                parts[0],
+                parts[1],
+                parts[2],
+                parts[3],
+                parts[4],
+                parts[5],
+            )
+            conn.execute(
+                """
+                INSERT INTO combat_stats (
+                    char_guid, stat_date, level, map_id, npc_id, npc_name,
+                    npc_rank, kill_count
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+                ON CONFLICT(char_guid, stat_date, level, map_id, npc_id, npc_name, npc_rank)
+                DO UPDATE SET kill_count = MAX(combat_stats.kill_count, excluded.kill_count)
+                """,
+                (
+                    char_guid,
+                    stat_date,
+                    int(lv_s or 1),
+                    int(map_s or 0),
+                    int(npc_id_s or 0),
+                    npc_name,
+                    npc_rank or "normal",
+                    int(kill_count or 0),
+                ),
+            )
+            counts["combat_rows"] += 1
+
+    for idx, dr in enumerate(_as_list(char_data.get("deathRecords")), start=1):
+        conn.execute(
+            """
+            INSERT INTO death_records (
+                char_guid, source_id, level, map_id, zone_name, subzone_name,
+                died_at, killer_name, killing_spell, damage_amount
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            ON CONFLICT(char_guid, source_id) DO NOTHING
+            """,
+            (
+                char_guid,
+                int(dr.get("id") or idx),
+                int(dr.get("level") or 1),
+                int(dr.get("mapId") or 0),
+                str(dr.get("zone") or ""),
+                str(dr.get("subzone") or ""),
+                ts_to_iso(dr.get("diedAt")),
+                str(dr.get("killerName") or "未知敌人"),
+                str(dr.get("killingSpell") or ""),
+                int(dr.get("damageAmount") or 0),
+            ),
+        )
+        counts["deaths"] += 1
+
+    for idx, gl in enumerate(_as_list(char_data.get("goldLedger")), start=1):
+        conn.execute(
+            """
+            INSERT INTO gold_ledger (
+                char_guid, source_id, level, map_id, zone_name, recorded_at,
+                delta_copper, balance_copper, category
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+            ON CONFLICT(char_guid, source_id) DO NOTHING
+            """,
+            (
+                char_guid,
+                int(gl.get("id") or idx),
+                int(gl.get("level") or 1),
+                int(gl.get("mapId") or 0),
+                str(gl.get("zone") or ""),
+                ts_to_iso(gl.get("recordedAt")),
+                int(gl.get("deltaCopper") or 0),
+                int(gl.get("balanceCopper") or 0),
+                str(gl.get("category") or "other"),
+            ),
+        )
+        counts["gold_rows"] += 1
+
+    for idx, ms in enumerate(_as_list(char_data.get("milestones")), start=1):
+        occ_raw = ms.get("occurredAt")
+        shot = screenshot_matcher(occ_raw) if screenshot_matcher else ""
+        conn.execute(
+            """
+            INSERT INTO milestones (
+                char_guid, source_id, level, occurred_at, milestone_type, title,
+                map_id, zone_name, subzone_name, detail_json, screenshot_path
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            ON CONFLICT(char_guid, source_id) DO UPDATE SET
+                screenshot_path = COALESCE(NULLIF(excluded.screenshot_path, ''), milestones.screenshot_path)
+            """,
+            (
+                char_guid,
+                int(ms.get("id") or idx),
+                int(ms.get("level") or 1),
+                ts_to_iso(occ_raw),
+                str(ms.get("type") or "custom"),
+                str(ms.get("title") or ""),
+                int(ms.get("mapId") or 0),
+                str(ms.get("zone") or ""),
+                str(ms.get("subzone") or ""),
+                json.dumps(ms.get("detail") or {}, ensure_ascii=False),
+                shot or str(ms.get("screenshotPath") or ""),
+            ),
+        )
+        counts["milestones"] += 1
+
+    party_map = char_data.get("partyTime") or {}
+    if isinstance(party_map, dict):
+        for companion_name, info in party_map.items():
+            if not isinstance(info, dict):
+                continue
+            conn.execute(
+                """
+                INSERT INTO party_companions (
+                    char_guid, companion_name, class_name, together_seconds, last_seen_at
+                ) VALUES (?, ?, ?, ?, ?)
+                ON CONFLICT(char_guid, companion_name) DO UPDATE SET
+                    class_name = COALESCE(NULLIF(excluded.class_name, ''), party_companions.class_name),
+                    together_seconds = MAX(party_companions.together_seconds, excluded.together_seconds),
+                    last_seen_at = excluded.last_seen_at
+                """,
+                (
+                    char_guid,
+                    str(companion_name),
+                    str(info.get("className") or ""),
+                    int(info.get("seconds") or 0),
+                    ts_to_iso(info.get("lastSeen")),
+                ),
+            )
+            counts["companions"] += 1
+
+    return counts
