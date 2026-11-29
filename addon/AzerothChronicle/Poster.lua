@@ -36,7 +36,7 @@ local function BuildPosterFrame()
     -- Top Banner
     local emblem = inner:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
     emblem:SetPoint("TOP", 0, -14)
-    emblem:SetText("★  AZEROTH CHRONICLE · 艾泽拉斯无限服冒险史诗  ★")
+    emblem:SetText("★  无限服传承战报 · 艾泽拉斯行纪  ★")
     emblem:SetTextColor(0.78, 0.65, 0.40)
 
     f.heroName = inner:CreateFontString(nil, "OVERLAY", "GameFontNormalHuge")
@@ -120,7 +120,7 @@ local function BuildPosterFrame()
     bar:SetSize(320, 38)
     bar:SetPoint("TOP", f, "BOTTOM", 0, -10)
 
-    local shotBtn = C.CreatePillButton(bar, "纯净一键截图留影", 174, 34, function()
+    local shotBtn = C.CreatePillButton(bar, "纯净截图分享", 174, 34, function()
         if type(Screenshot) ~= "function" then
             AC.Print("当前客户端未开放 Screenshot 接口，请使用系统快捷键截屏。")
             return
@@ -139,7 +139,7 @@ local function BuildPosterFrame()
                 if mainWasShown and AC.uiFrame then
                     AC.uiFrame:Show()
                 end
-                AC.Print("|cFF4ADE80史诗战报已纯净留影！|r 请在魔兽安装目录的 Screenshots 文件夹查看分享。")
+                AC.Print("|cFF4ADE80传承战报已纯净截图！|r 请在魔兽目录的 Screenshots 文件夹查看分享。")
             end)
         end)
     end, true)

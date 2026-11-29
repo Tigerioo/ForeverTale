@@ -680,9 +680,15 @@ local function ComputeHeritageRank(completed, total)
     return "初入无限服"
 end
 
-function Analytics.GetAccountLegacyProgress(filterMode, searchText)
-    filterMode = filterMode or "all" -- "all" | "sprint" | "explore" | "unfinished" | "done" | "cat:<name>"
+function Analytics.GetAccountLegacyProgress(filterMode, searchText, currentZone, playerLevel)
+    filterMode = filterMode or "nearby" -- "nearby" | "sprint" | "all" | "explore" | "done" | "unfinished"
     local q = type(searchText) == "string" and searchText:match("^%s*(.-)%s*$"):lower() or ""
+    if not currentZone and AC.GetPlayerMapInfo then
+        currentZone = select(2, AC.GetPlayerMapInfo())
+    end
+    if not playerLevel then
+        playerLevel = AC.SafeNumber(AC.SafeCall(UnitLevel, "player"), (AC.db and AC.db.summary and AC.db.summary.currentLevel) or 1)
+    end
 
     local mergedById = {}
     local familyList = {}
@@ -855,9 +861,21 @@ function Analytics.GetAccountLegacyProgress(filterMode, searchText)
         cRec.total = cRec.total + 1
         if ch.completed then cRec.completed = cRec.completed + 1 end
 
+        local proxRank, proxTag = 4, nil
+        if ch.isExplore and ch.zoneKey and ch.zoneKey ~= "" and AC.Heritage and AC.Heritage.GetZoneProximity then
+            proxRank, proxTag = AC.Heritage.GetZoneProximity(currentZone, ch.zoneKey, playerLevel)
+        elseif not ch.completed and ch.pct >= 65 then
+            proxRank = 2
+            proxTag = "快完成"
+        end
+        ch.proxRank = proxRank
+        ch.proxTag = proxTag
+
         local match = false
         if targetCat then
             match = (cName == targetCat)
+        elseif filterMode == "nearby" then
+            match = (not ch.completed) and (proxRank <= 2 or ch.pct >= 60)
         elseif filterMode == "all" then
             match = true
         elseif filterMode == "sprint" then
@@ -871,6 +889,15 @@ function Analytics.GetAccountLegacyProgress(filterMode, searchText)
         end
         if match and MatchesSearch(ch) then
             table.insert(filtered, ch)
+        end
+    end
+
+    -- Fallback: if "nearby" yielded 0 items (e.g. player in unmapped zone with low progress), show top unfinished
+    if filterMode == "nearby" and #filtered == 0 and q == "" then
+        for _, ch in pairs(mergedById) do
+            if not ch.completed then
+                table.insert(filtered, ch)
+            end
         end
     end
 
@@ -902,10 +929,10 @@ function Analytics.GetAccountLegacyProgress(filterMode, searchText)
             value = c.pct,
             displayValue = string.format("%d/%d", c.completed, c.total),
             accent = c.name:find("探索") and "teal" or barAccents[((i - 1) % 3) + 1],
-            tooltipTitle = string.format("传承分类：%s", c.name),
+            tooltipTitle = c.name,
             tooltipLines = {
-                string.format("已达成：%d / %d (%d%%)", c.completed, c.total, c.pct),
-                string.format("尚余：%d 项待点亮", math.max(0, c.total - c.completed)),
+                string.format("已完成：%d / %d (%d%%)", c.completed, c.total, c.pct),
+                string.format("还差：%d 项", math.max(0, c.total - c.completed)),
             },
         })
     end
@@ -916,6 +943,10 @@ function Analytics.GetAccountLegacyProgress(filterMode, searchText)
         end
         if a.completed ~= b.completed then
             return not a.completed
+        end
+        -- Proximity-first ordering ("离我最近" -> 当前地图 -> 相邻地图 -> 适合本级 -> 进度最高)
+        if (filterMode == "nearby" or filterMode == "explore") and (a.proxRank or 4) ~= (b.proxRank or 4) then
+            return (a.proxRank or 4) < (b.proxRank or 4)
         end
         if a.pct ~= b.pct then
             return a.pct > b.pct

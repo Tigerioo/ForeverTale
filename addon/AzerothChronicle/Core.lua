@@ -5,7 +5,7 @@ local ADDON_NAME, AC = ...
 _G.AzerothChronicle = AC
 
 AC.ADDON_NAME = ADDON_NAME
-AC.VERSION = "0.6.0"
+AC.VERSION = "0.7.0"
 AC.SCHEMA_VERSION = 3
 
 -- ============================================================================
@@ -253,11 +253,12 @@ local DEFAULT_SETTINGS = {
     hudMode = "card",       -- "card" | "off"
     hudLocked = false,
     hudCombatFade = true,
-    alertCeremony = true,   -- Tier 1: Level-Up & Boss First-Kill modal (combat-deferred)
-    alertBanner = true,     -- Tier 2: Nemesis revenge / Gold / Quality / Heritage / Quest milestones
-    alertPill = true,       -- Tier 3: 90% sprint / New zone / Combat-deferred receipt
+    alertCeremony = false,  -- Tier 1: Level-Up & Boss modal (opt-in so casual players aren't interrupted)
+    alertBanner = true,     -- Tier 2: Heritage / Milestone celebration banner
+    alertPill = true,       -- Tier 3: Login recommendation / Nearby exploration nudge
     alertExploreRadar = true, -- Tier 3: Nearby Exploration Radar when current zone >= 75%
-    alertSound = true,      -- Subtle Blizzard native sound on Tier 1 ceremony
+    alertSound = true,      -- Subtle Blizzard native sound on milestone
+    onboardingDone = false, -- 3-step first-open guide
 }
 
 function AC.GetSetting(key)

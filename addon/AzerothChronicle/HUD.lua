@@ -103,7 +103,7 @@ local function ShowHUDTooltip(owner)
         0.78, 0.75, 0.70, 0.45, 0.92, 0.58)
     GameTooltip:AddLine(" ")
     local lockTxt = AC.GetSetting("hudLocked") and "已锁定" or "可拖动"
-    GameTooltip:AddLine("|cFF9CA3AF左键：打开行纪面板  |  右键：锁定位置(" .. lockTxt .. ")  |  拖动：移动位置|r")
+    GameTooltip:AddLine("|cFF9CA3AF左键：打开传承图鉴  |  右键：锁定位置(" .. lockTxt .. ")  |  拖动：移动|r")
     GameTooltip:Show()
 end
 

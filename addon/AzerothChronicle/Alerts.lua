@@ -182,7 +182,7 @@ local function DrainBannerQueue()
     if not Alerts.bannerFrame then
         local b = CreateFrame("Frame", "AzerothChronicleMilestoneBanner", UIParent,
             BackdropTemplateMixin and "BackdropTemplate" or nil)
-        b:SetSize(430, 76)
+        b:SetSize(468, 76)
         b:SetPoint("TOP", UIParent, "TOP", 0, -112)
         b:SetFrameStrata("HIGH")
         b:EnableMouse(true)
@@ -202,13 +202,13 @@ local function DrainBannerQueue()
 
         b.title = b:CreateFontString(nil, "OVERLAY", "GameFontNormal")
         b.title:SetPoint("TOPLEFT", iconBox, "TOPRIGHT", 12, -2)
-        b.title:SetPoint("RIGHT", b, "RIGHT", -84, 0)
+        b.title:SetPoint("RIGHT", b, "RIGHT", -148, 0)
         b.title:SetJustifyH("LEFT")
         b.title:SetWordWrap(false)
 
         b.subtitle = b:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
         b.subtitle:SetPoint("TOPLEFT", b.title, "BOTTOMLEFT", 0, -6)
-        b.subtitle:SetPoint("RIGHT", b, "RIGHT", -84, 0)
+        b.subtitle:SetPoint("RIGHT", b, "RIGHT", -148, 0)
         b.subtitle:SetJustifyH("LEFT")
         b.subtitle:SetWordWrap(false)
         b.subtitle:SetTextColor(0.82, 0.78, 0.70)
@@ -224,13 +224,21 @@ local function DrainBannerQueue()
             Alerts.HideBanner()
         end)
 
-        b.noteBtn = CreateActionBtn(b, "记一笔", 58, 22, false, function()
+        b.posterBtn = CreateActionBtn(b, "生成战报", 68, 22, true, function()
+            Alerts.HideBanner()
+            if AC.ShowPoster then
+                AC.ShowPoster()
+            end
+        end)
+        b.posterBtn:SetPoint("RIGHT", b, "RIGHT", -22, 0)
+
+        b.noteBtn = CreateActionBtn(b, "记一笔", 52, 22, false, function()
             Alerts.HideBanner()
             if AC.OpenQuickNoteDialog then
                 AC.OpenQuickNoteDialog()
             end
         end)
-        b.noteBtn:SetPoint("RIGHT", b, "RIGHT", -22, 0)
+        b.noteBtn:SetPoint("RIGHT", b.posterBtn, "LEFT", -6, 0)
 
         b.progressBar = CreateFrame("StatusBar", nil, b)
         b.progressBar:SetHeight(3)
@@ -257,6 +265,13 @@ local function DrainBannerQueue()
     b.title:SetText(payload.title or "重要里程碑")
     b.title:SetTextColor(titleCol[1], titleCol[2], titleCol[3])
     b.subtitle:SetText(payload.subtitle or "")
+    b.posterBtn:SetShown(payload.allowPoster == true)
+    b.noteBtn:ClearAllPoints()
+    if payload.allowPoster then
+        b.noteBtn:SetPoint("RIGHT", b.posterBtn, "LEFT", -6, 0)
+    else
+        b.noteBtn:SetPoint("RIGHT", b, "RIGHT", -22, 0)
+    end
     b.noteBtn:SetShown(payload.allowNote == true)
     b.progressBar:SetStatusBarColor(barCol[1], barCol[2], barCol[3], 0.95)
     b.progressBar:SetValue(1)

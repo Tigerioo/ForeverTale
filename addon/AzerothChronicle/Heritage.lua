@@ -23,6 +23,89 @@ local cache = {
 
 local nudgedZonesThisSession = {}
 local criteriaDebounceTimer = nil
+local loginNudged = false
+
+-- Classic Azeroth Zone Adjacency, Continent & Level Bands (for "离我最近" & "适合现在")
+-- Continent: "EK" (东部王国) | "KAL" (卡利姆多)
+Heritage.ZONE_META = {
+    -- Eastern Kingdoms
+    ["暴风城"]       = { c = "EK", min = 1,  max = 60, adj = { "艾尔文森林", "西部荒野", "赤脊山", "暮色森林" } },
+    ["艾尔文森林"]   = { c = "EK", min = 1,  max = 12, adj = { "暴风城", "西部荒野", "赤脊山", "暮色森林" } },
+    ["西部荒野"]     = { c = "EK", min = 10, max = 20, adj = { "艾尔文森林", "暮色森林", "暴风城" } },
+    ["赤脊山"]       = { c = "EK", min = 15, max = 25, adj = { "艾尔文森林", "暮色森林", "燃烧平原" } },
+    ["暮色森林"]     = { c = "EK", min = 18, max = 30, adj = { "艾尔文森林", "西部荒野", "赤脊山", "荆棘谷", "逆风小径" } },
+    ["荆棘谷"]       = { c = "EK", min = 30, max = 45, adj = { "暮色森林" } },
+    ["逆风小径"]     = { c = "EK", min = 55, max = 60, adj = { "暮色森林", "悲伤沼泽" } },
+    ["悲伤沼泽"]     = { c = "EK", min = 35, max = 45, adj = { "逆风小径", "诅咒之地" } },
+    ["诅咒之地"]     = { c = "EK", min = 45, max = 55, adj = { "悲伤沼泽" } },
+    ["铁炉堡"]       = { c = "EK", min = 1,  max = 60, adj = { "丹莫罗", "洛克莫丹", "湿地" } },
+    ["丹莫罗"]       = { c = "EK", min = 1,  max = 12, adj = { "铁炉堡", "洛克莫丹", "湿地" } },
+    ["洛克莫丹"]     = { c = "EK", min = 10, max = 20, adj = { "丹莫罗", "湿地", "荒芜之地" } },
+    ["湿地"]         = { c = "EK", min = 20, max = 30, adj = { "洛克莫丹", "丹莫罗", "阿拉希高地" } },
+    ["阿拉希高地"]   = { c = "EK", min = 30, max = 40, adj = { "湿地", "希尔斯布莱德丘陵" } },
+    ["希尔斯布莱德丘陵"] = { c = "EK", min = 20, max = 30, adj = { "阿拉希高地", "银松森林", "奥特兰克山脉", "辛特兰" } },
+    ["奥特兰克山脉"] = { c = "EK", min = 30, max = 40, adj = { "希尔斯布莱德丘陵", "西瘟疫之地" } },
+    ["辛特兰"]       = { c = "EK", min = 40, max = 50, adj = { "希尔斯布莱德丘陵", "西瘟疫之地" } },
+    ["幽暗城"]       = { c = "EK", min = 1,  max = 60, adj = { "提瑞斯法林地", "银松森林", "西瘟疫之地" } },
+    ["提瑞斯法林地"] = { c = "EK", min = 1,  max = 12, adj = { "幽暗城", "银松森林", "西瘟疫之地" } },
+    ["银松森林"]     = { c = "EK", min = 10, max = 20, adj = { "提瑞斯法林地", "希尔斯布莱德丘陵" } },
+    ["荒芜之地"]     = { c = "EK", min = 35, max = 45, adj = { "洛克莫丹", "灼热峡谷" } },
+    ["灼热峡谷"]     = { c = "EK", min = 43, max = 50, adj = { "荒芜之地", "燃烧平原" } },
+    ["燃烧平原"]     = { c = "EK", min = 50, max = 58, adj = { "赤脊山", "灼热峡谷" } },
+    ["西瘟疫之地"]   = { c = "EK", min = 51, max = 58, adj = { "提瑞斯法林地", "奥特兰克山脉", "东瘟疫之地" } },
+    ["东瘟疫之地"]   = { c = "EK", min = 53, max = 60, adj = { "西瘟疫之地" } },
+    -- Kalimdor
+    ["奥格瑞玛"]     = { c = "KAL", min = 1,  max = 60, adj = { "杜隆塔尔", "贫瘠之地", "艾萨拉" } },
+    ["杜隆塔尔"]     = { c = "KAL", min = 1,  max = 12, adj = { "奥格瑞玛", "贫瘠之地" } },
+    ["贫瘠之地"]     = { c = "KAL", min = 10, max = 25, adj = { "杜隆塔尔", "莫高雷", "灰谷", "石爪山脉", "尘泥沼泽", "千针石林" } },
+    ["雷霆崖"]       = { c = "KAL", min = 1,  max = 60, adj = { "莫高雷", "贫瘠之地" } },
+    ["莫高雷"]       = { c = "KAL", min = 1,  max = 12, adj = { "雷霆崖", "贫瘠之地" } },
+    ["达纳苏斯"]     = { c = "KAL", min = 1,  max = 60, adj = { "泰达希尔", "黑海岸" } },
+    ["泰达希尔"]     = { c = "KAL", min = 1,  max = 12, adj = { "达纳苏斯", "黑海岸" } },
+    ["黑海岸"]       = { c = "KAL", min = 10, max = 20, adj = { "泰达希尔", "灰谷", "费伍德森林" } },
+    ["灰谷"]         = { c = "KAL", min = 18, max = 30, adj = { "黑海岸", "贫瘠之地", "石爪山脉", "费伍德森林", "艾萨拉" } },
+    ["石爪山脉"]     = { c = "KAL", min = 15, max = 27, adj = { "贫瘠之地", "灰谷", "凄凉之地" } },
+    ["凄凉之地"]     = { c = "KAL", min = 30, max = 40, adj = { "石爪山脉", "菲拉斯" } },
+    ["尘泥沼泽"]     = { c = "KAL", min = 35, max = 45, adj = { "贫瘠之地" } },
+    ["千针石林"]     = { c = "KAL", min = 25, max = 35, adj = { "贫瘠之地", "菲拉斯", "塔纳利斯" } },
+    ["菲拉斯"]       = { c = "KAL", min = 40, max = 50, adj = { "凄凉之地", "千针石林" } },
+    ["塔纳利斯"]     = { c = "KAL", min = 40, max = 50, adj = { "千针石林", "安戈洛环形山" } },
+    ["安戈洛环形山"] = { c = "KAL", min = 48, max = 55, adj = { "塔纳利斯", "希利苏斯" } },
+    ["希利苏斯"]     = { c = "KAL", min = 55, max = 60, adj = { "安戈洛环形山" } },
+    ["费伍德森林"]   = { c = "KAL", min = 48, max = 55, adj = { "灰谷", "黑海岸", "冬泉谷", "月光林地" } },
+    ["艾萨拉"]       = { c = "KAL", min = 45, max = 55, adj = { "灰谷", "奥格瑞玛" } },
+    ["冬泉谷"]       = { c = "KAL", min = 53, max = 60, adj = { "费伍德森林", "月光林地" } },
+    ["月光林地"]     = { c = "KAL", min = 1,  max = 60, adj = { "费伍德森林", "冬泉谷" } },
+}
+
+function Heritage.GetZoneProximity(currentZone, targetZone, playerLevel)
+    if not targetZone or targetZone == "" then
+        return 4, nil
+    end
+    if currentZone and currentZone ~= "" and (currentZone == targetZone or currentZone:find(targetZone, 1, true) or targetZone:find(currentZone, 1, true)) then
+        return 0, "当前地图"
+    end
+    local curMeta = currentZone and Heritage.ZONE_META[currentZone] or nil
+    local tgtMeta = Heritage.ZONE_META[targetZone]
+    if curMeta and curMeta.adj then
+        for _, a in ipairs(curMeta.adj) do
+            if a == targetZone then
+                return 1, "相邻地图"
+            end
+        end
+    end
+    playerLevel = playerLevel or 1
+    if tgtMeta and curMeta and tgtMeta.c == curMeta.c then
+        if playerLevel >= (tgtMeta.min - 4) and playerLevel <= (tgtMeta.max + 4) then
+            return 2, "适合本级"
+        end
+        return 3, nil
+    end
+    if tgtMeta and playerLevel >= (tgtMeta.min - 3) and playerLevel <= (tgtMeta.max + 3) then
+        return 2, "适合本级"
+    end
+    return 4, nil
+end
 
 local function IsExplorationEntry(name, catName)
     if type(name) == "string" and (name:find("^探索") or name:find("^Explore ")) then
@@ -400,6 +483,55 @@ function Heritage.GetSummary()
     }
 end
 
+function Heritage.GetLoginRecommendation()
+    if not cache.scanned then
+        return nil
+    end
+    local _, zone = AC.GetPlayerMapInfo()
+    local curExp = Heritage.GetCurrentZoneExplore()
+    if curExp and not curExp.completed and #(curExp.missing or {}) > 0 then
+        local rem = math.max(1, curExp.max - curExp.cur)
+        return string.format("你在%s，再走 %d 处（如「%s」）即可点亮探索传承！",
+            zone, rem, curExp.missing[1]), curExp
+    end
+
+    local pinned = Heritage.GetPinnedChallenge()
+    if pinned and not pinned.completed then
+        local hint = (#(pinned.missing or {}) > 0) and (" · 缺「" .. pinned.missing[1] .. "」") or ""
+        return string.format("钉选传承「%s」当前 %d/%d%s", pinned.name, pinned.cur, pinned.max, hint), pinned
+    end
+
+    local nearest = Heritage.GetNearestChallenges(1)
+    local top = nearest and nearest[1] or nil
+    if top and top.pct >= 50 then
+        if #(top.missing or {}) > 0 then
+            return string.format("「%s」已 %d/%d，去「%s」即可推进！", top.name, top.cur, top.max, top.missing[1]), top
+        end
+        return string.format("「%s」已完成 %d/%d (%d%%)，顺手就能点亮！", top.name, top.cur, top.max, top.pct), top
+    end
+
+    if cache.total > 0 then
+        return string.format("当前传承进度 %d/%d，点开小卡片或 /ac 查看图鉴。", cache.completed, cache.total), nil
+    end
+    return nil
+end
+
+function Heritage.EmitLoginRecommendation()
+    if loginNudged or not AC.GetSetting("alertPill") then
+        return
+    end
+    local msg = Heritage.GetLoginRecommendation()
+    if msg and AC.Alerts then
+        loginNudged = true
+        AC.Alerts.NotifyPill(
+            "login_heritage_nudge",
+            "Interface\\Icons\\Achievement_General",
+            msg,
+            600
+        )
+    end
+end
+
 function Heritage.OnAchievementEarned(achievementID)
     achievementID = AC.SafeNumber(achievementID, 0)
     if achievementID <= 0 or not AC.db then
@@ -460,14 +592,15 @@ function Heritage.OnAchievementEarned(achievementID)
 
     if AC.Alerts then
         local sub = entry.isExplore and zoneSec > 60
-            and string.format("在%s累计冒险 %s 后完成全图制霸 · 已刻入行纪", zone, AC.FormatDuration(zoneSec))
-            or string.format("Lv.%d · %s · 已同步记入全账号传承家族谱", lv, zone)
+            and string.format("在%s冒险 %s 后完成探索传承", zone, AC.FormatDuration(zoneSec))
+            or string.format("Lv.%d · %s · 已收入传承图鉴", lv, zone)
         AC.Alerts.NotifyBanner({
             icon = entry.icon or "Interface\\Icons\\INV_Misc_Map_01",
-            title = "★ " .. msTitle .. "！",
+            title = "★ 达成传承：" .. entry.name .. "！",
             subtitle = sub,
             accent = entry.isExplore and "teal" or "gold",
             allowNote = true,
+            allowPoster = true,
         })
     end
 
@@ -477,9 +610,13 @@ end
 
 -- Lifecycle & zero-overhead event hooks
 AC.RegisterEvent("PLAYER_LOGIN", function()
-    -- Single lazy scan 3s after login to avoid login screen stutter
+    -- Single lazy scan 3s after login, followed by one-sentence recommendation
     C_Timer.After(3.0, function()
-        Heritage.ScanAll()
+        if Heritage.ScanAll() then
+            C_Timer.After(0.8, function()
+                Heritage.EmitLoginRecommendation()
+            end)
+        end
     end)
 end)
 

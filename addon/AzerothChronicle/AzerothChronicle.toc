@@ -1,10 +1,10 @@
 ## Interface: 16001, 16000, 11508, 120100
-## Title: |cFFC89B3CAzeroth Chronicle|r - 艾泽拉斯行纪 · 无限服成长伴侣 & 传承助手
-## Title-zhCN: |cFFC89B3C艾泽拉斯行纪|r · 成长伴侣 & 传承助手
-## Notes: WoW Forever (1.60.1) Heritage-First Companion Workbench: Legacy Encyclopedia, Focus Pin HUD, Exploration Radar, Family Tree & Heritage Poster.
-## Notes-zhCN: 魔兽世界无限服专属「传承助手」暗金工作台：传承总览、可搜索传承图鉴与子项清单、HUD 焦点追踪、战网家族谱、顺路探索雷达与传承战报一键留影。
+## Title: |cFFC89B3CAzeroth Chronicle|r - 无限服传承助手
+## Title-zhCN: |cFFC89B3C无限服传承助手|r · 艾泽拉斯行纪
+## Notes: WoW Forever Heritage Helper — tells you which Legacy Challenges are closest, tracks progress on screen, and generates shareable cards.
+## Notes-zhCN: 魔兽世界无限服传承助手——登录就告诉你还差哪个传承、去哪里点亮；支持搜索缺漏子项、一键钉选到屏幕、达成弹横幅与一键生成战报分享。
 ## Author: Tigerio
-## Version: 0.6.0
+## Version: 0.7.0
 ## IconTexture: Interface\Icons\INV_Misc_Book_09
 ## SavedVariables: AzerothChronicleDB
 ## SavedVariablesPerCharacter: AzerothChronicleCharDB
