@@ -5,8 +5,8 @@ local ADDON_NAME, AC = ...
 _G.AzerothChronicle = AC
 
 AC.ADDON_NAME = ADDON_NAME
-AC.VERSION = "0.3.1"
-AC.SCHEMA_VERSION = 2
+AC.VERSION = "0.4.0"
+AC.SCHEMA_VERSION = 3
 
 -- ============================================================================
 -- 1. Secret Value & API Safety Helpers (WoW Forever 1.60.1 / 12.x Engine)
@@ -179,17 +179,29 @@ end
 
 function AC.GetPlayerMapInfo()
     local mapID = 0
+    local canonicalZone = ""
     if C_Map and C_Map.GetBestMapForUnit then
         local id = AC.SafeCall(C_Map.GetBestMapForUnit, "player")
         if AC.IsSafeValue(id) and type(id) == "number" then
             mapID = id
+            if C_Map.GetMapInfo then
+                local info = AC.SafeCall(C_Map.GetMapInfo, mapID)
+                if type(info) == "table" and AC.IsSafeValue(info.name) and type(info.name) == "string" and info.name ~= "" then
+                    canonicalZone = info.name
+                end
+            end
         end
     end
-    local zone = AC.SafeString(AC.SafeCall(GetRealZoneText) or AC.SafeCall(GetZoneText), "未知区域")
+    local rawZone = AC.SafeString(AC.SafeCall(GetRealZoneText) or AC.SafeCall(GetZoneText), "")
+    local subzone = AC.SafeString(AC.SafeCall(GetSubZoneText), "")
+    local zone = (canonicalZone ~= "") and canonicalZone or rawZone
     if zone == "" then
         zone = "未知区域"
     end
-    local subzone = AC.SafeString(AC.SafeCall(GetSubZoneText), "")
+    -- Preserve indoor room name (e.g. "湖畔镇大厅") in subzone when parent zone is canonicalized
+    if canonicalZone ~= "" and rawZone ~= "" and rawZone ~= canonicalZone then
+        subzone = rawZone
+    end
     return mapID, zone, subzone
 end
 
@@ -242,8 +254,9 @@ local DEFAULT_SETTINGS = {
     hudLocked = false,
     hudCombatFade = true,
     alertCeremony = true,   -- Tier 1: Level-Up & Boss First-Kill modal (combat-deferred)
-    alertBanner = true,     -- Tier 2: Nemesis revenge / Gold / Quality / Quest milestones
+    alertBanner = true,     -- Tier 2: Nemesis revenge / Gold / Quality / Heritage / Quest milestones
     alertPill = true,       -- Tier 3: 90% sprint / New zone / Combat-deferred receipt
+    alertExploreRadar = true, -- Tier 3: Nearby Exploration Radar when current zone >= 75%
     alertSound = true,      -- Subtle Blizzard native sound on Tier 1 ceremony
 }
 
@@ -321,6 +334,8 @@ function AC.InitDB()
                 bossFirstKills = {},
                 totalFlights = 0,
                 totalFlightSeconds = 0,
+                legacyTotal = 0,
+                legacyCompleted = 0,
             },
             sessions = {},
             levelHistory = {},
@@ -332,6 +347,8 @@ function AC.InitDB()
             milestones = {},
             partyTime = {},
             flightRecords = {},
+            legacySnapshot = {},
+            legacyUnlocks = {},
         }
         AzerothChronicleDB.characters[guid] = db
     else
@@ -345,7 +362,7 @@ function AC.InitDB()
         db.meta.faction = AC.SafeString(faction, db.meta.faction)
         db.meta.race = AC.SafeString(raceLocalized, db.meta.race)
 
-        -- Backfill new v0.3.x summary fields safely
+        -- Backfill new v0.4.0 summary fields safely
         local s = db.summary
         s.levelZoneSeconds = s.levelZoneSeconds or {}
         s.levelQuests = s.levelQuests or 0
@@ -357,8 +374,12 @@ function AC.InitDB()
         s.bossFirstKills = s.bossFirstKills or {}
         s.totalFlights = s.totalFlights or 0
         s.totalFlightSeconds = s.totalFlightSeconds or 0
+        s.legacyTotal = s.legacyTotal or 0
+        s.legacyCompleted = s.legacyCompleted or 0
         db.partyTime = db.partyTime or {}
         db.flightRecords = db.flightRecords or {}
+        db.legacySnapshot = db.legacySnapshot or {}
+        db.legacyUnlocks = db.legacyUnlocks or {}
     end
 
     AC.db = db

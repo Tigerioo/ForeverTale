@@ -53,6 +53,11 @@ def test_web_app_endpoints(tmp_path: Path) -> None:
     assert flights["summary"]["total_flights"] == 3
     assert flights["top_routes"][0]["route"] == "暴风城 → 赤脊山"
 
+    legacy = client.get("/api/legacy").json()
+    assert legacy["summary"]["completed_challenges"] >= 2
+    assert legacy["near_complete"][0]["name"] == "探索暮色森林"
+    assert "乌鸦岭墓地" in legacy["near_complete"][0]["missing"]
+
 
 def test_mcp_server_tools(tmp_path: Path, monkeypatch) -> None:
     db_file = tmp_path / "mcp.db"
@@ -70,6 +75,9 @@ def test_mcp_server_tools(tmp_path: Path, monkeypatch) -> None:
 
     fl = json.loads(mcp_server.get_flight_analytics(top_n=5))
     assert fl["summary"]["total_flights"] == 3
+
+    leg = json.loads(mcp_server.get_legacy_progress(only_near_complete=True))
+    assert leg["near_complete"][0]["name"] == "探索暮色森林"
 
     sql_res = json.loads(mcp_server.query_chronicle_sql("SELECT COUNT(*) AS cnt FROM level_history"))
     assert sql_res["rows"][0]["cnt"] == 59

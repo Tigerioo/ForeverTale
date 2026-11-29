@@ -25,8 +25,9 @@
 
       <nav class="nav">
         <button class="nav-item active" data-view="overview">◈ 冒险总览</button>
+        <button class="nav-item" data-view="legacy">★ 传承家族谱</button>
         <button class="nav-item" data-view="chronicle">◷ 升级编年史</button>
-        <button class="nav-item" data-view="zones">◎ 地图足迹</button>
+        <button class="nav-item" data-view="zones">◎ 地图与航旅</button>
         <button class="nav-item" data-view="nemesis">⚔ 宿敌与战友</button>
         <button class="nav-item" data-view="gold">◈ 财富账本</button>
         <button class="nav-item" data-view="mcp">✧ AI 史官 (MCP)</button>
@@ -94,6 +95,34 @@
             </div>
             <div id="funProfile" class="fun-grid"></div>
           </div>
+        </div>
+      </section>
+
+      <!-- View 1B: Legacy Family Tree (WoW Forever Signature) -->
+      <section id="view-legacy" class="view">
+        <div class="kpi-grid" id="legacyKpis"></div>
+        <div class="grid-2-equal">
+          <div class="card">
+            <div class="card-header">
+              <h3>战网家族成员传承贡献榜</h3>
+              <span class="muted">跨角色自动汇总</span>
+            </div>
+            <div id="legacyFamilyList" class="fun-grid"></div>
+          </div>
+          <div class="card">
+            <div class="card-header">
+              <h3>最接近达成的传承挑战（顺路冲刺）</h3>
+              <span class="muted">按完成度排序 · 附尚缺子区域</span>
+            </div>
+            <div id="legacyNearList" class="bar-list"></div>
+          </div>
+        </div>
+        <div class="card">
+          <div class="card-header">
+            <h3>传承印记点亮编年史</h3>
+            <span class="muted">精确记录由哪名角色、在哪级、何地解锁</span>
+          </div>
+          <div id="legacyUnlocksTable" class="table-wrap"></div>
         </div>
       </section>
 

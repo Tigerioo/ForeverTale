@@ -64,6 +64,24 @@ local function ShowHUDTooltip(owner)
     end
     GameTooltip:AddDoubleLine("当前地图本级停留：", string.format("%s · %s", zoneName, AC.FormatDuration(zoneSec)),
         0.78, 0.75, 0.70, 0.92, 0.86, 0.74)
+    if AC.Heritage then
+        local ze = AC.Heritage.GetCurrentZoneExplore()
+        if ze then
+            local statusStr = ze.completed and "已全图制霸"
+                or string.format("%d/%d (%d%%)", ze.cur, ze.max, ze.pct)
+            GameTooltip:AddDoubleLine("当前地图传承探索：", statusStr, 0.78, 0.75, 0.70, 0.45, 0.90, 0.86)
+            if not ze.completed and ze.missing and #ze.missing > 0 then
+                local preview = {}
+                for i = 1, math.min(3, #ze.missing) do preview[i] = ze.missing[i] end
+                GameTooltip:AddDoubleLine("尚缺探索区域：", table.concat(preview, "、"), 0.78, 0.75, 0.70, 0.95, 0.82, 0.48)
+            end
+        end
+        local hs = AC.Heritage.GetSummary()
+        if hs and hs.total > 0 then
+            GameTooltip:AddDoubleLine("传承挑战总进度：", string.format("%d / %d", hs.completed, hs.total),
+                0.78, 0.75, 0.70, 0.96, 0.82, 0.44)
+        end
+    end
     GameTooltip:AddDoubleLine("本级 / 累计游戏：",
         string.format("%s / %s", AC.FormatDuration(levelPlayed), AC.FormatDuration(totalPlayed)),
         0.78, 0.75, 0.70, 0.92, 0.86, 0.74)
@@ -244,7 +262,12 @@ function AC.RefreshHUD()
     local c = BuildCardHUD()
     c:Show()
     c.ring:SetProgress(lv, pct)
-    c.line1:SetText(string.format("%s · 停留 %s", zoneName, AC.FormatShortDuration(zoneSec)))
+    local ze = AC.Heritage and AC.Heritage.GetCurrentZoneExplore() or nil
+    if ze and not ze.completed and ze.max > 0 then
+        c.line1:SetText(string.format("%s · 探索 %d/%d", zoneName, ze.cur, ze.max))
+    else
+        c.line1:SetText(string.format("%s · 停留 %s", zoneName, AC.FormatShortDuration(zoneSec)))
+    end
     c.line2:SetText(string.format("本级 %s · ETA %s", AC.FormatShortDuration(levelPlayed), etaStr))
     c.line3:SetText(string.format("任务 %d · 击杀 %d · %s",
         AC.state.sessionQuests or 0, AC.state.sessionKills or 0,

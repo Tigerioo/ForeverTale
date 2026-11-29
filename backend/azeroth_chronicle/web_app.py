@@ -23,7 +23,7 @@ def create_app(db_path: Path | str | None = None) -> FastAPI:
     resolved_db = Path(db_path or os.environ.get("AZEROTH_CHRONICLE_DB", str(DEFAULT_DB_PATH)))
     analytics = ChronicleAnalytics(resolved_db)
 
-    app = FastAPI(title="Azeroth Chronicle · 艾泽拉斯行纪", version="0.3.1")
+    app = FastAPI(title="Azeroth Chronicle · 艾泽拉斯行纪", version="0.4.0")
 
     def _guid(character: str | None) -> str:
         g = analytics.resolve_char_guid(character)
@@ -69,6 +69,17 @@ def create_app(db_path: Path | str | None = None) -> FastAPI:
     @app.get("/api/flights")
     def api_flights(character: str | None = None, top_n: int = Query(10, ge=1, le=50)) -> dict[str, Any]:
         return analytics.get_flight_analytics(_guid(character), top_n)
+
+    @app.get("/api/legacy")
+    def api_legacy(
+        character: str | None = None,
+        category: str | None = None,
+        only_near_complete: bool = False,
+    ) -> dict[str, Any]:
+        guid = analytics.resolve_char_guid(character) if character else None
+        return analytics.get_legacy_progress(
+            char_guid=guid, category=category, only_near_complete=only_near_complete
+        )
 
     @app.get("/api/milestones")
     def api_milestones(

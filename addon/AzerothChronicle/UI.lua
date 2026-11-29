@@ -4,7 +4,7 @@
 local _, AC = ...
 
 local MEDIA = "Interface\\AddOns\\AzerothChronicle\\Media\\"
-local PANEL_W, PANEL_H = 688, 438
+local PANEL_W, PANEL_H = 716, 440
 local activeTab = "overview"
 
 local ZONE_STYLES = {
@@ -14,16 +14,18 @@ local ZONE_STYLES = {
 }
 
 local MILESTONE_ICONS = {
-    level_up          = "Interface\\Icons\\Spell_Holy_BlessedRecovery",
-    boss_kill         = "Interface\\Icons\\INV_Sword_04",
-    nemesis_revenge   = "Interface\\Icons\\INV_Sword_04",
-    quest_count       = "Interface\\Icons\\Achievement_General",
-    flight_count      = "Interface\\Icons\\Ability_Mount_Gryphon_01",
-    wealth            = "Interface\\Icons\\INV_Misc_Coin_02",
-    gear_breakthrough = "Interface\\Icons\\INV_Chest_Plate06",
-    first_mount       = "Interface\\Icons\\Ability_Mount_RidingHorse",
-    achievement       = "Interface\\Icons\\Achievement_General",
-    custom_note       = "Interface\\Icons\\INV_Misc_Note_01",
+    level_up           = "Interface\\Icons\\Spell_Holy_BlessedRecovery",
+    boss_kill          = "Interface\\Icons\\INV_Sword_04",
+    nemesis_revenge    = "Interface\\Icons\\INV_Sword_04",
+    quest_count        = "Interface\\Icons\\Achievement_General",
+    flight_count       = "Interface\\Icons\\Ability_Mount_Gryphon_01",
+    heritage_explore   = "Interface\\Icons\\INV_Misc_Map_01",
+    heritage_challenge = "Interface\\Icons\\Achievement_General",
+    wealth             = "Interface\\Icons\\INV_Misc_Coin_02",
+    gear_breakthrough  = "Interface\\Icons\\INV_Chest_Plate06",
+    first_mount        = "Interface\\Icons\\Ability_Mount_RidingHorse",
+    achievement        = "Interface\\Icons\\Achievement_General",
+    custom_note        = "Interface\\Icons\\INV_Misc_Note_01",
 }
 
 local function ApplyBox(frame, bg, border, edgeSize)
@@ -360,7 +362,7 @@ end
 
 local function CreateTopTab(parent, label, key, xOffset)
     local btn = CreateFrame("Button", nil, parent)
-    btn:SetSize(78, 38)
+    btn:SetSize(74, 38)
     btn:SetPoint("TOPLEFT", parent, "TOPLEFT", xOffset, -38)
 
     btn.text = btn:CreateFontString(nil, "OVERLAY", "GameFontNormal")
@@ -457,11 +459,12 @@ function AC.BuildUI()
     f.charBadge:SetTextColor(0.92, 0.86, 0.74)
 
     f.tabs = {
-        overview = CreateTopTab(f, "总览", "overview", 224),
-        levels   = CreateTopTab(f, "升级记录", "levels", 312),
-        zones    = CreateTopTab(f, "地图足迹", "zones", 400),
-        nemesis  = CreateTopTab(f, "宿敌画像", "nemesis", 488),
-        session  = CreateTopTab(f, "本次冒险", "session", 576),
+        overview = CreateTopTab(f, "总览", "overview", 206),
+        levels   = CreateTopTab(f, "升级记录", "levels", 286),
+        zones    = CreateTopTab(f, "地图足迹", "zones", 368),
+        heritage = CreateTopTab(f, "传承印记", "heritage", 450),
+        nemesis  = CreateTopTab(f, "宿敌画像", "nemesis", 532),
+        session  = CreateTopTab(f, "本次冒险", "session", 614),
     }
 
     local navLine = f:CreateTexture(nil, "ARTWORK")
@@ -470,13 +473,13 @@ function AC.BuildUI()
     navLine:SetPoint("TOPRIGHT", f, "TOPRIGHT", -16, -77)
     navLine:SetColorTexture(0.42, 0.35, 0.24, 0.75)
 
-    -- 3. Content Body (656 x 304)
+    -- 3. Content Body (684 x 306)
     f.content = CreateFrame("Frame", nil, f)
     f.content:SetPoint("TOPLEFT", f, "TOPLEFT", 16, -88)
-    f.content:SetSize(656, 304)
+    f.content:SetSize(684, 306)
 
-    -- 3A. Overview Left Card (268 x 304)
-    f.overviewLeft = CreateCard(f.content, 268, 304)
+    -- 3A. Overview Left Card (274 x 306)
+    f.overviewLeft = CreateCard(f.content, 274, 306)
     f.overviewLeft:SetPoint("TOPLEFT", f.content, "TOPLEFT", 0, 0)
 
     f.ring = CreateCircularProgressRing(f.overviewLeft, 152)
@@ -502,9 +505,9 @@ function AC.BuildUI()
         f.statRows[i] = v
     end
 
-    -- 3B. Overview Right-Top Card: 本级地图停留 (374 x 146)
-    f.overviewZones = CreateCard(f.content, 374, 146)
-    f.overviewZones:SetPoint("TOPLEFT", f.content, "TOPLEFT", 282, 0)
+    -- 3B. Overview Right-Top Card: 本级地图停留 (396 x 146)
+    f.overviewZones = CreateCard(f.content, 396, 146)
+    f.overviewZones:SetPoint("TOPLEFT", f.content, "TOPLEFT", 288, 0)
 
     local zTitle = f.overviewZones:CreateFontString(nil, "OVERLAY", "GameFontNormal")
     zTitle:SetPoint("TOPLEFT", f.overviewZones, "TOPLEFT", 14, -12)
@@ -515,7 +518,7 @@ function AC.BuildUI()
     for i = 1, 3 do
         local st = ZONE_STYLES[i]
         local track = CreateFrame("Frame", nil, f.overviewZones, BackdropTemplateMixin and "BackdropTemplate" or nil)
-        track:SetSize(346, 26)
+        track:SetSize(368, 26)
         track:SetPoint("TOPLEFT", f.overviewZones, "TOPLEFT", 14, -38 - (i - 1) * 33)
         ApplyBox(track, st.track, st.border, 1)
         track:EnableMouse(true)
@@ -553,9 +556,9 @@ function AC.BuildUI()
     f.zoneEmptyHint:SetText("每 15 秒自动统计本级地图停留（自动剔除挂机）")
     f.zoneEmptyHint:Hide()
 
-    -- 3C. Overview Right-Bottom Card: 成长里程碑 (374 x 146)
-    f.overviewMilestones = CreateCard(f.content, 374, 146)
-    f.overviewMilestones:SetPoint("TOPLEFT", f.content, "TOPLEFT", 282, -158)
+    -- 3C. Overview Right-Bottom Card: 成长里程碑 (396 x 148)
+    f.overviewMilestones = CreateCard(f.content, 396, 148)
+    f.overviewMilestones:SetPoint("TOPLEFT", f.content, "TOPLEFT", 288, -158)
 
     local mTitle = f.overviewMilestones:CreateFontString(nil, "OVERLAY", "GameFontNormal")
     mTitle:SetPoint("TOPLEFT", f.overviewMilestones, "TOPLEFT", 14, -12)
@@ -565,7 +568,7 @@ function AC.BuildUI()
     f.milestoneRows = {}
     for i = 1, 3 do
         local row = CreateFrame("Frame", nil, f.overviewMilestones, BackdropTemplateMixin and "BackdropTemplate" or nil)
-        row:SetSize(346, 28)
+        row:SetSize(368, 28)
         row:SetPoint("TOPLEFT", f.overviewMilestones, "TOPLEFT", 14, -38 - (i - 1) * 33)
         ApplyBox(row, { 0.11, 0.10, 0.09, 0.90 }, { 0.34, 0.28, 0.20, 0.65 }, 1)
 
@@ -595,8 +598,95 @@ function AC.BuildUI()
     f.milestoneEmptyHint:SetText("点击下方「记随笔」或升级/击败首领后自动留档")
     f.milestoneEmptyHint:Hide()
 
-    -- 3D. Secondary Tabs Card
-    f.listCard = CreateCard(f.content, 656, 304)
+    -- 3D. Dedicated Heritage Tab ("传承印记" — WoW Forever Signature View)
+    f.heritageLeft = CreateCard(f.content, 274, 306)
+    f.heritageLeft:SetPoint("TOPLEFT", f.content, "TOPLEFT", 0, 0)
+    f.heritageLeft:Hide()
+
+    f.herZoneTitle = f.heritageLeft:CreateFontString(nil, "OVERLAY", "GameFontNormal")
+    f.herZoneTitle:SetPoint("TOPLEFT", f.heritageLeft, "TOPLEFT", 14, -12)
+    f.herZoneTitle:SetTextColor(0.56, 0.92, 0.88)
+
+    f.herZoneSub = f.heritageLeft:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+    f.herZoneSub:SetPoint("TOPLEFT", f.herZoneTitle, "BOTTOMLEFT", 0, -5)
+    f.herZoneSub:SetTextColor(0.68, 0.65, 0.58)
+
+    local hBarBg = CreateFrame("Frame", nil, f.heritageLeft, BackdropTemplateMixin and "BackdropTemplate" or nil)
+    hBarBg:SetSize(246, 14)
+    hBarBg:SetPoint("TOPLEFT", f.herZoneSub, "BOTTOMLEFT", 0, -10)
+    ApplyBox(hBarBg, { 0.05, 0.12, 0.12, 0.95 }, { 0.22, 0.62, 0.58, 0.85 }, 1)
+
+    f.herZoneBar = CreateFrame("StatusBar", nil, hBarBg)
+    f.herZoneBar:SetPoint("TOPLEFT", 1, -1)
+    f.herZoneBar:SetPoint("BOTTOMRIGHT", -1, 1)
+    f.herZoneBar:SetStatusBarTexture(MEDIA .. "BarGrad.tga")
+    f.herZoneBar:SetStatusBarColor(0.20, 0.72, 0.68, 0.95)
+    f.herZoneBar:SetMinMaxValues(0, 100)
+
+    f.herMissingBody = f.heritageLeft:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+    f.herMissingBody:SetPoint("TOPLEFT", hBarBg, "BOTTOMLEFT", 0, -12)
+    f.herMissingBody:SetWidth(246)
+    f.herMissingBody:SetJustifyH("LEFT")
+    f.herMissingBody:SetSpacing(6)
+    f.herMissingBody:SetTextColor(0.90, 0.86, 0.76)
+
+    f.herAccountSummary = f.heritageLeft:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+    f.herAccountSummary:SetPoint("BOTTOMLEFT", f.heritageLeft, "BOTTOMLEFT", 14, 14)
+    f.herAccountSummary:SetTextColor(0.95, 0.82, 0.48)
+
+    f.heritageRightTop = CreateCard(f.content, 396, 152)
+    f.heritageRightTop:SetPoint("TOPLEFT", f.content, "TOPLEFT", 288, 0)
+    f.heritageRightTop:Hide()
+
+    local htTitle = f.heritageRightTop:CreateFontString(nil, "OVERLAY", "GameFontNormal")
+    htTitle:SetPoint("TOPLEFT", f.heritageRightTop, "TOPLEFT", 14, -12)
+    htTitle:SetTextColor(0.95, 0.82, 0.48)
+    htTitle:SetText("最接近达成的传承挑战 TOP 3")
+
+    f.herNearestBars = {}
+    for i = 1, 3 do
+        local track = CreateFrame("Frame", nil, f.heritageRightTop, BackdropTemplateMixin and "BackdropTemplate" or nil)
+        track:SetSize(368, 28)
+        track:SetPoint("TOPLEFT", f.heritageRightTop, "TOPLEFT", 14, -40 - (i - 1) * 35)
+        ApplyBox(track, { 0.10, 0.09, 0.08, 0.92 }, { 0.48, 0.39, 0.24, 0.75 }, 1)
+
+        local bar = CreateFrame("StatusBar", nil, track)
+        bar:SetPoint("TOPLEFT", 1, -1)
+        bar:SetPoint("BOTTOMRIGHT", -1, 1)
+        bar:SetStatusBarTexture(MEDIA .. "BarGrad.tga")
+        bar:SetMinMaxValues(0, 100)
+
+        local nm = bar:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+        nm:SetPoint("LEFT", bar, "LEFT", 10, 0)
+        nm:SetPoint("RIGHT", bar, "RIGHT", -96, 0)
+        nm:SetJustifyH("LEFT")
+        nm:SetWordWrap(false)
+
+        local pr = bar:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+        pr:SetPoint("RIGHT", bar, "RIGHT", -10, 0)
+        pr:SetTextColor(0.98, 0.92, 0.78)
+
+        f.herNearestBars[i] = { box = track, bar = bar, name = nm, prog = pr }
+    end
+
+    f.heritageRightBot = CreateCard(f.content, 396, 142)
+    f.heritageRightBot:SetPoint("TOPLEFT", f.content, "TOPLEFT", 288, -164)
+    f.heritageRightBot:Hide()
+
+    local hbTitle = f.heritageRightBot:CreateFontString(nil, "OVERLAY", "GameFontNormal")
+    hbTitle:SetPoint("TOPLEFT", f.heritageRightBot, "TOPLEFT", 14, -12)
+    hbTitle:SetTextColor(0.95, 0.82, 0.48)
+    hbTitle:SetText("最近点亮的传承印记")
+
+    f.herUnlocksBody = f.heritageRightBot:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+    f.herUnlocksBody:SetPoint("TOPLEFT", hbTitle, "BOTTOMLEFT", 0, -10)
+    f.herUnlocksBody:SetWidth(368)
+    f.herUnlocksBody:SetJustifyH("LEFT")
+    f.herUnlocksBody:SetSpacing(7)
+    f.herUnlocksBody:SetTextColor(0.88, 0.84, 0.76)
+
+    -- 3E. Secondary Tabs Card
+    f.listCard = CreateCard(f.content, 684, 306)
     f.listCard:SetPoint("TOPLEFT", f.content, "TOPLEFT", 0, 0)
 
     f.listTitle = f.listCard:CreateFontString(nil, "OVERLAY", "GameFontNormal")
@@ -611,7 +701,7 @@ function AC.BuildUI()
 
     f.listBody = f.listCard:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
     f.listBody:SetPoint("TOPLEFT", f.listCard, "TOPLEFT", 16, -48)
-    f.listBody:SetWidth(624)
+    f.listBody:SetWidth(652)
     f.listBody:SetJustifyH("LEFT")
     f.listBody:SetSpacing(8)
     f.listBody:SetTextColor(0.90, 0.86, 0.78)
@@ -683,10 +773,14 @@ function AC.RefreshUI()
     end
 
     local isOv = (activeTab == "overview")
+    local isHer = (activeTab == "heritage")
     f.overviewLeft:SetShown(isOv)
     f.overviewZones:SetShown(isOv)
     f.overviewMilestones:SetShown(isOv)
-    f.listCard:SetShown(not isOv)
+    f.heritageLeft:SetShown(isHer)
+    f.heritageRightTop:SetShown(isHer)
+    f.heritageRightBot:SetShown(isHer)
+    f.listCard:SetShown(not isOv and not isHer)
 
     if isOv then
         f.ring:SetProgress(lv, pct)
@@ -733,6 +827,64 @@ function AC.RefreshUI()
                 slot.row:Hide()
             end
         end
+    elseif activeTab == "heritage" then
+        local _, zoneName = AC.GetPlayerMapInfo()
+        local ze = AC.Heritage and AC.Heritage.CheckCurrentZoneRadar(false) or nil
+        local hs = AC.Heritage and AC.Heritage.GetSummary() or { total = 0, completed = 0, exploreTotal = 0, exploreCompleted = 0 }
+
+        f.herZoneTitle:SetText("当前地图探索雷达 · " .. zoneName)
+        if ze then
+            f.herZoneSub:SetText(string.format("%s  (%d/%d · %d%%)", ze.name, ze.cur, ze.max, ze.pct))
+            f.herZoneBar:SetValue(ze.pct)
+            if ze.completed then
+                f.herMissingBody:SetText("|cFF4ADE80★ 恭喜！你已完成当前地图全部子区域探索，传承印记已点亮！|r")
+            else
+                local lines = { string.format("|cFFF0CB7E尚缺 %d 个未点亮区域：|r", #ze.missing) }
+                for i = 1, math.min(6, #ze.missing) do
+                    table.insert(lines, "  ○  " .. ze.missing[i])
+                end
+                if #ze.missing > 6 then
+                    table.insert(lines, string.format("  ... 另有 %d 处未探索", #ze.missing - 6))
+                end
+                f.herMissingBody:SetText(table.concat(lines, "\n"))
+            end
+        else
+            f.herZoneSub:SetText("当前区域无独立探索传承挑战")
+            f.herZoneBar:SetValue(0)
+            f.herMissingBody:SetText("进入野外地图（如赤脊山、暮色森林、荆棘谷）后将自动追踪未点亮子区域，并在 ≥ 75% 时推送顺路微气泡。")
+        end
+
+        f.herAccountSummary:SetText(string.format("全账号传承：%d/%d  ·  全图探索：%d/%d",
+            hs.completed, hs.total, hs.exploreCompleted, hs.exploreTotal))
+
+        local nearest = AC.Heritage and AC.Heritage.GetNearestChallenges(3) or {}
+        for i = 1, 3 do
+            local slot = f.herNearestBars[i]
+            local item = nearest[i]
+            if item then
+                slot.box:Show()
+                slot.bar:SetValue(item.pct)
+                if item.isExplore then
+                    slot.bar:SetStatusBarColor(0.14, 0.62, 0.58, 0.85)
+                else
+                    slot.bar:SetStatusBarColor(0.84, 0.58, 0.18, 0.85)
+                end
+                slot.name:SetText(item.name)
+                slot.prog:SetText(string.format("%d/%d (%d%%)", item.cur, item.max, item.pct))
+            else
+                slot.box:Hide()
+            end
+        end
+
+        local uLines = {}
+        local unlocks = AC.db.legacyUnlocks or {}
+        for i = #unlocks, math.max(1, #unlocks - 3), -1 do
+            local u = unlocks[i]
+            table.insert(uLines, string.format("|cFFF0CB7E★|r [Lv.%d] %s  |cFF9CA3AF(%s · %s)|r",
+                u.level or lv, u.name or "", date("%m-%d", u.unlockedAt or 0), u.zone or ""))
+        end
+        f.herUnlocksBody:SetText(#uLines > 0 and table.concat(uLines, "\n")
+            or "后续达成任何传承挑战（探索/职业/专业/副本）将自动刻入此处并同步到本机「战网传承家族谱」。")
     elseif activeTab == "levels" then
         f.listTitle:SetText("升级记录（最近 11 级）")
         local lines = {}
@@ -808,6 +960,15 @@ function AC.RefreshUI()
             "|cFF9CA3AF提示：可随时输入 /ac test levelup 预览升级仪式确认框，/ac config 打开原生设置页。|r",
         }, "\n"))
     end
+end
+
+function AC.OpenTab(tabKey)
+    if tabKey then
+        activeTab = tabKey
+    end
+    local f = AC.BuildUI()
+    AC.RefreshUI()
+    f:Show()
 end
 
 function AC.ToggleUI()

@@ -156,14 +156,15 @@ end
 -- 3. Milestone Helper + O(1) Index Initialization
 -- ============================================================================
 
-function AC.AddMilestone(milestoneType, title, detail, takeScreenshot)
+function AC.AddMilestone(milestoneType, title, detail, takeScreenshot, explicitLevel)
     if not AC.db then
         return nil
     end
     local mapID, zone, subzone = AC.GetPlayerMapInfo()
+    local lv = explicitLevel or AC.SafeNumber(AC.SafeCall(UnitLevel, "player"), AC.db.summary.currentLevel or 1)
     local entry = {
         id = AC.NextEventId(),
-        level = AC.SafeNumber(AC.SafeCall(UnitLevel, "player"), AC.db.summary.currentLevel or 1),
+        level = lv,
         occurredAt = AC.Now(),
         type = milestoneType,
         title = title,
@@ -900,7 +901,7 @@ AC.RegisterEvent("PLAYER_LEVEL_UP", function(newLevel)
         kills = prevKills,
         deaths = prevDeaths,
         trigger = trigger,
-    }, true)
+    }, true, newLevel)
 
     local insight = AC.BuildLevelComparisonInsight(prevLevelDuration, zone)
 
@@ -1018,16 +1019,7 @@ AC.RegisterEvent("TAXIMAP_CLOSED", function() SetMoneyContext("other") end)
 AC.RegisterEvent("TRAINER_SHOW", function() SetMoneyContext("trainer") end)
 AC.RegisterEvent("TRAINER_CLOSED", function() SetMoneyContext("other") end)
 
-AC.RegisterEvent("ACHIEVEMENT_EARNED", function(achievementID)
-    achievementID = AC.SafeNumber(achievementID, 0)
-    if achievementID > 0 and type(GetAchievementInfo) == "function" then
-        local _, name = AC.SafeCall(GetAchievementInfo, achievementID)
-        name = AC.SafeString(name, "")
-        if name ~= "" then
-            AC.AddMilestone("achievement", "达成成就：" .. name, { achievementId = achievementID }, false)
-        end
-    end
-end)
+-- Note: ACHIEVEMENT_EARNED (Forever Heritage Challenges) is handled in Heritage.lua!
 
 --- Trim bulky historical detail arrays in SavedVariables after syncing to local SQLite.
 --- Keeps summary, levelHistory, milestones, and latest 120 detailed rows so SavedVariables stays tiny.

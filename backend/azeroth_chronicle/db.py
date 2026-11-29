@@ -167,6 +167,38 @@ CREATE TABLE IF NOT EXISTS flight_records (
     PRIMARY KEY (char_guid, source_id)
 );
 
+CREATE TABLE IF NOT EXISTS legacy_challenges (
+    char_guid TEXT NOT NULL REFERENCES characters(char_guid),
+    achievement_id INTEGER NOT NULL,
+    cat_name TEXT DEFAULT '',
+    name TEXT NOT NULL,
+    completed INTEGER NOT NULL DEFAULT 0,
+    cur_val INTEGER NOT NULL DEFAULT 0,
+    max_val INTEGER NOT NULL DEFAULT 1,
+    pct INTEGER NOT NULL DEFAULT 0,
+    is_explore INTEGER NOT NULL DEFAULT 0,
+    zone_key TEXT DEFAULT '',
+    missing_json TEXT DEFAULT '[]',
+    earned_date TEXT DEFAULT '',
+    PRIMARY KEY (char_guid, achievement_id)
+);
+
+CREATE TABLE IF NOT EXISTS legacy_unlocks (
+    char_guid TEXT NOT NULL REFERENCES characters(char_guid),
+    source_id INTEGER NOT NULL,
+    achievement_id INTEGER NOT NULL,
+    name TEXT NOT NULL,
+    cat_name TEXT DEFAULT '',
+    is_explore INTEGER NOT NULL DEFAULT 0,
+    level INTEGER DEFAULT 1,
+    map_id INTEGER DEFAULT 0,
+    zone_name TEXT DEFAULT '',
+    subzone_name TEXT DEFAULT '',
+    zone_seconds_at_unlock INTEGER DEFAULT 0,
+    unlocked_at TEXT NOT NULL,
+    PRIMARY KEY (char_guid, source_id)
+);
+
 CREATE INDEX IF NOT EXISTS idx_zone_sessions_char_level ON zone_sessions(char_guid, level);
 CREATE INDEX IF NOT EXISTS idx_quest_events_char_level ON quest_events(char_guid, level);
 CREATE INDEX IF NOT EXISTS idx_combat_stats_char_npc ON combat_stats(char_guid, npc_name);
@@ -174,6 +206,8 @@ CREATE INDEX IF NOT EXISTS idx_death_records_char_killer ON death_records(char_g
 CREATE INDEX IF NOT EXISTS idx_gold_ledger_char_time ON gold_ledger(char_guid, recorded_at);
 CREATE INDEX IF NOT EXISTS idx_milestones_char_time ON milestones(char_guid, occurred_at);
 CREATE INDEX IF NOT EXISTS idx_flight_records_char_time ON flight_records(char_guid, started_at);
+CREATE INDEX IF NOT EXISTS idx_legacy_challenges_pct ON legacy_challenges(char_guid, completed, pct);
+CREATE INDEX IF NOT EXISTS idx_legacy_unlocks_time ON legacy_unlocks(char_guid, unlocked_at);
 """
 
 
@@ -270,6 +304,8 @@ def upsert_character_bundle(
         "milestones": 0,
         "companions": 0,
         "flights": 0,
+        "legacy_challenges": 0,
+        "legacy_unlocks": 0,
     }
 
     for s in _as_list(char_data.get("sessions")):
@@ -550,5 +586,72 @@ def upsert_character_bundle(
             ),
         )
         counts["flights"] += 1
+
+    for lc in _as_list(char_data.get("legacySnapshot")):
+        aid = int(lc.get("id") or 0)
+        if aid <= 0:
+            continue
+        missing_raw = lc.get("missing")
+        missing_list = [str(x) for x in missing_raw] if isinstance(missing_raw, list) else []
+        conn.execute(
+            """
+            INSERT INTO legacy_challenges (
+                char_guid, achievement_id, cat_name, name, completed, cur_val, max_val,
+                pct, is_explore, zone_key, missing_json, earned_date
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            ON CONFLICT(char_guid, achievement_id) DO UPDATE SET
+                cat_name = excluded.cat_name,
+                name = excluded.name,
+                completed = MAX(legacy_challenges.completed, excluded.completed),
+                cur_val = excluded.cur_val,
+                max_val = excluded.max_val,
+                pct = MAX(legacy_challenges.pct, excluded.pct),
+                is_explore = excluded.is_explore,
+                zone_key = excluded.zone_key,
+                missing_json = excluded.missing_json,
+                earned_date = COALESCE(NULLIF(excluded.earned_date, ''), legacy_challenges.earned_date)
+            """,
+            (
+                char_guid,
+                aid,
+                str(lc.get("catName") or "传承挑战"),
+                str(lc.get("name") or f"传承 #{aid}"),
+                1 if lc.get("completed") else 0,
+                int(lc.get("cur") or 0),
+                int(lc.get("max") or 1),
+                int(lc.get("pct") or 0),
+                1 if lc.get("isExplore") else 0,
+                str(lc.get("zoneKey") or ""),
+                json.dumps(missing_list, ensure_ascii=False),
+                str(lc.get("earnedDate") or ""),
+            ),
+        )
+        counts["legacy_challenges"] += 1
+
+    for idx, lu in enumerate(_as_list(char_data.get("legacyUnlocks")), start=1):
+        conn.execute(
+            """
+            INSERT INTO legacy_unlocks (
+                char_guid, source_id, achievement_id, name, cat_name, is_explore,
+                level, map_id, zone_name, subzone_name, zone_seconds_at_unlock, unlocked_at
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            ON CONFLICT(char_guid, source_id) DO NOTHING
+            """,
+            (
+                char_guid,
+                int(lu.get("id") or idx),
+                int(lu.get("achievementId") or 0),
+                str(lu.get("name") or ""),
+                str(lu.get("catName") or "传承挑战"),
+                1 if lu.get("isExplore") else 0,
+                int(lu.get("level") or 1),
+                int(lu.get("mapId") or 0),
+                str(lu.get("zone") or ""),
+                str(lu.get("subzone") or ""),
+                int(lu.get("zoneSecondsAtUnlock") or 0),
+                ts_to_iso(lu.get("unlockedAt")),
+            ),
+        )
+        counts["legacy_unlocks"] += 1
 
     return counts

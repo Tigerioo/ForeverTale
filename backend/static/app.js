@@ -332,9 +332,73 @@ function renderMcpGuide() {
   document.getElementById("mcpSnippet").textContent = JSON.stringify(cfg, null, 2);
 }
 
+async function loadLegacy() {
+  const q = encodeURIComponent(state.activeGuid);
+  const data = await apiGet(`/api/legacy?character=${q}`);
+  const s = data.summary || {
+    total_challenges: 0,
+    completed_challenges: 0,
+    explore_total: 0,
+    explore_completed: 0,
+    family_characters: 0,
+  };
+
+  document.getElementById("legacyKpis").innerHTML = `
+    <div class="kpi-card"><div class="kpi-label">已点亮传承挑战</div><div class="kpi-value">${s.completed_challenges}${s.total_challenges ? ` / ${s.total_challenges}` : ""}</div><div class="kpi-sub">全战网跨角色汇总</div></div>
+    <div class="kpi-card"><div class="kpi-label">全图探索制霸</div><div class="kpi-value">${s.explore_completed}${s.explore_total ? ` / ${s.explore_total}` : ""}</div><div class="kpi-sub">地图探索类传承</div></div>
+    <div class="kpi-card"><div class="kpi-label">家族参战角色</div><div class="kpi-value">${s.family_characters}</div><div class="kpi-sub">已入库本地 SQLite</div></div>
+    <div class="kpi-card"><div class="kpi-label">待冲刺高进度项</div><div class="kpi-value">${(data.near_complete || []).filter((x) => x.pct >= 50).length}</div><div class="kpi-sub">完成度 ≥ 50% 顺路拿点</div></div>
+  `;
+
+  document.getElementById("legacyFamilyList").innerHTML = (data.family_contributions || []).length
+    ? data.family_contributions
+        .map(
+          (f) => `
+      <div class="fun-card">
+        <div class="fun-title">★ 贡献 ${f.unlocked_count} 项传承印记</div>
+        <div class="fun-main">${f.char_name} · Lv.${f.current_level} ${f.class_name || ""}</div>
+        <div class="fun-sub">已点亮：${f.items.slice(0, 6).join(" · ")}${f.items.length > 6 ? " 等" : ""}</div>
+      </div>`
+        )
+        .join("")
+    : `<div class="muted">暂无角色传承解锁记录。进入无限服加载 v0.4.0 并下线同步后，将自动汇聚全战网家族贡献。</div>`;
+
+  document.getElementById("legacyNearList").innerHTML = (data.near_complete || []).length
+    ? data.near_complete
+        .slice(0, 8)
+        .map((c) => {
+          const miss = (c.missing || []).length ? ` · 尚缺：${c.missing.slice(0, 3).join("、")}` : "";
+          return `
+        <div>
+          <div style="display:flex;justify-content:space-between;font-size:13px;margin-bottom:4px;">
+            <span><strong>${c.name}</strong> <span class="muted">(${c.cat_name}${miss})</span></span>
+            <span class="num" style="color:var(--gold-bright)">${c.cur_val}/${c.max_val} (${c.pct}%)</span>
+          </div>
+          <div class="bar-track"><div class="bar-fill" style="width:${c.pct}%"></div></div>
+        </div>`;
+        })
+        .join("")
+    : `<div class="muted">游戏内加载 v0.4.0 并完成一次下线同步后，这里将自动按完成度列出最容易拿点的传承挑战。</div>`;
+
+  document.getElementById("legacyUnlocksTable").innerHTML = (data.unlock_history || []).length
+    ? `<table>
+        <thead><tr><th>传承挑战</th><th>分类</th><th>解锁角色</th><th>达成等级</th><th>达成地点</th><th>日期</th></tr></thead>
+        <tbody>
+          ${data.unlock_history
+            .map(
+              (u) =>
+                `<tr><td><strong>${u.name}</strong></td><td>${u.cat_name}</td><td>${u.char_name} (${u.class_name || ""})</td><td>Lv.${u.level}</td><td>${u.zone_name}${u.subzone_name ? ` · ${u.subzone_name}` : ""}</td><td>${fmtDate(u.unlocked_at)}</td></tr>`
+            )
+            .join("")}
+        </tbody>
+      </table>`
+    : `<div class="muted">尚无传承点亮时间轴记录。</div>`;
+}
+
 async function refreshActiveView() {
   if (!state.activeGuid) return;
   if (state.activeView === "overview") await loadOverview();
+  else if (state.activeView === "legacy") await loadLegacy();
   else if (state.activeView === "chronicle") await loadJourney();
   else if (state.activeView === "zones") await loadZones();
   else if (state.activeView === "nemesis") await loadNemesis();
@@ -435,9 +499,14 @@ function exportChroniclePoster() {
   ctx.font = "600 26px 'PingFang SC', sans-serif";
   ctx.fillText(`Lv.${c.current_level} ${c.race || ""} ${c.class_name || ""} · ${c.realm || "无限服"}`, 84, 244);
 
+  const leg = data.legacy_summary || { completed: 0, total: 0 };
   ctx.fillStyle = "#f2cf7e";
   ctx.font = "700 24px 'PingFang SC', sans-serif";
-  ctx.fillText(`专属冒险画像：${prof.title}`, 84, 294);
+  ctx.fillText(
+    `专属冒险画像：${prof.title}${leg.completed > 0 ? `  ·  传承印记 ${leg.completed}${leg.total ? `/${leg.total}` : ""} 项` : ""}`,
+    84,
+    294
+  );
 
   // Divider
   ctx.strokeStyle = "rgba(200, 155, 60, 0.45)";

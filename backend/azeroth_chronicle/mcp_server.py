@@ -127,8 +127,24 @@ def get_flight_analytics(top_n: int = 10, character: str | None = None) -> str:
 
 
 @mcp.tool()
+def get_legacy_progress(
+    category: str | None = None,
+    only_near_complete: bool = False,
+    character: str | None = None,
+) -> str:
+    """查询无限服独有的「传承挑战 & 探索进度」：全战网多角色传承家族谱、最接近拿点的冲刺清单（含未点亮子区域名称）以及各角色解锁历史。"""
+    an = _analytics()
+    guid = an.resolve_char_guid(character) if character else None
+    return json.dumps(
+        an.get_legacy_progress(char_guid=guid, category=category, only_near_complete=only_near_complete),
+        ensure_ascii=False,
+        indent=2,
+    )
+
+
+@mcp.tool()
 def query_chronicle_sql(sql: str) -> str:
-    """执行只读 SQLite SELECT 查询以回答任意自定义问题（仅允许只读 SELECT/WITH，表包括 characters, sessions, level_history, zone_sessions, quest_events, combat_stats, death_records, gold_ledger, milestones, party_companions, flight_records）。"""
+    """执行只读 SQLite SELECT 查询以回答任意自定义问题（仅允许只读 SELECT/WITH，表包括 characters, sessions, level_history, zone_sessions, quest_events, combat_stats, death_records, gold_ledger, milestones, party_companions, flight_records, legacy_challenges, legacy_unlocks）。"""
     an = _analytics()
     try:
         res: dict[str, Any] = an.query_readonly_sql(sql)

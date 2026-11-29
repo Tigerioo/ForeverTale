@@ -72,8 +72,8 @@ local function BuildSettingsPanel()
     CreateCheckbox(panel, "Tier 2 · 重要事件横幅（宿敌复仇 / 财富破百 / 蓝紫装突破 / 任务里程碑）",
         "屏幕上方 8 秒倒计时横幅，鼠标悬停暂停倒计时", "alertBanner", -268)
 
-    CreateCheckbox(panel, "Tier 3 · 轻量微气泡（90% 升级冲刺 / 首次踏足新地图）",
-        "紧贴伴侣块正上方浮现 5 秒，低调不打断操作", "alertPill", -318)
+    CreateCheckbox(panel, "Tier 3 · 顺路探索雷达（当前地图探索 ≥ 75% 且剩 1~3 点时提醒）",
+        "紧贴伴侣块提醒你顺路踩亮最后几个探索点，轻松点亮无限服传承挑战", "alertExploreRadar", -318)
 
     CreateCheckbox(panel, "仪式弹窗播放轻量提示音",
         "仅在 Tier 1 升级或首领首杀纪念弹出时播放暴雪原生柔和音效", "alertSound", -368)

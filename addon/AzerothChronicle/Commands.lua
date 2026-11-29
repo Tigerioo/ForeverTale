@@ -12,6 +12,8 @@ SlashCmdList["AZEROTHCHRONICLE"] = function(msg)
 
     if cmd == "" or cmd == "show" or cmd == "ui" then
         if AC.ToggleUI then AC.ToggleUI() end
+    elseif cmd == "legacy" or cmd == "heritage" then
+        if AC.OpenTab then AC.OpenTab("heritage") end
     elseif cmd == "config" or cmd == "settings" or cmd == "opt" then
         if AC.OpenSettings then AC.OpenSettings() end
     elseif cmd == "note" then
@@ -36,14 +38,15 @@ SlashCmdList["AZEROTHCHRONICLE"] = function(msg)
         end
     elseif cmd == "alert" then
         local map = {
-            ceremony = { key = "alertCeremony", label = "Tier 1 升级/首杀仪式确认框" },
-            banner   = { key = "alertBanner",   label = "Tier 2 重要事件横幅" },
-            pill     = { key = "alertPill",     label = "Tier 3 轻量微气泡" },
-            sound    = { key = "alertSound",    label = "仪式轻量提示音" },
+            ceremony = { key = "alertCeremony",     label = "Tier 1 升级/首杀仪式确认框" },
+            banner   = { key = "alertBanner",       label = "Tier 2 重要事件横幅" },
+            pill     = { key = "alertPill",         label = "Tier 3 轻量微气泡" },
+            explore  = { key = "alertExploreRadar", label = "顺路探索雷达提醒" },
+            sound    = { key = "alertSound",        label = "仪式轻量提示音" },
         }
         local target = map[rest:lower()]
         if not target then
-            AC.Print("用法：|cFFFFD100/ac alert [ceremony|banner|pill|sound]|r")
+            AC.Print("用法：|cFFFFD100/ac alert [ceremony|banner|pill|explore|sound]|r")
             return
         end
         local nextVal = not AC.GetSetting(target.key)
@@ -85,10 +88,10 @@ SlashCmdList["AZEROTHCHRONICLE"] = function(msg)
         AC.Print("升级/首杀自动截屏已" .. (not cur and "|cFF4ADE80开启|r" or "|cFFF87171关闭|r"))
     elseif cmd == "help" then
         AC.Print("可用命令（v" .. AC.VERSION .. "）：")
-        AC.Print("  |cFFFFD100/ac|r — 打开/关闭艾泽拉斯行纪主面板")
+        AC.Print("  |cFFFFD100/ac|r / |cFFFFD100/ac legacy|r — 打开行纪主面板 / 直达传承印记页")
         AC.Print("  |cFFFFD100/ac config|r — 打开暴雪原生插件设置页")
         AC.Print("  |cFFFFD100/ac hud [on|off|lock|fade]|r — 开关迷你圆环伴侣块 / 锁定 / 战斗淡出")
-        AC.Print("  |cFFFFD100/ac alert [ceremony|banner|pill|sound]|r — 独立开关三级伴侣提醒")
+        AC.Print("  |cFFFFD100/ac alert [ceremony|banner|pill|explore|sound]|r — 独立开关三级伴侣提醒与探索雷达")
         AC.Print("  |cFFFFD100/ac test [levelup|boss|banner|pill]|r — 一键预览仪式弹窗与事件提醒")
         AC.Print("  |cFFFFD100/ac note [文字]|r — 记录成长随笔（不带文字弹窗输入）")
         AC.Print("  |cFFFFD100/ac perf|r / |cFFFFD100/ac prune|r — 内存性能自检 / 存档瘦身")

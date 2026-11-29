@@ -195,6 +195,29 @@ class ChronicleAnalytics:
                 (char_guid,),
             ).fetchone()
 
+            legacy_agg = conn.execute(
+                """
+                SELECT COUNT(*) AS total,
+                       COALESCE(SUM(completed), 0) AS done,
+                       COALESCE(SUM(CASE WHEN is_explore = 1 AND completed = 1 THEN 1 ELSE 0 END), 0) AS explore_done
+                FROM legacy_challenges
+                WHERE char_guid = ?
+                """,
+                (char_guid,),
+            ).fetchone()
+
+            legacy_unlock_cnt = conn.execute(
+                """
+                SELECT COUNT(*) FROM (
+                    SELECT achievement_id FROM legacy_unlocks WHERE char_guid = ?
+                    UNION
+                    SELECT source_id FROM milestones
+                    WHERE char_guid = ? AND milestone_type IN ('achievement', 'heritage_explore', 'heritage_challenge')
+                )
+                """,
+                (char_guid, char_guid),
+            ).fetchone()[0]
+
         cat_map = {r["category"]: (r["inc"], r["exp"]) for r in gold_cats}
         traits: list[dict[str, str]] = []
         if quest_count >= 20 and quest_count * 8 >= total_kills:
@@ -281,6 +304,11 @@ class ChronicleAnalytics:
                     if top_route_row
                     else None
                 ),
+            },
+            "legacy_summary": {
+                "total": legacy_agg["total"],
+                "completed": max(legacy_agg["done"], legacy_unlock_cnt),
+                "explore_completed": legacy_agg["explore_done"],
             },
             "recent_milestones": [dict(r) for r in recent_milestones],
         }
@@ -781,6 +809,168 @@ class ChronicleAnalytics:
                 }
                 for r in recent
             ],
+        }
+
+    def get_legacy_progress(
+        self,
+        char_guid: str | None = None,
+        category: str | None = None,
+        only_near_complete: bool = False,
+    ) -> dict[str, Any]:
+        """Account-wide Legacy Family Tree + per-character near-complete sprint list."""
+        with self._conn() as conn:
+            # 1. Pick snapshot source (requested char or latest char with snapshot)
+            snap_guid = char_guid
+            if snap_guid:
+                has_snap = conn.execute(
+                    "SELECT COUNT(*) FROM legacy_challenges WHERE char_guid = ?", (snap_guid,)
+                ).fetchone()[0]
+                if not has_snap:
+                    snap_guid = None
+            if not snap_guid:
+                row = conn.execute(
+                    "SELECT char_guid FROM legacy_challenges GROUP BY char_guid ORDER BY COUNT(*) DESC LIMIT 1"
+                ).fetchone()
+                snap_guid = row["char_guid"] if row else None
+
+            challenges: list[dict[str, Any]] = []
+            if snap_guid:
+                clauses = ["char_guid = ?"]
+                params: list[Any] = [snap_guid]
+                if category:
+                    clauses.append("cat_name LIKE ?")
+                    params.append(f"%{category}%")
+                if only_near_complete:
+                    clauses.append("completed = 0 AND pct >= 50")
+                rows = conn.execute(
+                    f"""
+                    SELECT achievement_id, cat_name, name, completed, cur_val, max_val,
+                           pct, is_explore, zone_key, missing_json, earned_date
+                    FROM legacy_challenges
+                    WHERE {' AND '.join(clauses)}
+                    ORDER BY completed ASC, pct DESC, achievement_id ASC
+                    """,
+                    params,
+                ).fetchall()
+                for r in rows:
+                    item = dict(r)
+                    item["completed"] = bool(item["completed"])
+                    item["is_explore"] = bool(item["is_explore"])
+                    try:
+                        item["missing"] = json.loads(item.pop("missing_json") or "[]")
+                    except json.JSONDecodeError:
+                        item["missing"] = []
+                    challenges.append(item)
+
+            # 2. Cross-character Family Contributions (combining legacy_unlocks + achievement milestones)
+            unlock_rows = conn.execute(
+                """
+                SELECT lu.char_guid, c.name AS char_name, c.class_name, c.current_level,
+                       lu.achievement_id, lu.name, lu.cat_name, lu.is_explore,
+                       lu.level, lu.zone_name, lu.subzone_name, lu.unlocked_at
+                FROM legacy_unlocks lu
+                JOIN characters c ON c.char_guid = lu.char_guid
+                ORDER BY lu.unlocked_at DESC
+                """
+            ).fetchall()
+
+            seen_keys: set[tuple[str, str]] = set()
+            unlock_history: list[dict[str, Any]] = []
+            family_map: dict[str, dict[str, Any]] = {}
+
+            def add_unlock(
+                cg: str,
+                cname: str,
+                cls: str,
+                cur_lv: int,
+                title: str,
+                cat_n: str,
+                is_exp: bool,
+                lv: int,
+                zone: str,
+                sub: str,
+                when: str,
+            ) -> None:
+                clean_title = title.replace("达成成就：", "").replace("传承探索制霸：", "").replace("达成传承挑战：", "")
+                k = (cg, clean_title)
+                if k in seen_keys:
+                    return
+                seen_keys.add(k)
+                unlock_history.append(
+                    {
+                        "char_guid": cg,
+                        "char_name": cname,
+                        "class_name": cls,
+                        "name": clean_title,
+                        "cat_name": cat_n,
+                        "is_explore": is_exp,
+                        "level": lv,
+                        "zone_name": zone,
+                        "subzone_name": sub,
+                        "unlocked_at": when,
+                    }
+                )
+                fam = family_map.setdefault(
+                    cg,
+                    {
+                        "char_guid": cg,
+                        "char_name": cname,
+                        "class_name": cls,
+                        "current_level": cur_lv,
+                        "unlocked_count": 0,
+                        "items": [],
+                    },
+                )
+                fam["unlocked_count"] += 1
+                fam["items"].append(clean_title)
+
+            for r in unlock_rows:
+                add_unlock(
+                    r["char_guid"], r["char_name"], r["class_name"], r["current_level"],
+                    r["name"], r["cat_name"], bool(r["is_explore"]),
+                    r["level"], r["zone_name"], r["subzone_name"], r["unlocked_at"],
+                )
+
+            # Backfill legacy achievements recorded earlier as milestones (e.g. 探索赤脊山!)
+            ms_rows = conn.execute(
+                """
+                SELECT m.char_guid, c.name AS char_name, c.class_name, c.current_level,
+                       m.milestone_type, m.title, m.level, m.zone_name, m.subzone_name, m.occurred_at
+                FROM milestones m
+                JOIN characters c ON c.char_guid = m.char_guid
+                WHERE m.milestone_type IN ('achievement', 'heritage_explore', 'heritage_challenge')
+                ORDER BY m.occurred_at DESC
+                """
+            ).fetchall()
+            for r in ms_rows:
+                is_exp = r["milestone_type"] == "heritage_explore" or ("探索" in r["title"])
+                add_unlock(
+                    r["char_guid"], r["char_name"], r["class_name"], r["current_level"],
+                    r["title"], "探索" if is_exp else "传承挑战", is_exp,
+                    r["level"], r["zone_name"], r["subzone_name"], r["occurred_at"],
+                )
+
+            total_chars = conn.execute("SELECT COUNT(*) FROM characters").fetchone()[0]
+
+        total_c = len(challenges)
+        done_c = sum(1 for c in challenges if c["completed"])
+        exp_total = sum(1 for c in challenges if c["is_explore"])
+        exp_done = sum(1 for c in challenges if c["is_explore"] and c["completed"])
+        near_complete = [c for c in challenges if not c["completed"]][:12]
+        family_list = sorted(family_map.values(), key=lambda x: x["unlocked_count"], reverse=True)
+
+        return {
+            "summary": {
+                "total_challenges": total_c,
+                "completed_challenges": max(done_c, len(unlock_history)),
+                "explore_total": exp_total,
+                "explore_completed": max(exp_done, sum(1 for u in unlock_history if u["is_explore"])),
+                "family_characters": total_chars,
+                "recorded_unlocks": len(unlock_history),
+            },
+            "family_contributions": family_list,
+            "near_complete": near_complete,
+            "unlock_history": unlock_history[:30],
         }
 
     def query_readonly_sql(self, sql: str, limit: int = 100) -> dict[str, Any]:
