@@ -13,7 +13,9 @@ SlashCmdList["AZEROTHCHRONICLE"] = function(msg)
     if cmd == "" or cmd == "show" or cmd == "ui" then
         if AC.ToggleUI then AC.ToggleUI() end
     elseif cmd == "legacy" or cmd == "heritage" then
-        if AC.OpenTab then AC.OpenTab("heritage") end
+        if AC.OpenTab then AC.OpenTab("legacy") end
+    elseif cmd == "poster" or cmd == "card" then
+        if AC.ShowPoster then AC.ShowPoster() end
     elseif cmd == "config" or cmd == "settings" or cmd == "opt" then
         if AC.OpenSettings then AC.OpenSettings() end
     elseif cmd == "note" then
@@ -88,7 +90,7 @@ SlashCmdList["AZEROTHCHRONICLE"] = function(msg)
         AC.Print("升级/首杀自动截屏已" .. (not cur and "|cFF4ADE80开启|r" or "|cFFF87171关闭|r"))
     elseif cmd == "help" then
         AC.Print("可用命令（v" .. AC.VERSION .. "）：")
-        AC.Print("  |cFFFFD100/ac|r / |cFFFFD100/ac legacy|r — 打开行纪主面板 / 直达传承印记页")
+        AC.Print("  |cFFFFD100/ac|r / |cFFFFD100/ac legacy|r / |cFFFFD100/ac poster|r — 工作台主面板 / 传承家族谱 / 史诗战报卡片")
         AC.Print("  |cFFFFD100/ac config|r — 打开暴雪原生插件设置页")
         AC.Print("  |cFFFFD100/ac hud [on|off|lock|fade]|r — 开关迷你圆环伴侣块 / 锁定 / 战斗淡出")
         AC.Print("  |cFFFFD100/ac alert [ceremony|banner|pill|explore|sound]|r — 独立开关三级伴侣提醒与探索雷达")

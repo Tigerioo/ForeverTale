@@ -300,6 +300,14 @@ function Heritage.GetNearestChallenges(limit)
     return out
 end
 
+function Heritage.GetAllChallenges()
+    local out = {}
+    for _, entry in pairs(cache.byId) do
+        table.insert(out, entry)
+    end
+    return out
+end
+
 function Heritage.GetSummary()
     return {
         scanned = cache.scanned,

@@ -1,0 +1,908 @@
+-- Azeroth Chronicle: Native In-Game Analytics Engine (v0.5.0)
+-- Pure on-demand computation over SavedVariables (AzerothChronicleDB).
+-- Zero OnUpdate loops, zero combat overhead, full Battle.net multi-character aggregation.
+
+local _, AC = ...
+
+local Analytics = {}
+AC.Analytics = Analytics
+
+local GOLD_CAT_LABELS = {
+    quest   = "任务赏金",
+    loot    = "拾取与掉落",
+    vendor  = "商人售卖",
+    repair  = "装备修理",
+    flight  = "鸟点飞行",
+    trainer = "技能训练",
+    auction = "拍卖行",
+    mail    = "邮件往来",
+    trade   = "玩家交易",
+    other   = "其他收支",
+}
+
+local function FormatDateShort(ts)
+    if not ts or ts <= 0 then
+        return "--"
+    end
+    return date("%m-%d %H:%M", ts)
+end
+
+local function FormatDayKey(ts)
+    if not ts or ts <= 0 then
+        return "未知日期"
+    end
+    return date("%Y-%m-%d", ts)
+end
+
+function Analytics.GetGoldCategoryLabel(cat)
+    return GOLD_CAT_LABELS[cat] or cat or "其他"
+end
+
+function Analytics.GetCharacterDB(charKey)
+    if not AzerothChronicleDB or not AzerothChronicleDB.characters then
+        return AC.db, true
+    end
+    local key = charKey or AC.charKey
+    local db = AzerothChronicleDB.characters[key]
+    if not db then
+        return AC.db, true
+    end
+    return db, (key == AC.charKey)
+end
+
+function Analytics.ListCharacters()
+    local list = {}
+    if not AzerothChronicleDB or not AzerothChronicleDB.characters then
+        return list
+    end
+    for guid, db in pairs(AzerothChronicleDB.characters) do
+        local isLive = (guid == AC.charKey)
+        local meta = db.meta or {}
+        local s = db.summary or {}
+        local totalPlayed = s.totalPlayedSec or 0
+        local level = s.currentLevel or 1
+        if isLive and AC.GetLivePlayedSeconds then
+            totalPlayed = select(1, AC.GetLivePlayedSeconds())
+            level = AC.SafeNumber(AC.SafeCall(UnitLevel, "player"), level)
+        end
+        table.insert(list, {
+            guid = guid,
+            isLive = isLive,
+            name = meta.name or "未知角色",
+            realm = meta.realm or "无限服",
+            race = meta.race or "",
+            className = meta.className or "",
+            classToken = meta.classToken or "",
+            faction = meta.faction or "",
+            level = level,
+            totalPlayedSec = totalPlayed,
+            moneyCopper = isLive and AC.SafeNumber(AC.SafeCall(GetMoney), s.lastMoney or 0) or (s.lastMoney or 0),
+        })
+    end
+    table.sort(list, function(a, b)
+        if a.isLive ~= b.isLive then
+            return a.isLive
+        end
+        if a.totalPlayedSec ~= b.totalPlayedSec then
+            return a.totalPlayedSec > b.totalPlayedSec
+        end
+        return a.name < b.name
+    end)
+    return list
+end
+
+local function CollectZonesMap(db, isLive)
+    local byZone = {}
+    local function ensure(z)
+        if not z or z == "" then z = "未知区域" end
+        if not byZone[z] then
+            byZone[z] = {
+                zone = z,
+                activeSec = 0,
+                visits = 0,
+                minLv = 999,
+                maxLv = 0,
+                quests = 0,
+                deaths = 0,
+            }
+        end
+        return byZone[z]
+    end
+
+    for _, zs in ipairs(db.zoneSessions or {}) do
+        local row = ensure(zs.zone)
+        row.activeSec = row.activeSec + (zs.activeSeconds or 0)
+        row.visits = row.visits + 1
+        local lv = zs.level or 1
+        if lv < row.minLv then row.minLv = lv end
+        if lv > row.maxLv then row.maxLv = lv end
+    end
+
+    if isLive and AC.state and AC.state.currentZone and AC.state.currentZone.zone then
+        local cz = AC.state.currentZone
+        local row = ensure(cz.zone)
+        row.activeSec = row.activeSec + (cz.activeSeconds or 0)
+        local lv = cz.level or 1
+        if lv < row.minLv then row.minLv = lv end
+        if lv > row.maxLv then row.maxLv = lv end
+        if row.visits == 0 then row.visits = 1 end
+    end
+
+    for _, q in ipairs(db.questEvents or {}) do
+        local row = ensure(q.zone)
+        row.quests = row.quests + 1
+    end
+
+    for _, d in ipairs(db.deathRecords or {}) do
+        local row = ensure(d.zone)
+        row.deaths = row.deaths + 1
+    end
+
+    local sorted = {}
+    for _, row in pairs(byZone) do
+        if row.minLv == 999 then row.minLv = 1 end
+        if row.activeSec > 0 or row.quests > 0 or row.deaths > 0 then
+            table.insert(sorted, row)
+        end
+    end
+    table.sort(sorted, function(a, b)
+        if a.activeSec ~= b.activeSec then
+            return a.activeSec > b.activeSec
+        end
+        return a.quests > b.quests
+    end)
+    return sorted
+end
+
+local function ComputeArchetype(db, isLive, level, totalPlayedSec, zones, legacyDone, flightsCount)
+    local s = db.summary or {}
+    local deaths = s.totalDeaths or 0
+    local quests = s.totalQuests or 0
+    local kills = s.totalKills or 0
+    local className = (db.meta and db.meta.className) or "冒险者"
+
+    local prefix = "艾泽拉斯行者"
+    if deaths == 0 and level >= 15 then
+        prefix = "不灭铁人"
+    elseif deaths <= 3 and totalPlayedSec >= 36000 then
+        prefix = "坚毅先锋"
+    elseif quests >= 120 then
+        prefix = "博学行者"
+    elseif kills >= 400 then
+        prefix = "铁血猎手"
+    elseif flightsCount >= 10 then
+        prefix = "云端旅人"
+    end
+
+    local suffix = className
+    if legacyDone >= 10 then
+        suffix = "传承筑梦者"
+    elseif legacyDone >= 1 then
+        suffix = "无限服探索者"
+    elseif #zones >= 8 then
+        suffix = "万里踏足者"
+    end
+
+    local traits = {}
+    if deaths == 0 and level >= 10 then
+        table.insert(traits, "零阵亡纪录")
+    elseif deaths > 0 then
+        table.insert(traits, string.format("百折不挠 (%d次阵亡)", deaths))
+    end
+    if legacyDone > 0 then
+        table.insert(traits, string.format("传承点亮 %d 项", legacyDone))
+    end
+    if zones[1] and zones[1].activeSec >= 3600 then
+        table.insert(traits, "最爱" .. zones[1].zone)
+    end
+    if flightsCount >= 3 then
+        table.insert(traits, string.format("航旅 %d 次", flightsCount))
+    end
+    if #traits == 0 then
+        table.insert(traits, "无限服纯手打")
+    end
+
+    return prefix .. " · " .. suffix, traits
+end
+
+function Analytics.GetOverview(charKey)
+    local db, isLive = Analytics.GetCharacterDB(charKey)
+    if not db then
+        return nil
+    end
+    local meta = db.meta or {}
+    local s = db.summary or {}
+
+    local totalPlayedSec = s.totalPlayedSec or 0
+    local levelPlayedSec = s.levelPlayedSec or 0
+    local level = s.currentLevel or 1
+    local moneyCopper = s.lastMoney or 0
+    local xpPct = 0
+
+    if isLive then
+        if AC.GetLivePlayedSeconds then
+            totalPlayedSec, levelPlayedSec = AC.GetLivePlayedSeconds()
+        end
+        level = AC.SafeNumber(AC.SafeCall(UnitLevel, "player"), level)
+        moneyCopper = AC.SafeNumber(AC.SafeCall(GetMoney), moneyCopper)
+        local xp = AC.SafeNumber(AC.SafeCall(UnitXP, "player"), 0)
+        local xpMax = AC.SafeNumber(AC.SafeCall(UnitXPMax, "player"), 1)
+        if xpMax > 0 then
+            xpPct = math.floor((xp / xpMax) * 100 + 0.5)
+        end
+    end
+
+    local zones = CollectZonesMap(db, isLive)
+    local legacyCompleted = s.legacyCompleted or 0
+    local legacyTotal = s.legacyTotal or 0
+    if isLive and AC.Heritage then
+        local hSum = AC.Heritage.GetSummary()
+        if hSum and hSum.scanned then
+            legacyCompleted = hSum.completed
+            legacyTotal = hSum.total
+        end
+    end
+    if legacyCompleted == 0 then
+        -- Count recorded unlocks or legacy achievement milestones as fallback
+        local seen = {}
+        for _, u in ipairs(db.legacyUnlocks or {}) do
+            if u.name then seen[u.name] = true end
+        end
+        for _, m in ipairs(db.milestones or {}) do
+            if (m.type == "achievement" or m.type == "heritage_explore" or m.type == "heritage_challenge") and m.title then
+                seen[m.title] = true
+            end
+        end
+        local c = 0
+        for _ in pairs(seen) do c = c + 1 end
+        legacyCompleted = c
+    end
+
+    local flightsCount = math.max(s.totalFlights or 0, #(db.flightRecords or {}))
+    local archetypeTitle, traits = ComputeArchetype(db, isLive, level, totalPlayedSec, zones, legacyCompleted, flightsCount)
+
+    -- Recent milestones (newest first)
+    local recentMilestones = {}
+    local msList = db.milestones or {}
+    for i = #msList, math.max(1, #msList - 7), -1 do
+        table.insert(recentMilestones, msList[i])
+    end
+
+    -- Top 6 zones
+    local topZones = {}
+    for i = 1, math.min(6, #zones) do
+        topZones[i] = zones[i]
+    end
+
+    -- Nemesis top 1 for fun profile
+    local nemesisName, nemesisDeaths = "暂无宿敌", 0
+    local killerMap = {}
+    for _, d in ipairs(db.deathRecords or {}) do
+        if d.killerName and d.killerName ~= "" and d.killerName ~= "环境 / 未知敌人" then
+            killerMap[d.killerName] = (killerMap[d.killerName] or 0) + 1
+            if killerMap[d.killerName] > nemesisDeaths then
+                nemesisDeaths = killerMap[d.killerName]
+                nemesisName = d.killerName
+            end
+        end
+    end
+
+    return {
+        isLive = isLive,
+        meta = meta,
+        level = level,
+        xpPct = xpPct,
+        totalPlayedSec = totalPlayedSec,
+        levelPlayedSec = levelPlayedSec,
+        moneyCopper = moneyCopper,
+        totalQuests = s.totalQuests or 0,
+        totalKills = s.totalKills or 0,
+        totalDeaths = s.totalDeaths or 0,
+        totalFlights = flightsCount,
+        totalFlightSeconds = s.totalFlightSeconds or 0,
+        legacyCompleted = legacyCompleted,
+        legacyTotal = legacyTotal,
+        archetypeTitle = archetypeTitle,
+        traits = traits,
+        topZones = topZones,
+        recentMilestones = recentMilestones,
+        nemesisName = nemesisName,
+        nemesisDeaths = nemesisDeaths,
+        zonesVisited = #zones,
+    }
+end
+
+function Analytics.GetLevelJourney(charKey, fromLv, toLv)
+    local db, isLive = Analytics.GetCharacterDB(charKey)
+    if not db then
+        return { rows = {}, bars = {}, count = 0, totalSec = 0, avgSec = 0 }
+    end
+    fromLv = fromLv or 1
+    toLv = toLv or 60
+
+    local rows = {}
+    local bars = {}
+    local totalSec = 0
+    local fastest, slowest = nil, nil
+
+    for _, lv in ipairs(db.levelHistory or {}) do
+        local num = lv.level or 1
+        if num >= fromLv and num <= toLv then
+            local sec = lv.levelPlayedSec or 0
+            totalSec = totalSec + sec
+            local item = {
+                level = num,
+                durationSec = sec,
+                totalPlayedSec = lv.totalPlayedSec or 0,
+                zone = lv.zone or "未知区域",
+                triggerSource = lv.triggerSource or "冒险探索",
+                reachedAt = lv.reachedAt or 0,
+                isCurrent = false,
+            }
+            table.insert(rows, item)
+            table.insert(bars, {
+                label = tostring(num),
+                value = sec / 3600,
+                displayValue = AC.FormatDuration(sec),
+                accent = "gold",
+                tooltipTitle = string.format("晋升至 Lv.%d", num),
+                tooltipLines = {
+                    "上一级耗时：" .. AC.FormatDuration(sec),
+                    "达成地点：" .. item.zone,
+                    "升级来源：" .. item.triggerSource,
+                    "记录时间：" .. FormatDateShort(item.reachedAt),
+                },
+            })
+            if sec > 0 then
+                if not fastest or sec < fastest.durationSec then fastest = item end
+                if not slowest or sec > slowest.durationSec then slowest = item end
+            end
+        end
+    end
+
+    -- Include current in-progress level bar so even players with 0-1 recorded level-ups see a crisp visual!
+    local curLv = (db.summary and db.summary.currentLevel) or 1
+    local curSec = (db.summary and db.summary.levelPlayedSec) or 0
+    if isLive then
+        curLv = AC.SafeNumber(AC.SafeCall(UnitLevel, "player"), curLv)
+        if AC.GetLivePlayedSeconds then
+            curSec = select(2, AC.GetLivePlayedSeconds())
+        end
+    end
+    if curLv >= fromLv and curLv <= toLv and curSec > 0 then
+        table.insert(bars, {
+            label = tostring(curLv) .. "*",
+            value = curSec / 3600,
+            displayValue = AC.FormatDuration(curSec),
+            accent = "teal",
+            tooltipTitle = string.format("当前等级 Lv.%d（进行中）", curLv),
+            tooltipLines = {
+                "本级已耗时：" .. AC.FormatDuration(curSec),
+                "提示：升级后将正式刻入编年史",
+            },
+        })
+    end
+
+    -- Keep at most 18 latest bars in chart view for crisp readability
+    if #bars > 18 then
+        local sliced = {}
+        for i = #bars - 17, #bars do
+            table.insert(sliced, bars[i])
+        end
+        bars = sliced
+    end
+
+    local avgSec = (#rows > 0) and math.floor(totalSec / #rows) or 0
+    return {
+        rows = rows,
+        bars = bars,
+        count = #rows,
+        totalSec = totalSec,
+        avgSec = avgSec,
+        fastest = fastest,
+        slowest = slowest,
+    }
+end
+
+function Analytics.GetZonesAndFlights(charKey)
+    local db, isLive = Analytics.GetCharacterDB(charKey)
+    if not db then
+        return { zones = {}, flights = { totalFlights = 0, totalSeconds = 0, totalCostCopper = 0, routes = {}, recent = {} } }
+    end
+
+    local zones = CollectZonesMap(db, isLive)
+
+    local records = db.flightRecords or {}
+    local totalFlights = #records
+    local totalSec = 0
+    local totalCost = 0
+    local routeMap = {}
+
+    for _, fl in ipairs(records) do
+        local dur = fl.durationSec or 0
+        local cost = fl.costCopper or 0
+        totalSec = totalSec + dur
+        totalCost = totalCost + cost
+        local fromLabel = (fl.fromSubzone and fl.fromSubzone ~= "") and fl.fromSubzone or (fl.fromZone or "起点")
+        local toLabel = (fl.toSubzone and fl.toSubzone ~= "") and fl.toSubzone or (fl.toZone or "终点")
+        local key = fromLabel .. " -> " .. toLabel
+        local r = routeMap[key]
+        if not r then
+            r = { route = key, count = 0, totalSec = 0, totalCost = 0 }
+            routeMap[key] = r
+        end
+        r.count = r.count + 1
+        r.totalSec = r.totalSec + dur
+        r.totalCost = r.totalCost + cost
+    end
+
+    local routes = {}
+    for _, r in pairs(routeMap) do
+        r.avgSec = r.count > 0 and math.floor(r.totalSec / r.count) or 0
+        table.insert(routes, r)
+    end
+    table.sort(routes, function(a, b)
+        if a.count ~= b.count then return a.count > b.count end
+        return a.totalSec > b.totalSec
+    end)
+
+    local recent = {}
+    for i = #records, math.max(1, #records - 9), -1 do
+        table.insert(recent, records[i])
+    end
+
+    return {
+        zones = zones,
+        flights = {
+            totalFlights = math.max(totalFlights, (db.summary and db.summary.totalFlights) or 0),
+            totalSeconds = math.max(totalSec, (db.summary and db.summary.totalFlightSeconds) or 0),
+            totalCostCopper = totalCost,
+            topRoute = routes[1] and routes[1].route or "暂无航线",
+            routes = routes,
+            recent = recent,
+        },
+    }
+end
+
+function Analytics.GetNemesisAndCompanions(charKey)
+    local db = select(1, Analytics.GetCharacterDB(charKey))
+    if not db then
+        return { nemeses = {}, companions = {}, hunted = {}, recentDeaths = {} }
+    end
+
+    -- Parse combatStats: "date|level|mapID|npcId|npcName|rank"
+    local killsByName = {}
+    local rankByName = {}
+    for key, count in pairs(db.combatStats or {}) do
+        local _, _, _, _, npcName, rank = strsplit("|", key)
+        if npcName and npcName ~= "" then
+            killsByName[npcName] = (killsByName[npcName] or 0) + (count or 0)
+            if rank and rank ~= "" then
+                rankByName[npcName] = rank
+            end
+        end
+    end
+
+    local hunted = {}
+    for name, count in pairs(killsByName) do
+        table.insert(hunted, { name = name, kills = count, rank = rankByName[name] or "normal" })
+    end
+    table.sort(hunted, function(a, b)
+        if a.kills ~= b.kills then return a.kills > b.kills end
+        return a.name < b.name
+    end)
+
+    -- Nemeses from deathRecords
+    local nemMap = {}
+    local deaths = db.deathRecords or {}
+    for _, d in ipairs(deaths) do
+        local killer = d.killerName or "环境 / 未知敌人"
+        if killer ~= "环境 / 未知敌人" and killer ~= "" then
+            local rec = nemMap[killer]
+            if not rec then
+                rec = { name = killer, deaths = 0, lastZone = d.zone or "", lastLevel = d.level or 1 }
+                nemMap[killer] = rec
+            end
+            rec.deaths = rec.deaths + 1
+            rec.lastZone = d.zone or rec.lastZone
+            rec.lastLevel = d.level or rec.lastLevel
+        end
+    end
+
+    local nemeses = {}
+    for _, rec in pairs(nemMap) do
+        rec.kills = killsByName[rec.name] or 0
+        rec.avenged = rec.kills > 0
+        table.insert(nemeses, rec)
+    end
+    table.sort(nemeses, function(a, b)
+        if a.deaths ~= b.deaths then return a.deaths > b.deaths end
+        return a.kills > b.kills
+    end)
+
+    local recentDeaths = {}
+    for i = #deaths, math.max(1, #deaths - 11), -1 do
+        table.insert(recentDeaths, deaths[i])
+    end
+
+    -- Party Companions
+    local companions = {}
+    for name, rec in pairs(db.partyTime or {}) do
+        if (rec.seconds or 0) >= 30 then
+            table.insert(companions, {
+                name = name,
+                className = rec.className or "",
+                seconds = rec.seconds or 0,
+                lastSeen = rec.lastSeen or 0,
+            })
+        end
+    end
+    table.sort(companions, function(a, b)
+        return a.seconds > b.seconds
+    end)
+
+    return {
+        nemeses = nemeses,
+        companions = companions,
+        hunted = hunted,
+        recentDeaths = recentDeaths,
+    }
+end
+
+function Analytics.GetGoldAnalytics(charKey)
+    local db, isLive = Analytics.GetCharacterDB(charKey)
+    if not db then
+        return {
+            currentCopper = 0, totalIn = 0, totalOut = 0, netCopper = 0,
+            categories = {}, biggestExpenses = {}, levelBars = {},
+        }
+    end
+
+    local currentCopper = (db.summary and db.summary.lastMoney) or 0
+    if isLive then
+        currentCopper = AC.SafeNumber(AC.SafeCall(GetMoney), currentCopper)
+    end
+
+    local totalIn, totalOut = 0, 0
+    local catMap = {}
+    local dayNet = {}
+    local levelBalance = {}
+    local expenses = {}
+
+    for _, row in ipairs(db.goldLedger or {}) do
+        local delta = row.deltaCopper or 0
+        local cat = row.category or "other"
+        local cRec = catMap[cat]
+        if not cRec then
+            cRec = { category = cat, label = Analytics.GetGoldCategoryLabel(cat), income = 0, expense = 0, net = 0, count = 0 }
+            catMap[cat] = cRec
+        end
+        cRec.count = cRec.count + 1
+        cRec.net = cRec.net + delta
+        if delta >= 0 then
+            totalIn = totalIn + delta
+            cRec.income = cRec.income + delta
+        else
+            totalOut = totalOut + math.abs(delta)
+            cRec.expense = cRec.expense + math.abs(delta)
+            table.insert(expenses, {
+                category = cat,
+                label = Analytics.GetGoldCategoryLabel(cat),
+                amount = math.abs(delta),
+                level = row.level or 1,
+                zone = row.zone or "未知区域",
+                recordedAt = row.recordedAt or 0,
+            })
+        end
+
+        local dayKey = FormatDayKey(row.recordedAt)
+        dayNet[dayKey] = (dayNet[dayKey] or 0) + delta
+
+        local lv = row.level or 1
+        if (row.balanceCopper or 0) > 0 then
+            levelBalance[lv] = row.balanceCopper
+        end
+    end
+
+    local categories = {}
+    for _, cRec in pairs(catMap) do
+        table.insert(categories, cRec)
+    end
+    table.sort(categories, function(a, b)
+        return math.max(a.income, a.expense) > math.max(b.income, b.expense)
+    end)
+
+    table.sort(expenses, function(a, b)
+        return a.amount > b.amount
+    end)
+    local biggestExpenses = {}
+    for i = 1, math.min(8, #expenses) do
+        biggestExpenses[i] = expenses[i]
+    end
+
+    local richestDay, richestNet = nil, 0
+    for dKey, net in pairs(dayNet) do
+        if net > richestNet then
+            richestNet = net
+            richestDay = dKey
+        end
+    end
+
+    -- Build level balance vertical chart bars
+    local lvKeys = {}
+    for lv in pairs(levelBalance) do
+        table.insert(lvKeys, lv)
+    end
+    table.sort(lvKeys)
+    if #lvKeys > 14 then
+        local sliced = {}
+        for i = #lvKeys - 13, #lvKeys do
+            table.insert(sliced, lvKeys[i])
+        end
+        lvKeys = sliced
+    end
+    local levelBars = {}
+    for _, lv in ipairs(lvKeys) do
+        local bal = levelBalance[lv] or 0
+        table.insert(levelBars, {
+            label = tostring(lv),
+            value = bal / 10000,
+            displayValue = AC.FormatMoney(bal),
+            accent = "gold",
+            tooltipTitle = string.format("Lv.%d 时期资产快照", lv),
+            tooltipLines = {
+                "记录余额：" .. AC.FormatMoney(bal),
+            },
+        })
+    end
+
+    return {
+        currentCopper = currentCopper,
+        totalIn = totalIn,
+        totalOut = totalOut,
+        netCopper = totalIn - totalOut,
+        richestDay = richestDay,
+        richestNet = richestNet,
+        categories = categories,
+        biggestExpenses = biggestExpenses,
+        levelBars = levelBars,
+    }
+end
+
+function Analytics.GetAccountLegacyProgress(filterMode)
+    filterMode = filterMode or "all" -- "all" | "sprint" | "explore" | "done"
+
+    local mergedById = {}
+    local familyList = {}
+    local unlockHistory = {}
+    local unlockDedup = {}
+
+    local function mergeChallenge(entry)
+        if not entry or not entry.id then return end
+        local cur = mergedById[entry.id]
+        if not cur then
+            mergedById[entry.id] = {
+                id = entry.id,
+                catName = entry.catName or "传承挑战",
+                name = entry.name or ("传承 #" .. tostring(entry.id)),
+                completed = entry.completed == true,
+                cur = entry.cur or 0,
+                max = entry.max or 1,
+                pct = entry.pct or 0,
+                isExplore = entry.isExplore == true,
+                zoneKey = entry.zoneKey or "",
+                missing = entry.missing or {},
+                earnedDate = entry.earnedDate or "",
+            }
+        else
+            if entry.completed and not cur.completed then
+                cur.completed = true
+                cur.pct = 100
+                cur.cur = entry.max or cur.max
+                cur.missing = {}
+                cur.earnedDate = entry.earnedDate or cur.earnedDate
+            elseif not cur.completed and (entry.pct or 0) > cur.pct then
+                cur.cur = entry.cur or cur.cur
+                cur.max = entry.max or cur.max
+                cur.pct = entry.pct or cur.pct
+                cur.missing = entry.missing or cur.missing
+            end
+        end
+    end
+
+    -- 1. Live Heritage cache first (most up-to-date for current character)
+    if AC.Heritage then
+        local allLive = AC.Heritage.GetAllChallenges and AC.Heritage.GetAllChallenges() or nil
+        if allLive then
+            for _, e in ipairs(allLive) do
+                mergeChallenge(e)
+            end
+        end
+    end
+
+    -- 2. Aggregate across ALL characters in AzerothChronicleDB.characters
+    local chars = (AzerothChronicleDB and AzerothChronicleDB.characters) or {}
+    for guid, cdb in pairs(chars) do
+        local meta = cdb.meta or {}
+        local charName = meta.name or "未知角色"
+        local className = meta.className or ""
+        local classToken = meta.classToken or ""
+        local lv = (cdb.summary and cdb.summary.currentLevel) or 1
+        if guid == AC.charKey then
+            lv = AC.SafeNumber(AC.SafeCall(UnitLevel, "player"), lv)
+        end
+
+        for _, snap in ipairs(cdb.legacySnapshot or {}) do
+            mergeChallenge(snap)
+        end
+
+        local charItems = {}
+        local charSeen = {}
+
+        local function pushUnlock(name, catName, isExplore, uLevel, zone, subzone, ts)
+            if not name or name == "" then return end
+            if not charSeen[name] then
+                charSeen[name] = true
+                table.insert(charItems, name)
+            end
+            local dKey = guid .. "|" .. name
+            if not unlockDedup[dKey] then
+                unlockDedup[dKey] = true
+                table.insert(unlockHistory, {
+                    charGuid = guid,
+                    charName = charName,
+                    className = className,
+                    classToken = classToken,
+                    name = name,
+                    catName = catName or "传承挑战",
+                    isExplore = isExplore == true,
+                    level = uLevel or lv,
+                    zone = zone or "",
+                    subzone = subzone or "",
+                    unlockedAt = ts or 0,
+                })
+            end
+        end
+
+        for _, u in ipairs(cdb.legacyUnlocks or {}) do
+            pushUnlock(u.name, u.catName, u.isExplore, u.level, u.zone, u.subzone, u.unlockedAt)
+        end
+        -- Backfill historical Forever achievement milestones (e.g. "探索赤脊山" captured before v0.4.0)
+        for _, m in ipairs(cdb.milestones or {}) do
+            if m.type == "achievement" or m.type == "heritage_explore" or m.type == "heritage_challenge" then
+                local clean = (m.title or ""):gsub("^达成成就：", ""):gsub("^传承探索制霸：", ""):gsub("^达成传承挑战：", "")
+                local isExp = (m.type == "heritage_explore") or (clean:find("^探索") ~= nil)
+                pushUnlock(clean, isExp and "探索" or "传承挑战", isExp, m.level, m.zone, m.subzone, m.recordedAt)
+            end
+        end
+
+        table.insert(familyList, {
+            guid = guid,
+            charName = charName,
+            className = className,
+            classToken = classToken,
+            level = lv,
+            count = #charItems,
+            items = charItems,
+        })
+    end
+
+    table.sort(familyList, function(a, b)
+        if a.count ~= b.count then return a.count > b.count end
+        return a.level > b.level
+    end)
+
+    table.sort(unlockHistory, function(a, b)
+        return (a.unlockedAt or 0) > (b.unlockedAt or 0)
+    end)
+
+    local total, completed, expTotal, expDone = 0, 0, 0, 0
+    local filtered = {}
+    for _, ch in pairs(mergedById) do
+        total = total + 1
+        if ch.completed then completed = completed + 1 end
+        if ch.isExplore then
+            expTotal = expTotal + 1
+            if ch.completed then expDone = expDone + 1 end
+        end
+
+        local match = false
+        if filterMode == "all" then
+            match = true
+        elseif filterMode == "sprint" then
+            match = (not ch.completed) and ch.pct >= 50
+        elseif filterMode == "explore" then
+            match = ch.isExplore
+        elseif filterMode == "done" then
+            match = ch.completed
+        end
+        if match then
+            table.insert(filtered, ch)
+        end
+    end
+
+    -- Fallback completed count if Heritage hasn't scanned yet
+    if completed < #unlockHistory and total == 0 then
+        completed = #unlockHistory
+    end
+
+    table.sort(filtered, function(a, b)
+        if filterMode == "done" then
+            return (a.earnedDate or "") > (b.earnedDate or "")
+        end
+        if a.completed ~= b.completed then
+            return not a.completed -- unfinished first for actionability
+        end
+        if a.pct ~= b.pct then
+            return a.pct > b.pct
+        end
+        return a.id < b.id
+    end)
+
+    return {
+        summary = {
+            total = total,
+            completed = completed,
+            exploreTotal = expTotal,
+            exploreCompleted = expDone,
+            familyChars = #familyList,
+            unlockCount = #unlockHistory,
+        },
+        familyContributions = familyList,
+        challenges = filtered,
+        unlockHistory = unlockHistory,
+    }
+end
+
+function Analytics.BuildMarkdownRecap(charKey)
+    local ov = Analytics.GetOverview(charKey)
+    if not ov then
+        return "暂无数据。"
+    end
+    local zf = Analytics.GetZonesAndFlights(charKey)
+    local nc = Analytics.GetNemesisAndCompanions(charKey)
+    local ga = Analytics.GetGoldAnalytics(charKey)
+
+    local lines = {
+        string.format("# 艾泽拉斯行纪 · %s (%s)", ov.meta.name or "冒险者", ov.meta.realm or "无限服"),
+        string.format("- 职业种族：Lv.%d %s %s", ov.level, ov.meta.race or "", ov.meta.className or ""),
+        string.format("- 冒险画像：%s", ov.archetypeTitle),
+        string.format("- 总冒险时长：%s | 传承达成：%d%s | 飞行航次：%d 次",
+            AC.FormatDuration(ov.totalPlayedSec),
+            ov.legacyCompleted,
+            ov.legacyTotal > 0 and ("/" .. tostring(ov.legacyTotal)) or " 项",
+            zf.flights.totalFlights
+        ),
+        string.format("- 累计任务：%d | 经验击杀：%d | 阵亡：%d | 当前资产：%s",
+            ov.totalQuests, ov.totalKills, ov.totalDeaths, AC.FormatMoney(ga.currentCopper)
+        ),
+        "",
+        "## 停留最久地图 TOP 5",
+    }
+    for i = 1, math.min(5, #zf.zones) do
+        local z = zf.zones[i]
+        table.insert(lines, string.format("%d. **%s** — %s（%d 任务 / %d 阵亡）",
+            i, z.zone, AC.FormatDuration(z.activeSec), z.quests, z.deaths))
+    end
+
+    if #nc.nemeses > 0 then
+        table.insert(lines, "")
+        table.insert(lines, "## 宿敌榜")
+        for i = 1, math.min(5, #nc.nemeses) do
+            local n = nc.nemeses[i]
+            table.insert(lines, string.format("- %s：杀你 %d 次 · %s",
+                n.name, n.deaths, n.avenged and ("已复仇 x" .. n.kills) or "尚未雪耻"))
+        end
+    end
+
+    if #ov.recentMilestones > 0 then
+        table.insert(lines, "")
+        table.insert(lines, "## 近期高光与随笔")
+        for i = 1, math.min(8, #ov.recentMilestones) do
+            local m = ov.recentMilestones[i]
+            table.insert(lines, string.format("- [Lv.%d · %s] %s", m.level or 1, m.zone or "", m.title or ""))
+        end
+    end
+
+    return table.concat(lines, "\n")
+end
