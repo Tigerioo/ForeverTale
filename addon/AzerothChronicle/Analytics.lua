@@ -669,8 +669,20 @@ function Analytics.GetGoldAnalytics(charKey)
     }
 end
 
-function Analytics.GetAccountLegacyProgress(filterMode)
-    filterMode = filterMode or "all" -- "all" | "sprint" | "explore" | "done"
+local function ComputeHeritageRank(completed, total)
+    if completed >= 90 then return "无限服传奇宗师"
+    elseif completed >= 60 then return "永恒传承大师"
+    elseif completed >= 30 then return "艾泽拉斯守望者"
+    elseif completed >= 15 then return "秘境行纪官"
+    elseif completed >= 5 then return "印记寻路人"
+    elseif completed >= 1 then return "传承启程者"
+    end
+    return "初入无限服"
+end
+
+function Analytics.GetAccountLegacyProgress(filterMode, searchText)
+    filterMode = filterMode or "all" -- "all" | "sprint" | "explore" | "unfinished" | "done" | "cat:<name>"
+    local q = type(searchText) == "string" and searchText:match("^%s*(.-)%s*$"):lower() or ""
 
     local mergedById = {}
     local familyList = {}
@@ -685,6 +697,8 @@ function Analytics.GetAccountLegacyProgress(filterMode)
                 id = entry.id,
                 catName = entry.catName or "传承挑战",
                 name = entry.name or ("传承 #" .. tostring(entry.id)),
+                desc = entry.desc or "",
+                icon = entry.icon or "Interface\\Icons\\Achievement_General",
                 completed = entry.completed == true,
                 cur = entry.cur or 0,
                 max = entry.max or 1,
@@ -692,9 +706,13 @@ function Analytics.GetAccountLegacyProgress(filterMode)
                 isExplore = entry.isExplore == true,
                 zoneKey = entry.zoneKey or "",
                 missing = entry.missing or {},
+                doneNames = entry.doneNames or {},
                 earnedDate = entry.earnedDate or "",
             }
         else
+            if (entry.desc or "") ~= "" and cur.desc == "" then cur.desc = entry.desc end
+            if entry.icon and cur.icon == "Interface\\Icons\\Achievement_General" then cur.icon = entry.icon end
+            if #(entry.doneNames or {}) > #(cur.doneNames or {}) then cur.doneNames = entry.doneNames end
             if entry.completed and not cur.completed then
                 cur.completed = true
                 cur.pct = 100
@@ -728,8 +746,12 @@ function Analytics.GetAccountLegacyProgress(filterMode)
         local className = meta.className or ""
         local classToken = meta.classToken or ""
         local lv = (cdb.summary and cdb.summary.currentLevel) or 1
+        local playedSec = (cdb.summary and cdb.summary.totalPlayedSec) or 0
         if guid == AC.charKey then
             lv = AC.SafeNumber(AC.SafeCall(UnitLevel, "player"), lv)
+            if AC.GetLivePlayedSeconds then
+                playedSec = select(1, AC.GetLivePlayedSeconds())
+            end
         end
 
         for _, snap in ipairs(cdb.legacySnapshot or {}) do
@@ -767,7 +789,6 @@ function Analytics.GetAccountLegacyProgress(filterMode)
         for _, u in ipairs(cdb.legacyUnlocks or {}) do
             pushUnlock(u.name, u.catName, u.isExplore, u.level, u.zone, u.subzone, u.unlockedAt)
         end
-        -- Backfill historical Forever achievement milestones (e.g. "探索赤脊山" captured before v0.4.0)
         for _, m in ipairs(cdb.milestones or {}) do
             if m.type == "achievement" or m.type == "heritage_explore" or m.type == "heritage_challenge" then
                 local clean = (m.title or ""):gsub("^达成成就：", ""):gsub("^传承探索制霸：", ""):gsub("^达成传承挑战：", "")
@@ -782,6 +803,7 @@ function Analytics.GetAccountLegacyProgress(filterMode)
             className = className,
             classToken = classToken,
             level = lv,
+            playedSec = playedSec,
             count = #charItems,
             items = charItems,
         })
@@ -796,34 +818,96 @@ function Analytics.GetAccountLegacyProgress(filterMode)
         return (a.unlockedAt or 0) > (b.unlockedAt or 0)
     end)
 
-    local total, completed, expTotal, expDone = 0, 0, 0, 0
+    local total, completed, expTotal, expDone, sprintCount = 0, 0, 0, 0, 0
+    local catMap = {}
     local filtered = {}
+    local targetCat = filterMode:match("^cat:(.+)$")
+
+    local function MatchesSearch(ch)
+        if q == "" then return true end
+        if (ch.name or ""):lower():find(q, 1, true) then return true end
+        if (ch.catName or ""):lower():find(q, 1, true) then return true end
+        if (ch.desc or ""):lower():find(q, 1, true) then return true end
+        for _, m in ipairs(ch.missing or {}) do
+            if tostring(m):lower():find(q, 1, true) then return true end
+        end
+        return false
+    end
+
     for _, ch in pairs(mergedById) do
         total = total + 1
-        if ch.completed then completed = completed + 1 end
+        if ch.completed then
+            completed = completed + 1
+        elseif ch.pct >= 75 then
+            sprintCount = sprintCount + 1
+        end
         if ch.isExplore then
             expTotal = expTotal + 1
             if ch.completed then expDone = expDone + 1 end
         end
 
+        local cName = ch.catName or "综合"
+        local cRec = catMap[cName]
+        if not cRec then
+            cRec = { name = cName, total = 0, completed = 0 }
+            catMap[cName] = cRec
+        end
+        cRec.total = cRec.total + 1
+        if ch.completed then cRec.completed = cRec.completed + 1 end
+
         local match = false
-        if filterMode == "all" then
+        if targetCat then
+            match = (cName == targetCat)
+        elseif filterMode == "all" then
             match = true
         elseif filterMode == "sprint" then
             match = (not ch.completed) and ch.pct >= 50
         elseif filterMode == "explore" then
             match = ch.isExplore
+        elseif filterMode == "unfinished" then
+            match = not ch.completed
         elseif filterMode == "done" then
             match = ch.completed
         end
-        if match then
+        if match and MatchesSearch(ch) then
             table.insert(filtered, ch)
         end
     end
 
-    -- Fallback completed count if Heritage hasn't scanned yet
     if completed < #unlockHistory and total == 0 then
         completed = #unlockHistory
+    end
+
+    local categories = {}
+    for _, cRec in pairs(catMap) do
+        cRec.pct = cRec.total > 0 and math.floor((cRec.completed / cRec.total) * 100 + 0.5) or 0
+        table.insert(categories, cRec)
+    end
+    table.sort(categories, function(a, b)
+        if a.total ~= b.total then return a.total > b.total end
+        return a.name < b.name
+    end)
+
+    -- Build native vertical bar chart data for Heritage Category Progress
+    local categoryBars = {}
+    local barAccents = { "gold", "teal", "blue" }
+    for i = 1, math.min(10, #categories) do
+        local c = categories[i]
+        local shortLbl = c.name
+        if #shortLbl > 12 then
+            shortLbl = shortLbl:sub(1, 12)
+        end
+        table.insert(categoryBars, {
+            label = shortLbl,
+            value = c.pct,
+            displayValue = string.format("%d/%d", c.completed, c.total),
+            accent = c.name:find("探索") and "teal" or barAccents[((i - 1) % 3) + 1],
+            tooltipTitle = string.format("传承分类：%s", c.name),
+            tooltipLines = {
+                string.format("已达成：%d / %d (%d%%)", c.completed, c.total, c.pct),
+                string.format("尚余：%d 项待点亮", math.max(0, c.total - c.completed)),
+            },
+        })
     end
 
     table.sort(filtered, function(a, b)
@@ -831,7 +915,7 @@ function Analytics.GetAccountLegacyProgress(filterMode)
             return (a.earnedDate or "") > (b.earnedDate or "")
         end
         if a.completed ~= b.completed then
-            return not a.completed -- unfinished first for actionability
+            return not a.completed
         end
         if a.pct ~= b.pct then
             return a.pct > b.pct
@@ -843,11 +927,16 @@ function Analytics.GetAccountLegacyProgress(filterMode)
         summary = {
             total = total,
             completed = completed,
+            pct = total > 0 and math.floor((completed / total) * 100 + 0.5) or 0,
             exploreTotal = expTotal,
             exploreCompleted = expDone,
+            sprintCount = sprintCount,
             familyChars = #familyList,
             unlockCount = #unlockHistory,
+            heritageRank = ComputeHeritageRank(completed, total),
         },
+        categories = categories,
+        categoryBars = categoryBars,
         familyContributions = familyList,
         challenges = filtered,
         unlockHistory = unlockHistory,
@@ -859,49 +948,46 @@ function Analytics.BuildMarkdownRecap(charKey)
     if not ov then
         return "暂无数据。"
     end
+    local leg = Analytics.GetAccountLegacyProgress("all")
     local zf = Analytics.GetZonesAndFlights(charKey)
-    local nc = Analytics.GetNemesisAndCompanions(charKey)
     local ga = Analytics.GetGoldAnalytics(charKey)
 
     local lines = {
-        string.format("# 艾泽拉斯行纪 · %s (%s)", ov.meta.name or "冒险者", ov.meta.realm or "无限服"),
-        string.format("- 职业种族：Lv.%d %s %s", ov.level, ov.meta.race or "", ov.meta.className or ""),
-        string.format("- 冒险画像：%s", ov.archetypeTitle),
-        string.format("- 总冒险时长：%s | 传承达成：%d%s | 飞行航次：%d 次",
-            AC.FormatDuration(ov.totalPlayedSec),
-            ov.legacyCompleted,
-            ov.legacyTotal > 0 and ("/" .. tostring(ov.legacyTotal)) or " 项",
-            zf.flights.totalFlights
+        string.format("# 艾泽拉斯行纪 · 传承档案 — %s (%s)", ov.meta.name or "冒险者", ov.meta.realm or "无限服"),
+        string.format("- 角色信息：Lv.%d %s %s | 传承阶位：**%s**", ov.level, ov.meta.race or "", ov.meta.className or "", leg.summary.heritageRank),
+        string.format("- 传承总进度：**%d / %d (%d%%)** | 探索制霸：%d / %d | 顺路可冲刺：%d 项",
+            leg.summary.completed, leg.summary.total, leg.summary.pct,
+            leg.summary.exploreCompleted, leg.summary.exploreTotal, leg.summary.sprintCount
         ),
-        string.format("- 累计任务：%d | 经验击杀：%d | 阵亡：%d | 当前资产：%s",
-            ov.totalQuests, ov.totalKills, ov.totalDeaths, AC.FormatMoney(ga.currentCopper)
+        string.format("- 总冒险时长：%s | 累计任务：%d | 飞行航次：%d 次 | 当前财富：%s",
+            AC.FormatDuration(ov.totalPlayedSec), ov.totalQuests, zf.flights.totalFlights, AC.FormatMoney(ga.currentCopper)
         ),
         "",
-        "## 停留最久地图 TOP 5",
+        "## 最接近达成的传承挑战（顺路冲刺）",
     }
+    local shownSprint = 0
+    for _, ch in ipairs(leg.challenges or {}) do
+        if not ch.completed and shownSprint < 5 then
+            shownSprint = shownSprint + 1
+            local miss = (#(ch.missing or {}) > 0) and (" · 尚缺：" .. table.concat(ch.missing, "、", 1, math.min(3, #ch.missing))) or ""
+            table.insert(lines, string.format("%d. **%s** (%d/%d · %d%%)%s", shownSprint, ch.name, ch.cur, ch.max, ch.pct, miss))
+        end
+    end
+
+    if #(leg.unlockHistory or {}) > 0 then
+        table.insert(lines, "")
+        table.insert(lines, "## 已点亮传承印记")
+        for i = 1, math.min(8, #leg.unlockHistory) do
+            local u = leg.unlockHistory[i]
+            table.insert(lines, string.format("- ★ **%s**（%s Lv.%d · %s）", u.name, u.charName, u.level or 1, u.zone or ""))
+        end
+    end
+
+    table.insert(lines, "")
+    table.insert(lines, "## 停留最久地图 TOP 5")
     for i = 1, math.min(5, #zf.zones) do
         local z = zf.zones[i]
-        table.insert(lines, string.format("%d. **%s** — %s（%d 任务 / %d 阵亡）",
-            i, z.zone, AC.FormatDuration(z.activeSec), z.quests, z.deaths))
-    end
-
-    if #nc.nemeses > 0 then
-        table.insert(lines, "")
-        table.insert(lines, "## 宿敌榜")
-        for i = 1, math.min(5, #nc.nemeses) do
-            local n = nc.nemeses[i]
-            table.insert(lines, string.format("- %s：杀你 %d 次 · %s",
-                n.name, n.deaths, n.avenged and ("已复仇 x" .. n.kills) or "尚未雪耻"))
-        end
-    end
-
-    if #ov.recentMilestones > 0 then
-        table.insert(lines, "")
-        table.insert(lines, "## 近期高光与随笔")
-        for i = 1, math.min(8, #ov.recentMilestones) do
-            local m = ov.recentMilestones[i]
-            table.insert(lines, string.format("- [Lv.%d · %s] %s", m.level or 1, m.zone or "", m.title or ""))
-        end
+        table.insert(lines, string.format("%d. **%s** — %s（%d 任务）", i, z.zone, AC.FormatDuration(z.activeSec), z.quests))
     end
 
     return table.concat(lines, "\n")

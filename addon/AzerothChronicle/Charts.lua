@@ -184,10 +184,14 @@ function Charts.CreateCircularProgressRing(parent, size)
     pctText:SetPoint("TOP", lvText, "BOTTOM", 0, -3)
     pctText:SetTextColor(0.82, 0.76, 0.64)
 
-    function holder:SetProgress(levelNum, pct)
+    function holder:SetProgress(levelNum, pct, customCenterText, customSubText)
         pct = math.max(0, math.min(100, pct or 0))
-        lvText:SetText(string.format("Lv.%d", levelNum or 1))
-        pctText:SetText(string.format("%d%%", math.floor(pct)))
+        if customCenterText then
+            lvText:SetText(customCenterText)
+        else
+            lvText:SetText(string.format("Lv.%d", levelNum or 1))
+        end
+        pctText:SetText(customSubText or string.format("%d%%", math.floor(pct)))
 
         if pct <= 0 then
             rightArc:Hide()

@@ -84,10 +84,10 @@ local function InspectSingleChallenge(id, catId, catName)
                     maxVal = maxVal + 1
                     if cDone or isDone then
                         curVal = curVal + 1
-                        if cText ~= "" and #doneNames < 6 then
+                        if cText ~= "" and #doneNames < 30 then
                             table.insert(doneNames, cText)
                         end
-                    elseif cText ~= "" and #missing < 12 then
+                    elseif cText ~= "" and #missing < 30 then
                         table.insert(missing, cText)
                     end
                 end
@@ -136,6 +136,8 @@ local function SyncSnapshotToDB()
             id = entry.id,
             catName = entry.catName,
             name = entry.name,
+            desc = entry.desc or "",
+            icon = entry.icon,
             completed = entry.completed,
             cur = entry.cur,
             max = entry.max,
@@ -143,6 +145,7 @@ local function SyncSnapshotToDB()
             isExplore = entry.isExplore,
             zoneKey = entry.zoneKey or "",
             missing = entry.missing,
+            doneNames = entry.doneNames,
             earnedDate = entry.earnedDate,
         })
     end
@@ -308,6 +311,84 @@ function Heritage.GetAllChallenges()
     return out
 end
 
+function Heritage.GetChallengeById(id)
+    if not id then return nil end
+    return cache.byId[id]
+end
+
+function Heritage.GetExploreByZone(zoneName)
+    if not zoneName or zoneName == "" then return nil end
+    if cache.exploreByZone[zoneName] then
+        return cache.exploreByZone[zoneName]
+    end
+    for zKey, entry in pairs(cache.exploreByZone) do
+        if zKey == zoneName or zoneName:find(zKey, 1, true) or zKey:find(zoneName, 1, true) then
+            return entry
+        end
+    end
+    return nil
+end
+
+function Heritage.SetPinnedChallenge(id)
+    if not AC.charDB then return end
+    if id and AC.charDB.pinnedHeritageId == id then
+        AC.charDB.pinnedHeritageId = nil
+        AC.Print("已取消钉选的传承追踪目标。")
+    else
+        AC.charDB.pinnedHeritageId = id
+        local entry = id and cache.byId[id] or nil
+        if entry then
+            AC.Print(string.format("已将 |cFFFFD100%s (%d/%d)|r 钉选至伴侣块 HUD 实时追踪！", entry.name, entry.cur, entry.max))
+        end
+    end
+    if AC.ScheduleHUDRefresh then AC.ScheduleHUDRefresh() end
+    if AC.RefreshUI then AC.RefreshUI() end
+end
+
+function Heritage.GetPinnedChallenge()
+    local pid = AC.charDB and AC.charDB.pinnedHeritageId
+    if not pid then return nil end
+    local entry = cache.byId[pid]
+    if entry and entry.completed then
+        -- Auto-clear pin once completed so player moves on cleanly
+        return entry
+    end
+    return entry
+end
+
+function Heritage.RefreshPinnedChallenge()
+    local pid = AC.charDB and AC.charDB.pinnedHeritageId
+    if not pid then return nil end
+    local existing = cache.byId[pid]
+    if not existing then return nil end
+    local updated = InspectSingleChallenge(pid, existing.catId, existing.catName)
+    if updated then
+        cache.byId[pid] = updated
+        if updated.isExplore and updated.zoneKey then
+            cache.exploreByZone[updated.zoneKey] = updated
+        end
+        SyncSnapshotToDB()
+        return updated
+    end
+    return existing
+end
+
+function Heritage.GetCategoryStats()
+    local list = {}
+    for _, c in ipairs(cache.categories or {}) do
+        if (c.total or 0) > 0 then
+            table.insert(list, {
+                id = c.id,
+                name = c.name,
+                total = c.total,
+                completed = c.completed or 0,
+                pct = math.floor(((c.completed or 0) / c.total) * 100 + 0.5),
+            })
+        end
+    end
+    return list
+end
+
 function Heritage.GetSummary()
     return {
         scanned = cache.scanned,
@@ -418,7 +499,11 @@ AC.RegisterEvent("CRITERIA_UPDATE", function()
     end
     criteriaDebounceTimer = C_Timer.NewTimer(2.0, function()
         Heritage.CheckCurrentZoneRadar(true)
+        Heritage.RefreshPinnedChallenge()
         AC.ScheduleHUDRefresh()
+        if AC.RefreshUI and AC.uiFrame and AC.uiFrame:IsShown() then
+            AC.RefreshUI()
+        end
     end)
 end)
 

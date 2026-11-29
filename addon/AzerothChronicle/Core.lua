@@ -5,7 +5,7 @@ local ADDON_NAME, AC = ...
 _G.AzerothChronicle = AC
 
 AC.ADDON_NAME = ADDON_NAME
-AC.VERSION = "0.5.0"
+AC.VERSION = "0.6.0"
 AC.SCHEMA_VERSION = 3
 
 -- ============================================================================

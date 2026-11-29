@@ -65,6 +65,17 @@ local function ShowHUDTooltip(owner)
     GameTooltip:AddDoubleLine("当前地图本级停留：", string.format("%s · %s", zoneName, AC.FormatDuration(zoneSec)),
         0.78, 0.75, 0.70, 0.92, 0.86, 0.74)
     if AC.Heritage then
+        local pinned = AC.Heritage.GetPinnedChallenge and AC.Heritage.GetPinnedChallenge() or nil
+        if pinned then
+            GameTooltip:AddDoubleLine("★ 钉选传承焦点：",
+                string.format("%s (%d/%d · %d%%)", pinned.name, pinned.cur, pinned.max, pinned.pct),
+                0.96, 0.82, 0.42, 0.98, 0.90, 0.62)
+            if not pinned.completed and pinned.missing and #pinned.missing > 0 then
+                local pm = {}
+                for i = 1, math.min(3, #pinned.missing) do pm[i] = pinned.missing[i] end
+                GameTooltip:AddDoubleLine("焦点尚缺子项：", table.concat(pm, "、"), 0.78, 0.75, 0.70, 0.50, 0.90, 0.84)
+            end
+        end
         local ze = AC.Heritage.GetCurrentZoneExplore()
         if ze then
             local statusStr = ze.completed and "已全图制霸"
@@ -262,8 +273,11 @@ function AC.RefreshHUD()
     local c = BuildCardHUD()
     c:Show()
     c.ring:SetProgress(lv, pct)
+    local pinned = AC.Heritage and AC.Heritage.GetPinnedChallenge and AC.Heritage.GetPinnedChallenge() or nil
     local ze = AC.Heritage and AC.Heritage.GetCurrentZoneExplore() or nil
-    if ze and not ze.completed and ze.max > 0 then
+    if pinned and not pinned.completed then
+        c.line1:SetText(string.format("★ %s %d/%d", pinned.name, pinned.cur, pinned.max))
+    elseif ze and not ze.completed and ze.max > 0 then
         c.line1:SetText(string.format("%s · 探索 %d/%d", zoneName, ze.cur, ze.max))
     else
         c.line1:SetText(string.format("%s · 停留 %s", zoneName, AC.FormatShortDuration(zoneSec)))

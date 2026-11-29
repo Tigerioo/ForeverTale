@@ -61,12 +61,12 @@ local function BuildPosterFrame()
     f.ringSub:SetTextColor(0.68, 0.62, 0.52)
 
     local statDefs = {
-        { key = "played",  title = "总冒险时长", color = C.COLORS.textWarm },
-        { key = "legacy",  title = "★ 传承达成", color = C.COLORS.textGold, border = C.COLORS.borderGold },
-        { key = "quests",  title = "完成任务",   color = C.COLORS.textTeal },
-        { key = "flights", title = "飞行航次",   color = C.COLORS.textBlue },
-        { key = "gold",    title = "当前财富",   color = C.COLORS.textGold },
-        { key = "nemesis", title = "阵亡 / 宿敌", color = C.COLORS.textRed },
+        { key = "legacy",  title = "★ 传承总进度", color = C.COLORS.textGold, border = C.COLORS.borderGold },
+        { key = "explore", title = "区域探索制霸", color = C.COLORS.textTeal },
+        { key = "sprint",  title = "冲刺 >=75%",  color = C.COLORS.textGreen },
+        { key = "played",  title = "总冒险时长",   color = C.COLORS.textWarm },
+        { key = "flights", title = "飞行航次",     color = C.COLORS.textBlue },
+        { key = "gold",    title = "当前财富",     color = C.COLORS.textGold },
     }
     f.tiles = {}
     for i, def in ipairs(statDefs) do
@@ -162,28 +162,30 @@ function AC.ShowPoster(charKey)
     end
     local f = BuildPosterFrame()
     local ov = AC.Analytics.GetOverview(charKey)
-    if not ov then
+    local leg = AC.Analytics.GetAccountLegacyProgress("all")
+    if not ov or not leg then
         return
     end
+    local ls = leg.summary
 
     local cr, cg, cb = AC.GetClassColorRGB(ov.meta.classToken)
     f.heroName:SetText(ov.meta.name or "艾泽拉斯冒险者")
     f.heroName:SetTextColor(cr, cg, cb)
     f.heroSub:SetText(string.format("Lv.%d %s %s · %s",
-        ov.level, ov.meta.race or "", ov.meta.className or "", ov.archetypeTitle))
+        ov.level, ov.meta.race or "", ov.meta.className or "", ls.heritageRank))
 
-    f.ring:SetProgress(ov.level, ov.xpPct)
-    f.ringSub:SetText(string.format("%s · %s", ov.meta.realm or "无限服", ov.meta.faction == "Horde" and "部落" or "联盟"))
+    local ringCenter = ls.total > 0 and string.format("%d/%d", ls.completed, ls.total) or string.format("%d项", ls.completed)
+    f.ring:SetProgress(ov.level, ls.pct, ringCenter, string.format("传承 %d%%", ls.pct))
+    f.ringSub:SetText(string.format("Lv.%d · %s", ov.level, ov.meta.realm or "无限服"))
 
+    local legText = ls.total > 0 and string.format("%d / %d", ls.completed, ls.total) or string.format("%d 项", ls.completed)
+    f.tiles.legacy:SetData(legText, string.format("总完成率 %d%%", ls.pct))
+    local expText = ls.exploreTotal > 0 and string.format("%d / %d", ls.exploreCompleted, ls.exploreTotal) or "--"
+    f.tiles.explore:SetData(expText, "艾泽拉斯大地图")
+    f.tiles.sprint:SetData(string.format("%d 项", ls.sprintCount or 0), "顺路即可点亮")
     f.tiles.played:SetData(string.format("%.1f h", (ov.totalPlayedSec or 0) / 3600), string.format("%d 张地图", ov.zonesVisited))
-    local legText = ov.legacyTotal > 0
-        and string.format("%d / %d", ov.legacyCompleted, ov.legacyTotal)
-        or string.format("%d 项", ov.legacyCompleted)
-    f.tiles.legacy:SetData(legText, "无限服传承")
-    f.tiles.quests:SetData(tostring(ov.totalQuests), string.format("击杀 %d", ov.totalKills))
     f.tiles.flights:SetData(string.format("%d 次", ov.totalFlights), AC.FormatShortDuration(ov.totalFlightSeconds))
-    f.tiles.gold:SetData(AC.FormatMoney(ov.moneyCopper), "当前资产")
-    f.tiles.nemesis:SetData(string.format("%d 次", ov.totalDeaths), ov.nemesisName)
+    f.tiles.gold:SetData(AC.FormatMoney(ov.moneyCopper), string.format("任务 %d", ov.totalQuests))
 
     local maxZ = (ov.topZones[1] and ov.topZones[1].activeSec) or 1
     local accents = { "gold", "teal", "blue" }
