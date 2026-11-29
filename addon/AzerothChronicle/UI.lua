@@ -1,137 +1,204 @@
--- Azeroth Chronicle: Authentic WoW Forever (1.60.1) Native UI
--- Built directly on the Forever client's native PortraitFrameTemplate, NineSlicePanelTemplate
--- ("TooltipGluesLayout"), Options_HorizontalDivider, and right-edge common-sidetab artwork,
--- with optional background theme tones (Forever Native / Modern Dark-Gold / Classic Parchment).
+-- Azeroth Chronicle: Pixel-Faithful Dark-Gold Companion UI
+-- Matches the approved Azeroth Chronicle prototype mockup:
+--   * Sleek dark charcoal & ornate warm-gold frame with top horizontal tabs
+--   * Class icon + "Lv.XX 职业" badge
+--   * True 0-100% glowing golden circular progress ring (custom anti-aliased TGA)
+--   * 3 pill stat rows (本级耗时 / 累计游戏 / 今日净增)
+--   * Luminous gradient zone bars (Amber / Teal / Royal Blue) with hover duration tooltip
+--   * RPG-icon milestone cards + green sync dot + 记随笔 / 导出复盘 modals
+--   * 100% taint-free (zero Blizzard global overwrites, zero protected API calls)
 
 local _, AC = ...
 
-local PANEL_W, PANEL_H = 720, 490
+local MEDIA = "Interface\\AddOns\\AzerothChronicle\\Media\\"
+local PANEL_W, PANEL_H = 680, 434
 local activeTab = "overview"
 
-local TABS = {
-    { key = "overview", label = "冒险总览", icon = "Interface\\Icons\\INV_Misc_Book_09" },
-    { key = "levels",   label = "升级编年史", icon = "Interface\\Icons\\INV_Misc_PocketWatch_01" },
-    { key = "zones",    label = "地图足迹", icon = "Interface\\Icons\\INV_Misc_Map_01" },
-    { key = "session",  label = "本次冒险", icon = "Interface\\Icons\\INV_Sword_04" },
-}
-
-local THEMES = {
-    forever_native = {
-        label = "无限服原生",
-        bg = { 30 / 255, 23 / 255, 18 / 255, 0.94 },
-        cardBg = { 18 / 255, 14 / 255, 11 / 255, 0.72 },
-    },
-    modern_gold = {
-        label = "暗金深邃",
-        bg = { 14 / 255, 18 / 255, 26 / 255, 0.96 },
-        cardBg = { 10 / 255, 13 / 255, 20 / 255, 0.80 },
-    },
-    parchment = {
-        label = "暖褐行纪",
-        bg = { 54 / 255, 40 / 255, 28 / 255, 0.95 },
-        cardBg = { 38 / 255, 28 / 255, 19 / 255, 0.78 },
-    },
-}
-
-local THEME_ORDER = { "forever_native", "modern_gold", "parchment" }
-
-local ZONE_BAR_COLORS = {
-    { 0.85, 0.62, 0.22 }, -- Warm Amber Gold
-    { 0.16, 0.60, 0.60 }, -- Deep Azeroth Teal
-    { 0.26, 0.48, 0.82 }, -- Stormwind Blue
+local ZONE_STYLES = {
+    { fill = { 0.88, 0.57, 0.16 }, track = { 0.22, 0.15, 0.06, 0.92 }, border = { 0.68, 0.48, 0.18, 0.65 } }, -- Amber Gold
+    { fill = { 0.09, 0.58, 0.55 }, track = { 0.06, 0.18, 0.18, 0.92 }, border = { 0.18, 0.56, 0.54, 0.65 } }, -- Deep Teal
+    { fill = { 0.20, 0.39, 0.78 }, track = { 0.08, 0.13, 0.24, 0.92 }, border = { 0.28, 0.45, 0.78, 0.65 } }, -- Royal Blue
 }
 
 local MILESTONE_ICONS = {
     level_up    = "Interface\\Icons\\Spell_Holy_BlessedRecovery",
     boss_kill   = "Interface\\Icons\\INV_Sword_04",
-    quest_count = "Interface\\Icons\\INV_Misc_Book_09",
+    quest_count = "Interface\\Icons\\Achievement_General",
     first_mount = "Interface\\Icons\\Ability_Mount_RidingHorse",
     achievement = "Interface\\Icons\\Achievement_General",
     custom_note = "Interface\\Icons\\INV_Misc_Note_01",
+    quest       = "Interface\\Icons\\INV_Misc_Book_09",
 }
 
-local function GetCurrentThemeKey()
-    local k = AzerothChronicleDB and AzerothChronicleDB.settings and AzerothChronicleDB.settings.uiTheme
-    return (k and THEMES[k]) and k or "forever_native"
-end
-
--- Authentic WoW Forever NineSlice inner section card
--- IMPORTANT: NineSlicePanelTemplate inherits setAllPoints="true" from FrameXML,
--- so we MUST call ClearAllPoints() before setting explicit anchors and size!
-local function CreateNativeSection(parent, w, h)
-    local section = CreateFrame("Frame", nil, parent, "NineSlicePanelTemplate")
-    section:ClearAllPoints()
-    section:SetSize(w, h)
-    section:SetFrameLevel(parent:GetFrameLevel() + 1)
-    if NineSliceUtil and type(NineSliceUtil.ApplyLayoutByName) == "function" then
-        pcall(NineSliceUtil.ApplyLayoutByName, section, "TooltipGluesLayout")
-    end
-    local bg = section:CreateTexture(nil, "BACKGROUND")
-    bg:SetPoint("TOPLEFT", 4, -4)
-    bg:SetPoint("BOTTOMRIGHT", -4, 4)
-    bg:SetColorTexture(0.06, 0.05, 0.04, 0.62)
-    section.bgTex = bg
-    return section
-end
-
-local function CreateNativeDivider(parent, width)
-    local line = parent:CreateTexture(nil, "ARTWORK")
-    if line.SetAtlas then
-        pcall(line.SetAtlas, line, "Options_HorizontalDivider", false)
-    else
-        line:SetColorTexture(0.78, 0.61, 0.24, 0.45)
-    end
-    line:SetSize(width, 8)
-    return line
-end
-
-local function CreateRowBackdrop(parent, w, h)
-    local f = CreateFrame("Frame", nil, parent, BackdropTemplateMixin and "BackdropTemplate" or nil)
-    f:SetSize(w, h)
-    if f.SetBackdrop then
-        f:SetBackdrop({
+local function ApplyBox(frame, bg, border, edgeSize)
+    if frame.SetBackdrop then
+        frame:SetBackdrop({
             bgFile = "Interface\\Buttons\\WHITE8x8",
             edgeFile = "Interface\\Buttons\\WHITE8x8",
-            edgeSize = 1,
+            tile = false,
+            edgeSize = edgeSize or 1,
             insets = { left = 1, right = 1, top = 1, bottom = 1 },
         })
-        f:SetBackdropColor(0.05, 0.04, 0.03, 0.68)
-        f:SetBackdropBorderColor(0.68, 0.54, 0.28, 0.35)
+        frame:SetBackdropColor(bg[1], bg[2], bg[3], bg[4] or 0.95)
+        frame:SetBackdropBorderColor(border[1], border[2], border[3], border[4] or 0.85)
     end
+end
+
+local function AddGoldCorners(parent)
+    local len, thick = 12, 2
+    local c = { 0.86, 0.68, 0.32, 0.95 }
+    local corners = {
+        { "TOPLEFT", 0, 0, len, thick }, { "TOPLEFT", 0, 0, thick, len },
+        { "TOPRIGHT", 0, 0, len, thick }, { "TOPRIGHT", 0, 0, thick, len },
+        { "BOTTOMLEFT", 0, 0, len, thick }, { "BOTTOMLEFT", 0, 0, thick, len },
+        { "BOTTOMRIGHT", 0, 0, len, thick }, { "BOTTOMRIGHT", 0, 0, thick, len },
+    }
+    for _, spec in ipairs(corners) do
+        local t = parent:CreateTexture(nil, "OVERLAY")
+        t:SetPoint(spec[1], parent, spec[1], spec[2], spec[3])
+        t:SetSize(spec[4], spec[5])
+        t:SetColorTexture(c[1], c[2], c[3], c[4])
+    end
+end
+
+local function CreatePillButton(parent, text, w, h, onClick)
+    local btn = CreateFrame("Button", nil, parent, BackdropTemplateMixin and "BackdropTemplate" or nil)
+    btn:SetSize(w, h)
+    ApplyBox(btn, { 0.14, 0.12, 0.10, 0.95 }, { 0.68, 0.54, 0.28, 0.85 }, 1)
+
+    btn.label = btn:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+    btn.label:SetPoint("CENTER", 0, 0)
+    btn.label:SetText(text)
+    btn.label:SetTextColor(0.92, 0.84, 0.64)
+
+    btn:SetScript("OnEnter", function(self)
+        self:SetBackdropColor(0.24, 0.19, 0.12, 1)
+        self:SetBackdropBorderColor(0.96, 0.78, 0.36, 1)
+        self.label:SetTextColor(1, 0.92, 0.70)
+    end)
+    btn:SetScript("OnLeave", function(self)
+        self:SetBackdropColor(0.14, 0.12, 0.10, 0.95)
+        self:SetBackdropBorderColor(0.68, 0.54, 0.28, 0.85)
+        self.label:SetTextColor(0.92, 0.84, 0.64)
+    end)
+    btn:SetScript("OnClick", onClick)
+    return btn
+end
+
+local function CreateCard(parent, w, h)
+    local f = CreateFrame("Frame", nil, parent, BackdropTemplateMixin and "BackdropTemplate" or nil)
+    f:SetSize(w, h)
+    ApplyBox(f, { 0.085, 0.078, 0.070, 0.92 }, { 0.36, 0.30, 0.21, 0.78 }, 1)
     return f
 end
 
+local function FormatSignedMoney(copper)
+    copper = math.floor(copper or 0)
+    if copper > 0 then
+        return "+" .. AC.FormatMoney(copper)
+    end
+    return AC.FormatMoney(copper)
+end
+
 -- ============================================================================
--- Quick Note Input Dialog
+-- True 0-100% Glowing Golden Circular Progress Ring (ClipsChildren + SetRotation)
+-- ============================================================================
+
+local function CreateCircularProgressRing(parent, size)
+    local holder = CreateFrame("Frame", nil, parent)
+    holder:SetSize(size, size)
+
+    local track = holder:CreateTexture(nil, "BACKGROUND")
+    track:SetAllPoints(holder)
+    track:SetTexture(MEDIA .. "RingTrack.tga")
+
+    local halfW = size / 2
+
+    -- Right half clip box: holds RingLeftHalf.tga rotated clockwise (0..-180 deg) for 0..50%
+    local rightClip = CreateFrame("Frame", nil, holder)
+    rightClip:SetSize(halfW, size)
+    rightClip:SetPoint("TOPRIGHT", holder, "TOPRIGHT", 0, 0)
+    if rightClip.SetClipsChildren then
+        rightClip:SetClipsChildren(true)
+    end
+    local rightArc = rightClip:CreateTexture(nil, "ARTWORK")
+    rightArc:SetSize(size, size)
+    rightArc:SetPoint("CENTER", holder, "CENTER", 0, 0)
+    rightArc:SetTexture(MEDIA .. "RingLeftHalf.tga")
+
+    -- Left half clip box: holds RingRightHalf.tga rotated clockwise (0..-180 deg) for 50..100%
+    local leftClip = CreateFrame("Frame", nil, holder)
+    leftClip:SetSize(halfW, size)
+    leftClip:SetPoint("TOPLEFT", holder, "TOPLEFT", 0, 0)
+    if leftClip.SetClipsChildren then
+        leftClip:SetClipsChildren(true)
+    end
+    local leftArc = leftClip:CreateTexture(nil, "ARTWORK")
+    leftArc:SetSize(size, size)
+    leftArc:SetPoint("CENTER", holder, "CENTER", 0, 0)
+    leftArc:SetTexture(MEDIA .. "RingRightHalf.tga")
+
+    -- Center labels ("Lv.42" + "(64%)")
+    local lvText = holder:CreateFontString(nil, "OVERLAY", "GameFontNormalHuge")
+    lvText:SetPoint("CENTER", holder, "CENTER", 0, 10)
+    lvText:SetTextColor(0.95, 0.87, 0.70)
+
+    local pctText = holder:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
+    pctText:SetPoint("TOP", lvText, "BOTTOM", 0, -4)
+    pctText:SetTextColor(0.84, 0.78, 0.66)
+
+    function holder:SetProgress(levelNum, pct)
+        pct = math.max(0, math.min(100, pct or 0))
+        lvText:SetText(string.format("Lv.%d", levelNum or 1))
+        pctText:SetText(string.format("(%d%%)", math.floor(pct)))
+
+        if pct <= 0 then
+            rightArc:Hide()
+            leftArc:Hide()
+        elseif pct <= 50 then
+            rightArc:Show()
+            rightArc:SetRotation(-math.rad((pct / 50) * 180))
+            leftArc:Hide()
+        else
+            rightArc:Show()
+            rightArc:SetRotation(-math.rad(180))
+            leftArc:Show()
+            leftArc:SetRotation(-math.rad(((pct - 50) / 50) * 180))
+        end
+    end
+
+    return holder
+end
+
+-- ============================================================================
+-- Modals: Quick Note Dialog & Export Recap Dialog
 -- ============================================================================
 
 local function ShowNoteDialog()
     if not AC.noteDialog then
-        local d = CreateFrame("Frame", "AzerothChronicleNoteDialog", UIParent, "NineSlicePanelTemplate")
-        d:ClearAllPoints()
-        d:SetSize(430, 134)
-        d:SetPoint("CENTER", UIParent, "CENTER", 0, 80)
+        local d = CreateFrame("Frame", "AzerothChronicleNoteDialog", UIParent,
+            BackdropTemplateMixin and "BackdropTemplate" or nil)
+        d:SetSize(410, 128)
+        d:SetPoint("CENTER", UIParent, "CENTER", 0, 70)
         d:SetFrameStrata("DIALOG")
         d:EnableMouse(true)
-        if NineSliceUtil and type(NineSliceUtil.ApplyLayoutByName) == "function" then
-            pcall(NineSliceUtil.ApplyLayoutByName, d, "TooltipGluesLayout")
-        end
-        local bg = d:CreateTexture(nil, "BACKGROUND")
-        bg:SetPoint("TOPLEFT", 4, -4)
-        bg:SetPoint("BOTTOMRIGHT", -4, 4)
-        bg:SetColorTexture(30 / 255, 23 / 255, 18 / 255, 0.96)
+        ApplyBox(d, { 0.095, 0.086, 0.075, 0.98 }, { 0.76, 0.60, 0.30, 0.95 }, 1)
+        AddGoldCorners(d)
 
         local title = d:CreateFontString(nil, "OVERLAY", "GameFontNormal")
-        title:SetPoint("TOPLEFT", d, "TOPLEFT", 18, -16)
-        title:SetText("|cFFF2CF7E记录一条艾泽拉斯成长随笔|r")
+        title:SetPoint("TOPLEFT", d, "TOPLEFT", 16, -14)
+        title:SetText("|cFFF0CB78记录成长随笔|r")
 
-        local eb = CreateFrame("EditBox", nil, d, "InputBoxTemplate")
-        eb:SetSize(386, 28)
-        eb:SetPoint("TOPLEFT", d, "TOPLEFT", 22, -46)
+        local eb = CreateFrame("EditBox", nil, d, BackdropTemplateMixin and "BackdropTemplate" or nil)
+        eb:SetSize(378, 32)
+        eb:SetPoint("TOPLEFT", d, "TOPLEFT", 16, -42)
         eb:SetAutoFocus(true)
+        eb:SetFontObject("GameFontHighlight")
+        eb:SetTextInsets(10, 10, 4, 4)
         eb:SetMaxLetters(140)
+        ApplyBox(eb, { 0.05, 0.045, 0.04, 1 }, { 0.50, 0.40, 0.24, 0.85 }, 1)
 
-        local function SubmitNote()
+        local function Submit()
             local txt = (eb:GetText() or ""):match("^%s*(.-)%s*$")
             if txt ~= "" then
                 AC.AddMilestone("custom_note", txt, { author = "player" }, false)
@@ -141,20 +208,14 @@ local function ShowNoteDialog()
             d:Hide()
         end
 
-        eb:SetScript("OnEnterPressed", SubmitNote)
+        eb:SetScript("OnEnterPressed", Submit)
         eb:SetScript("OnEscapePressed", function() d:Hide() end)
 
-        local saveBtn = CreateFrame("Button", nil, d, "UIPanelButtonTemplate")
-        saveBtn:SetSize(88, 24)
-        saveBtn:SetPoint("BOTTOMRIGHT", d, "BOTTOMRIGHT", -18, 16)
-        saveBtn:SetText("保存随笔")
-        saveBtn:SetScript("OnClick", SubmitNote)
+        local saveBtn = CreatePillButton(d, "保存随笔", 84, 24, Submit)
+        saveBtn:SetPoint("BOTTOMRIGHT", d, "BOTTOMRIGHT", -16, 14)
 
-        local cancelBtn = CreateFrame("Button", nil, d, "UIPanelButtonTemplate")
-        cancelBtn:SetSize(68, 24)
+        local cancelBtn = CreatePillButton(d, "取消", 62, 24, function() d:Hide() end)
         cancelBtn:SetPoint("RIGHT", saveBtn, "LEFT", -8, 0)
-        cancelBtn:SetText("取消")
-        cancelBtn:SetScript("OnClick", function() d:Hide() end)
 
         d.editBox = eb
         AC.noteDialog = d
@@ -164,8 +225,91 @@ local function ShowNoteDialog()
     AC.noteDialog.editBox:SetFocus()
 end
 
+local function BuildRecapText()
+    if not AC.db then
+        return "暂无数据"
+    end
+    local s = AC.db.summary
+    local ses = AC.state.session or {}
+    local lv = UnitLevel("player") or s.currentLevel or 1
+    local lines = {
+        string.format("# 艾泽拉斯行纪复盘 · %s (Lv.%d %s)", AC.db.meta.name or "", lv, AC.db.meta.className or ""),
+        string.format("- 本级已耗时：%s | 累计游戏：%s", AC.FormatDuration(s.levelPlayedSec), AC.FormatDuration(s.totalPlayedSec)),
+        string.format("- 本次冒险：有效 %s（挂机 %s）| 击杀 %d | 阵亡 %d | 任务 %d | 金币 %s",
+            AC.FormatDuration(ses.activeSeconds or 0),
+            AC.FormatDuration(ses.afkSeconds or 0),
+            AC.state.sessionKills or 0,
+            AC.state.sessionDeaths or 0,
+            AC.state.sessionQuests or 0,
+            FormatSignedMoney(AC.state.sessionGoldDelta or 0)
+        ),
+    }
+    local zList = {}
+    for zn, sec in pairs(s.levelZoneSeconds or {}) do
+        table.insert(zList, { name = zn, sec = sec })
+    end
+    table.sort(zList, function(a, b) return a.sec > b.sec end)
+    if #zList > 0 then
+        local zParts = {}
+        for i = 1, math.min(3, #zList) do
+            table.insert(zParts, string.format("%s %s", zList[i].name, AC.FormatDuration(zList[i].sec)))
+        end
+        table.insert(lines, "- 本级主要足迹：" .. table.concat(zParts, " / "))
+    end
+    if #AC.db.milestones > 0 then
+        table.insert(lines, "- 最近里程碑：")
+        for i = #AC.db.milestones, math.max(1, #AC.db.milestones - 2), -1 do
+            local m = AC.db.milestones[i]
+            table.insert(lines, string.format("  * [Lv.%d] %s", m.level or lv, m.title or ""))
+        end
+    end
+    table.insert(lines, "（提示：下线或输入 /reload 后，本地伴侣 Web 端与 AI 史官将自动同步完整记录）")
+    return table.concat(lines, "\n")
+end
+
+local function ShowExportRecapDialog()
+    if not AC.exportDialog then
+        local d = CreateFrame("Frame", "AzerothChronicleExportDialog", UIParent,
+            BackdropTemplateMixin and "BackdropTemplate" or nil)
+        d:SetSize(480, 236)
+        d:SetPoint("CENTER", UIParent, "CENTER", 0, 40)
+        d:SetFrameStrata("DIALOG")
+        d:EnableMouse(true)
+        ApplyBox(d, { 0.095, 0.086, 0.075, 0.98 }, { 0.76, 0.60, 0.30, 0.95 }, 1)
+        AddGoldCorners(d)
+
+        local title = d:CreateFontString(nil, "OVERLAY", "GameFontNormal")
+        title:SetPoint("TOPLEFT", d, "TOPLEFT", 16, -14)
+        title:SetText("|cFFF0CB78导出本场冒险复盘（Ctrl/Cmd+C 复制）|r")
+
+        local box = CreateFrame("Frame", nil, d, BackdropTemplateMixin and "BackdropTemplate" or nil)
+        box:SetPoint("TOPLEFT", d, "TOPLEFT", 16, -40)
+        box:SetPoint("BOTTOMRIGHT", d, "BOTTOMRIGHT", -16, 46)
+        ApplyBox(box, { 0.05, 0.045, 0.04, 1 }, { 0.42, 0.34, 0.22, 0.8 }, 1)
+
+        local eb = CreateFrame("EditBox", nil, box)
+        eb:SetMultiLine(true)
+        eb:SetPoint("TOPLEFT", box, "TOPLEFT", 8, -8)
+        eb:SetPoint("BOTTOMRIGHT", box, "BOTTOMRIGHT", -8, 8)
+        eb:SetFontObject("GameFontHighlightSmall")
+        eb:SetAutoFocus(false)
+        eb:SetScript("OnEscapePressed", function() d:Hide() end)
+
+        local closeBtn = CreatePillButton(d, "关闭", 74, 24, function() d:Hide() end)
+        closeBtn:SetPoint("BOTTOMRIGHT", d, "BOTTOMRIGHT", -16, 12)
+
+        d.editBox = eb
+        AC.exportDialog = d
+    end
+    local text = BuildRecapText()
+    AC.exportDialog.editBox:SetText(text)
+    AC.exportDialog:Show()
+    AC.exportDialog.editBox:SetFocus()
+    AC.exportDialog.editBox:HighlightText()
+end
+
 -- ============================================================================
--- Minimap Floating Companion Button (Draggable around Minimap)
+-- Minimap Floating Companion Button (Draggable)
 -- ============================================================================
 
 local function UpdateMinimapButtonPosition(btn)
@@ -227,18 +371,18 @@ function AC.BuildMinimapButton()
 
     btn:SetScript("OnEnter", function(self)
         GameTooltip:SetOwner(self, "ANCHOR_LEFT")
-        GameTooltip:AddLine("|cFFF2CF7E艾泽拉斯行纪 · Azeroth Chronicle|r")
+        GameTooltip:AddLine("|cFFF0CB7EAzeroth Chronicle · 艾泽拉斯行纪|r")
         if AC.db and AC.db.summary then
             local s = AC.db.summary
             GameTooltip:AddDoubleLine("本级耗时：", AC.FormatDuration(s.levelPlayedSec), 0.78, 0.75, 0.70, 1, 0.85, 0.45)
             GameTooltip:AddDoubleLine("本场击杀 / 任务：",
                 string.format("%d / %d", AC.state.sessionKills or 0, AC.state.sessionQuests or 0),
                 0.78, 0.75, 0.70, 0.95, 0.93, 0.88)
-            GameTooltip:AddDoubleLine("本场金币净变：", AC.FormatMoney(AC.state.sessionGoldDelta or 0),
+            GameTooltip:AddDoubleLine("今日净增：", FormatSignedMoney(AC.state.sessionGoldDelta or 0),
                 0.78, 0.75, 0.70, 0.4, 0.92, 0.55)
         end
         GameTooltip:AddLine(" ")
-        GameTooltip:AddLine("|cFF9CA3AF左键：打开行纪面板  |  右键：快速记随笔  |  拖动：移动图标|r")
+        GameTooltip:AddLine("|cFF9CA3AF左键：打开伴侣面板  |  右键：记随笔  |  拖动：移动图标|r")
         GameTooltip:Show()
     end)
 
@@ -251,46 +395,40 @@ function AC.BuildMinimapButton()
 end
 
 -- ============================================================================
--- Main Native Forever Portrait Window + Right-Side common-sidetab Tabs
+-- Main Companion Window (1:1 Prototype Layout)
 -- ============================================================================
 
-function AC.ApplyTheme()
-    local f = AC.uiFrame
-    if not f then
-        return
-    end
-    local key = GetCurrentThemeKey()
-    local t = THEMES[key]
-    if f.Bg then
-        f.Bg:SetColorTexture(t.bg[1], t.bg[2], t.bg[3], t.bg[4])
-    end
-    for _, card in ipairs({ f.overviewLeft, f.overviewZones, f.overviewMilestones, f.listCard }) do
-        if card and card.bgTex and t.cardBg then
-            card.bgTex:SetColorTexture(t.cardBg[1], t.cardBg[2], t.cardBg[3], t.cardBg[4])
-        end
-    end
-    if f.themeBtn then
-        f.themeBtn:SetText("色调: " .. t.label)
-    end
-end
+local function CreateTopTab(parent, label, key, xOffset)
+    local btn = CreateFrame("Button", nil, parent)
+    btn:SetSize(88, 38)
+    btn:SetPoint("TOPLEFT", parent, "TOPLEFT", xOffset, -38)
 
-function AC.CycleTheme(explicitKey)
-    local cur = GetCurrentThemeKey()
-    local nextKey = explicitKey
-    if not nextKey or not THEMES[nextKey] then
-        for i, k in ipairs(THEME_ORDER) do
-            if k == cur then
-                nextKey = THEME_ORDER[(i % #THEME_ORDER) + 1]
-                break
-            end
+    btn.text = btn:CreateFontString(nil, "OVERLAY", "GameFontNormal")
+    btn.text:SetPoint("CENTER", 0, 1)
+    btn.text:SetText(label)
+
+    btn.underline = btn:CreateTexture(nil, "OVERLAY")
+    btn.underline:SetHeight(2)
+    btn.underline:SetPoint("BOTTOMLEFT", btn, "BOTTOMLEFT", 6, 0)
+    btn.underline:SetPoint("BOTTOMRIGHT", btn, "BOTTOMRIGHT", -6, 0)
+    btn.underline:SetColorTexture(0.95, 0.76, 0.30, 1)
+    btn.underline:Hide()
+
+    btn:SetScript("OnClick", function()
+        activeTab = key
+        AC.RefreshUI()
+    end)
+    btn:SetScript("OnEnter", function(self)
+        if activeTab ~= key then
+            self.text:SetTextColor(0.95, 0.88, 0.72)
         end
-    end
-    nextKey = nextKey or "forever_native"
-    if AzerothChronicleDB and AzerothChronicleDB.settings then
-        AzerothChronicleDB.settings.uiTheme = nextKey
-    end
-    AC.ApplyTheme()
-    AC.Print("面板色调已切换为：|cFFF2CF7E" .. THEMES[nextKey].label .. "|r")
+    end)
+    btn:SetScript("OnLeave", function(self)
+        if activeTab ~= key then
+            self.text:SetTextColor(0.72, 0.68, 0.60)
+        end
+    end)
+    return btn
 end
 
 function AC.BuildUI()
@@ -298,8 +436,8 @@ function AC.BuildUI()
         return AC.uiFrame
     end
 
-    local f = CreateFrame("Frame", "AzerothChronicleMainFrame", UIParent, "PortraitFrameTemplate")
-    f:Hide()
+    local f = CreateFrame("Frame", "AzerothChronicleMainFrame", UIParent,
+        BackdropTemplateMixin and "BackdropTemplate" or nil)
     f:SetSize(PANEL_W, PANEL_H)
     if AC.charDB and AC.charDB.uiPos then
         local p = AC.charDB.uiPos
@@ -308,8 +446,6 @@ function AC.BuildUI()
         f:SetPoint("CENTER")
     end
     f:SetMovable(true)
-    f:SetClampedToScreen(true)
-    f:SetFrameStrata("DIALOG")
     f:EnableMouse(true)
     f:RegisterForDrag("LeftButton")
     f:SetScript("OnDragStart", f.StartMoving)
@@ -320,253 +456,232 @@ function AC.BuildUI()
             AC.charDB.uiPos = { point = point, relPoint = relPoint, x = x, y = y }
         end
     end)
+    f:SetClampedToScreen(true)
+    f:SetFrameStrata("DIALOG")
+    f:Hide()
 
-    -- NOTE: Do NOT insert into global UISpecialFrames (taints CloseSpecialWindows in combat on 12.x/1.60).
-    if f.SetTitle then
-        f:SetTitle("艾泽拉斯行纪 · Azeroth Chronicle")
-    end
-    if type(f.SetPortraitTextureRaw) == "function" then
-        f:SetPortraitTextureRaw("Interface\\Icons\\INV_Misc_Book_09")
-    elseif f.PortraitContainer and f.PortraitContainer.portrait and SetPortraitTexture then
-        pcall(SetPortraitTexture, f.PortraitContainer.portrait, "player")
-    end
+    -- Outer ornate dark-charcoal & warm-bronze frame
+    ApplyBox(f, { 0.095, 0.088, 0.078, 0.96 }, { 0.62, 0.50, 0.30, 0.92 }, 2)
+    AddGoldCorners(f)
 
-    -- Version & subtitle badge in title bar
-    local titleParent = f.TitleContainer or f
-    local creditsLayer = CreateFrame("Frame", nil, titleParent)
-    creditsLayer:SetAllPoints(titleParent)
-    creditsLayer:SetFrameLevel(titleParent:GetFrameLevel() + 1)
-    creditsLayer:EnableMouse(false)
-    f.charBadge = creditsLayer:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
-    f.charBadge:SetPoint("RIGHT", titleParent, "RIGHT", -34, 0)
-    f.charBadge:SetJustifyH("RIGHT")
+    -- 1. Top Title Bar (36px)
+    local titleBar = CreateFrame("Frame", nil, f, BackdropTemplateMixin and "BackdropTemplate" or nil)
+    titleBar:SetPoint("TOPLEFT", f, "TOPLEFT", 2, -2)
+    titleBar:SetPoint("TOPRIGHT", f, "TOPRIGHT", -2, -2)
+    titleBar:SetHeight(34)
+    ApplyBox(titleBar, { 0.14, 0.115, 0.092, 0.98 }, { 0.45, 0.36, 0.22, 0.80 }, 1)
 
-    -- Authentic Forever Right-Side Tabs using common-sidetab Atlases
-    f.sideTabs = {}
-    for index, entry in ipairs(TABS) do
-        local tab = CreateFrame("Button", nil, f)
-        tab:SetSize(52, 52)
-        tab:SetPoint("TOPLEFT", f, "TOPRIGHT", -2, -38 - (index - 1) * 51)
+    local title = titleBar:CreateFontString(nil, "OVERLAY", "GameFontNormalLarge")
+    title:SetPoint("CENTER", titleBar, "CENTER", 0, 0)
+    title:SetText("|cFFF0CB7EAzeroth Chronicle|r")
 
-        local bg = tab:CreateTexture(nil, "BACKGROUND")
-        if bg.SetAtlas then
-            pcall(bg.SetAtlas, bg, "common-sidetab", false)
-        end
-        bg:SetAllPoints()
+    -- Compact dark-crimson square close button (matches mockup top-right X)
+    local closeBtn = CreateFrame("Button", nil, titleBar, BackdropTemplateMixin and "BackdropTemplate" or nil)
+    closeBtn:SetSize(24, 24)
+    closeBtn:SetPoint("RIGHT", titleBar, "RIGHT", -6, 0)
+    ApplyBox(closeBtn, { 0.42, 0.12, 0.10, 0.95 }, { 0.72, 0.52, 0.28, 0.90 }, 1)
+    local xTxt = closeBtn:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
+    xTxt:SetPoint("CENTER", 0, 1)
+    xTxt:SetText("×")
+    xTxt:SetTextColor(0.98, 0.88, 0.76)
+    closeBtn:SetScript("OnEnter", function(self) self:SetBackdropColor(0.60, 0.16, 0.12, 1) end)
+    closeBtn:SetScript("OnLeave", function(self) self:SetBackdropColor(0.42, 0.12, 0.10, 0.95) end)
+    closeBtn:SetScript("OnClick", function() f:Hide() end)
 
-        local icon = tab:CreateTexture(nil, "ARTWORK")
-        icon:SetSize(32, 32)
-        icon:SetPoint("CENTER", -2, 0)
-        icon:SetTexture(entry.icon)
-        icon:SetTexCoord(0.08, 0.92, 0.08, 0.92)
-        tab.icon = icon
+    -- 2. Sub-Header Nav Bar (Class Icon + Lv.XX 职业 | 4 Horizontal Tabs)
+    local classBox = CreateFrame("Frame", nil, f, BackdropTemplateMixin and "BackdropTemplate" or nil)
+    classBox:SetSize(28, 28)
+    classBox:SetPoint("TOPLEFT", f, "TOPLEFT", 18, -43)
+    ApplyBox(classBox, { 0.06, 0.055, 0.05, 1 }, { 0.58, 0.46, 0.26, 0.85 }, 1)
 
-        local sel = tab:CreateTexture(nil, "OVERLAY")
-        if sel.SetAtlas then
-            pcall(sel.SetAtlas, sel, "common-sidetab-selected", false)
-        end
-        sel:SetAllPoints()
-        sel:Hide()
-        tab.selectedTex = sel
+    f.classIcon = classBox:CreateTexture(nil, "ARTWORK")
+    f.classIcon:SetPoint("TOPLEFT", classBox, "TOPLEFT", 2, -2)
+    f.classIcon:SetPoint("BOTTOMRIGHT", classBox, "BOTTOMRIGHT", -2, 2)
 
-        local hover = tab:CreateTexture(nil, "HIGHLIGHT")
-        if hover.SetAtlas then
-            pcall(hover.SetAtlas, hover, "common-sidetab-hover", false)
-        end
-        hover:SetAllPoints()
+    f.charBadge = f:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
+    f.charBadge:SetPoint("LEFT", classBox, "RIGHT", 10, 0)
+    f.charBadge:SetTextColor(0.92, 0.86, 0.74)
 
-        tab:SetScript("OnClick", function()
-            activeTab = entry.key
-            AC.RefreshUI()
-        end)
-        tab:SetScript("OnEnter", function(self)
-            if GameTooltip then
-                GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
-                GameTooltip:SetText(entry.label)
-                GameTooltip:Show()
-            end
-        end)
-        tab:SetScript("OnLeave", function()
-            if GameTooltip then GameTooltip:Hide() end
-        end)
+    f.tabs = {
+        overview = CreateTopTab(f, "总览", "overview", 232),
+        levels   = CreateTopTab(f, "升级记录", "levels", 334),
+        zones    = CreateTopTab(f, "地图足迹", "zones", 436),
+        session  = CreateTopTab(f, "本次冒险", "session", 538),
+    }
 
-        f.sideTabs[entry.key] = tab
-    end
+    local navLine = f:CreateTexture(nil, "ARTWORK")
+    navLine:SetHeight(1)
+    navLine:SetPoint("TOPLEFT", f, "TOPLEFT", 16, -77)
+    navLine:SetPoint("TOPRIGHT", f, "TOPRIGHT", -16, -77)
+    navLine:SetColorTexture(0.42, 0.35, 0.24, 0.75)
 
-    -- Main content area inside PortraitFrameTemplate safe insets (688 x 382)
+    -- 3. Content Body (648 x 304)
     f.content = CreateFrame("Frame", nil, f)
-    f.content:SetPoint("TOPLEFT", f, "TOPLEFT", 16, -64)
-    f.content:SetPoint("BOTTOMRIGHT", f, "BOTTOMRIGHT", -16, 44)
+    f.content:SetPoint("TOPLEFT", f, "TOPLEFT", 16, -88)
+    f.content:SetSize(648, 300)
 
-    -- Left summary NineSlice card (x: 0..248, y: 0..382)
-    f.overviewLeft = CreateNativeSection(f.content, 248, 382)
-    f.overviewLeft:ClearAllPoints()
+    -- 3A. Overview Left Card (264 x 300)
+    f.overviewLeft = CreateCard(f.content, 264, 300)
     f.overviewLeft:SetPoint("TOPLEFT", f.content, "TOPLEFT", 0, 0)
-    f.overviewLeft:SetSize(248, 382)
 
-    f.ovLevelText = f.overviewLeft:CreateFontString(nil, "OVERLAY", "GameFontNormalHuge")
-    f.ovLevelText:SetPoint("TOP", f.overviewLeft, "TOP", 0, -20)
-
-    f.ovXpPct = f.overviewLeft:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
-    f.ovXpPct:SetPoint("TOP", f.ovLevelText, "BOTTOM", 0, -8)
-
-    local xpBg = CreateRowBackdrop(f.overviewLeft, 208, 14)
-    xpBg:SetPoint("TOP", f.ovXpPct, "BOTTOM", 0, -10)
-
-    f.xpBar = CreateFrame("StatusBar", nil, xpBg)
-    f.xpBar:SetPoint("TOPLEFT", xpBg, "TOPLEFT", 1, -1)
-    f.xpBar:SetPoint("BOTTOMRIGHT", xpBg, "BOTTOMRIGHT", -1, 1)
-    f.xpBar:SetStatusBarTexture("Interface\\Buttons\\WHITE8x8")
-    f.xpBar:SetMinMaxValues(0, 100)
-
-    local divLeft = CreateNativeDivider(f.overviewLeft, 212)
-    divLeft:SetPoint("TOP", xpBg, "BOTTOM", 0, -14)
+    f.ring = CreateCircularProgressRing(f.overviewLeft, 152)
+    f.ring:SetPoint("TOP", f.overviewLeft, "TOP", 0, -16)
 
     f.statRows = {}
-    local statLabels = { "本级耗时", "累计游戏", "本场净增", "累计击杀", "累计任务" }
+    local statLabels = { "本级耗时", "累计游戏", "今日净增" }
     for i, lbl in ipairs(statLabels) do
-        local row = CreateRowBackdrop(f.overviewLeft, 212, 32)
-        row:SetPoint("TOP", divLeft, "BOTTOM", 0, -10 - (i - 1) * 40)
+        local pill = CreateFrame("Frame", nil, f.overviewLeft, BackdropTemplateMixin and "BackdropTemplate" or nil)
+        pill:SetSize(218, 28)
+        pill:SetPoint("TOP", f.ring, "BOTTOM", 0, -10 - (i - 1) * 35)
+        ApplyBox(pill, { 0.115, 0.108, 0.098, 0.92 }, { 0.34, 0.29, 0.21, 0.70 }, 1)
 
-        local k = row:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
-        k:SetPoint("LEFT", row, "LEFT", 12, 0)
-        k:SetTextColor(0.75, 0.72, 0.66)
+        local k = pill:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+        k:SetPoint("LEFT", pill, "LEFT", 14, 0)
+        k:SetTextColor(0.76, 0.72, 0.65)
         k:SetText(lbl)
 
-        local v = row:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
-        v:SetPoint("RIGHT", row, "RIGHT", -12, 0)
-        v:SetTextColor(0.98, 0.85, 0.48)
+        local v = pill:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
+        v:SetPoint("RIGHT", pill, "RIGHT", -14, 0)
+        v:SetTextColor(0.95, 0.91, 0.82)
 
         f.statRows[i] = v
     end
 
-    -- Right top: Graphical Zone Progress Bars (x: 260..688, y: 0..182)
-    f.overviewZones = CreateNativeSection(f.content, 428, 182)
-    f.overviewZones:ClearAllPoints()
-    f.overviewZones:SetPoint("TOPLEFT", f.content, "TOPLEFT", 260, 0)
-    f.overviewZones:SetSize(428, 182)
+    -- 3B. Overview Right-Top Card: 本级地图停留 (370 x 144)
+    f.overviewZones = CreateCard(f.content, 370, 144)
+    f.overviewZones:SetPoint("TOPLEFT", f.content, "TOPLEFT", 278, 0)
 
     local zTitle = f.overviewZones:CreateFontString(nil, "OVERLAY", "GameFontNormal")
-    zTitle:SetPoint("TOPLEFT", f.overviewZones, "TOPLEFT", 16, -14)
-    zTitle:SetText("|cFFF2CF7E本级地图停留 TOP 3|r")
-
-    local zDiv = CreateNativeDivider(f.overviewZones, 396)
-    zDiv:SetPoint("TOPLEFT", zTitle, "BOTTOMLEFT", 0, -6)
+    zTitle:SetPoint("TOPLEFT", f.overviewZones, "TOPLEFT", 14, -12)
+    zTitle:SetTextColor(0.92, 0.85, 0.70)
+    zTitle:SetText("本级地图停留")
 
     f.zoneBars = {}
     for i = 1, 3 do
-        local bg = CreateRowBackdrop(f.overviewZones, 396, 30)
-        bg:SetPoint("TOPLEFT", zDiv, "BOTTOMLEFT", 0, -8 - (i - 1) * 38)
+        local st = ZONE_STYLES[i]
+        local track = CreateFrame("Frame", nil, f.overviewZones, BackdropTemplateMixin and "BackdropTemplate" or nil)
+        track:SetSize(342, 26)
+        track:SetPoint("TOPLEFT", f.overviewZones, "TOPLEFT", 14, -38 - (i - 1) * 33)
+        ApplyBox(track, st.track, st.border, 1)
+        track:EnableMouse(true)
 
-        local bar = CreateFrame("StatusBar", nil, bg)
-        bar:SetPoint("TOPLEFT", bg, "TOPLEFT", 1, -1)
-        bar:SetPoint("BOTTOMRIGHT", bg, "BOTTOMRIGHT", -1, 1)
-        bar:SetStatusBarTexture("Interface\\Buttons\\WHITE8x8")
-        local c = ZONE_BAR_COLORS[i]
-        bar:SetStatusBarColor(c[1], c[2], c[3], 0.80)
+        local bar = CreateFrame("StatusBar", nil, track)
+        bar:SetPoint("TOPLEFT", track, "TOPLEFT", 1, -1)
+        bar:SetPoint("BOTTOMRIGHT", track, "BOTTOMRIGHT", -1, 1)
+        bar:SetStatusBarTexture(MEDIA .. "BarGrad.tga")
+        bar:SetStatusBarColor(st.fill[1], st.fill[2], st.fill[3], 0.94)
         bar:SetMinMaxValues(0, 100)
 
         local nameTxt = bar:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
         nameTxt:SetPoint("LEFT", bar, "LEFT", 10, 0)
+        nameTxt:SetTextColor(0.97, 0.94, 0.88)
 
-        local pctTxt = bar:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+        local pctTxt = bar:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
         pctTxt:SetPoint("RIGHT", bar, "RIGHT", -10, 0)
+        pctTxt:SetTextColor(0.95, 0.92, 0.85)
 
-        f.zoneBars[i] = { box = bg, bar = bar, name = nameTxt, pct = pctTxt }
+        local slot = { box = track, bar = bar, name = nameTxt, pct = pctTxt, tipText = nil }
+        track:SetScript("OnEnter", function(self)
+            if slot.tipText and GameTooltip then
+                GameTooltip:SetOwner(self, "ANCHOR_TOP")
+                GameTooltip:SetText(slot.tipText)
+                GameTooltip:Show()
+            end
+        end)
+        track:SetScript("OnLeave", function()
+            if GameTooltip then GameTooltip:Hide() end
+        end)
+        f.zoneBars[i] = slot
     end
 
     f.zoneEmptyHint = f.overviewZones:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
-    f.zoneEmptyHint:SetPoint("CENTER", f.overviewZones, "CENTER", 0, -14)
-    f.zoneEmptyHint:SetTextColor(0.70, 0.67, 0.62)
-    f.zoneEmptyHint:SetText("继续冒险即可每 15 秒自动统计本级地图停留…")
+    f.zoneEmptyHint:SetPoint("CENTER", f.overviewZones, "CENTER", 0, -10)
+    f.zoneEmptyHint:SetTextColor(0.62, 0.58, 0.52)
+    f.zoneEmptyHint:SetText("每 15 秒自动统计本级地图停留（自动剔除挂机）")
     f.zoneEmptyHint:Hide()
 
-    -- Right bottom: Milestones with RPG icons (x: 260..688, y: 194..382)
-    f.overviewMilestones = CreateNativeSection(f.content, 428, 188)
-    f.overviewMilestones:ClearAllPoints()
-    f.overviewMilestones:SetPoint("TOPLEFT", f.content, "TOPLEFT", 260, -194)
-    f.overviewMilestones:SetSize(428, 188)
+    -- 3C. Overview Right-Bottom Card: 成长里程碑 (370 x 144)
+    f.overviewMilestones = CreateCard(f.content, 370, 144)
+    f.overviewMilestones:SetPoint("TOPLEFT", f.content, "TOPLEFT", 278, -156)
 
     local mTitle = f.overviewMilestones:CreateFontString(nil, "OVERLAY", "GameFontNormal")
-    mTitle:SetPoint("TOPLEFT", f.overviewMilestones, "TOPLEFT", 16, -14)
-    mTitle:SetText("|cFFF2CF7E最近成长里程碑|r")
-
-    local mDiv = CreateNativeDivider(f.overviewMilestones, 396)
-    mDiv:SetPoint("TOPLEFT", mTitle, "BOTTOMLEFT", 0, -6)
+    mTitle:SetPoint("TOPLEFT", f.overviewMilestones, "TOPLEFT", 14, -12)
+    mTitle:SetTextColor(0.92, 0.85, 0.70)
+    mTitle:SetText("成长里程碑")
 
     f.milestoneRows = {}
     for i = 1, 3 do
-        local row = CreateRowBackdrop(f.overviewMilestones, 396, 36)
-        row:SetPoint("TOPLEFT", mDiv, "BOTTOMLEFT", 0, -8 - (i - 1) * 42)
+        local row = CreateFrame("Frame", nil, f.overviewMilestones, BackdropTemplateMixin and "BackdropTemplate" or nil)
+        row:SetSize(342, 28)
+        row:SetPoint("TOPLEFT", f.overviewMilestones, "TOPLEFT", 14, -38 - (i - 1) * 33)
+        ApplyBox(row, { 0.11, 0.10, 0.09, 0.90 }, { 0.34, 0.28, 0.20, 0.65 }, 1)
 
-        local icon = row:CreateTexture(nil, "ARTWORK")
-        icon:SetSize(24, 24)
-        icon:SetPoint("LEFT", row, "LEFT", 8, 0)
+        local iconFrame = CreateFrame("Frame", nil, row, BackdropTemplateMixin and "BackdropTemplate" or nil)
+        iconFrame:SetSize(22, 22)
+        iconFrame:SetPoint("LEFT", row, "LEFT", 5, 0)
+        ApplyBox(iconFrame, { 0.05, 0.05, 0.05, 1 }, { 0.60, 0.48, 0.26, 0.85 }, 1)
+
+        local icon = iconFrame:CreateTexture(nil, "ARTWORK")
+        icon:SetPoint("TOPLEFT", iconFrame, "TOPLEFT", 1, -1)
+        icon:SetPoint("BOTTOMRIGHT", iconFrame, "BOTTOMRIGHT", -1, 1)
         icon:SetTexCoord(0.08, 0.92, 0.08, 0.92)
 
         local txt = row:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
-        txt:SetPoint("LEFT", icon, "RIGHT", 10, 0)
+        txt:SetPoint("LEFT", iconFrame, "RIGHT", 9, 0)
         txt:SetPoint("RIGHT", row, "RIGHT", -10, 0)
         txt:SetJustifyH("LEFT")
         txt:SetWordWrap(false)
+        txt:SetTextColor(0.92, 0.88, 0.78)
 
         f.milestoneRows[i] = { row = row, icon = icon, text = txt }
     end
 
     f.milestoneEmptyHint = f.overviewMilestones:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
-    f.milestoneEmptyHint:SetPoint("CENTER", f.overviewMilestones, "CENTER", 0, -14)
-    f.milestoneEmptyHint:SetTextColor(0.70, 0.67, 0.62)
-    f.milestoneEmptyHint:SetText("点击下方「记随笔」记录你的第一条艾泽拉斯记忆")
+    f.milestoneEmptyHint:SetPoint("CENTER", f.overviewMilestones, "CENTER", 0, -10)
+    f.milestoneEmptyHint:SetTextColor(0.62, 0.58, 0.52)
+    f.milestoneEmptyHint:SetText("点击下方「记随笔」或升级/击败首领后自动留档")
     f.milestoneEmptyHint:Hide()
 
-    -- List view card for levels / zones / session tabs (688 x 382)
-    f.listCard = CreateNativeSection(f.content, 688, 382)
-    f.listCard:ClearAllPoints()
+    -- 3D. Secondary Tabs Card (升级记录 / 地图足迹 / 本次冒险)
+    f.listCard = CreateCard(f.content, 648, 300)
     f.listCard:SetPoint("TOPLEFT", f.content, "TOPLEFT", 0, 0)
-    f.listCard:SetSize(688, 382)
 
-    f.listTitle = f.listCard:CreateFontString(nil, "OVERLAY", "GameFontNormalLarge")
-    f.listTitle:SetPoint("TOPLEFT", f.listCard, "TOPLEFT", 18, -16)
+    f.listTitle = f.listCard:CreateFontString(nil, "OVERLAY", "GameFontNormal")
+    f.listTitle:SetPoint("TOPLEFT", f.listCard, "TOPLEFT", 16, -14)
+    f.listTitle:SetTextColor(0.95, 0.82, 0.50)
 
-    local lDiv = CreateNativeDivider(f.listCard, 652)
-    lDiv:SetPoint("TOPLEFT", f.listTitle, "BOTTOMLEFT", 0, -8)
+    local listLine = f.listCard:CreateTexture(nil, "ARTWORK")
+    listLine:SetHeight(1)
+    listLine:SetPoint("TOPLEFT", f.listCard, "TOPLEFT", 14, -36)
+    listLine:SetPoint("TOPRIGHT", f.listCard, "TOPRIGHT", -14, -36)
+    listLine:SetColorTexture(0.38, 0.31, 0.22, 0.65)
 
     f.listBody = f.listCard:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
-    f.listBody:SetPoint("TOPLEFT", lDiv, "BOTTOMLEFT", 0, -12)
-    f.listBody:SetWidth(652)
+    f.listBody:SetPoint("TOPLEFT", f.listCard, "TOPLEFT", 16, -48)
+    f.listBody:SetWidth(616)
     f.listBody:SetJustifyH("LEFT")
     f.listBody:SetSpacing(8)
+    f.listBody:SetTextColor(0.90, 0.86, 0.78)
     f.listCard:Hide()
 
-    -- Bottom native action bar (NOTE: Never call protected ReloadUI() from addon OnClick!)
+    -- 4. Footer Bar (Green Dot + Status | 记随笔 + 导出复盘)
+    local dot = f:CreateTexture(nil, "ARTWORK")
+    dot:SetSize(13, 13)
+    dot:SetPoint("BOTTOMLEFT", f, "BOTTOMLEFT", 18, 16)
+    dot:SetTexture(MEDIA .. "DotGreen.tga")
+
     f.footer = f:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
-    f.footer:SetPoint("BOTTOMLEFT", f, "BOTTOMLEFT", 20, 16)
-    f.footer:SetText("|cFF4ADE80●|r 本地数据就绪 · 下线或输入 /reload 落盘同步")
+    f.footer:SetPoint("LEFT", dot, "RIGHT", 6, 0)
+    f.footer:SetTextColor(0.76, 0.72, 0.65)
+    f.footer:SetText("本地数据就绪 · 下线自动同步")
 
-    local refreshBtn = CreateFrame("Button", nil, f, "UIPanelButtonTemplate")
-    refreshBtn:SetSize(88, 24)
-    refreshBtn:SetPoint("BOTTOMRIGHT", f, "BOTTOMRIGHT", -16, 12)
-    refreshBtn:SetText("刷新数据")
-    refreshBtn:SetScript("OnClick", function()
-        AC.RefreshUI()
-        AC.Print("面板已刷新。输入 |cFFFFD100/reload|r 或正常下线即可将数据落盘同步到本地伴侣。")
-    end)
+    local exportBtn = CreatePillButton(f, "导出复盘", 86, 24, ShowExportRecapDialog)
+    exportBtn:SetPoint("BOTTOMRIGHT", f, "BOTTOMRIGHT", -16, 11)
 
-    local noteBtn = CreateFrame("Button", nil, f, "UIPanelButtonTemplate")
-    noteBtn:SetSize(82, 24)
-    noteBtn:SetPoint("RIGHT", refreshBtn, "LEFT", -8, 0)
-    noteBtn:SetText("记随笔")
-    noteBtn:SetScript("OnClick", ShowNoteDialog)
-
-    f.themeBtn = CreateFrame("Button", nil, f, "UIPanelButtonTemplate")
-    f.themeBtn:SetSize(116, 24)
-    f.themeBtn:SetPoint("RIGHT", noteBtn, "LEFT", -8, 0)
-    f.themeBtn:SetScript("OnClick", function()
-        AC.CycleTheme()
-    end)
+    local noteBtn = CreatePillButton(f, "记随笔", 74, 24, ShowNoteDialog)
+    noteBtn:SetPoint("RIGHT", exportBtn, "LEFT", -8, 0)
 
     AC.uiFrame = f
-    AC.ApplyTheme()
     return f
 end
 
@@ -580,15 +695,28 @@ function AC.RefreshUI()
     local xp = UnitXP("player") or 0
     local xpMax = math.max(1, UnitXPMax("player") or 1)
     local pct = math.floor((xp / xpMax) * 100)
-    local r, g, b = AC.GetClassColorRGB(AC.db.meta.classToken)
 
-    f.charBadge:SetText(string.format("Lv.%d %s · v%s", lv, AC.db.meta.className or "", AC.VERSION))
-    f.charBadge:SetTextColor(r, g, b)
+    -- Update class icon from Blizzard's native class atlas coordinates
+    local classToken = AC.db.meta.classToken or ""
+    if CLASS_ICON_TCOORDS and CLASS_ICON_TCOORDS[classToken] then
+        local c = CLASS_ICON_TCOORDS[classToken]
+        f.classIcon:SetTexture("Interface\\GLUES\\CHARACTERCREATE\\UI-CHARACTERCREATE-CLASSES")
+        f.classIcon:SetTexCoord(c[1] + 0.02, c[2] - 0.02, c[3] + 0.02, c[4] - 0.02)
+    else
+        f.classIcon:SetTexture("Interface\\Icons\\INV_Misc_Book_09")
+        f.classIcon:SetTexCoord(0.08, 0.92, 0.08, 0.92)
+    end
 
-    for key, tab in pairs(f.sideTabs) do
-        local isSel = (key == activeTab)
-        tab.selectedTex:SetShown(isSel)
-        tab.icon:SetAlpha(isSel and 1.0 or 0.70)
+    f.charBadge:SetText(string.format("Lv.%d %s", lv, AC.db.meta.className or ""))
+
+    for key, btn in pairs(f.tabs) do
+        if key == activeTab then
+            btn.text:SetTextColor(0.96, 0.80, 0.36)
+            btn.underline:Show()
+        else
+            btn.text:SetTextColor(0.72, 0.68, 0.60)
+            btn.underline:Hide()
+        end
     end
 
     local isOv = (activeTab == "overview")
@@ -598,17 +726,12 @@ function AC.RefreshUI()
     f.listCard:SetShown(not isOv)
 
     if isOv then
-        f.ovLevelText:SetText(string.format("|cFFF2CF7ELv.%d|r", lv))
-        f.ovXpPct:SetText(string.format("当前等级经验  %d%%", pct))
-        f.xpBar:SetValue(pct)
-        f.xpBar:SetStatusBarColor(r, g, b, 0.92)
-
+        f.ring:SetProgress(lv, pct)
         f.statRows[1]:SetText(AC.FormatDuration(s.levelPlayedSec))
         f.statRows[2]:SetText(AC.FormatDuration(s.totalPlayedSec))
-        f.statRows[3]:SetText(AC.FormatMoney(AC.state.sessionGoldDelta))
-        f.statRows[4]:SetText(tostring(s.totalKills or 0))
-        f.statRows[5]:SetText(tostring(s.totalQuests or 0))
+        f.statRows[3]:SetText(FormatSignedMoney(AC.state.sessionGoldDelta))
 
+        -- Top 3 zones for current level
         local zList = {}
         local totalZ = 0
         for zName, sec in pairs(s.levelZoneSeconds or {}) do
@@ -622,16 +745,19 @@ function AC.RefreshUI()
             local slot = f.zoneBars[i]
             local item = zList[i]
             if item and totalZ > 0 then
-                local share = math.max(1, math.floor((item.sec / totalZ) * 100))
+                local share = math.max(1, math.floor((item.sec / totalZ) * 100 + 0.5))
                 slot.box:Show()
                 slot.bar:SetValue(share)
                 slot.name:SetText(item.name)
-                slot.pct:SetText(string.format("%s (%d%%)", AC.FormatDuration(item.sec), share))
+                slot.pct:SetText(string.format("%d%%", share))
+                slot.tipText = string.format("%s · 本级停留 %s (%d%%)", item.name, AC.FormatDuration(item.sec), share)
             else
                 slot.box:Hide()
+                slot.tipText = nil
             end
         end
 
+        -- Latest 3 milestones
         local totalM = #AC.db.milestones
         f.milestoneEmptyHint:SetShown(totalM == 0)
         for i = 1, 3 do
@@ -641,26 +767,26 @@ function AC.RefreshUI()
             if m then
                 slot.row:Show()
                 slot.icon:SetTexture(MILESTONE_ICONS[m.type] or MILESTONE_ICONS.custom_note)
-                slot.text:SetText(string.format("|cFFF2CF7E[Lv.%d]|r %s", m.level or lv, m.title or ""))
+                slot.text:SetText(m.title or "")
             else
                 slot.row:Hide()
             end
         end
     elseif activeTab == "levels" then
-        f.listTitle:SetText("|cFFF2CF7E升级编年史（最近 12 级）|r")
+        f.listTitle:SetText("升级记录（最近 11 级）")
         local lines = {}
         local n = #AC.db.levelHistory
-        for i = n, math.max(1, n - 11), -1 do
+        for i = n, math.max(1, n - 10), -1 do
             local rec = AC.db.levelHistory[i]
             table.insert(lines, string.format(
-                "|cFFFFD100Lv.%-2d|r  %s  |  耗时 %-8s  |  %s  (%s)",
+                "|cFFF0CB7ELv.%-2d|r   %s   ·   耗时 %-8s   ·   %s  (%s)",
                 rec.level, date("%m-%d %H:%M", rec.reachedAt or 0),
                 AC.FormatDuration(rec.levelPlayedSec), rec.zone or "", rec.triggerSource or ""
             ))
         end
         f.listBody:SetText(#lines > 0 and table.concat(lines, "\n") or "尚无升级记录，下一次升级时将自动留档。")
     elseif activeTab == "zones" then
-        f.listTitle:SetText("|cFFF2CF7E地图足迹停留排行（累计有效时长）|r")
+        f.listTitle:SetText("地图足迹停留排行（累计有效时长）")
         local agg = {}
         for _, zs in ipairs(AC.db.zoneSessions) do
             agg[zs.zone] = (agg[zs.zone] or 0) + (zs.activeSeconds or 0)
@@ -675,12 +801,12 @@ function AC.RefreshUI()
         end
         table.sort(arr, function(a, b) return a.sec > b.sec end)
         local lines = {}
-        for i = 1, math.min(12, #arr) do
-            table.insert(lines, string.format("%2d. %-20s  %s", i, arr[i].zone, AC.FormatDuration(arr[i].sec)))
+        for i = 1, math.min(11, #arr) do
+            table.insert(lines, string.format("|cFFF0CB7E%2d.|r  %-18s   %s", i, arr[i].zone, AC.FormatDuration(arr[i].sec)))
         end
-        f.listBody:SetText(#lines > 0 and table.concat(lines, "\n") or "开始探索艾泽拉斯吧，每 15 秒自动记录有效停留时长。")
+        f.listBody:SetText(#lines > 0 and table.concat(lines, "\n") or "继续探索艾泽拉斯，每 15 秒自动记录有效停留时长。")
     elseif activeTab == "session" then
-        f.listTitle:SetText("|cFFF2CF7E本次冒险小结 (Session Recap)|r")
+        f.listTitle:SetText("本次冒险小结")
         local ses = AC.state.session or {}
         f.listBody:SetText(table.concat({
             "本次有效冒险时长：  " .. AC.FormatDuration(ses.activeSeconds or 0),
@@ -689,9 +815,10 @@ function AC.RefreshUI()
             "本次完成任务：      " .. tostring(AC.state.sessionQuests or 0),
             "本次击杀怪物：      " .. tostring(AC.state.sessionKills or 0),
             "本次阵亡次数：      " .. tostring(AC.state.sessionDeaths or 0),
-            "本次金币净变动：    " .. AC.FormatMoney(AC.state.sessionGoldDelta or 0),
+            "本次金币净变动：    " .. FormatSignedMoney(AC.state.sessionGoldDelta or 0),
+            "累计完成任务 / 击杀：" .. string.format("%d / %d", s.totalQuests or 0, s.totalKills or 0),
             "",
-            "|cFF9CA3AF提示：下线或点击右下角「立即同步」后，本机伴侣看板与 AI 史官将自动刷新最新数据。|r",
+            "|cFF9CA3AF提示：输入 /reload 或下线落盘后，本地 Web 看板与 AI 史官将同步本次完整记录。|r",
         }, "\n"))
     end
 end
@@ -708,27 +835,22 @@ end
 
 function AC.ShowLevelUpToast(newLevel, prevDurationSec, zone, trigger)
     if not AC.toastFrame then
-        local t = CreateFrame("Frame", "AzerothChronicleToast", UIParent, "NineSlicePanelTemplate")
-        t:ClearAllPoints()
-        t:SetSize(380, 92)
+        local t = CreateFrame("Frame", "AzerothChronicleToast", UIParent,
+            BackdropTemplateMixin and "BackdropTemplate" or nil)
+        t:SetSize(360, 86)
         t:SetPoint("TOP", UIParent, "TOP", 0, -120)
         t:SetFrameStrata("DIALOG")
-        if NineSliceUtil and type(NineSliceUtil.ApplyLayoutByName) == "function" then
-            pcall(NineSliceUtil.ApplyLayoutByName, t, "TooltipGluesLayout")
-        end
-        local bg = t:CreateTexture(nil, "BACKGROUND")
-        bg:SetPoint("TOPLEFT", 4, -4)
-        bg:SetPoint("BOTTOMRIGHT", -4, 4)
-        bg:SetColorTexture(30 / 255, 23 / 255, 18 / 255, 0.95)
+        ApplyBox(t, { 0.095, 0.088, 0.078, 0.96 }, { 0.86, 0.68, 0.32, 0.95 }, 2)
+        AddGoldCorners(t)
 
         t.title = t:CreateFontString(nil, "OVERLAY", "GameFontNormalLarge")
-        t.title:SetPoint("TOP", t, "TOP", 0, -18)
+        t.title:SetPoint("TOP", t, "TOP", 0, -16)
         t.body = t:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
         t.body:SetPoint("TOP", t.title, "BOTTOM", 0, -10)
         t:Hide()
         AC.toastFrame = t
     end
-    AC.toastFrame.title:SetText(string.format("|cFFFFD100★ 成长里程碑：恭喜晋升 Lv.%d ★|r", newLevel))
+    AC.toastFrame.title:SetText(string.format("|cFFF0CB7E成长里程碑：恭喜晋升 Lv.%d|r", newLevel))
     AC.toastFrame.body:SetText(string.format("上一级耗时 %s · %s · %s",
         AC.FormatDuration(prevDurationSec), zone or "", trigger or ""))
     AC.toastFrame:Show()

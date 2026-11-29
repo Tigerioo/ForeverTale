@@ -414,6 +414,18 @@ AC.RegisterEvent("PLAYER_LOGIN", function()
     AC.Print("已就绪（无限服 1.60 适配版）。输入 |cFFFFD100/ac|r 打开成长面板，|cFFFFD100/ac note <内容>|r 记录冒险随笔。")
 end)
 
+AC.RegisterEvent("PLAYER_ENTERING_WORLD", function()
+    if AC.db and AC.db.meta then
+        local r = AC.SafeString(GetRealmName and GetRealmName() or "", "")
+        if r == "" and GetNormalizedRealmName then
+            r = AC.SafeString(GetNormalizedRealmName(), "")
+        end
+        if r ~= "" then
+            AC.db.meta.realm = r
+        end
+    end
+end)
+
 AC.RegisterEvent("PLAYER_LOGOUT", function()
     if not AC.db then
         return

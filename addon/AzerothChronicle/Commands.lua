@@ -37,10 +37,6 @@ SlashCmdList["AZEROTHCHRONICLE"] = function(msg)
             s.totalQuests or 0,
             AC.FormatMoney(AC.state.sessionGoldDelta)
         ))
-    elseif cmd == "theme" then
-        if AC.CycleTheme then
-            AC.CycleTheme(rest ~= "" and rest or nil)
-        end
     elseif cmd == "screenshot" then
         local cur = AzerothChronicleDB.settings.autoScreenshotOnLevelUp
         AzerothChronicleDB.settings.autoScreenshotOnLevelUp = not cur
@@ -49,7 +45,6 @@ SlashCmdList["AZEROTHCHRONICLE"] = function(msg)
         AC.Print("可用命令：")
         AC.Print("  |cFFFFD100/ac|r — 打开/关闭艾泽拉斯行纪面板")
         AC.Print("  |cFFFFD100/ac note <文字>|r — 记录一条绑定当前等级与地图的成长随笔")
-        AC.Print("  |cFFFFD100/ac theme|r — 切换界面风格（暗金现代 / 无限服原生 / 经典羊皮纸）")
         AC.Print("  |cFFFFD100/ac stats|r — 在聊天框查看快速汇总")
         AC.Print("  |cFFFFD100/ac screenshot|r — 开关升级/首杀自动截屏")
     else
