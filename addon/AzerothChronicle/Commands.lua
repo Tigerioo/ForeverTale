@@ -40,15 +40,15 @@ SlashCmdList["AZEROTHCHRONICLE"] = function(msg)
     elseif cmd == "hud" then
         local sub = rest:lower()
         if sub == "" then
-            if AC.CycleHUDMode then AC.CycleHUDMode(false) end
-        elseif sub == "ribbon" or sub == "card" or sub == "off" then
+            if AC.ToggleHUD then AC.ToggleHUD() end
+        elseif sub == "on" or sub == "card" or sub == "off" then
             if AC.SetHUDMode then AC.SetHUDMode(sub) end
         elseif sub == "lock" then
             if AC.ToggleHUDLock then AC.ToggleHUDLock() end
         elseif sub == "fade" then
             if AC.ToggleHUDCombatFade then AC.ToggleHUDCombatFade() end
         else
-            AC.Print("用法：|cFFFFD100/ac hud [ribbon|card|off|lock|fade]|r")
+            AC.Print("用法：|cFFFFD100/ac hud [on|off|lock|fade]|r")
         end
     elseif cmd == "screenshot" then
         local cur = AzerothChronicleDB.settings.autoScreenshotOnLevelUp
@@ -57,7 +57,7 @@ SlashCmdList["AZEROTHCHRONICLE"] = function(msg)
     elseif cmd == "help" then
         AC.Print("可用命令：")
         AC.Print("  |cFFFFD100/ac|r — 打开/关闭艾泽拉斯行纪主面板")
-        AC.Print("  |cFFFFD100/ac hud [ribbon|card|off|lock|fade]|r — 切换常驻成长 HUD（成长条 / 迷你圆环块 / 隐藏 / 锁定 / 战斗淡出）")
+        AC.Print("  |cFFFFD100/ac hud [on|off|lock|fade]|r — 开关迷你圆环伴侣块 HUD（或锁定位置 / 战斗淡出）")
         AC.Print("  |cFFFFD100/ac note <文字>|r — 记录一条绑定当前等级与地图的成长随笔")
         AC.Print("  |cFFFFD100/ac stats|r — 在聊天框查看快速汇总")
         AC.Print("  |cFFFFD100/ac screenshot|r — 开关升级/首杀自动截屏")

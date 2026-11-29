@@ -194,14 +194,13 @@ function AC.InitDB()
         autoScreenshotOnLevelUp = false,
         showLevelUpToast = true,
         trackZoneIntervalSec = 15,
-        uiTheme = "forever_native",
         minimapAngle = 220,
-        hudMode = "ribbon",       -- "ribbon" (方案A) | "card" (方案B) | "off"
+        hudMode = "card",         -- "card" (迷你圆环伴侣块) | "off"
         hudLocked = false,
         hudCombatFade = true,
     }
-    if not AzerothChronicleDB.settings.hudMode then
-        AzerothChronicleDB.settings.hudMode = "ribbon"
+    if not AzerothChronicleDB.settings.hudMode or AzerothChronicleDB.settings.hudMode == "ribbon" then
+        AzerothChronicleDB.settings.hudMode = "card"
     end
     if AzerothChronicleDB.settings.hudCombatFade == nil then
         AzerothChronicleDB.settings.hudCombatFade = true

@@ -681,9 +681,9 @@ function AC.BuildUI()
     local noteBtn = CreatePillButton(f, "记随笔", 70, 24, ShowNoteDialog)
     noteBtn:SetPoint("RIGHT", exportBtn, "LEFT", -8, 0)
 
-    local hudBtn = CreatePillButton(f, "切换HUD", 76, 24, function()
-        if AC.CycleHUDMode then
-            AC.CycleHUDMode(false)
+    local hudBtn = CreatePillButton(f, "伴侣HUD", 76, 24, function()
+        if AC.ToggleHUD then
+            AC.ToggleHUD()
         end
     end)
     hudBtn:SetPoint("RIGHT", noteBtn, "LEFT", -8, 0)

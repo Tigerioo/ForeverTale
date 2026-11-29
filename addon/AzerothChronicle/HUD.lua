@@ -1,10 +1,8 @@
--- Azeroth Chronicle: Dual-Mode On-Screen Growth Companion HUD
---   * Mode "ribbon" (方案 A): Sleek 520x54 bottom/top Ribbon HUD with 10-tick luminous gold XP bar,
---     blue Rested-XP overlay, live zone time, level time, XP/h ETA, and session kills/gold.
---   * Mode "card"   (方案 B): Compact 256x92 Companion Card HUD with 64x64 glowing circular XP ring
---     + 3 stacked live companion rows.
---   * Floating Dynamic Event Pill above the active HUD (Nemesis Revenge, 90% Sprint, New Zone).
---   * 100% taint-free, optional combat auto-fade, position lock, and per-mode saved positions.
+-- Azeroth Chronicle: On-Screen Companion Card HUD (方案 B · 迷你圆环伴侣块)
+--   * Compact 260x92 dark-charcoal & warm-gold corner widget with a 64x64 glowing golden circular XP ring
+--     + 3 stacked live companion rows (Zone time / Level time & ETA / Quests, Kills, Gold).
+--   * Floating Dynamic Event Pill above the card (Nemesis Revenge, 90% Sprint, New Zone).
+--   * 100% taint-free, optional combat auto-fade, position lock, and saved window position.
 
 local _, AC = ...
 
@@ -25,7 +23,7 @@ local function ApplyBox(frame, bg, border, edgeSize)
 end
 
 local function AddGoldCorners(parent, len)
-    len = len or 10
+    len = len or 8
     local thick = 2
     local c = { 0.88, 0.70, 0.34, 0.95 }
     local specs = {
@@ -77,7 +75,7 @@ local function ShowHUDTooltip(owner)
     local etaSec, xpPerHour = AC.EstimateLevelETA()
     local zoneName, zoneSec = AC.GetCurrentZoneLiveStats()
 
-    GameTooltip:SetOwner(owner, "ANCHOR_TOP")
+    GameTooltip:SetOwner(owner, "ANCHOR_LEFT")
     GameTooltip:AddLine(string.format("|cFFF0CB7E艾泽拉斯行纪 · Lv.%d %s|r", lv, AC.db.meta.className or ""))
     GameTooltip:AddDoubleLine("当前经验：", string.format("%d / %d (%d%%)", xp, xpMax, pct), 0.78, 0.75, 0.70, 0.96, 0.92, 0.82)
     if rested > 0 then
@@ -101,53 +99,12 @@ local function ShowHUDTooltip(owner)
     GameTooltip:AddLine(" ")
     local lockTxt = (AzerothChronicleDB and AzerothChronicleDB.settings and AzerothChronicleDB.settings.hudLocked)
         and "已锁定" or "可拖动"
-    GameTooltip:AddLine("|cFF9CA3AF左键：打开行纪面板  |  右键：切换条/块形态  |  Shift+右键：锁定(" .. lockTxt .. ")|r")
+    GameTooltip:AddLine("|cFF9CA3AF左键：打开行纪面板  |  右键：锁定位置(" .. lockTxt .. ")  |  拖动：移动位置|r")
     GameTooltip:Show()
 end
 
-local function WireHUDInteractions(frame, posKey)
-    frame:SetMovable(true)
-    frame:EnableMouse(true)
-    frame:RegisterForDrag("LeftButton")
-    frame:SetClampedToScreen(true)
-
-    frame:SetScript("OnDragStart", function(self)
-        if AzerothChronicleDB and AzerothChronicleDB.settings and AzerothChronicleDB.settings.hudLocked then
-            return
-        end
-        self:StartMoving()
-    end)
-
-    frame:SetScript("OnDragStop", function(self)
-        self:StopMovingOrSizing()
-        local point, _, relPoint, x, y = self:GetPoint()
-        if AC.charDB then
-            AC.charDB[posKey] = { point = point, relPoint = relPoint, x = x, y = y }
-        end
-    end)
-
-    frame:SetScript("OnMouseUp", function(_, button)
-        if button == "LeftButton" then
-            if AC.ToggleUI then
-                AC.ToggleUI()
-            end
-        elseif button == "RightButton" then
-            if IsShiftKeyDown and IsShiftKeyDown() then
-                AC.ToggleHUDLock()
-            else
-                AC.CycleHUDMode(true)
-            end
-        end
-    end)
-
-    frame:SetScript("OnEnter", ShowHUDTooltip)
-    frame:SetScript("OnLeave", function()
-        if GameTooltip then GameTooltip:Hide() end
-    end)
-end
-
 -- ============================================================================
--- Mini Circular Ring (for Option B Companion Card HUD)
+-- Mini Circular XP Ring (64 x 64)
 -- ============================================================================
 
 local function CreateMiniRing(parent, size)
@@ -205,84 +162,7 @@ local function CreateMiniRing(parent, size)
 end
 
 -- ============================================================================
--- Option A: Ribbon HUD (524 x 54, above action bar)
--- ============================================================================
-
-local function BuildRibbonHUD()
-    if AC.hudRibbon then
-        return AC.hudRibbon
-    end
-    local f = CreateFrame("Frame", "AzerothChronicleRibbonHUD", UIParent,
-        BackdropTemplateMixin and "BackdropTemplate" or nil)
-    f:SetSize(524, 54)
-    if AC.charDB and AC.charDB.hudRibbonPos then
-        local p = AC.charDB.hudRibbonPos
-        f:SetPoint(p.point or "BOTTOM", UIParent, p.relPoint or "BOTTOM", p.x or 0, p.y or 132)
-    else
-        f:SetPoint("BOTTOM", UIParent, "BOTTOM", 0, 132)
-    end
-    f:SetFrameStrata("LOW")
-    ApplyBox(f, { 0.085, 0.078, 0.068, 0.90 }, { 0.68, 0.54, 0.28, 0.88 }, 1)
-    AddGoldCorners(f, 8)
-    WireHUDInteractions(f, "hudRibbonPos")
-
-    -- Top XP + Rested Bar (496 x 11)
-    local barW = 496
-    local barTrack = CreateFrame("Frame", nil, f, BackdropTemplateMixin and "BackdropTemplate" or nil)
-    barTrack:SetSize(barW, 11)
-    barTrack:SetPoint("TOP", f, "TOP", 0, -10)
-    ApplyBox(barTrack, { 0.05, 0.045, 0.04, 0.96 }, { 0.50, 0.40, 0.22, 0.75 }, 1)
-
-    -- Rested XP layer (behind/extending past XP bar)
-    local restedBar = CreateFrame("StatusBar", nil, barTrack)
-    restedBar:SetPoint("TOPLEFT", barTrack, "TOPLEFT", 1, -1)
-    restedBar:SetPoint("BOTTOMRIGHT", barTrack, "BOTTOMRIGHT", -1, 1)
-    restedBar:SetStatusBarTexture(MEDIA .. "BarGrad.tga")
-    restedBar:SetStatusBarColor(0.28, 0.56, 0.88, 0.62)
-    restedBar:SetMinMaxValues(0, 100)
-    restedBar:SetFrameLevel(barTrack:GetFrameLevel() + 1)
-
-    -- Active Golden XP Bar
-    local xpBar = CreateFrame("StatusBar", nil, barTrack)
-    xpBar:SetPoint("TOPLEFT", barTrack, "TOPLEFT", 1, -1)
-    xpBar:SetPoint("BOTTOMRIGHT", barTrack, "BOTTOMRIGHT", -1, 1)
-    xpBar:SetStatusBarTexture(MEDIA .. "BarGrad.tga")
-    xpBar:SetStatusBarColor(0.92, 0.68, 0.24, 0.96)
-    xpBar:SetMinMaxValues(0, 100)
-    xpBar:SetFrameLevel(barTrack:GetFrameLevel() + 2)
-
-    -- 10 subtle tick marks across the bar
-    local tickLayer = CreateFrame("Frame", nil, barTrack)
-    tickLayer:SetAllPoints(barTrack)
-    tickLayer:SetFrameLevel(barTrack:GetFrameLevel() + 3)
-    for i = 1, 9 do
-        local tick = tickLayer:CreateTexture(nil, "OVERLAY")
-        tick:SetSize(1, 9)
-        tick:SetPoint("LEFT", tickLayer, "LEFT", math.floor((barW / 10) * i), 0)
-        tick:SetColorTexture(0.06, 0.05, 0.04, 0.55)
-    end
-
-    -- Bottom crisp info row
-    f.leftText = f:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
-    f.leftText:SetPoint("BOTTOMLEFT", f, "BOTTOMLEFT", 14, 10)
-    f.leftText:SetTextColor(0.96, 0.88, 0.68)
-
-    f.centerText = f:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
-    f.centerText:SetPoint("BOTTOM", f, "BOTTOM", 0, 10)
-    f.centerText:SetTextColor(0.90, 0.86, 0.78)
-
-    f.rightText = f:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
-    f.rightText:SetPoint("BOTTOMRIGHT", f, "BOTTOMRIGHT", -14, 10)
-    f.rightText:SetTextColor(0.88, 0.82, 0.68)
-
-    f.xpBar = xpBar
-    f.restedBar = restedBar
-    AC.hudRibbon = f
-    return f
-end
-
--- ============================================================================
--- Option B: Companion Card HUD (260 x 92, below minimap)
+-- Companion Card HUD (260 x 92, defaults below minimap)
 -- ============================================================================
 
 local function BuildCardHUD()
@@ -299,9 +179,42 @@ local function BuildCardHUD()
         f:SetPoint("TOPRIGHT", UIParent, "TOPRIGHT", -22, -228)
     end
     f:SetFrameStrata("LOW")
+    f:SetMovable(true)
+    f:EnableMouse(true)
+    f:RegisterForDrag("LeftButton")
+    f:SetClampedToScreen(true)
     ApplyBox(f, { 0.085, 0.078, 0.068, 0.92 }, { 0.68, 0.54, 0.28, 0.88 }, 1)
     AddGoldCorners(f, 8)
-    WireHUDInteractions(f, "hudCardPos")
+
+    f:SetScript("OnDragStart", function(self)
+        if AzerothChronicleDB and AzerothChronicleDB.settings and AzerothChronicleDB.settings.hudLocked then
+            return
+        end
+        self:StartMoving()
+    end)
+
+    f:SetScript("OnDragStop", function(self)
+        self:StopMovingOrSizing()
+        local point, _, relPoint, x, y = self:GetPoint()
+        if AC.charDB then
+            AC.charDB.hudCardPos = { point = point, relPoint = relPoint, x = x, y = y }
+        end
+    end)
+
+    f:SetScript("OnMouseUp", function(_, button)
+        if button == "LeftButton" then
+            if AC.ToggleUI then
+                AC.ToggleUI()
+            end
+        elseif button == "RightButton" then
+            AC.ToggleHUDLock()
+        end
+    end)
+
+    f:SetScript("OnEnter", ShowHUDTooltip)
+    f:SetScript("OnLeave", function()
+        if GameTooltip then GameTooltip:Hide() end
+    end)
 
     f.ring = CreateMiniRing(f, 64)
     f.ring:SetPoint("LEFT", f, "LEFT", 14, 0)
@@ -332,7 +245,7 @@ local function BuildCardHUD()
 end
 
 -- ============================================================================
--- Floating Dynamic Companion Event Pill (above active HUD)
+-- Floating Dynamic Companion Event Pill (above Companion Card HUD)
 -- ============================================================================
 
 local pillTimer = nil
@@ -341,10 +254,7 @@ function AC.ShowCompanionPill(iconPath, text)
     if not text or text == "" then
         return
     end
-    local mode = (AzerothChronicleDB and AzerothChronicleDB.settings and AzerothChronicleDB.settings.hudMode) or "ribbon"
-    local anchor = (mode == "ribbon" and AC.hudRibbon and AC.hudRibbon:IsShown()) and AC.hudRibbon
-        or (mode == "card" and AC.hudCard and AC.hudCard:IsShown()) and AC.hudCard
-        or UIParent
+    local anchor = (AC.hudCard and AC.hudCard:IsShown()) and AC.hudCard or UIParent
 
     if not AC.hudPill then
         local p = CreateFrame("Frame", "AzerothChronicleCompanionPill", UIParent,
@@ -368,13 +278,13 @@ function AC.ShowCompanionPill(iconPath, text)
     local p = AC.hudPill
     p.icon:SetTexture(iconPath or "Interface\\Icons\\INV_Misc_Book_09")
     p.text:SetText(text)
-    local w = math.max(180, math.min(420, (p.text:GetStringWidth() or 160) + 44))
+    local w = math.max(180, math.min(360, (p.text:GetStringWidth() or 160) + 44))
     p:SetWidth(w)
     p:ClearAllPoints()
     if anchor == UIParent then
         p:SetPoint("TOP", UIParent, "TOP", 0, -140)
     else
-        p:SetPoint("BOTTOM", anchor, "TOP", 0, 8)
+        p:SetPoint("BOTTOMRIGHT", anchor, "TOPRIGHT", 0, 8)
     end
     p:Show()
 
@@ -395,7 +305,6 @@ end
 function AC.ApplyHUDCombatAlpha(inCombat)
     local fade = AzerothChronicleDB and AzerothChronicleDB.settings and AzerothChronicleDB.settings.hudCombatFade
     local alpha = (inCombat and fade) and 0.32 or 1.0
-    if AC.hudRibbon then AC.hudRibbon:SetAlpha(alpha) end
     if AC.hudCard then AC.hudCard:SetAlpha(alpha) end
 end
 
@@ -403,10 +312,9 @@ function AC.RefreshHUD()
     if not AC.db then
         return
     end
-    local mode = (AzerothChronicleDB and AzerothChronicleDB.settings and AzerothChronicleDB.settings.hudMode) or "ribbon"
+    local mode = (AzerothChronicleDB and AzerothChronicleDB.settings and AzerothChronicleDB.settings.hudMode) or "card"
 
     if mode == "off" then
-        if AC.hudRibbon then AC.hudRibbon:Hide() end
         if AC.hudCard then AC.hudCard:Hide() end
         return
     end
@@ -416,8 +324,6 @@ function AC.RefreshHUD()
     local xp = UnitXP("player") or 0
     local xpMax = math.max(1, UnitXPMax("player") or 1)
     local pct = math.floor((xp / xpMax) * 100)
-    local rested = (GetXPExhaustion and GetXPExhaustion()) or 0
-    local restedTotalPct = math.min(100, math.floor(((xp + rested) / xpMax) * 100))
 
     local zoneName, zoneSec = AC.GetCurrentZoneLiveStats()
     local etaSec = AC.EstimateLevelETA()
@@ -426,71 +332,46 @@ function AC.RefreshHUD()
     local quests = AC.state.sessionQuests or 0
     local moneyStr = FormatSignedMoney(AC.state.sessionGoldDelta or 0)
 
-    if mode == "ribbon" then
-        local r = BuildRibbonHUD()
-        if AC.hudCard then AC.hudCard:Hide() end
-        r:Show()
-
-        r.xpBar:SetValue(pct)
-        if rested > 0 then
-            r.restedBar:Show()
-            r.restedBar:SetValue(restedTotalPct)
-        else
-            r.restedBar:Hide()
-        end
-
-        r.leftText:SetText(string.format("Lv.%d (%d%%)", lv, pct))
-        r.centerText:SetText(string.format("%s %s · 本级 %s · 预计 %s 升级",
-            zoneName, FormatShortDuration(zoneSec), FormatShortDuration(s.levelPlayedSec), etaStr))
-        r.rightText:SetText(string.format("杀怪 %d · %s", kills, moneyStr))
-    elseif mode == "card" then
-        local c = BuildCardHUD()
-        if AC.hudRibbon then AC.hudRibbon:Hide() end
-        c:Show()
-
-        c.ring:SetProgress(lv, pct)
-        c.line1:SetText(string.format("%s · 停留 %s", zoneName, FormatShortDuration(zoneSec)))
-        c.line2:SetText(string.format("本级 %s · ETA %s", FormatShortDuration(s.levelPlayedSec), etaStr))
-        c.line3:SetText(string.format("任务 %d · 击杀 %d · %s", quests, kills, moneyStr))
-    end
+    local c = BuildCardHUD()
+    c:Show()
+    c.ring:SetProgress(lv, pct)
+    c.line1:SetText(string.format("%s · 停留 %s", zoneName, FormatShortDuration(zoneSec)))
+    c.line2:SetText(string.format("本级 %s · ETA %s", FormatShortDuration(s.levelPlayedSec), etaStr))
+    c.line3:SetText(string.format("任务 %d · 击杀 %d · %s", quests, kills, moneyStr))
 end
 
 function AC.SetHUDMode(mode)
-    if mode ~= "ribbon" and mode ~= "card" and mode ~= "off" then
-        AC.Print("HUD 模式可选：|cFFFFD100ribbon|r（成长条） / |cFFFFD100card|r（圆环块） / |cFFFFD100off|r（隐藏）")
+    if mode == "on" then
+        mode = "card"
+    end
+    if mode ~= "card" and mode ~= "off" then
+        AC.Print("HUD 命令可选：|cFFFFD100on|r（显示伴侣块） / |cFFFFD100off|r（隐藏） / |cFFFFD100lock|r / |cFFFFD100fade|r")
         return
     end
     if AzerothChronicleDB and AzerothChronicleDB.settings then
         AzerothChronicleDB.settings.hudMode = mode
     end
     AC.RefreshHUD()
-    local labels = { ribbon = "方案 A · 行纪成长条", card = "方案 B · 迷你圆环伴侣块", off = "已隐藏" }
-    AC.Print("常驻 HUD 模式已切换为：|cFFF0CB7E" .. (labels[mode] or mode) .. "|r")
+    AC.Print("迷你圆环伴侣块 HUD 已" .. (mode == "card" and "|cFF4ADE80显示|r" or "|cFFF87171隐藏|r"))
 end
 
-function AC.CycleHUDMode(onlyVisible)
-    local cur = (AzerothChronicleDB and AzerothChronicleDB.settings and AzerothChronicleDB.settings.hudMode) or "ribbon"
-    local nxt
-    if onlyVisible then
-        nxt = (cur == "ribbon") and "card" or "ribbon"
-    else
-        nxt = (cur == "ribbon") and "card" or ((cur == "card") and "off" or "ribbon")
-    end
-    AC.SetHUDMode(nxt)
+function AC.ToggleHUD()
+    local cur = (AzerothChronicleDB and AzerothChronicleDB.settings and AzerothChronicleDB.settings.hudMode) or "card"
+    AC.SetHUDMode(cur == "off" and "card" or "off")
 end
 
 function AC.ToggleHUDLock()
     if not AzerothChronicleDB or not AzerothChronicleDB.settings then return end
     local locked = not AzerothChronicleDB.settings.hudLocked
     AzerothChronicleDB.settings.hudLocked = locked
-    AC.Print("常驻 HUD 位置已" .. (locked and "|cFFF0CB7E锁定|r" or "|cFF4ADE80解锁（可自由拖动）|r"))
+    AC.Print("伴侣块 HUD 位置已" .. (locked and "|cFFF0CB7E锁定|r" or "|cFF4ADE80解锁（可自由拖动）|r"))
 end
 
 function AC.ToggleHUDCombatFade()
     if not AzerothChronicleDB or not AzerothChronicleDB.settings then return end
     local fade = not AzerothChronicleDB.settings.hudCombatFade
     AzerothChronicleDB.settings.hudCombatFade = fade
-    AC.Print("战斗中 HUD 自动淡出已" .. (fade and "|cFF4ADE80开启|r" or "|cFFF87171关闭|r"))
+    AC.Print("战斗中伴侣块自动淡出已" .. (fade and "|cFF4ADE80开启|r" or "|cFFF87171关闭|r"))
 end
 
 -- Lifecycle & live event hooks
