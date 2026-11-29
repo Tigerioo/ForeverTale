@@ -114,19 +114,31 @@ function Charts.CreatePillButton(parent, text, w, h, onClick, isAccent)
 end
 
 function Charts.CreateKPICard(parent, w, h, title, valColor, borderColor)
+    h = math.max(64, h or 66)
     local card = Charts.CreateCard(parent, w, h, borderColor)
-    card.title = card:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
-    card.title:SetPoint("TOPLEFT", 10, -8)
-    card.title:SetText(title or "")
-    card.title:SetTextColor(0.62, 0.56, 0.47)
+    local innerW = math.max(40, (w or 110) - 18)
 
-    card.value = card:CreateFontString(nil, "OVERLAY", "GameFontNormalLarge")
-    card.value:SetPoint("TOPLEFT", 10, -25)
+    card.title = card:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+    card.title:SetPoint("TOPLEFT", 9, -7)
+    card.title:SetWidth(innerW)
+    card.title:SetJustifyH("LEFT")
+    card.title:SetWordWrap(false)
+    card.title:SetText(title or "")
+    card.title:SetTextColor(0.64, 0.58, 0.49)
+
+    card.value = card:CreateFontString(nil, "OVERLAY", "GameFontNormal")
+    card.value:SetPoint("TOPLEFT", 9, -25)
+    card.value:SetWidth(innerW)
+    card.value:SetJustifyH("LEFT")
+    card.value:SetWordWrap(false)
     local vc = valColor or Charts.COLORS.textWarm
     card.value:SetTextColor(vc[1], vc[2], vc[3])
 
     card.sub = card:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
-    card.sub:SetPoint("BOTTOMLEFT", 10, 7)
+    card.sub:SetPoint("BOTTOMLEFT", 9, 7)
+    card.sub:SetWidth(innerW)
+    card.sub:SetJustifyH("LEFT")
+    card.sub:SetWordWrap(false)
     card.sub:SetTextColor(0.56, 0.50, 0.42)
 
     function card:SetData(valText, subText)

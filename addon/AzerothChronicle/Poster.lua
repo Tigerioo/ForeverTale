@@ -4,7 +4,7 @@
 
 local _, AC = ...
 
-local CARD_W, CARD_H = 540, 566
+local CARD_W, CARD_H = 548, 582
 local posterFrame = nil
 
 local function BuildPosterFrame()
@@ -36,7 +36,7 @@ local function BuildPosterFrame()
     -- Top Banner
     local emblem = inner:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
     emblem:SetPoint("TOP", 0, -14)
-    emblem:SetText("✦  AZEROTH CHRONICLE · 艾泽拉斯无限服冒险史诗  ✦")
+    emblem:SetText("★  AZEROTH CHRONICLE · 艾泽拉斯无限服冒险史诗  ★")
     emblem:SetTextColor(0.78, 0.65, 0.40)
 
     f.heroName = inner:CreateFontString(nil, "OVERLAY", "GameFontNormalHuge")
@@ -72,27 +72,27 @@ local function BuildPosterFrame()
     for i, def in ipairs(statDefs) do
         local col = (i - 1) % 3
         local row = math.floor((i - 1) / 3)
-        local tile = C.CreateKPICard(inner, 108, 62, def.title, def.color, def.border)
-        tile:SetPoint("TOPLEFT", 168 + col * 114, -102 - row * 70)
+        local tile = C.CreateKPICard(inner, 110, 66, def.title, def.color, def.border)
+        tile:SetPoint("TOPLEFT", 168 + col * 116, -100 - row * 74)
         f.tiles[def.key] = tile
     end
 
     -- Top 3 Favorite Zones Section
     local zTitle = inner:CreateFontString(nil, "OVERLAY", "GameFontNormal")
-    zTitle:SetPoint("TOPLEFT", 24, -258)
+    zTitle:SetPoint("TOPLEFT", 24, -264)
     zTitle:SetText("艾泽拉斯最深足迹 TOP 3")
     zTitle:SetTextColor(0.92, 0.78, 0.48)
 
     f.zoneBars = {}
     for i = 1, 3 do
-        local bar = C.CreateHorizontalBarRow(inner, 474, false)
-        bar:SetPoint("TOPLEFT", 24, -282 - (i - 1) * 34)
+        local bar = C.CreateHorizontalBarRow(inner, 482, false)
+        bar:SetPoint("TOPLEFT", 24, -288 - (i - 1) * 34)
         f.zoneBars[i] = bar
     end
 
     -- Career Highlight & Quote Box
-    local quoteBox = C.CreateCard(inner, 474, 88, C.COLORS.borderGold)
-    quoteBox:SetPoint("TOPLEFT", 24, -396)
+    local quoteBox = C.CreateCard(inner, 482, 88, C.COLORS.borderGold)
+    quoteBox:SetPoint("TOPLEFT", 24, -404)
     f.hlLine1 = quoteBox:CreateFontString(nil, "OVERLAY", "GameFontNormal")
     f.hlLine1:SetPoint("TOPLEFT", 14, -12)
     f.hlLine1:SetWidth(446)

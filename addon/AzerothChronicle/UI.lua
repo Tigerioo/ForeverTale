@@ -5,10 +5,10 @@
 local _, AC = ...
 
 local MEDIA = "Interface\\AddOns\\AzerothChronicle\\Media\\"
-local PANEL_W, PANEL_H = 900, 560
-local SIDEBAR_W = 182
+local PANEL_W, PANEL_H = 928, 588
+local SIDEBAR_W = 202
 local CONTENT_X = SIDEBAR_W + 12
-local CONTENT_W = PANEL_W - CONTENT_X - 14 -- 692
+local CONTENT_W = PANEL_W - CONTENT_X - 14 -- 700
 
 local activeTab = "overview"
 local selectedCharKey = nil
@@ -195,8 +195,8 @@ local function BuildOverviewView(parent)
     local v = CreateFrame("Frame", nil, parent)
     v:SetAllPoints(parent)
 
-    -- Archetype Hero Banner (leaves 32px right for Close button)
-    local hero = C.CreateCard(v, CONTENT_W - 34, 54, C.COLORS.borderGold)
+    -- Archetype Hero Banner (leaves 34px right for Close button)
+    local hero = C.CreateCard(v, CONTENT_W - 34, 58, C.COLORS.borderGold)
     hero:SetPoint("TOPLEFT", 0, 0)
     local hSub = hero:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
     hSub:SetPoint("TOPLEFT", 14, -8)
@@ -204,14 +204,14 @@ local function BuildOverviewView(parent)
     hSub:SetTextColor(0.62, 0.56, 0.47)
 
     v.archetypeTitle = hero:CreateFontString(nil, "OVERLAY", "GameFontNormalLarge")
-    v.archetypeTitle:SetPoint("TOPLEFT", 14, -24)
+    v.archetypeTitle:SetPoint("TOPLEFT", 14, -27)
     v.archetypeTitle:SetTextColor(0.96, 0.80, 0.42)
 
     v.traitsText = hero:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
-    v.traitsText:SetPoint("TOPRIGHT", -14, -27)
+    v.traitsText:SetPoint("TOPRIGHT", -14, -30)
     v.traitsText:SetTextColor(0.54, 0.88, 0.82)
 
-    -- 6 KPI Cards Row
+    -- 6 KPI Cards Row (6*110 + 5*8 = 700, h = 66 for zero overlap)
     local kpiDefs = {
         { key = "played",  title = "总冒险时长", color = C.COLORS.textWarm },
         { key = "legacy",  title = "★ 传承印记", color = C.COLORS.textGold, border = C.COLORS.borderGold },
@@ -221,17 +221,17 @@ local function BuildOverviewView(parent)
         { key = "deaths",  title = "阵亡 / 宿敌", color = C.COLORS.textRed },
     }
     v.kpis = {}
-    local kw = 109
-    local kgap = 7
+    local kw = 110
+    local kgap = 8
     for i, def in ipairs(kpiDefs) do
-        local k = C.CreateKPICard(v, kw, 58, def.title, def.color, def.border)
-        k:SetPoint("TOPLEFT", (i - 1) * (kw + kgap), -64)
+        local k = C.CreateKPICard(v, kw, 66, def.title, def.color, def.border)
+        k:SetPoint("TOPLEFT", (i - 1) * (kw + kgap), -68)
         v.kpis[def.key] = k
     end
 
-    -- Middle Row (h = 204): Left Ring (194) + Mid BarChart (294) + Right Milestones (188)
-    local ringCard = C.CreateCard(v, 194, 204)
-    ringCard:SetPoint("TOPLEFT", 0, -132)
+    -- Middle Row (h = 206): Left Ring (196) + Mid BarChart (296) + Right Milestones (192)
+    local ringCard = C.CreateCard(v, 196, 206)
+    ringCard:SetPoint("TOPLEFT", 0, -144)
     AddCardHeader(ringCard, "当前等级进度", "")
     v.ring = C.CreateCircularProgressRing(ringCard, 108)
     v.ring:SetPoint("TOP", ringCard, "TOP", 0, -34)
@@ -244,61 +244,61 @@ local function BuildOverviewView(parent)
     v.ringLine2:SetPoint("BOTTOM", ringCard, "BOTTOM", 0, 10)
     v.ringLine2:SetTextColor(0.48, 0.88, 0.82)
 
-    local chartCard = C.CreateCard(v, 294, 204)
-    chartCard:SetPoint("TOPLEFT", 202, -132)
+    local chartCard = C.CreateCard(v, 296, 206)
+    chartCard:SetPoint("TOPLEFT", 204, -144)
     AddCardHeader(chartCard, "升级耗时趋势", "悬停柱体看详情")
-    v.levelChart = C.CreateVerticalBarChart(chartCard, 276, 164)
+    v.levelChart = C.CreateVerticalBarChart(chartCard, 278, 166)
     v.levelChart:SetPoint("TOPLEFT", 8, -32)
 
-    local msCard = C.CreateCard(v, 188, 204)
-    msCard:SetPoint("TOPLEFT", 504, -132)
+    local msCard = C.CreateCard(v, 192, 206)
+    msCard:SetPoint("TOPLEFT", 508, -144)
     AddCardHeader(msCard, "高光里程碑", "")
     v.msRows = {}
     for i = 1, 5 do
         local r = CreateFrame("Frame", nil, msCard)
-        r:SetSize(168, 30)
+        r:SetSize(172, 30)
         r:SetPoint("TOPLEFT", 10, -34 - (i - 1) * 33)
         r.icon = r:CreateTexture(nil, "ARTWORK")
         r.icon:SetSize(16, 16)
         r.icon:SetPoint("TOPLEFT", 0, -2)
         r.title = r:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
         r.title:SetPoint("TOPLEFT", 22, 0)
-        r.title:SetWidth(146)
+        r.title:SetWidth(150)
         r.title:SetJustifyH("LEFT")
         r.title:SetWordWrap(false)
         r.title:SetTextColor(0.92, 0.86, 0.74)
         r.sub = r:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
         r.sub:SetPoint("TOPLEFT", 22, -14)
-        r.sub:SetWidth(146)
+        r.sub:SetWidth(150)
         r.sub:SetJustifyH("LEFT")
         r.sub:SetWordWrap(false)
         r.sub:SetTextColor(0.55, 0.50, 0.42)
         v.msRows[i] = r
     end
 
-    -- Bottom Row (h = 186): Left Top Zones (342) + Right Legacy Sprint (342)
-    local zoneCard = C.CreateCard(v, 342, 186)
-    zoneCard:SetPoint("TOPLEFT", 0, -346)
+    -- Bottom Row (h = 194): Left Top Zones (346) + Right Legacy Sprint (346)
+    local zoneCard = C.CreateCard(v, 346, 194)
+    zoneCard:SetPoint("TOPLEFT", 0, -360)
     AddCardHeader(zoneCard, "停留最久地图 TOP 4", "已剔除挂机")
     v.zoneBars = {}
     for i = 1, 4 do
-        local bar = C.CreateHorizontalBarRow(zoneCard, 316, false)
-        bar:SetPoint("TOPLEFT", 13, -36 - (i - 1) * 36)
+        local bar = C.CreateHorizontalBarRow(zoneCard, 320, false)
+        bar:SetPoint("TOPLEFT", 13, -36 - (i - 1) * 37)
         v.zoneBars[i] = bar
     end
 
-    local legCard = C.CreateCard(v, 342, 186, C.COLORS.borderGold)
-    legCard:SetPoint("TOPLEFT", 350, -346)
+    local legCard = C.CreateCard(v, 346, 194, C.COLORS.borderGold)
+    legCard:SetPoint("TOPLEFT", 354, -360)
     AddCardHeader(legCard, "★ 传承冲刺雷达 & 战网贡献", "跨角色汇总", C.COLORS.textGold)
     v.legBars = {}
     for i = 1, 2 do
-        local bar = C.CreateHorizontalBarRow(legCard, 316, true)
-        bar:SetPoint("TOPLEFT", 13, -36 - (i - 1) * 48)
+        local bar = C.CreateHorizontalBarRow(legCard, 320, true)
+        bar:SetPoint("TOPLEFT", 13, -36 - (i - 1) * 50)
         v.legBars[i] = bar
     end
 
     local famBox = CreateFrame("Button", nil, legCard, BackdropTemplateMixin and "BackdropTemplate" or nil)
-    famBox:SetSize(316, 36)
+    famBox:SetSize(320, 36)
     famBox:SetPoint("BOTTOMLEFT", 13, 12)
     C.ApplyBox(famBox, { 0.14, 0.11, 0.07, 0.95 }, { 0.52, 0.40, 0.20, 0.85 }, 1)
     v.famSummary = famBox:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
@@ -491,58 +491,58 @@ local function BuildLegacyView(parent)
     end, true)
     rescanBtn:SetPoint("TOPLEFT", fx + 4, -3)
 
-    -- 4 KPI Cards
+    -- 4 KPI Cards (4*169 + 3*8 = 700, h = 66)
     v.kpis = {
-        total  = C.CreateKPICard(v, 167, 54, "全账号传承总进度", C.COLORS.textGold, C.COLORS.borderGold),
-        exp    = C.CreateKPICard(v, 167, 54, "区域探索制霸",     C.COLORS.textTeal),
-        chars  = C.CreateKPICard(v, 167, 54, "战网参与角色",     C.COLORS.textBlue),
-        unlock = C.CreateKPICard(v, 167, 54, "已刻入传承印记",   C.COLORS.textWarm),
+        total  = C.CreateKPICard(v, 169, 66, "全账号传承总进度", C.COLORS.textGold, C.COLORS.borderGold),
+        exp    = C.CreateKPICard(v, 169, 66, "区域探索制霸",     C.COLORS.textTeal),
+        chars  = C.CreateKPICard(v, 169, 66, "战网参与角色",     C.COLORS.textBlue),
+        unlock = C.CreateKPICard(v, 169, 66, "已刻入传承印记",   C.COLORS.textWarm),
     }
     v.kpis.total:SetPoint("TOPLEFT", 0, -34)
-    v.kpis.exp:SetPoint("TOPLEFT", 175, -34)
-    v.kpis.chars:SetPoint("TOPLEFT", 350, -34)
-    v.kpis.unlock:SetPoint("TOPLEFT", 525, -34)
+    v.kpis.exp:SetPoint("TOPLEFT", 177, -34)
+    v.kpis.chars:SetPoint("TOPLEFT", 354, -34)
+    v.kpis.unlock:SetPoint("TOPLEFT", 531, -34)
 
-    -- Left Top: Current Zone Radar (266x146)
-    local radarCard = C.CreateCard(v, 266, 146, C.COLORS.borderGold)
-    radarCard:SetPoint("TOPLEFT", 0, -98)
+    -- Left Top: Current Zone Radar (270x148)
+    local radarCard = C.CreateCard(v, 270, 148, C.COLORS.borderGold)
+    radarCard:SetPoint("TOPLEFT", 0, -110)
     AddCardHeader(radarCard, "当前地图顺路雷达", "", C.COLORS.textTeal)
     v.radarTitle = radarCard:CreateFontString(nil, "OVERLAY", "GameFontNormal")
     v.radarTitle:SetPoint("TOPLEFT", 12, -34)
-    v.radarTitle:SetWidth(242)
+    v.radarTitle:SetWidth(246)
     v.radarTitle:SetJustifyH("LEFT")
     v.radarTitle:SetTextColor(0.96, 0.88, 0.70)
 
-    v.radarBar = C.CreateHorizontalBarRow(radarCard, 242, false)
-    v.radarBar:SetPoint("TOPLEFT", 12, -54)
+    v.radarBar = C.CreateHorizontalBarRow(radarCard, 246, false)
+    v.radarBar:SetPoint("TOPLEFT", 12, -56)
 
     v.radarMissing = radarCard:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
-    v.radarMissing:SetPoint("TOPLEFT", 12, -90)
-    v.radarMissing:SetWidth(242)
+    v.radarMissing:SetPoint("TOPLEFT", 12, -92)
+    v.radarMissing:SetWidth(246)
     v.radarMissing:SetJustifyH("LEFT")
     v.radarMissing:SetTextColor(0.76, 0.72, 0.64)
 
-    -- Left Bottom: Family Contributions (266x278)
-    local famCard = C.CreateCard(v, 266, 278)
-    famCard:SetPoint("TOPLEFT", 0, -254)
+    -- Left Bottom: Family Contributions (270x286)
+    local famCard = C.CreateCard(v, 270, 286)
+    famCard:SetPoint("TOPLEFT", 0, -268)
     AddCardHeader(famCard, "战网角色传承贡献榜", "跨小号汇总")
-    v.famScroll = C.CreateScrollArea(famCard, 246, 236)
+    v.famScroll = C.CreateScrollArea(famCard, 250, 244)
     v.famScroll:SetPoint("TOPLEFT", 10, -34)
     v.famPool = {}
 
-    -- Right Top: Challenges Scroll List (418x240)
-    local chCard = C.CreateCard(v, 418, 240)
-    chCard:SetPoint("TOPLEFT", 274, -98)
+    -- Right Top: Challenges Scroll List (422x246)
+    local chCard = C.CreateCard(v, 422, 246)
+    chCard:SetPoint("TOPLEFT", 278, -110)
     _, v.chHint = AddCardHeader(chCard, "传承挑战进度清单", "悬停查看缺漏子区")
-    v.chScroll = C.CreateScrollArea(chCard, 398, 198)
+    v.chScroll = C.CreateScrollArea(chCard, 402, 204)
     v.chScroll:SetPoint("TOPLEFT", 10, -34)
     v.chPool = {}
 
-    -- Right Bottom: Account-Wide Unlock Timeline (418x184)
-    local ulCard = C.CreateCard(v, 418, 184)
-    ulCard:SetPoint("TOPLEFT", 274, -348)
+    -- Right Bottom: Account-Wide Unlock Timeline (422x188)
+    local ulCard = C.CreateCard(v, 422, 188)
+    ulCard:SetPoint("TOPLEFT", 278, -366)
     AddCardHeader(ulCard, "全账号传承点亮编年史", "角色 · 等级 · 地点")
-    v.ulScroll = C.CreateScrollArea(ulCard, 398, 142)
+    v.ulScroll = C.CreateScrollArea(ulCard, 402, 146)
     v.ulScroll:SetPoint("TOPLEFT", 10, -34)
     v.ulPool = {}
 
@@ -745,26 +745,26 @@ local function BuildChronicleView(parent)
     end
 
     v.kpis = {
-        cnt  = C.CreateKPICard(v, 167, 54, "阶段升级记录", C.COLORS.textWarm),
-        tot  = C.CreateKPICard(v, 167, 54, "阶段总耗时",   C.COLORS.textGold),
-        avg  = C.CreateKPICard(v, 167, 54, "平均每级耗时", C.COLORS.textTeal),
-        fast = C.CreateKPICard(v, 167, 54, "最快 / 最慢",  C.COLORS.textBlue),
+        cnt  = C.CreateKPICard(v, 169, 66, "阶段升级记录", C.COLORS.textWarm),
+        tot  = C.CreateKPICard(v, 169, 66, "阶段总耗时",   C.COLORS.textGold),
+        avg  = C.CreateKPICard(v, 169, 66, "平均每级耗时", C.COLORS.textTeal),
+        fast = C.CreateKPICard(v, 169, 66, "最快 / 最慢",  C.COLORS.textBlue),
     }
     v.kpis.cnt:SetPoint("TOPLEFT", 0, -34)
-    v.kpis.tot:SetPoint("TOPLEFT", 175, -34)
-    v.kpis.avg:SetPoint("TOPLEFT", 350, -34)
-    v.kpis.fast:SetPoint("TOPLEFT", 525, -34)
+    v.kpis.tot:SetPoint("TOPLEFT", 177, -34)
+    v.kpis.avg:SetPoint("TOPLEFT", 354, -34)
+    v.kpis.fast:SetPoint("TOPLEFT", 531, -34)
 
-    local chartCard = C.CreateCard(v, CONTENT_W, 196)
-    chartCard:SetPoint("TOPLEFT", 0, -98)
+    local chartCard = C.CreateCard(v, CONTENT_W, 198)
+    chartCard:SetPoint("TOPLEFT", 0, -110)
     AddCardHeader(chartCard, "每级升级耗时柱状图（小时）", "金柱=已完成 · 青柱=当前进行中")
-    v.chart = C.CreateVerticalBarChart(chartCard, CONTENT_W - 24, 156)
+    v.chart = C.CreateVerticalBarChart(chartCard, CONTENT_W - 24, 158)
     v.chart:SetPoint("TOPLEFT", 12, -32)
 
-    local tblCard = C.CreateCard(v, CONTENT_W, 228)
-    tblCard:SetPoint("TOPLEFT", 0, -304)
+    local tblCard = C.CreateCard(v, CONTENT_W, 236)
+    tblCard:SetPoint("TOPLEFT", 0, -318)
     AddCardHeader(tblCard, "升级记录详情表", "等级 · 上一级耗时 · 累计时长 · 地点 · 升级来源")
-    v.scroll = C.CreateScrollArea(tblCard, CONTENT_W - 20, 186)
+    v.scroll = C.CreateScrollArea(tblCard, CONTENT_W - 20, 194)
     v.scroll:SetPoint("TOPLEFT", 10, -34)
     v.rowPool = {}
 
@@ -857,31 +857,31 @@ local function BuildZonesView(parent)
     header:SetText("◎ 艾泽拉斯航旅统计 & 地图足迹全览")
     header:SetTextColor(0.54, 0.72, 0.96)
 
-    -- Flight Card (h = 196)
-    local flCard = C.CreateCard(v, CONTENT_W, 196)
+    -- Flight Card (h = 214)
+    local flCard = C.CreateCard(v, CONTENT_W, 214)
     flCard:SetPoint("TOPLEFT", 0, -32)
     AddCardHeader(flCard, "狮鹫 / 双足飞龙航旅档案", "起飞到落地自动记录 · 零帧率开销", C.COLORS.textBlue)
 
     v.fkpis = {
-        cnt   = C.CreateKPICard(flCard, 158, 52, "累计飞行航次", C.COLORS.textBlue),
-        dur   = C.CreateKPICard(flCard, 158, 52, "累计飞行时长", C.COLORS.textWarm),
-        cost  = C.CreateKPICard(flCard, 158, 52, "累计飞行花费", C.COLORS.textGold),
-        route = C.CreateKPICard(flCard, 180, 52, "最常航线",     C.COLORS.textTeal),
+        cnt   = C.CreateKPICard(flCard, 162, 64, "累计飞行航次", C.COLORS.textBlue),
+        dur   = C.CreateKPICard(flCard, 162, 64, "累计飞行时长", C.COLORS.textWarm),
+        cost  = C.CreateKPICard(flCard, 162, 64, "累计飞行花费", C.COLORS.textGold),
+        route = C.CreateKPICard(flCard, 174, 64, "最常航线",     C.COLORS.textTeal),
     }
     v.fkpis.cnt:SetPoint("TOPLEFT", 10, -34)
-    v.fkpis.dur:SetPoint("TOPLEFT", 174, -34)
-    v.fkpis.cost:SetPoint("TOPLEFT", 338, -34)
-    v.fkpis.route:SetPoint("TOPLEFT", 502, -34)
+    v.fkpis.dur:SetPoint("TOPLEFT", 178, -34)
+    v.fkpis.cost:SetPoint("TOPLEFT", 346, -34)
+    v.fkpis.route:SetPoint("TOPLEFT", 514, -34)
 
-    v.flightScroll = C.CreateScrollArea(flCard, CONTENT_W - 20, 96)
-    v.flightScroll:SetPoint("TOPLEFT", 10, -94)
+    v.flightScroll = C.CreateScrollArea(flCard, CONTENT_W - 20, 100)
+    v.flightScroll:SetPoint("TOPLEFT", 10, -106)
     v.flightPool = {}
 
-    -- Zones Table Card (h = 294)
-    local zCard = C.CreateCard(v, CONTENT_W, 294)
-    zCard:SetPoint("TOPLEFT", 0, -238)
+    -- Zones Table Card (h = 298)
+    local zCard = C.CreateCard(v, CONTENT_W, 298)
+    zCard:SetPoint("TOPLEFT", 0, -256)
     _, v.zHint = AddCardHeader(zCard, "地图足迹排行榜（剔除 AFK 挂机）", "悬停查看活跃等级段与阵亡次数")
-    v.zoneScroll = C.CreateScrollArea(zCard, CONTENT_W - 20, 252)
+    v.zoneScroll = C.CreateScrollArea(zCard, CONTENT_W - 20, 256)
     v.zoneScroll:SetPoint("TOPLEFT", 10, -34)
     v.zonePool = {}
 
@@ -982,38 +982,38 @@ local function BuildNemesisView(parent)
 
     local header = v:CreateFontString(nil, "OVERLAY", "GameFontNormalLarge")
     header:SetPoint("TOPLEFT", 2, -4)
-    header:SetText("⚔ 宿敌复仇榜、黄金搭档与猎杀画像")
+    header:SetText("◆ 宿敌复仇榜、黄金搭档与猎杀画像")
     header:SetTextColor(0.92, 0.48, 0.48)
 
-    -- Left Top: Nemesis List (340x254)
-    local nemCard = C.CreateCard(v, 340, 254)
+    -- Left Top: Nemesis List (346x264)
+    local nemCard = C.CreateCard(v, 346, 264)
     nemCard:SetPoint("TOPLEFT", 0, -32)
     AddCardHeader(nemCard, "最大宿敌 & 复仇进度", "杀你最多的怪物，报仇了吗？", C.COLORS.textRed)
-    v.nemScroll = C.CreateScrollArea(nemCard, 320, 212)
+    v.nemScroll = C.CreateScrollArea(nemCard, 326, 222)
     v.nemScroll:SetPoint("TOPLEFT", 10, -34)
     v.nemPool = {}
 
-    -- Left Bottom: Recent Deaths (340x236)
-    local dCard = C.CreateCard(v, 340, 236)
-    dCard:SetPoint("TOPLEFT", 0, -296)
+    -- Left Bottom: Recent Deaths (346x248)
+    local dCard = C.CreateCard(v, 346, 248)
+    dCard:SetPoint("TOPLEFT", 0, -306)
     AddCardHeader(dCard, "近期阵亡记录", "等级 · 地点 · 凶手")
-    v.dScroll = C.CreateScrollArea(dCard, 320, 194)
+    v.dScroll = C.CreateScrollArea(dCard, 326, 206)
     v.dScroll:SetPoint("TOPLEFT", 10, -34)
     v.dPool = {}
 
-    -- Right Top: Golden Companions (342x210)
-    local compCard = C.CreateCard(v, 342, 210)
-    compCard:SetPoint("TOPLEFT", 350, -32)
+    -- Right Top: Golden Companions (346x216)
+    local compCard = C.CreateCard(v, 346, 216)
+    compCard:SetPoint("TOPLEFT", 354, -32)
     AddCardHeader(compCard, "黄金搭档（并肩作战榜）", "同队累计时长", C.COLORS.textTeal)
-    v.compScroll = C.CreateScrollArea(compCard, 322, 168)
+    v.compScroll = C.CreateScrollArea(compCard, 326, 174)
     v.compScroll:SetPoint("TOPLEFT", 10, -34)
     v.compPool = {}
 
-    -- Right Bottom: Top Hunted Mobs (342x280)
-    local huntCard = C.CreateCard(v, 342, 280)
-    huntCard:SetPoint("TOPLEFT", 350, -252)
+    -- Right Bottom: Top Hunted Mobs (346x296)
+    local huntCard = C.CreateCard(v, 346, 296)
+    huntCard:SetPoint("TOPLEFT", 354, -258)
     AddCardHeader(huntCard, "猎杀最多生物 TOP 10", "零 CLEU 经验击杀统计")
-    v.huntScroll = C.CreateScrollArea(huntCard, 322, 238)
+    v.huntScroll = C.CreateScrollArea(huntCard, 326, 254)
     v.huntScroll:SetPoint("TOPLEFT", 10, -34)
     v.huntPool = {}
 
@@ -1158,40 +1158,40 @@ local function BuildGoldView(parent)
 
     local header = v:CreateFontString(nil, "OVERLAY", "GameFontNormalLarge")
     header:SetPoint("TOPLEFT", 2, -4)
-    header:SetText("◈ 艾泽拉斯财富账本 & 收支拆解")
+    header:SetText("★ 艾泽拉斯财富账本 & 收支拆解")
     header:SetTextColor(0.96, 0.80, 0.42)
 
     v.kpis = {
-        bal  = C.CreateKPICard(v, 167, 54, "当前随身余额", C.COLORS.textGold, C.COLORS.borderGold),
-        inc  = C.CreateKPICard(v, 167, 54, "记账累计收入", C.COLORS.textTeal),
-        exp  = C.CreateKPICard(v, 167, 54, "记账累计支出", C.COLORS.textRed),
-        rich = C.CreateKPICard(v, 167, 54, "最富有一日",   C.COLORS.textWarm),
+        bal  = C.CreateKPICard(v, 169, 66, "当前随身余额", C.COLORS.textGold, C.COLORS.borderGold),
+        inc  = C.CreateKPICard(v, 169, 66, "记账累计收入", C.COLORS.textTeal),
+        exp  = C.CreateKPICard(v, 169, 66, "记账累计支出", C.COLORS.textRed),
+        rich = C.CreateKPICard(v, 169, 66, "最富有一日",   C.COLORS.textWarm),
     }
     v.kpis.bal:SetPoint("TOPLEFT", 0, -34)
-    v.kpis.inc:SetPoint("TOPLEFT", 175, -34)
-    v.kpis.exp:SetPoint("TOPLEFT", 350, -34)
-    v.kpis.rich:SetPoint("TOPLEFT", 525, -34)
+    v.kpis.inc:SetPoint("TOPLEFT", 177, -34)
+    v.kpis.exp:SetPoint("TOPLEFT", 354, -34)
+    v.kpis.rich:SetPoint("TOPLEFT", 531, -34)
 
-    -- Mid Row (h = 220): Left Category Breakdown (366) + Right Biggest Expenses (318)
-    local catCard = C.CreateCard(v, 366, 220)
-    catCard:SetPoint("TOPLEFT", 0, -98)
+    -- Mid Row (h = 228): Left Category Breakdown (370) + Right Biggest Expenses (322)
+    local catCard = C.CreateCard(v, 370, 228)
+    catCard:SetPoint("TOPLEFT", 0, -110)
     AddCardHeader(catCard, "收支来源拆解", "青=净收入 · 红=净支出")
-    v.catScroll = C.CreateScrollArea(catCard, 346, 178)
+    v.catScroll = C.CreateScrollArea(catCard, 350, 186)
     v.catScroll:SetPoint("TOPLEFT", 10, -34)
     v.catPool = {}
 
-    local expCard = C.CreateCard(v, 318, 220)
-    expCard:SetPoint("TOPLEFT", 374, -98)
+    local expCard = C.CreateCard(v, 322, 228)
+    expCard:SetPoint("TOPLEFT", 378, -110)
     AddCardHeader(expCard, "最大单笔开销 TOP 8", "技能 / 修理 / 飞行 / 拍卖", C.COLORS.textRed)
-    v.expScroll = C.CreateScrollArea(expCard, 298, 178)
+    v.expScroll = C.CreateScrollArea(expCard, 302, 186)
     v.expScroll:SetPoint("TOPLEFT", 10, -34)
     v.expPool = {}
 
-    -- Bottom Row (h = 204): Net Worth by Level Vertical Chart
-    local nwCard = C.CreateCard(v, CONTENT_W, 204)
-    nwCard:SetPoint("TOPLEFT", 0, -328)
+    -- Bottom Row (h = 206): Net Worth by Level Vertical Chart
+    local nwCard = C.CreateCard(v, CONTENT_W, 206)
+    nwCard:SetPoint("TOPLEFT", 0, -348)
     AddCardHeader(nwCard, "随等级变化的随身资产快照（金币）", "悬停柱体查看各等级财富")
-    v.nwChart = C.CreateVerticalBarChart(nwCard, CONTENT_W - 24, 164)
+    v.nwChart = C.CreateVerticalBarChart(nwCard, CONTENT_W - 24, 166)
     v.nwChart:SetPoint("TOPLEFT", 12, -32)
 
     function v:Refresh()
@@ -1283,7 +1283,7 @@ local function BuildNotesView(parent)
 
     local header = v:CreateFontString(nil, "OVERLAY", "GameFontNormalLarge")
     header:SetPoint("TOPLEFT", 2, -4)
-    header:SetText("✦ 成长随笔、本次冒险与快捷维护")
+    header:SetText("★ 成长随笔、本次冒险与快捷维护")
     header:SetTextColor(0.96, 0.80, 0.42)
 
     -- Top: Inline Quick Note Input Card (h = 92)
@@ -1292,7 +1292,7 @@ local function BuildNotesView(parent)
     AddCardHeader(noteCard, "写一条此刻的艾泽拉斯随笔", "自动刻录当前角色等级、地图与时间戳")
 
     local eb = CreateFrame("EditBox", nil, noteCard, BackdropTemplateMixin and "BackdropTemplate" or nil)
-    eb:SetSize(546, 30)
+    eb:SetSize(554, 30)
     eb:SetPoint("TOPLEFT", 12, -42)
     eb:SetAutoFocus(false)
     eb:SetFontObject(GameFontHighlight)
@@ -1355,9 +1355,9 @@ local function BuildNotesView(parent)
     end)
     btnTest:SetPoint("LEFT", btnPrune, "RIGHT", 8, 0)
 
-    -- Bottom: Filterable Milestones & Notes Feed (h = 284)
-    local feedCard = C.CreateCard(v, CONTENT_W, 284)
-    feedCard:SetPoint("TOPLEFT", 0, -248)
+    -- Bottom: Filterable Milestones & Notes Feed (h = 302)
+    local feedCard = C.CreateCard(v, CONTENT_W, 302)
+    feedCard:SetPoint("TOPLEFT", 0, -252)
     AddCardHeader(feedCard, "完整成长里程碑与随笔时间轴", "")
 
     local fDefs = {
@@ -1379,7 +1379,7 @@ local function BuildNotesView(parent)
         nfx = nfx + bw + 6
     end
 
-    v.msScroll = C.CreateScrollArea(feedCard, CONTENT_W - 20, 238)
+    v.msScroll = C.CreateScrollArea(feedCard, CONTENT_W - 20, 256)
     v.msScroll:SetPoint("TOPLEFT", 10, -36)
     v.msPool = {}
 
@@ -1557,48 +1557,57 @@ local function CreateMainPanel()
     C.ApplyBox(f, C.COLORS.panelBg, C.COLORS.borderGold, 2)
     C.AddGoldCorners(f, 16, 2)
 
-    -- Left Sidebar
+    -- Left Sidebar (202px wide, native Blizzard icons, zero tofu boxes)
     local sidebar = CreateFrame("Frame", nil, f, BackdropTemplateMixin and "BackdropTemplate" or nil)
     sidebar:SetPoint("TOPLEFT", 2, -2)
     sidebar:SetPoint("BOTTOMLEFT", 2, 2)
     sidebar:SetWidth(SIDEBAR_W)
     C.ApplyBox(sidebar, C.COLORS.sidebarBg, { 0.30, 0.24, 0.16, 0.70 }, 1)
 
+    local brandIcon = sidebar:CreateTexture(nil, "ARTWORK")
+    brandIcon:SetSize(18, 18)
+    brandIcon:SetPoint("TOPLEFT", 12, -14)
+    brandIcon:SetTexture("Interface\\Icons\\INV_Misc_Book_09")
+    brandIcon:SetTexCoord(0.08, 0.92, 0.08, 0.92)
+
     local brand = sidebar:CreateFontString(nil, "OVERLAY", "GameFontNormalLarge")
-    brand:SetPoint("TOPLEFT", 14, -14)
-    brand:SetText("✦ 艾泽拉斯行纪")
+    brand:SetPoint("LEFT", brandIcon, "RIGHT", 6, 0)
+    brand:SetText("艾泽拉斯行纪")
     brand:SetTextColor(0.96, 0.80, 0.42)
 
     local subBrand = sidebar:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
-    subBrand:SetPoint("TOPLEFT", 14, -34)
-    subBrand:SetText("成长伴侣 & 传承助手 v" .. AC.VERSION)
-    subBrand:SetTextColor(0.56, 0.50, 0.42)
+    subBrand:SetPoint("TOPLEFT", 14, -37)
+    subBrand:SetWidth(SIDEBAR_W - 24)
+    subBrand:SetJustifyH("LEFT")
+    subBrand:SetWordWrap(false)
+    subBrand:SetText("无限服成长伴侣 · v" .. AC.VERSION)
+    subBrand:SetTextColor(0.58, 0.52, 0.44)
 
-    -- Account Character Switcher Box
+    -- Account Character Switcher Box (64px tall, spacious 3 lines)
     local charBtn = CreateFrame("Button", nil, sidebar, BackdropTemplateMixin and "BackdropTemplate" or nil)
-    charBtn:SetSize(SIDEBAR_W - 22, 54)
-    charBtn:SetPoint("TOPLEFT", 11, -56)
+    charBtn:SetSize(SIDEBAR_W - 22, 64)
+    charBtn:SetPoint("TOPLEFT", 11, -58)
     C.ApplyBox(charBtn, { 0.10, 0.086, 0.070, 0.96 }, { 0.46, 0.36, 0.20, 0.85 }, 1)
 
     local cLbl = charBtn:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
-    cLbl:SetPoint("TOPLEFT", 8, -6)
+    cLbl:SetPoint("TOPLEFT", 9, -7)
     cLbl:SetText("当前角色（点击切换）")
     cLbl:SetTextColor(0.60, 0.54, 0.45)
 
     f.charNameText = charBtn:CreateFontString(nil, "OVERLAY", "GameFontNormal")
-    f.charNameText:SetPoint("TOPLEFT", 8, -20)
-    f.charNameText:SetWidth(122)
+    f.charNameText:SetPoint("TOPLEFT", 9, -25)
+    f.charNameText:SetWidth(142)
     f.charNameText:SetJustifyH("LEFT")
     f.charNameText:SetWordWrap(false)
 
     local arrow = charBtn:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
-    arrow:SetPoint("TOPRIGHT", -8, -21)
+    arrow:SetPoint("TOPRIGHT", -9, -26)
     arrow:SetText("v")
     arrow:SetTextColor(0.92, 0.76, 0.38)
 
     f.charMetaText = charBtn:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
-    f.charMetaText:SetPoint("TOPLEFT", 8, -36)
-    f.charMetaText:SetWidth(142)
+    f.charMetaText:SetPoint("TOPLEFT", 9, -44)
+    f.charMetaText:SetWidth(162)
     f.charMetaText:SetJustifyH("LEFT")
     f.charMetaText:SetWordWrap(false)
     f.charMetaText:SetTextColor(0.76, 0.66, 0.52)
@@ -1607,20 +1616,20 @@ local function CreateMainPanel()
     charBtn:SetScript("OnLeave", function(s) s:SetBackdropBorderColor(0.46, 0.36, 0.20, 0.85) end)
     charBtn:SetScript("OnClick", function(s) ToggleCharacterDropdown(s) end)
 
-    -- 7 Vertical Navigation Buttons
+    -- 7 Vertical Navigation Buttons with Crisp Native WoW Icons
     local navDefs = {
-        { key = "overview",  label = "◆  冒险总览" },
-        { key = "legacy",    label = "★  传承家族谱", badge = "无限服" },
-        { key = "chronicle", label = "▲  升级编年史" },
-        { key = "zones",     label = "◎  地图与航旅" },
-        { key = "nemesis",   label = "⚔  宿敌与战友" },
-        { key = "gold",      label = "◈  财富账本" },
-        { key = "notes",     label = "✦  随笔与设置" },
+        { key = "overview",  label = "冒险总览",   icon = "Interface\\Icons\\INV_Misc_Book_09" },
+        { key = "legacy",    label = "传承家族谱", icon = "Interface\\Icons\\Achievement_General", badge = "无限服" },
+        { key = "chronicle", label = "升级编年史", icon = "Interface\\Icons\\Spell_Holy_BlessedRecovery" },
+        { key = "zones",     label = "地图与航旅", icon = "Interface\\Icons\\INV_Misc_Map_01" },
+        { key = "nemesis",   label = "宿敌与战友", icon = "Interface\\Icons\\INV_Sword_04" },
+        { key = "gold",      label = "财富账本",   icon = "Interface\\Icons\\INV_Misc_Coin_02" },
+        { key = "notes",     label = "随笔与设置", icon = "Interface\\Icons\\INV_Misc_Note_01" },
     }
     for i, nd in ipairs(navDefs) do
         local nb = CreateFrame("Button", nil, sidebar, BackdropTemplateMixin and "BackdropTemplate" or nil)
         nb:SetSize(SIDEBAR_W - 20, 34)
-        nb:SetPoint("TOPLEFT", 10, -124 - (i - 1) * 38)
+        nb:SetPoint("TOPLEFT", 10, -136 - (i - 1) * 40)
         C.ApplyBox(nb, { 0.08, 0.07, 0.06, 0.0 }, { 0.30, 0.24, 0.16, 0.0 }, 1)
 
         nb.bar = nb:CreateTexture(nil, "OVERLAY")
@@ -1629,14 +1638,20 @@ local function CreateMainPanel()
         nb.bar:SetColorTexture(0.95, 0.78, 0.38, 1)
         nb.bar:Hide()
 
+        nb.icon = nb:CreateTexture(nil, "ARTWORK")
+        nb.icon:SetSize(15, 15)
+        nb.icon:SetPoint("LEFT", 10, 0)
+        nb.icon:SetTexture(nd.icon)
+        nb.icon:SetTexCoord(0.08, 0.92, 0.08, 0.92)
+
         nb.label = nb:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
-        nb.label:SetPoint("LEFT", 10, 0)
+        nb.label:SetPoint("LEFT", nb.icon, "RIGHT", 7, 0)
         nb.label:SetText(nd.label)
-        nb.label:SetTextColor(0.76, 0.70, 0.60)
+        nb.label:SetTextColor(0.78, 0.72, 0.62)
 
         if nd.badge then
             local bg = CreateFrame("Frame", nil, nb, BackdropTemplateMixin and "BackdropTemplate" or nil)
-            bg:SetSize(38, 16)
+            bg:SetSize(42, 17)
             bg:SetPoint("RIGHT", -6, 0)
             C.ApplyBox(bg, { 0.26, 0.19, 0.08, 0.95 }, { 0.76, 0.58, 0.24, 0.9 }, 1)
             local bt = bg:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
@@ -1654,7 +1669,7 @@ local function CreateMainPanel()
         nb:SetScript("OnLeave", function(s)
             if activeTab ~= nd.key then
                 s:SetBackdropColor(0.08, 0.07, 0.06, 0.0)
-                s.label:SetTextColor(0.76, 0.70, 0.60)
+                s.label:SetTextColor(0.78, 0.72, 0.62)
             end
         end)
         nb:SetScript("OnClick", function()
@@ -1663,18 +1678,18 @@ local function CreateMainPanel()
         navButtons[nd.key] = nb
     end
 
-    -- Sidebar Bottom Actions
-    local posterBtn = C.CreatePillButton(sidebar, "★ 史诗战报留影", SIDEBAR_W - 22, 30, function()
+    -- Sidebar Bottom Actions (180px total width)
+    local posterBtn = C.CreatePillButton(sidebar, "★ 史诗战报留影", SIDEBAR_W - 22, 32, function()
         if AC.ShowPoster then
             AC.ShowPoster(selectedCharKey)
         end
     end, true)
-    posterBtn:SetPoint("BOTTOMLEFT", 11, 66)
+    posterBtn:SetPoint("BOTTOMLEFT", 11, 70)
 
-    local exportBtn = C.CreatePillButton(sidebar, "导出文本", 76, 24, ShowExportDialog)
-    exportBtn:SetPoint("BOTTOMLEFT", 11, 36)
+    local exportBtn = C.CreatePillButton(sidebar, "导出文本", 86, 26, ShowExportDialog)
+    exportBtn:SetPoint("BOTTOMLEFT", 11, 38)
 
-    local cfgBtn = C.CreatePillButton(sidebar, "插件设置", 76, 24, function()
+    local cfgBtn = C.CreatePillButton(sidebar, "插件设置", 86, 26, function()
         if AC.OpenSettings then AC.OpenSettings() end
     end)
     cfgBtn:SetPoint("LEFT", exportBtn, "RIGHT", 8, 0)
