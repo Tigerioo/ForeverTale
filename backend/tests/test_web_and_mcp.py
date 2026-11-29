@@ -49,6 +49,10 @@ def test_web_app_endpoints(tmp_path: Path) -> None:
     gold = client.get("/api/gold").json()
     assert any(e["category"] == "mount" for e in gold["biggest_expenses"])
 
+    flights = client.get("/api/flights").json()
+    assert flights["summary"]["total_flights"] == 3
+    assert flights["top_routes"][0]["route"] == "暴风城 → 赤脊山"
+
 
 def test_mcp_server_tools(tmp_path: Path, monkeypatch) -> None:
     db_file = tmp_path / "mcp.db"
@@ -63,6 +67,9 @@ def test_mcp_server_tools(tmp_path: Path, monkeypatch) -> None:
 
     nem = json.loads(mcp_server.get_nemesis_and_kills(top_n=5))
     assert nem["nemesis"][0]["killer_name"] == "迪菲亚掠夺者"
+
+    fl = json.loads(mcp_server.get_flight_analytics(top_n=5))
+    assert fl["summary"]["total_flights"] == 3
 
     sql_res = json.loads(mcp_server.query_chronicle_sql("SELECT COUNT(*) AS cnt FROM level_history"))
     assert sql_res["rows"][0]["cnt"] == 59

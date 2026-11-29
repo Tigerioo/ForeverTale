@@ -157,6 +157,20 @@ AzerothChronicleDB = {
                     ["className"] = "牧师",
                 },
             },
+            ["flightRecords"] = {
+                {
+                    ["id"] = 10,
+                    ["level"] = 15,
+                    ["startedAt"] = 1795001000,
+                    ["landedAt"] = 1795001125,
+                    ["durationSec"] = 125,
+                    ["fromMapId"] = 1453,
+                    ["fromZone"] = "暴风城",
+                    ["toMapId"] = 1436,
+                    ["toZone"] = "西部荒野",
+                    ["costCopper"] = 100,
+                },
+            },
         },
     },
 }
@@ -198,6 +212,10 @@ def test_sync_idempotency_and_analytics(tmp_path: Path) -> None:
     cats = {r["category"]: r for r in gold["by_category"]}
     assert cats["quest"]["income_gold"] == 0.5
     assert cats["repair"]["expense_gold"] == 0.1
+
+    flights = an.get_flight_analytics(guid)
+    assert flights["summary"]["total_flights"] == 1
+    assert flights["top_routes"][0]["route"] == "暴风城 → 西部荒野"
 
 
 def test_readonly_sql_safety(tmp_path: Path) -> None:

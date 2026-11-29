@@ -37,6 +37,10 @@ AC.state = {
     knownZones = nil,
     activeEncounterStart = nil,
     activeEncounterName = nil,
+    activeFlight = nil,        -- { startedAt, level, fromMapId, fromZone, fromSubzone, costCopper }
+    pendingTaxiCost = 0,
+    pendingTaxiAt = 0,
+    sessionFlights = 0,
     hudDirty = false,
 }
 
@@ -418,6 +422,10 @@ local function RecordMoneyChange()
 
     -- Exact repair detection: only tag "repair" if merchant had repair cost > 0 and deduction matches!
     local category = AC.state.moneyContext or "other"
+    if category == "taxi" and delta < 0 then
+        AC.state.pendingTaxiCost = math.abs(delta)
+        AC.state.pendingTaxiAt = AC.Now()
+    end
     if category == "vendor" and delta < 0 and (AC.state.prevRepairCost or 0) > 0 then
         local newRepair = AC.SafeNumber(AC.SafeCall(GetRepairAllCost), 0)
         if newRepair == 0 and math.abs(delta) == AC.state.prevRepairCost then
@@ -641,6 +649,92 @@ AC.RegisterEvent("PLAYER_EQUIPMENT_CHANGED", function(slot)
 end)
 
 -- ============================================================================
+-- 6B. Flight Path / Taxi Tracking (Zero OnUpdate: PLAYER_CONTROL_LOST / GAINED)
+-- ============================================================================
+
+local function BeginFlightIfOnTaxi()
+    if AC.state.activeFlight or not AC.db then
+        return
+    end
+    if AC.SafeBool(AC.SafeCall(UnitOnTaxi, "player")) ~= true then
+        return
+    end
+    local now = AC.Now()
+    local mapID, zone, subzone = AC.GetPlayerMapInfo()
+    local cost = ((now - (AC.state.pendingTaxiAt or 0)) <= 8) and (AC.state.pendingTaxiCost or 0) or 0
+    AC.state.pendingTaxiCost = 0
+    AC.state.activeFlight = {
+        startedAt = now,
+        level = AC.SafeNumber(AC.SafeCall(UnitLevel, "player"), 1),
+        fromMapId = mapID,
+        fromZone = zone,
+        fromSubzone = subzone,
+        costCopper = cost,
+    }
+end
+
+local function FinishActiveFlight(forceFlush)
+    local fl = AC.state.activeFlight
+    if not fl or not AC.db then
+        return
+    end
+    if not forceFlush and AC.SafeBool(AC.SafeCall(UnitOnTaxi, "player")) == true then
+        return
+    end
+    AC.state.activeFlight = nil
+    local now = AC.Now()
+    local duration = math.max(1, now - (fl.startedAt or now))
+    local toMapID, toZone, toSubzone = AC.GetPlayerMapInfo()
+
+    table.insert(AC.db.flightRecords, {
+        id = AC.NextEventId(),
+        level = fl.level,
+        startedAt = fl.startedAt,
+        landedAt = now,
+        durationSec = duration,
+        fromMapId = fl.fromMapId,
+        fromZone = fl.fromZone,
+        fromSubzone = fl.fromSubzone,
+        toMapId = toMapID,
+        toZone = toZone,
+        toSubzone = toSubzone,
+        costCopper = fl.costCopper or 0,
+    })
+
+    AC.db.summary.totalFlights = (AC.db.summary.totalFlights or 0) + 1
+    AC.db.summary.totalFlightSeconds = (AC.db.summary.totalFlightSeconds or 0) + duration
+    AC.state.sessionFlights = (AC.state.sessionFlights or 0) + 1
+
+    local totalF = AC.db.summary.totalFlights
+    if totalF % 25 == 0 then
+        AC.AddMilestone("flight_count", string.format("航旅里程碑：累计乘坐飞行点 %d 次", totalF), {
+            count = totalF,
+            totalFlightSeconds = AC.db.summary.totalFlightSeconds,
+        }, false)
+        if AC.Alerts then
+            AC.Alerts.NotifyBanner({
+                icon = "Interface\\Icons\\Ability_Mount_Gryphon_01",
+                title = string.format("航旅里程碑：累计飞行 %d 次！", totalF),
+                subtitle = string.format("已在艾泽拉斯云端累计飞行 %s", AC.FormatDuration(AC.db.summary.totalFlightSeconds)),
+                accent = "teal",
+            })
+        end
+    end
+end
+
+AC.RegisterEvent("PLAYER_CONTROL_LOST", function()
+    BeginFlightIfOnTaxi()
+    -- Some clients toggle UnitOnTaxi one frame after PLAYER_CONTROL_LOST; check once 0.3s later.
+    if not AC.state.activeFlight then
+        C_Timer.After(0.3, BeginFlightIfOnTaxi)
+    end
+end)
+
+AC.RegisterEvent("PLAYER_CONTROL_GAINED", function()
+    FinishActiveFlight(false)
+end)
+
+-- ============================================================================
 -- 7. Lifecycle, Quests, Level-Up & SavedVariables Prune
 -- ============================================================================
 
@@ -691,6 +785,7 @@ AC.RegisterEvent("PLAYER_LOGOUT", function()
     end
     local now = AC.Now()
     FlushCurrentZone(now)
+    FinishActiveFlight(true)
     local totalLive, lvlLive = AC.GetLivePlayedSeconds()
     AC.db.summary.totalPlayedSec = totalLive
     AC.db.summary.levelPlayedSec = lvlLive

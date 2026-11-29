@@ -117,8 +117,18 @@ def get_milestones(
 
 
 @mcp.tool()
+def get_flight_analytics(top_n: int = 10, character: str | None = None) -> str:
+    """查询艾泽拉斯航旅统计：累计乘坐鸟点飞行次数、空中累计时长、机票花费、最长单次航程与最常飞黄金航线。"""
+    an = _analytics()
+    guid, err = _resolve_or_error(an, character)
+    if err or not guid:
+        return err or "{}"
+    return json.dumps(an.get_flight_analytics(guid, top_n), ensure_ascii=False, indent=2)
+
+
+@mcp.tool()
 def query_chronicle_sql(sql: str) -> str:
-    """执行只读 SQLite SELECT 查询以回答任意自定义问题（仅允许只读 SELECT/WITH，表包括 characters, sessions, level_history, zone_sessions, quest_events, combat_stats, death_records, gold_ledger, milestones, party_companions）。"""
+    """执行只读 SQLite SELECT 查询以回答任意自定义问题（仅允许只读 SELECT/WITH，表包括 characters, sessions, level_history, zone_sessions, quest_events, combat_stats, death_records, gold_ledger, milestones, party_companions, flight_records）。"""
     an = _analytics()
     try:
         res: dict[str, Any] = an.query_readonly_sql(sql)

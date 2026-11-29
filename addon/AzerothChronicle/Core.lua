@@ -5,7 +5,7 @@ local ADDON_NAME, AC = ...
 _G.AzerothChronicle = AC
 
 AC.ADDON_NAME = ADDON_NAME
-AC.VERSION = "0.3.0"
+AC.VERSION = "0.3.1"
 AC.SCHEMA_VERSION = 2
 
 -- ============================================================================
@@ -319,6 +319,8 @@ function AC.InitDB()
                 highestGoldSeen = AC.SafeNumber(AC.SafeCall(GetMoney), 0),
                 highestItemQualitySeen = 0,
                 bossFirstKills = {},
+                totalFlights = 0,
+                totalFlightSeconds = 0,
             },
             sessions = {},
             levelHistory = {},
@@ -329,6 +331,7 @@ function AC.InitDB()
             goldLedger = {},
             milestones = {},
             partyTime = {},
+            flightRecords = {},
         }
         AzerothChronicleDB.characters[guid] = db
     else
@@ -342,7 +345,7 @@ function AC.InitDB()
         db.meta.faction = AC.SafeString(faction, db.meta.faction)
         db.meta.race = AC.SafeString(raceLocalized, db.meta.race)
 
-        -- Backfill new v0.3.0 summary fields safely
+        -- Backfill new v0.3.x summary fields safely
         local s = db.summary
         s.levelZoneSeconds = s.levelZoneSeconds or {}
         s.levelQuests = s.levelQuests or 0
@@ -352,7 +355,10 @@ function AC.InitDB()
         s.highestGoldSeen = s.highestGoldSeen or s.lastMoney or 0
         s.highestItemQualitySeen = s.highestItemQualitySeen or 0
         s.bossFirstKills = s.bossFirstKills or {}
+        s.totalFlights = s.totalFlights or 0
+        s.totalFlightSeconds = s.totalFlightSeconds or 0
         db.partyTime = db.partyTime or {}
+        db.flightRecords = db.flightRecords or {}
     end
 
     AC.db = db
@@ -427,6 +433,7 @@ function AC.GetPerformanceStats()
             + #(AC.db.deathRecords or {})
             + #(AC.db.goldLedger or {})
             + #(AC.db.milestones or {})
+            + #(AC.db.flightRecords or {})
     end
     return {
         memKB = memKB,

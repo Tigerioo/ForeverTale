@@ -150,12 +150,30 @@ CREATE TABLE IF NOT EXISTS party_companions (
     PRIMARY KEY (char_guid, companion_name)
 );
 
+CREATE TABLE IF NOT EXISTS flight_records (
+    char_guid TEXT NOT NULL REFERENCES characters(char_guid),
+    source_id INTEGER NOT NULL,
+    level INTEGER DEFAULT 1,
+    started_at TEXT NOT NULL,
+    landed_at TEXT NOT NULL,
+    duration_sec INTEGER DEFAULT 0,
+    from_map_id INTEGER DEFAULT 0,
+    from_zone TEXT NOT NULL DEFAULT '',
+    from_subzone TEXT DEFAULT '',
+    to_map_id INTEGER DEFAULT 0,
+    to_zone TEXT NOT NULL DEFAULT '',
+    to_subzone TEXT DEFAULT '',
+    cost_copper INTEGER DEFAULT 0,
+    PRIMARY KEY (char_guid, source_id)
+);
+
 CREATE INDEX IF NOT EXISTS idx_zone_sessions_char_level ON zone_sessions(char_guid, level);
 CREATE INDEX IF NOT EXISTS idx_quest_events_char_level ON quest_events(char_guid, level);
 CREATE INDEX IF NOT EXISTS idx_combat_stats_char_npc ON combat_stats(char_guid, npc_name);
 CREATE INDEX IF NOT EXISTS idx_death_records_char_killer ON death_records(char_guid, killer_name);
 CREATE INDEX IF NOT EXISTS idx_gold_ledger_char_time ON gold_ledger(char_guid, recorded_at);
 CREATE INDEX IF NOT EXISTS idx_milestones_char_time ON milestones(char_guid, occurred_at);
+CREATE INDEX IF NOT EXISTS idx_flight_records_char_time ON flight_records(char_guid, started_at);
 """
 
 
@@ -251,6 +269,7 @@ def upsert_character_bundle(
         "gold_rows": 0,
         "milestones": 0,
         "companions": 0,
+        "flights": 0,
     }
 
     for s in _as_list(char_data.get("sessions")):
@@ -504,5 +523,32 @@ def upsert_character_bundle(
                 ),
             )
             counts["companions"] += 1
+
+    for idx, fl in enumerate(_as_list(char_data.get("flightRecords")), start=1):
+        conn.execute(
+            """
+            INSERT INTO flight_records (
+                char_guid, source_id, level, started_at, landed_at, duration_sec,
+                from_map_id, from_zone, from_subzone, to_map_id, to_zone, to_subzone, cost_copper
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            ON CONFLICT(char_guid, source_id) DO NOTHING
+            """,
+            (
+                char_guid,
+                int(fl.get("id") or idx),
+                int(fl.get("level") or 1),
+                ts_to_iso(fl.get("startedAt")),
+                ts_to_iso(fl.get("landedAt")),
+                int(fl.get("durationSec") or 0),
+                int(fl.get("fromMapId") or 0),
+                str(fl.get("fromZone") or "未知起点"),
+                str(fl.get("fromSubzone") or ""),
+                int(fl.get("toMapId") or 0),
+                str(fl.get("toZone") or "未知终点"),
+                str(fl.get("toSubzone") or ""),
+                int(fl.get("costCopper") or 0),
+            ),
+        )
+        counts["flights"] += 1
 
     return counts

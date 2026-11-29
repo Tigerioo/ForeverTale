@@ -4,7 +4,7 @@
 ## Notes: Local-first World of Warcraft growth companion & journey biographer for WoW Classic: Forever (1.60.1).
 ## Notes-zhCN: 魔兽世界无限服个人成长伴侣：零卡顿记录升级轨迹、地图足迹、任务、宿敌恩怨、财富编年史与成长仪式感。
 ## Author: Tigerio
-## Version: 0.3.0
+## Version: 0.3.1
 ## IconTexture: Interface\Icons\INV_Misc_Book_09
 ## SavedVariables: AzerothChronicleDB
 ## SavedVariablesPerCharacter: AzerothChronicleCharDB

@@ -172,6 +172,29 @@ class ChronicleAnalytics:
                 (char_guid,),
             ).fetchall()
 
+            flight_agg = conn.execute(
+                """
+                SELECT COUNT(*) AS cnt,
+                       COALESCE(SUM(duration_sec), 0) AS sec,
+                       COALESCE(SUM(cost_copper), 0) AS cost
+                FROM flight_records
+                WHERE char_guid = ?
+                """,
+                (char_guid,),
+            ).fetchone()
+
+            top_route_row = conn.execute(
+                """
+                SELECT from_zone, to_zone, COUNT(*) AS trips
+                FROM flight_records
+                WHERE char_guid = ?
+                GROUP BY from_zone, to_zone
+                ORDER BY trips DESC
+                LIMIT 1
+                """,
+                (char_guid,),
+            ).fetchone()
+
         cat_map = {r["category"]: (r["inc"], r["exp"]) for r in gold_cats}
         traits: list[dict[str, str]] = []
         if quest_count >= 20 and quest_count * 8 >= total_kills:
@@ -248,6 +271,17 @@ class ChronicleAnalytics:
                 if top_companion
                 else None
             ),
+            "flight_summary": {
+                "total_flights": flight_agg["cnt"],
+                "total_flight_minutes": round(flight_agg["sec"] / 60.0, 1),
+                "total_flight_hours": _sec_to_hours(flight_agg["sec"]),
+                "total_cost_gold": _copper_to_gold(flight_agg["cost"]),
+                "top_route": (
+                    f"{top_route_row['from_zone']} → {top_route_row['to_zone']} ({top_route_row['trips']} 次)"
+                    if top_route_row
+                    else None
+                ),
+            },
             "recent_milestones": [dict(r) for r in recent_milestones],
         }
 
@@ -658,6 +692,96 @@ class ChronicleAnalytics:
                 item["detail"] = {}
             out.append(item)
         return out
+
+    def get_flight_analytics(self, char_guid: str, top_n: int = 10) -> dict[str, Any]:
+        with self._conn() as conn:
+            agg = conn.execute(
+                """
+                SELECT COUNT(*) AS cnt,
+                       COALESCE(SUM(duration_sec), 0) AS total_sec,
+                       COALESCE(SUM(cost_copper), 0) AS total_cost
+                FROM flight_records
+                WHERE char_guid = ?
+                """,
+                (char_guid,),
+            ).fetchone()
+
+            routes = conn.execute(
+                """
+                SELECT from_zone, to_zone, COUNT(*) AS trips,
+                       SUM(duration_sec) AS total_sec,
+                       SUM(cost_copper) AS total_cost
+                FROM flight_records
+                WHERE char_guid = ?
+                GROUP BY from_zone, to_zone
+                ORDER BY trips DESC, total_sec DESC
+                LIMIT ?
+                """,
+                (char_guid, top_n),
+            ).fetchall()
+
+            longest = conn.execute(
+                """
+                SELECT from_zone, to_zone, duration_sec, level, started_at
+                FROM flight_records
+                WHERE char_guid = ?
+                ORDER BY duration_sec DESC
+                LIMIT 1
+                """,
+                (char_guid,),
+            ).fetchone()
+
+            recent = conn.execute(
+                """
+                SELECT level, from_zone, from_subzone, to_zone, to_subzone,
+                       duration_sec, cost_copper, started_at
+                FROM flight_records
+                WHERE char_guid = ?
+                ORDER BY started_at DESC
+                LIMIT 15
+                """,
+                (char_guid,),
+            ).fetchall()
+
+        return {
+            "summary": {
+                "total_flights": agg["cnt"],
+                "total_flight_minutes": round(agg["total_sec"] / 60.0, 1),
+                "total_flight_hours": _sec_to_hours(agg["total_sec"]),
+                "total_cost_gold": _copper_to_gold(agg["total_cost"]),
+                "longest_flight": (
+                    {
+                        "route": f"{longest['from_zone']} → {longest['to_zone']}",
+                        "duration_sec": longest["duration_sec"],
+                        "level": longest["level"],
+                        "started_at": longest["started_at"],
+                    }
+                    if longest
+                    else None
+                ),
+            },
+            "top_routes": [
+                {
+                    "route": f"{r['from_zone']} → {r['to_zone']}",
+                    "from_zone": r["from_zone"],
+                    "to_zone": r["to_zone"],
+                    "trips": r["trips"],
+                    "total_minutes": round(r["total_sec"] / 60.0, 1),
+                    "total_cost_gold": _copper_to_gold(r["total_cost"]),
+                }
+                for r in routes
+            ],
+            "recent_flights": [
+                {
+                    "level": r["level"],
+                    "route": f"{r['from_zone']} → {r['to_zone']}",
+                    "duration_sec": r["duration_sec"],
+                    "cost_gold": _copper_to_gold(r["cost_copper"]),
+                    "started_at": r["started_at"],
+                }
+                for r in recent
+            ],
+        }
 
     def query_readonly_sql(self, sql: str, limit: int = 100) -> dict[str, Any]:
         """Execute a strictly read-only SELECT/WITH SQL query against SQLite."""

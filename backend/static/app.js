@@ -134,6 +134,7 @@ async function loadOverview() {
 
   const nem = data.top_nemesis;
   const comp = data.top_companion;
+  const fl = data.flight_summary || { total_flights: 0, total_flight_minutes: 0, top_route: null };
   document.getElementById("funProfile").innerHTML = `
     <div class="fun-card">
       <div class="fun-title">⚔ 最大宿敌</div>
@@ -141,9 +142,9 @@ async function loadOverview() {
       <div class="fun-sub">${nem ? (nem.revenge_kills > 0 ? `已反杀 ${nem.revenge_kills} 次成功复仇！` : "尚未成功反杀，君子报仇十年不晚") : ""}</div>
     </div>
     <div class="fun-card">
-      <div class="fun-title">★ 黄金搭档</div>
-      <div class="fun-main">${comp ? `${comp.name}（${comp.class_name || "队友"}）` : "暂无组队同行记录"}</div>
-      <div class="fun-sub">${comp ? `与你并肩冒险 ${comp.hours} 小时` : "组队下本后将自动统计黄金搭档"}</div>
+      <div class="fun-title">★ 黄金搭档 · 航旅记录</div>
+      <div class="fun-main">${comp ? `${comp.name}（同行 ${comp.hours}h）` : "暂无组队同行记录"}</div>
+      <div class="fun-sub">${fl.total_flights > 0 ? `累计坐鸟 ${fl.total_flights} 次（空中 ${fl.total_flight_minutes} 分钟）${fl.top_route ? ` · 常飞 ${fl.top_route}` : ""}` : "乘坐飞行点后将自动记录航线与空中时长"}</div>
     </div>
   `;
 }
@@ -198,7 +199,33 @@ async function loadJourney() {
 
 async function loadZones() {
   const q = encodeURIComponent(state.activeGuid);
-  const data = await apiGet(`/api/zones?character=${q}`);
+  const [data, flights] = await Promise.all([
+    apiGet(`/api/zones?character=${q}`),
+    apiGet(`/api/flights?character=${q}`),
+  ]);
+
+  const fs = flights.summary || { total_flights: 0, total_flight_minutes: 0, total_cost_gold: 0, longest_flight: null };
+  document.getElementById("flightSummaryPills").innerHTML = `
+    <div class="slice-pill"><div class="k">累计飞行次数</div><div class="v">${fs.total_flights} 次</div></div>
+    <div class="slice-pill"><div class="k">累计空中时长</div><div class="v">${fs.total_flight_minutes} 分钟</div></div>
+    <div class="slice-pill"><div class="k">累计机票花费</div><div class="v">${fs.total_cost_gold} g</div></div>
+    <div class="slice-pill"><div class="k">最长单次航程</div><div class="v">${fs.longest_flight ? `${Math.round(fs.longest_flight.duration_sec / 60)}m` : "--"}</div></div>
+  `;
+
+  document.getElementById("flightRoutesTable").innerHTML = (flights.top_routes || []).length
+    ? `<table>
+        <thead><tr><th>黄金航线（起点 → 终点）</th><th>飞行次数</th><th>累计空中时长</th><th>累计车费</th></tr></thead>
+        <tbody>
+          ${flights.top_routes
+            .map(
+              (r) =>
+                `<tr><td><strong>${r.route}</strong></td><td class="num">${r.trips} 次</td><td class="num">${r.total_minutes} 分钟</td><td class="num">${r.total_cost_gold} g</td></tr>`
+            )
+            .join("")}
+        </tbody>
+      </table>`
+    : `<div class="muted">尚无鸟点飞行记录，在游戏里坐一次狮鹫 / 双足飞龙即可自动记录起终点与时长。</div>`;
+
   document.getElementById("zonesTable").innerHTML = `
     <table>
       <thead><tr><th>地图区域</th><th>累计停留</th><th>活跃等级段</th><th>首次踏足</th><th>完成任务</th><th>阵亡次数</th></tr></thead>
