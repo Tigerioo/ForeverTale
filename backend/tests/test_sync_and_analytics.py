@@ -188,6 +188,7 @@ def test_sync_idempotency_and_analytics(tmp_path: Path) -> None:
     assert ov["top_nemesis"]["deaths_caused"] == 2
     assert ov["top_nemesis"]["revenge_kills"] == 18
     assert ov["top_companion"]["name"] == "圣光牧师-无限一区"
+    assert "恩怨必报" in ov["adventurer_profile"]["title"]
 
     journey = an.get_level_journey(guid, 15, 16)
     assert journey["summary"]["levels_recorded"] == 2

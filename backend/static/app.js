@@ -2,6 +2,7 @@ const state = {
   characters: [],
   activeGuid: null,
   activeView: "overview",
+  lastOverview: null,
 };
 
 const CAT_LABELS = {
@@ -84,11 +85,18 @@ function renderBarSVG(container, items, valueKey, labelKey, unit) {
 async function loadOverview() {
   const q = encodeURIComponent(state.activeGuid);
   const data = await apiGet(`/api/overview?character=${q}`);
+  state.lastOverview = data;
   const k = data.kpis;
   const c = data.character;
+  const prof = data.adventurer_profile || { title: "艾泽拉斯行者", traits: [] };
 
   document.getElementById("charMeta").textContent =
     `Lv.${c.current_level} ${c.race || ""} ${c.class_name || ""} · ${c.realm}`;
+
+  document.getElementById("archetypeTitle").textContent = `${c.name} · ${prof.title}`;
+  document.getElementById("archetypeTraits").innerHTML = (prof.traits || [])
+    .map((t) => `<span class="trait-chip"><strong>${t.tag}</strong> · ${t.desc}</span>`)
+    .join("");
 
   document.getElementById("kpiGrid").innerHTML = `
     <div class="kpi-card"><div class="kpi-label">总冒险时长</div><div class="kpi-value">${k.total_played_hours} h</div><div class="kpi-sub">当前等级 Lv.${c.current_level}</div></div>
@@ -357,5 +365,154 @@ document.getElementById("seedDemoBtn").addEventListener("click", async () => {
   state.activeView = "overview";
   await bootstrap();
 });
+
+function exportChroniclePoster() {
+  const data = state.lastOverview;
+  if (!data) return;
+  const c = data.character;
+  const k = data.kpis;
+  const prof = data.adventurer_profile || { title: "艾泽拉斯行者", traits: [] };
+
+  const W = 1080, H = 1440;
+  const canvas = document.createElement("canvas");
+  canvas.width = W;
+  canvas.height = H;
+  const ctx = canvas.getContext("2d");
+
+  // Background gradient
+  const bg = ctx.createLinearGradient(0, 0, 0, H);
+  bg.addColorStop(0, "#1c1712");
+  bg.addColorStop(0.45, "#10131b");
+  bg.addColorStop(1, "#0a0c12");
+  ctx.fillStyle = bg;
+  ctx.fillRect(0, 0, W, H);
+
+  // Outer gold border
+  ctx.strokeStyle = "#c89b3c";
+  ctx.lineWidth = 4;
+  ctx.strokeRect(32, 32, W - 64, H - 64);
+  ctx.strokeStyle = "rgba(242, 207, 126, 0.35)";
+  ctx.lineWidth = 1.5;
+  ctx.strokeRect(46, 46, W - 92, H - 92);
+
+  // Header
+  ctx.fillStyle = "#f2cf7e";
+  ctx.font = "700 28px 'PingFang SC', sans-serif";
+  ctx.fillText("AZEROTH CHRONICLE · 艾泽拉斯行纪", 84, 118);
+
+  ctx.fillStyle = "#ffffff";
+  ctx.font = "800 58px 'PingFang SC', sans-serif";
+  ctx.fillText(c.name, 84, 198);
+
+  ctx.fillStyle = "#d7c39a";
+  ctx.font = "600 26px 'PingFang SC', sans-serif";
+  ctx.fillText(`Lv.${c.current_level} ${c.race || ""} ${c.class_name || ""} · ${c.realm || "无限服"}`, 84, 244);
+
+  ctx.fillStyle = "#f2cf7e";
+  ctx.font = "700 24px 'PingFang SC', sans-serif";
+  ctx.fillText(`专属冒险画像：${prof.title}`, 84, 294);
+
+  // Divider
+  ctx.strokeStyle = "rgba(200, 155, 60, 0.45)";
+  ctx.beginPath(); ctx.moveTo(84, 328); ctx.lineTo(W - 84, 328); ctx.stroke();
+
+  // 4 KPI Cards
+  const kpis = [
+    ["总冒险时长", `${k.total_played_hours} h`],
+    ["已完成任务", `${k.quest_count}`],
+    ["踏足地图", `${k.unique_zones}`],
+    ["当前资产", `${k.gold_balance} g`],
+  ];
+  kpis.forEach(([label, val], idx) => {
+    const x = 84 + idx * 234;
+    const y = 364;
+    ctx.fillStyle = "#161b26";
+    ctx.fillRect(x, y, 214, 124);
+    ctx.strokeStyle = "rgba(200, 155, 60, 0.4)";
+    ctx.lineWidth = 1.5;
+    ctx.strokeRect(x, y, 214, 124);
+    ctx.fillStyle = "#94a3b8";
+    ctx.font = "500 20px 'PingFang SC', sans-serif";
+    ctx.fillText(label, x + 20, y + 42);
+    ctx.fillStyle = "#f2cf7e";
+    ctx.font = "800 38px 'PingFang SC', sans-serif";
+    ctx.fillText(val, x + 20, y + 96);
+  });
+
+  // Top Zones section
+  ctx.fillStyle = "#f2cf7e";
+  ctx.font = "700 28px 'PingFang SC', sans-serif";
+  ctx.fillText("艾泽拉斯足迹 TOP 5", 84, 560);
+  const topZ = (data.top_zones || []).slice(0, 5);
+  const maxSec = Math.max(...topZ.map((z) => z.seconds), 1);
+  topZ.forEach((z, i) => {
+    const y = 602 + i * 62;
+    ctx.fillStyle = "#e5e7eb";
+    ctx.font = "600 22px 'PingFang SC', sans-serif";
+    ctx.fillText(z.zone_name, 84, y + 26);
+    ctx.fillStyle = "#1d2433";
+    ctx.fillRect(300, y + 6, 560, 24);
+    const barGrad = ctx.createLinearGradient(300, 0, 860, 0);
+    barGrad.addColorStop(0, "#b88428");
+    barGrad.addColorStop(1, "#f2cf7e");
+    ctx.fillStyle = barGrad;
+    ctx.fillRect(300, y + 6, Math.max(12, (z.seconds / maxSec) * 560), 24);
+    ctx.fillStyle = "#f2cf7e";
+    ctx.fillText(`${z.hours} h`, 884, y + 26);
+  });
+
+  // Nemesis & Companion highlight
+  const nem = data.top_nemesis;
+  const comp = data.top_companion;
+  ctx.fillStyle = "#161b26";
+  ctx.fillRect(84, 940, 444, 150);
+  ctx.strokeStyle = "rgba(200, 155, 60, 0.4)";
+  ctx.strokeRect(84, 940, 444, 150);
+  ctx.fillStyle = "#c89b3c";
+  ctx.font = "700 20px 'PingFang SC', sans-serif";
+  ctx.fillText("最大宿敌", 110, 984);
+  ctx.fillStyle = "#ffffff";
+  ctx.font = "700 26px 'PingFang SC', sans-serif";
+  ctx.fillText(nem ? `${nem.killer_name} (${nem.deaths_caused}次)` : "无伤战神", 110, 1028);
+  ctx.fillStyle = "#94a3b8";
+  ctx.font = "500 19px 'PingFang SC', sans-serif";
+  ctx.fillText(nem ? (nem.revenge_kills > 0 ? `已反杀 ${nem.revenge_kills} 次成功雪耻` : "君子报仇，十年不晚") : "尚未阵亡", 110, 1064);
+
+  ctx.fillStyle = "#161b26";
+  ctx.fillRect(552, 940, 444, 150);
+  ctx.strokeRect(552, 940, 444, 150);
+  ctx.fillStyle = "#c89b3c";
+  ctx.font = "700 20px 'PingFang SC', sans-serif";
+  ctx.fillText("黄金搭档", 578, 984);
+  ctx.fillStyle = "#ffffff";
+  ctx.font = "700 26px 'PingFang SC', sans-serif";
+  ctx.fillText(comp ? comp.name : "独行游侠", 578, 1028);
+  ctx.fillStyle = "#94a3b8";
+  ctx.font = "500 19px 'PingFang SC', sans-serif";
+  ctx.fillText(comp ? `并肩冒险 ${comp.hours} 小时` : "组队后自动记录同行战友", 578, 1064);
+
+  // Recent Milestones
+  ctx.fillStyle = "#f2cf7e";
+  ctx.font = "700 26px 'PingFang SC', sans-serif";
+  ctx.fillText("成长里程碑节选", 84, 1152);
+  (data.recent_milestones || []).slice(0, 4).forEach((m, i) => {
+    const y = 1196 + i * 44;
+    ctx.fillStyle = "#d5cbb8";
+    ctx.font = "500 21px 'PingFang SC', sans-serif";
+    ctx.fillText(`• [Lv.${m.level}] ${m.title}`.slice(0, 44), 92, y);
+  });
+
+  // Footer
+  ctx.fillStyle = "#64748b";
+  ctx.font = "500 18px 'PingFang SC', sans-serif";
+  ctx.fillText("Generated locally by Azeroth Chronicle · 100% Local-First WoW Forever Companion", 84, H - 64);
+
+  const link = document.createElement("a");
+  link.download = `azeroth-chronicle-${c.name}-lv${c.current_level}.png`;
+  link.href = canvas.toDataURL("image/png");
+  link.click();
+}
+
+document.getElementById("exportPosterBtn").addEventListener("click", exportChroniclePoster);
 
 bootstrap().catch((err) => console.error("Bootstrap error:", err));

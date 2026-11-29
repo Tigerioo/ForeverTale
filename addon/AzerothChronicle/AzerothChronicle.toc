@@ -1,16 +1,19 @@
 ## Interface: 16001, 16000, 11508, 120100
 ## Title: |cFFC89B3CAzeroth Chronicle|r - 艾泽拉斯行纪
 ## Title-zhCN: |cFFC89B3C艾泽拉斯行纪|r (Azeroth Chronicle)
-## Notes: Local-first World of Warcraft growth companion & journey recorder for WoW Classic: Forever (1.60.1).
-## Notes-zhCN: 魔兽世界无限服个人成长伴侣：无感记录升级轨迹、地图足迹、任务、击杀宿敌、金币流向与冒险随笔。
+## Notes: Local-first World of Warcraft growth companion & journey biographer for WoW Classic: Forever (1.60.1).
+## Notes-zhCN: 魔兽世界无限服个人成长伴侣：零卡顿记录升级轨迹、地图足迹、任务、宿敌恩怨、财富编年史与成长仪式感。
 ## Author: Tigerio
-## Version: 0.2.0
+## Version: 0.3.0
 ## IconTexture: Interface\Icons\INV_Misc_Book_09
 ## SavedVariables: AzerothChronicleDB
 ## SavedVariablesPerCharacter: AzerothChronicleCharDB
 
 Core.lua
+Insights.lua
 Tracker.lua
-Commands.lua
-UI.lua
+Alerts.lua
 HUD.lua
+UI.lua
+Settings.lua
+Commands.lua

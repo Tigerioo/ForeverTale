@@ -1,23 +1,27 @@
--- Azeroth Chronicle: Gameplay Event Tracker
--- Collects session time, level-ups, zone footprints (AFK-excluded), quests,
--- combat kills (dual-source: CLEU + XP chat for WoW Forever 1.60.x safety),
--- death attribution, categorized gold ledger, companions, and milestones.
+-- Azeroth Chronicle: High-Performance, Zero-CLEU Gameplay Event Tracker (v0.3.0)
+-- Audit-hardened for WoW Forever 1.60.1:
+--   * ZERO COMBAT_LOG_EVENT_UNFILTERED (eliminates high-frequency combat CPU & GC overhead)
+--   * Authoritative GetTime() played-time projection (no heartbeat drift)
+--   * Hostile-only target tracking (never misattributes party members as nemesis!)
+--   * Exact repair-cost delta detection at merchants
+--   * Quest title pre-caching on QUEST_ACCEPTED
+--   * 5-player non-PvP/non-Arena party companion tracking (zero solo overhead)
+--   * Gold ledger 3s coalescing & SavedVariables pruning support (/ac prune)
 
 local _, AC = ...
 
--- Runtime state (transient, never persisted directly)
 AC.state = {
     session = nil,
     currentZone = nil,
     lastMoney = 0,
     moneyContext = "other",
-    suppressTimePlayedChat = false,
+    prevRepairCost = 0,
+    playedAnchor = nil,        -- { total, level, atGetTime, charLevel }
     pendingLevelUp = nil,
-    lastTriggerSource = nil, -- { kind = "quest"|"kill", label = "..." }
-    recentDamage = {},       -- ring buffer of last 5 hits taken (for death attribution)
-    lastTargetName = nil,
-    lastTargetRank = "normal",
-    lastTargetNpcId = 0,
+    lastTriggerSource = nil,   -- { kind = "quest"|"kill", label = "..." }
+    lastHostileName = nil,
+    lastHostileRank = "normal",
+    lastHostileNpcId = 0,
     lastHeartBeat = 0,
     sessionKills = 0,
     sessionDeaths = 0,
@@ -26,13 +30,17 @@ AC.state = {
     sessionXpGained = 0,
     lastXp = 0,
     lastXpMax = 0,
-    xpSamples = {},          -- { { ts = epoch, gain = xp }, ... } rolling 15-min window
-    sprintNotifiedLevel = 0, -- prevents repeating 90% sprint pill for same level
-    avengedInSession = {},   -- [killerName] = true
-    knownZones = nil,        -- cached set of zones already recorded in DB
+    xpSamples = {},            -- rolling 15-min XP samples for ETA
+    sprintNotifiedLevel = 0,
+    avengedInSession = {},
+    killerCounts = {},         -- O(1) lookup table built on login
+    knownZones = nil,
+    activeEncounterStart = nil,
+    activeEncounterName = nil,
+    hudDirty = false,
 }
 
--- Build a Lua pattern from Blizzard's localized COMBATLOG_XPGAIN_FIRSTPERSON ("%s死亡，你获得%d点经验值。")
+-- Build localized Lua pattern from Blizzard's COMBATLOG_XPGAIN_FIRSTPERSON
 local XP_GAIN_PATTERNS = {
     "^(.+)死亡，你获得",
     "^(.+)死亡了，你获得",
@@ -44,6 +52,51 @@ if type(COMBATLOG_XPGAIN_FIRSTPERSON) == "string" then
         :gsub("%%%%s", "(.+)")
         :gsub("%%%%d", "%%d+")
     table.insert(XP_GAIN_PATTERNS, 1, "^" .. pat)
+end
+
+-- ============================================================================
+-- 1. Throttled HUD Refresh (0.5s dirty coalescer, 0 wasted ticks when hidden)
+-- ============================================================================
+
+function AC.ScheduleHUDRefresh()
+    if AC.GetSetting("hudMode") == "off" then
+        return
+    end
+    if AC.state.hudDirty then
+        return
+    end
+    AC.state.hudDirty = true
+    C_Timer.After(0.5, function()
+        AC.state.hudDirty = false
+        if AC.RefreshHUD then
+            AC.RefreshHUD()
+        end
+    end)
+end
+
+-- ============================================================================
+-- 2. Authoritative Played-Time Projection (GetTime() delta, zero drift)
+-- ============================================================================
+
+function AC.RequestPlayedTimeSafe()
+    if type(RequestTimePlayed) == "function" then
+        pcall(RequestTimePlayed)
+    end
+end
+
+function AC.GetLivePlayedSeconds()
+    local a = AC.state.playedAnchor
+    local nowGt = AC.SafeNumber(AC.SafeCall(GetTime), 0)
+    if a and nowGt >= a.atGetTime then
+        local elapsed = math.floor(nowGt - a.atGetTime)
+        local curLv = AC.SafeNumber(AC.SafeCall(UnitLevel, "player"), a.charLevel)
+        local lvlSec = (curLv == a.charLevel) and (a.level + elapsed) or (AC.db and AC.db.summary.levelPlayedSec or 0)
+        return a.total + elapsed, lvlSec
+    end
+    if AC.db and AC.db.summary then
+        return AC.db.summary.totalPlayedSec or 0, AC.db.summary.levelPlayedSec or 0
+    end
+    return 0, 0
 end
 
 function AC.GetCurrentZoneLiveStats()
@@ -58,23 +111,23 @@ function AC.GetCurrentZoneLiveStats()
 end
 
 function AC.EstimateLevelETA()
-    local xp = UnitXP("player") or 0
-    local xpMax = math.max(1, UnitXPMax("player") or 1)
+    local xp = AC.SafeNumber(AC.SafeCall(UnitXP, "player"), 0)
+    local xpMax = math.max(1, AC.SafeNumber(AC.SafeCall(UnitXPMax, "player"), 1))
     local remaining = math.max(0, xpMax - xp)
     if remaining == 0 then
         return 0, 0
     end
 
     local now = AC.Now()
-    local cutoff = now - 900 -- 15-minute rolling window
+    local cutoff = now - 900
     local samples = AC.state.xpSamples
     while #samples > 0 and samples[1].ts < cutoff do
         table.remove(samples, 1)
     end
 
     local totalGain = 0
-    for _, s in ipairs(samples) do
-        totalGain = totalGain + (s.gain or 0)
+    for i = 1, #samples do
+        totalGain = totalGain + (samples[i].gain or 0)
     end
 
     if #samples >= 2 and totalGain > 0 then
@@ -85,68 +138,29 @@ function AC.EstimateLevelETA()
         end
     end
 
-    -- Fallback: current level average rate
-    local lvlSec = AC.db and AC.db.summary and AC.db.summary.levelPlayedSec or 0
+    local _, lvlSec = AC.GetLivePlayedSeconds()
     if xp > 0 and lvlSec >= 120 then
         local ratePerSec = xp / lvlSec
         if ratePerSec > 0 then
             return math.floor(remaining / ratePerSec), ratePerSec * 3600
         end
     end
-
     return nil, 0
 end
 
-local function EnsureKnownZones()
-    if AC.state.knownZones or not AC.db then
-        return
-    end
-    local set = {}
-    for _, zs in ipairs(AC.db.zoneSessions or {}) do
-        if zs.zone then
-            set[zs.zone] = true
-        end
-    end
-    AC.state.knownZones = set
-end
-
-local function HasBeenKilledBy(npcName)
-    if not AC.db or not npcName or npcName == "" then
-        return false
-    end
-    for _, dr in ipairs(AC.db.deathRecords or {}) do
-        if dr.killerName == npcName then
-            return true
-        end
-    end
-    return false
-end
-
 -- ============================================================================
--- 1. Safe RequestTimePlayed (DO NOT overwrite ChatFrame_DisplayTimePlayed!
---    Overwriting Blizzard ChatFrame globals taints ChatFrame & triggers ADDON_ACTION_BLOCKED.)
--- ============================================================================
-
-function AC.RequestSilentTimePlayed()
-    if type(RequestTimePlayed) == "function" then
-        pcall(RequestTimePlayed)
-    end
-end
-
--- ============================================================================
--- 2. Milestone Helper
+-- 3. Milestone Helper + O(1) Index Initialization
 -- ============================================================================
 
 function AC.AddMilestone(milestoneType, title, detail, takeScreenshot)
     if not AC.db then
-        return
+        return nil
     end
     local mapID, zone, subzone = AC.GetPlayerMapInfo()
-    local ts = AC.Now()
     local entry = {
         id = AC.NextEventId(),
-        level = UnitLevel("player") or AC.db.summary.currentLevel or 1,
-        occurredAt = ts,
+        level = AC.SafeNumber(AC.SafeCall(UnitLevel, "player"), AC.db.summary.currentLevel or 1),
+        occurredAt = AC.Now(),
         type = milestoneType,
         title = title,
         mapId = mapID,
@@ -156,21 +170,49 @@ function AC.AddMilestone(milestoneType, title, detail, takeScreenshot)
     }
     table.insert(AC.db.milestones, entry)
 
-    if takeScreenshot and AzerothChronicleDB and AzerothChronicleDB.settings
-        and AzerothChronicleDB.settings.autoScreenshotOnLevelUp and Screenshot then
+    if takeScreenshot and AC.GetSetting("autoScreenshotOnLevelUp") and type(Screenshot) == "function" then
         C_Timer.After(0.5, function()
             pcall(Screenshot)
         end)
     end
 
-    if AC.RefreshUI then
+    if AC.RefreshUI and AC.uiFrame and AC.uiFrame:IsShown() then
         AC.RefreshUI()
     end
     return entry
 end
 
+local function BuildLoginCaches()
+    AC.state.killerCounts = {}
+    for _, dr in ipairs(AC.db.deathRecords or {}) do
+        if dr.killerName and dr.killerName ~= "" then
+            AC.state.killerCounts[dr.killerName] = (AC.state.killerCounts[dr.killerName] or 0) + 1
+        end
+    end
+
+    local known = {}
+    for _, zs in ipairs(AC.db.zoneSessions or {}) do
+        if zs.zone and zs.zone ~= "" then
+            known[zs.zone] = true
+        end
+    end
+    AC.state.knownZones = known
+
+    -- Scan currently equipped item quality once as baseline (prevents false "first blue" on existing characters!)
+    if AC.db.summary.highestItemQualitySeen == 0 and type(GetInventoryItemQuality) == "function" then
+        local bestQ = 0
+        for slot = 1, 18 do
+            local q = AC.SafeNumber(AC.SafeCall(GetInventoryItemQuality, "player", slot), 0)
+            if q > bestQ then
+                bestQ = q
+            end
+        end
+        AC.db.summary.highestItemQualitySeen = bestQ
+    end
+end
+
 -- ============================================================================
--- 3. Session & Zone Footprint Tracking (AFK-Excluded)
+-- 4. Zone Footprint & 5-Player Party Companion Tracking (AFK-Excluded)
 -- ============================================================================
 
 local function FlushCurrentZone(now)
@@ -179,37 +221,50 @@ local function FlushCurrentZone(now)
         return
     end
     if cz.activeSeconds > 0 then
-        table.insert(AC.db.zoneSessions, {
-            id = AC.NextEventId(),
-            sessionId = AC.state.session and AC.state.session.sessionId or "",
-            level = cz.level,
-            mapId = cz.mapId,
-            zone = cz.zone,
-            subzone = cz.subzone,
-            enteredAt = cz.enteredAt,
-            leftAt = now,
-            activeSeconds = cz.activeSeconds,
-        })
+        -- Merge with previous entry if same session, zone, and level to keep SavedVariables compact
+        local list = AC.db.zoneSessions
+        local last = list[#list]
+        if last and last.sessionId == (AC.state.session and AC.state.session.sessionId or "")
+            and last.zone == cz.zone and last.level == cz.level then
+            last.leftAt = now
+            last.activeSeconds = (last.activeSeconds or 0) + cz.activeSeconds
+            if cz.subzone ~= "" then
+                last.subzone = cz.subzone
+            end
+        else
+            table.insert(list, {
+                id = AC.NextEventId(),
+                sessionId = AC.state.session and AC.state.session.sessionId or "",
+                level = cz.level,
+                mapId = cz.mapId,
+                zone = cz.zone,
+                subzone = cz.subzone,
+                enteredAt = cz.enteredAt,
+                leftAt = now,
+                activeSeconds = cz.activeSeconds,
+            })
+        end
     end
     AC.state.currentZone = nil
 end
 
 local function SwitchZoneIfNeeded(now)
     local mapID, zone, subzone = AC.GetPlayerMapInfo()
-    local level = UnitLevel("player") or 1
+    local level = AC.SafeNumber(AC.SafeCall(UnitLevel, "player"), 1)
     local cz = AC.state.currentZone
     if cz and cz.mapId == mapID and cz.zone == zone and cz.level == level then
         cz.subzone = subzone
         return
     end
     FlushCurrentZone(now)
-    EnsureKnownZones()
+
     if AC.state.knownZones and zone ~= "" and zone ~= "未知区域" and not AC.state.knownZones[zone] then
         AC.state.knownZones[zone] = true
-        if AC.ShowCompanionPill and AC.state.session and (now - (AC.state.session.loginAt or now)) > 10 then
-            AC.ShowCompanionPill("Interface\\Icons\\INV_Misc_Map_01", "探索新足迹：首次踏足 " .. zone)
+        if AC.Alerts and AC.state.session and (now - (AC.state.session.loginAt or now)) > 10 then
+            AC.Alerts.NotifyPill("new_zone", "Interface\\Icons\\INV_Misc_Map_01", "探索新足迹：首次踏足 " .. zone)
         end
     end
+
     AC.state.currentZone = {
         mapId = mapID,
         zone = zone,
@@ -218,36 +273,49 @@ local function SwitchZoneIfNeeded(now)
         enteredAt = now,
         activeSeconds = 0,
     }
-    if AC.RefreshHUD then AC.RefreshHUD() end
+    AC.ScheduleHUDRefresh()
 end
 
+-- Audited against WoW Forever 1.60.1: strictly 5-player non-PvP/non-Arena party only, zero overhead solo!
 local function TrackPartyCompanions(dt)
-    if not IsInGroup or not IsInGroup() then
+    if AC.SafeBool(AC.SafeCall(IsInGroup)) ~= true then
         return
     end
-    local count = GetNumGroupMembers and GetNumGroupMembers() or 0
-    if count <= 1 then
+    if AC.SafeBool(AC.SafeCall(IsInRaid)) == true then
         return
     end
-    local prefix = IsInRaid() and "raid" or "party"
-    local maxIdx = IsInRaid() and count or (count - 1)
+    local inside, kind = AC.SafeCall(IsInInstance)
+    if AC.SafeBool(inside) == true and (kind == "pvp" or kind == "arena") then
+        return
+    end
+    local count = AC.SafeNumber(AC.SafeCall(GetNumGroupMembers), 0)
+    if count < 2 or count > 5 then
+        return
+    end
+    local myGuid = AC.SafeString(AC.SafeCall(UnitGUID, "player"), "")
     local now = AC.Now()
-    for i = 1, maxIdx do
-        local unit = prefix .. i
-        if UnitExists(unit) and not UnitIsUnit(unit, "player") then
-            local name, realm = UnitName(unit)
-            if AC.IsSafeValue(name) and name and name ~= "" then
-                local full = (AC.IsSafeValue(realm) and realm and realm ~= "") and (name .. "-" .. realm) or name
-                local rec = AC.db.partyTime[full]
-                if not rec then
-                    rec = { seconds = 0, lastSeen = now, className = "" }
-                    AC.db.partyTime[full] = rec
-                end
-                rec.seconds = rec.seconds + dt
-                rec.lastSeen = now
-                local cls = UnitClass(unit)
-                if AC.IsSafeValue(cls) and cls then
-                    rec.className = cls
+    for i = 1, count - 1 do
+        local unit = "party" .. i
+        if AC.SafeBool(AC.SafeCall(UnitExists, unit)) == true then
+            local guid = AC.SafeString(AC.SafeCall(UnitGUID, unit), "")
+            if guid ~= "" and guid ~= myGuid and guid:match("^Player%-") then
+                local name, second = AC.SafeCall(UnitFullName, unit)
+                local safeName = AC.SafeString(name, "")
+                if safeName ~= "" then
+                    local safeSecond = AC.SafeString(second, "")
+                    -- Forever may return a character surname in the second return value
+                    local displayName = (safeSecond ~= "") and (safeName .. " " .. safeSecond) or safeName
+                    local rec = AC.db.partyTime[displayName]
+                    if not rec then
+                        rec = { seconds = 0, lastSeen = now, className = "" }
+                        AC.db.partyTime[displayName] = rec
+                    end
+                    rec.seconds = rec.seconds + dt
+                    rec.lastSeen = now
+                    local cls = AC.SafeString(AC.SafeCall(UnitClass, unit), "")
+                    if cls ~= "" then
+                        rec.className = cls
+                    end
                 end
             end
         end
@@ -255,8 +323,7 @@ local function TrackPartyCompanions(dt)
 end
 
 local function StartHeartbeat()
-    local interval = (AzerothChronicleDB and AzerothChronicleDB.settings
-        and AzerothChronicleDB.settings.trackZoneIntervalSec) or 15
+    local interval = AC.GetSetting("trackZoneIntervalSec") or 15
     AC.state.lastHeartBeat = AC.Now()
 
     C_Timer.NewTicker(interval, function()
@@ -278,33 +345,57 @@ local function StartHeartbeat()
                 local zName = AC.state.currentZone.zone
                 AC.db.summary.levelZoneSeconds[zName] = (AC.db.summary.levelZoneSeconds[zName] or 0) + dt
             end
-            AC.db.summary.levelPlayedSec = (AC.db.summary.levelPlayedSec or 0) + dt
-            AC.db.summary.totalPlayedSec = (AC.db.summary.totalPlayedSec or 0) + dt
+            local totalLive, lvlLive = AC.GetLivePlayedSeconds()
+            AC.db.summary.totalPlayedSec = totalLive
+            AC.db.summary.levelPlayedSec = lvlLive
             TrackPartyCompanions(dt)
         end
 
         if AC.RefreshUI and AC.uiFrame and AC.uiFrame:IsShown() then
             AC.RefreshUI()
         end
-        if AC.RefreshHUD then
-            AC.RefreshHUD()
-        end
+        AC.ScheduleHUDRefresh()
     end)
 end
 
 -- ============================================================================
--- 4. Gold Categorization State Machine
+-- 5. Gold Ledger (Exact Repair Attribution + 3s Coalescing + Wealth Milestones)
 -- ============================================================================
+
+local WEALTH_THRESHOLDS = {
+    { copper = 100000,   label = "10g",   title = "财富里程碑：身家突破 10 金！" },
+    { copper = 1000000,  label = "100g",  title = "财富里程碑：随身金币突破 100 金！" },
+    { copper = 10000000, label = "1000g", title = "财富里程碑：艾泽拉斯大富豪，突破 1,000 金！" },
+}
 
 local function SetMoneyContext(ctx)
     AC.state.moneyContext = ctx
+end
+
+local function CheckWealthMilestones(prevHighest, current)
+    if current <= prevHighest then
+        return
+    end
+    for _, th in ipairs(WEALTH_THRESHOLDS) do
+        if prevHighest < th.copper and current >= th.copper then
+            AC.AddMilestone("wealth", th.title, { gold = th.label }, false)
+            if AC.Alerts then
+                AC.Alerts.NotifyBanner({
+                    icon = "Interface\\Icons\\INV_Misc_Coin_02",
+                    title = th.title,
+                    subtitle = "当前随身资产 " .. AC.FormatMoney(current) .. " · 已记入财富编年史",
+                    accent = "teal",
+                })
+            end
+        end
+    end
 end
 
 local function RecordMoneyChange()
     if not AC.db then
         return
     end
-    local current = GetMoney() or 0
+    local current = AC.SafeNumber(AC.SafeCall(GetMoney), 0)
     local delta = current - AC.state.lastMoney
     AC.state.lastMoney = current
     AC.db.summary.lastMoney = current
@@ -314,44 +405,67 @@ local function RecordMoneyChange()
     end
 
     AC.state.sessionGoldDelta = AC.state.sessionGoldDelta + delta
+    AC.db.summary.levelGoldDelta = (AC.db.summary.levelGoldDelta or 0) + delta
     if AC.state.session then
         AC.state.session.copperDelta = (AC.state.session.copperDelta or 0) + delta
     end
 
+    local prevHigh = AC.db.summary.highestGoldSeen or 0
+    if current > prevHigh then
+        CheckWealthMilestones(prevHigh, current)
+        AC.db.summary.highestGoldSeen = current
+    end
+
+    -- Exact repair detection: only tag "repair" if merchant had repair cost > 0 and deduction matches!
     local category = AC.state.moneyContext or "other"
-    if category == "vendor" and delta < 0 and type(GetRepairAllCost) == "function" then
-        local ok, repairCost = pcall(GetRepairAllCost)
-        if ok and AC.IsSafeValue(repairCost) and repairCost == 0 then
+    if category == "vendor" and delta < 0 and (AC.state.prevRepairCost or 0) > 0 then
+        local newRepair = AC.SafeNumber(AC.SafeCall(GetRepairAllCost), 0)
+        if newRepair == 0 and math.abs(delta) == AC.state.prevRepairCost then
             category = "repair"
+            AC.state.prevRepairCost = 0
+        else
+            AC.state.prevRepairCost = newRepair
         end
     end
 
-    local mapID, zone = AC.GetPlayerMapInfo()
-    table.insert(AC.db.goldLedger, {
-        id = AC.NextEventId(),
-        level = UnitLevel("player") or 1,
-        mapId = mapID,
-        zone = zone,
-        recordedAt = AC.Now(),
-        deltaCopper = delta,
-        balanceCopper = current,
-        category = category,
-    })
+    local now = AC.Now()
+    local lv = AC.SafeNumber(AC.SafeCall(UnitLevel, "player"), 1)
+    local list = AC.db.goldLedger
+    local last = list[#list]
+    -- Coalesce rapid identical-category transactions within 3 seconds (e.g. selling 20 grey items)
+    if last and last.category == category and last.level == lv and (now - (last.recordedAt or 0)) <= 3 then
+        last.deltaCopper = (last.deltaCopper or 0) + delta
+        last.balanceCopper = current
+        last.recordedAt = now
+    else
+        local mapID, zone = AC.GetPlayerMapInfo()
+        table.insert(list, {
+            id = AC.NextEventId(),
+            level = lv,
+            mapId = mapID,
+            zone = zone,
+            recordedAt = now,
+            deltaCopper = delta,
+            balanceCopper = current,
+            category = category,
+        })
+    end
+
+    AC.ScheduleHUDRefresh()
 end
 
 -- ============================================================================
--- 5. Combat Kill & Death Attribution (Forever 1.60.x Secret-Value Safe)
+-- 6. Zero-CLEU Leveling Kills, Boss First Kills & Hostile-Only Death Tracking
 -- ============================================================================
 
 local function RecordMobKill(npcId, npcName, rank)
     if not AC.db or not npcName or npcName == "" then
         return
     end
-    local level = UnitLevel("player") or 1
+    local level = AC.SafeNumber(AC.SafeCall(UnitLevel, "player"), 1)
     local mapID = select(1, AC.GetPlayerMapInfo())
-    local dKey = AC.DateKey()
     local key = table.concat({
-        dKey,
+        AC.DateKey(),
         tostring(level),
         tostring(mapID),
         tostring(npcId or 0),
@@ -361,154 +475,182 @@ local function RecordMobKill(npcId, npcName, rank)
 
     AC.db.combatStats[key] = (AC.db.combatStats[key] or 0) + 1
     AC.db.summary.totalKills = (AC.db.summary.totalKills or 0) + 1
+    AC.db.summary.levelKills = (AC.db.summary.levelKills or 0) + 1
     AC.state.sessionKills = AC.state.sessionKills + 1
     AC.state.lastTriggerSource = { kind = "kill", label = "击杀 " .. npcName }
 
-    -- Nemesis revenge companion pill!
-    if HasBeenKilledBy(npcName) and not AC.state.avengedInSession[npcName] then
+    -- O(1) Nemesis Revenge check!
+    local deathCount = AC.state.killerCounts[npcName] or 0
+    if deathCount > 0 and not AC.state.avengedInSession[npcName] then
         AC.state.avengedInSession[npcName] = true
-        if AC.ShowCompanionPill then
-            AC.ShowCompanionPill("Interface\\Icons\\INV_Sword_04", "宿敌复仇！成功反杀 " .. npcName)
+        AC.AddMilestone("nemesis_revenge", "宿敌复仇：成功反杀 " .. npcName, {
+            killer = npcName,
+            previousDeaths = deathCount,
+        }, false)
+        if AC.Alerts then
+            AC.Alerts.NotifyBanner({
+                icon = "Interface\\Icons\\INV_Sword_04",
+                title = "宿敌复仇成功！",
+                subtitle = string.format("反杀 %s · 曾在他手下阵亡 %d 次，今日一雪前耻", npcName, deathCount),
+                accent = "gold",
+                allowNote = true,
+            })
         end
     end
 
-    if AC.RefreshHUD then
-        AC.RefreshHUD()
-    end
+    AC.ScheduleHUDRefresh()
 end
 
-local function PushRecentDamage(sourceName, spellName, amount)
-    table.insert(AC.state.recentDamage, {
-        ts = AC.Now(),
-        source = sourceName or "未知来源",
-        spell = spellName or "普通攻击",
-        amount = amount or 0,
-    })
-    if #AC.state.recentDamage > 5 then
-        table.remove(AC.state.recentDamage, 1)
-    end
-end
-
--- Track current target metadata as a Secret-Value-proof fallback for kills & deaths
+-- Track ONLY hostile targets so party/friendly targets are NEVER blamed on death!
 AC.RegisterEvent("PLAYER_TARGET_CHANGED", function()
-    if not UnitExists("target") then
+    if AC.SafeBool(AC.SafeCall(UnitExists, "target")) ~= true then
         return
     end
-    local name = UnitName("target")
-    if AC.IsSafeValue(name) and type(name) == "string" and name ~= "" then
-        AC.state.lastTargetName = name
-        local cls = UnitClassification and UnitClassification("target") or "normal"
-        AC.state.lastTargetRank = AC.IsSafeValue(cls) and cls or "normal"
-        AC.state.lastTargetNpcId = AC.ParseNpcIDFromGUID(UnitGUID("target"))
+    if AC.SafeBool(AC.SafeCall(UnitCanAttack, "player", "target")) ~= true then
+        return
+    end
+    local name = AC.SafeString(AC.SafeCall(UnitName, "target"), "")
+    if name ~= "" then
+        AC.state.lastHostileName = name
+        AC.state.lastHostileRank = AC.SafeString(AC.SafeCall(UnitClassification, "target"), "normal")
+        AC.state.lastHostileNpcId = AC.ParseNpcIDFromGUID(AC.SafeCall(UnitGUID, "target"))
     end
 end)
 
--- Source A: CLEU (Works outdoors / non-restricted contexts; fully guarded against 12.x/1.60 Secret Values)
-AC.RegisterEvent("COMBAT_LOG_EVENT_UNFILTERED", function()
-    if not CombatLogGetCurrentEventInfo then
-        return
-    end
-    local _, subEvent, _, _, sourceName, _, _, destGUID, destName, _, _, arg12, arg13, _, arg15 =
-        CombatLogGetCurrentEventInfo()
-
-    if not AC.IsSafeValue(subEvent) then
-        return
-    end
-
-    if subEvent == "PARTY_KILL" then
-        if AC.IsSafeValue(destName) and type(destName) == "string" then
-            local npcId = AC.ParseNpcIDFromGUID(destGUID)
-            local rank = (npcId > 0 and npcId == AC.state.lastTargetNpcId) and AC.state.lastTargetRank or "normal"
-            RecordMobKill(npcId, destName, rank)
-        end
-    elseif subEvent == "SWING_DAMAGE" or subEvent == "SPELL_DAMAGE" or subEvent == "RANGE_DAMAGE"
-        or subEvent == "SPELL_PERIODIC_DAMAGE" then
-        local playerGUID = UnitGUID("player")
-        if AC.IsSafeValue(destGUID) and AC.IsSafeValue(playerGUID) and destGUID == playerGUID then
-            local src = AC.SafeString(sourceName, AC.state.lastTargetName or "未知敌人")
-            local spell = (subEvent == "SWING_DAMAGE") and "近战攻击" or AC.SafeString(arg13, "技能伤害")
-            local amt = (subEvent == "SWING_DAMAGE") and AC.SafeNumber(arg12, 0) or AC.SafeNumber(arg15, 0)
-            PushRecentDamage(src, spell, amt)
-        end
-    end
-end)
-
--- Source B: XP Gain chat fallback (100% immune to CLEU/Secret Value restrictions while leveling!)
+-- Zero-CLEU leveling kill capture (fires once per XP-granting kill!)
 AC.RegisterEvent("CHAT_MSG_COMBAT_XP_GAIN", function(msg)
     if not AC.IsSafeValue(msg) or type(msg) ~= "string" then
         return
     end
     local mobName = nil
-    for _, pat in ipairs(XP_GAIN_PATTERNS) do
-        mobName = msg:match(pat)
+    for i = 1, #XP_GAIN_PATTERNS do
+        mobName = msg:match(XP_GAIN_PATTERNS[i])
         if mobName and mobName ~= "" then
             break
         end
     end
     if mobName and mobName ~= "" then
-        if AC.state.lastTriggerSource and AC.state.lastTriggerSource.label == ("击杀 " .. mobName) then
-            return
-        end
-        local npcId = (mobName == AC.state.lastTargetName) and AC.state.lastTargetNpcId or 0
-        local rank = (mobName == AC.state.lastTargetName) and AC.state.lastTargetRank or "normal"
+        local npcId = (mobName == AC.state.lastHostileName) and AC.state.lastHostileNpcId or 0
+        local rank = (mobName == AC.state.lastHostileName) and AC.state.lastHostileRank or "normal"
         RecordMobKill(npcId, mobName, rank)
     end
 end)
 
--- Boss kill tracking (native encounter event, unrestricted in 12.x/1.60)
-AC.RegisterEvent("ENCOUNTER_END", function(encounterID, encounterName, difficultyID, groupSize, success)
+-- Native Boss Encounter tracking (fires once at start/end of official encounters)
+AC.RegisterEvent("ENCOUNTER_START", function(_, encounterName)
+    AC.state.activeEncounterStart = AC.Now()
+    AC.state.activeEncounterName = AC.SafeString(encounterName, "")
+end)
+
+AC.RegisterEvent("ENCOUNTER_END", function(encounterID, encounterName, _, groupSize, success)
+    local duration = AC.state.activeEncounterStart and math.max(1, AC.Now() - AC.state.activeEncounterStart) or 0
+    AC.state.activeEncounterStart = nil
+    AC.state.activeEncounterName = nil
+
     if AC.IsSafeValue(success) and success == 1 then
-        local name = AC.SafeString(encounterName, "首领 #" .. tostring(encounterID))
-        RecordMobKill(AC.SafeNumber(encounterID, 0), name, "boss")
-        AC.AddMilestone("boss_kill", "击败首领：" .. name, {
-            encounterId = AC.SafeNumber(encounterID, 0),
-            groupSize = AC.SafeNumber(groupSize, 1),
-        }, true)
+        local eid = AC.SafeNumber(encounterID, 0)
+        local name = AC.SafeString(encounterName, "首领 #" .. tostring(eid))
+        local gSize = AC.SafeNumber(groupSize, 1)
+        local _, zone = AC.GetPlayerMapInfo()
+        RecordMobKill(eid, name, "boss")
+
+        local firstKills = AC.db.summary.bossFirstKills
+        local isFirst = not firstKills[name]
+        firstKills[name] = (firstKills[name] or 0) + 1
+
+        local ms = AC.AddMilestone("boss_kill", (isFirst and "首领首杀：" or "击败首领：") .. name, {
+            encounterId = eid,
+            groupSize = gSize,
+            durationSec = duration,
+            firstKill = isFirst,
+        }, isFirst)
+
+        if isFirst and AC.Alerts then
+            AC.Alerts.NotifyCeremony({
+                kind = "boss",
+                title = "首领首杀纪念：" .. name .. "！",
+                subtitle = string.format("%s · %d 人小队%s", zone, gSize,
+                    duration > 0 and ("历时 " .. AC.FormatDuration(duration) .. " 击败") or "成功击败"),
+                badgeText = "BOSS",
+                milestone = ms,
+            })
+        end
     end
 end)
 
--- Death attribution
+-- Hostile-only death attribution (no fake spell names or fake damage numbers)
 AC.RegisterEvent("PLAYER_DEAD", function()
     if not AC.db then
         return
     end
     local mapID, zone, subzone = AC.GetPlayerMapInfo()
-    local now = AC.Now()
-    local killer = AC.state.lastTargetName or "环境 / 未知敌人"
-    local spell = "致命一击"
-    local dmg = 0
-
-    local lastHit = AC.state.recentDamage[#AC.state.recentDamage]
-    if lastHit and (now - lastHit.ts) <= 10 then
-        killer = lastHit.source
-        spell = lastHit.spell
-        dmg = lastHit.amount
-    end
+    local killer = AC.state.lastHostileName or "环境 / 未知敌人"
 
     table.insert(AC.db.deathRecords, {
         id = AC.NextEventId(),
-        level = UnitLevel("player") or 1,
+        level = AC.SafeNumber(AC.SafeCall(UnitLevel, "player"), 1),
         mapId = mapID,
         zone = zone,
         subzone = subzone,
-        diedAt = now,
+        diedAt = AC.Now(),
         killerName = killer,
-        killingSpell = spell,
-        damageAmount = dmg,
+        killingSpell = "",
+        damageAmount = 0,
     })
     AC.db.summary.totalDeaths = (AC.db.summary.totalDeaths or 0) + 1
+    AC.db.summary.levelDeaths = (AC.db.summary.levelDeaths or 0) + 1
     AC.state.sessionDeaths = AC.state.sessionDeaths + 1
-    AC.state.recentDamage = {}
+    if killer ~= "环境 / 未知敌人" then
+        AC.state.killerCounts[killer] = (AC.state.killerCounts[killer] or 0) + 1
+    end
+    AC.ScheduleHUDRefresh()
+end)
+
+-- Equipment quality breakthrough (only triggers when genuinely exceeding baseline!)
+AC.RegisterEvent("PLAYER_EQUIPMENT_CHANGED", function(slot)
+    if not AC.db or not AC.state.session then
+        return
+    end
+    -- Ignore initial login bursts within first 8 seconds
+    if (AC.Now() - (AC.state.session.loginAt or 0)) < 8 then
+        return
+    end
+    slot = AC.SafeNumber(slot, 0)
+    if slot < 1 or slot > 18 or type(GetInventoryItemQuality) ~= "function" then
+        return
+    end
+    local q = AC.SafeNumber(AC.SafeCall(GetInventoryItemQuality, "player", slot), 0)
+    local prev = AC.db.summary.highestItemQualitySeen or 0
+    if q > prev and (q == 3 or q == 4) then
+        AC.db.summary.highestItemQualitySeen = q
+        local link = AC.SafeString(AC.SafeCall(GetInventoryItemLink, "player", slot), "")
+        local qLabel = (q == 4) and "史诗紫装" or "精良蓝装"
+        AC.AddMilestone("gear_breakthrough", "装备跃迁：首次穿戴" .. qLabel, {
+            quality = q,
+            itemLink = link,
+        }, false)
+        if AC.Alerts then
+            AC.Alerts.NotifyBanner({
+                icon = "Interface\\Icons\\INV_Chest_Plate06",
+                title = "装备跃迁：首次穿戴" .. qLabel .. "！",
+                subtitle = (link ~= "" and ("新装备：" .. link) or "角色战力迈入全新阶段"),
+                accent = "gold",
+            })
+        end
+    end
 end)
 
 -- ============================================================================
--- 6. Quest, Level-Up & Core Lifecycle Handlers
+-- 7. Lifecycle, Quests, Level-Up & SavedVariables Prune
 -- ============================================================================
 
 AC.RegisterEvent("PLAYER_LOGIN", function()
     AC.InitDB()
+    BuildLoginCaches()
+
     local now = AC.Now()
     local sid = tostring(now) .. "-" .. tostring(math.random(1000, 9999))
+    local curLv = AC.SafeNumber(AC.SafeCall(UnitLevel, "player"), 1)
     AC.state.session = {
         sessionId = sid,
         loginAt = now,
@@ -517,30 +659,27 @@ AC.RegisterEvent("PLAYER_LOGIN", function()
         afkSeconds = 0,
         xpGained = 0,
         copperDelta = 0,
-        startLevel = UnitLevel("player") or 1,
-        endLevel = UnitLevel("player") or 1,
+        startLevel = curLv,
+        endLevel = curLv,
     }
     table.insert(AC.db.sessions, AC.state.session)
 
-    AC.state.lastMoney = GetMoney() or 0
+    AC.state.lastMoney = AC.SafeNumber(AC.SafeCall(GetMoney), 0)
     AC.db.summary.lastMoney = AC.state.lastMoney
-    AC.state.lastXp = UnitXP("player") or 0
-    AC.state.lastXpMax = UnitXPMax("player") or 1
+    AC.state.lastXp = AC.SafeNumber(AC.SafeCall(UnitXP, "player"), 0)
+    AC.state.lastXpMax = math.max(1, AC.SafeNumber(AC.SafeCall(UnitXPMax, "player"), 1))
 
     SwitchZoneIfNeeded(now)
     StartHeartbeat()
-    AC.RequestSilentTimePlayed()
+    AC.RequestPlayedTimeSafe()
 
-    AC.Print("已就绪（无限服 1.60 适配版）。输入 |cFFFFD100/ac|r 打开成长面板，|cFFFFD100/ac note <内容>|r 记录冒险随笔。")
+    AC.Print(string.format("v%s 已就绪（零CLEU高性能版）。输入 |cFFFFD100/ac|r 打开主面板，|cFFFFD100/ac help|r 查看命令。", AC.VERSION))
 end)
 
 AC.RegisterEvent("PLAYER_ENTERING_WORLD", function()
     if AC.db and AC.db.meta then
-        local r = AC.SafeString(GetRealmName and GetRealmName() or "", "")
-        if r == "" and GetNormalizedRealmName then
-            r = AC.SafeString(GetNormalizedRealmName(), "")
-        end
-        if r ~= "" then
+        local r = AC.GetRealmSafe()
+        if r ~= "无限服" or (AC.db.meta.realm or "") == "" then
             AC.db.meta.realm = r
         end
     end
@@ -552,9 +691,12 @@ AC.RegisterEvent("PLAYER_LOGOUT", function()
     end
     local now = AC.Now()
     FlushCurrentZone(now)
+    local totalLive, lvlLive = AC.GetLivePlayedSeconds()
+    AC.db.summary.totalPlayedSec = totalLive
+    AC.db.summary.levelPlayedSec = lvlLive
     if AC.state.session then
         AC.state.session.logoutAt = now
-        AC.state.session.endLevel = UnitLevel("player") or AC.state.session.endLevel
+        AC.state.session.endLevel = AC.SafeNumber(AC.SafeCall(UnitLevel, "player"), AC.state.session.endLevel)
     end
 end)
 
@@ -564,28 +706,30 @@ AC.RegisterEvent("TIME_PLAYED_MSG", function(totalTime, levelTime)
     end
     local total = AC.SafeNumber(totalTime, AC.db.summary.totalPlayedSec)
     local lvl = AC.SafeNumber(levelTime, AC.db.summary.levelPlayedSec)
+    local nowGt = AC.SafeNumber(AC.SafeCall(GetTime), 0)
+    local curLv = AC.SafeNumber(AC.SafeCall(UnitLevel, "player"), AC.db.summary.currentLevel or 1)
 
-    -- If a level-up just occurred, backfill the exact final duration of the previous level
+    AC.state.playedAnchor = {
+        total = total,
+        level = lvl,
+        atGetTime = nowGt,
+        charLevel = curLv,
+    }
+
     if AC.state.pendingLevelUp then
-        local rec = AC.state.pendingLevelUp
-        rec.totalPlayedSec = total
+        AC.state.pendingLevelUp.totalPlayedSec = total
         AC.state.pendingLevelUp = nil
     end
 
     AC.db.summary.totalPlayedSec = total
     AC.db.summary.levelPlayedSec = lvl
-    if AC.RefreshHUD then AC.RefreshHUD() end
+    AC.ScheduleHUDRefresh()
 end)
 
 AC.RegisterEvent("PLAYER_XP_UPDATE", function()
-    local cur = UnitXP("player") or 0
-    local maxXp = math.max(1, UnitXPMax("player") or 1)
-    local gain = 0
-    if cur >= AC.state.lastXp then
-        gain = cur - AC.state.lastXp
-    else
-        gain = (AC.state.lastXpMax - AC.state.lastXp) + cur
-    end
+    local cur = AC.SafeNumber(AC.SafeCall(UnitXP, "player"), 0)
+    local maxXp = math.max(1, AC.SafeNumber(AC.SafeCall(UnitXPMax, "player"), 1))
+    local gain = (cur >= AC.state.lastXp) and (cur - AC.state.lastXp) or ((AC.state.lastXpMax - AC.state.lastXp) + cur)
     AC.state.lastXp = cur
     AC.state.lastXpMax = maxXp
     if gain > 0 then
@@ -596,31 +740,39 @@ AC.RegisterEvent("PLAYER_XP_UPDATE", function()
         end
     end
 
-    -- 90% sprint companion pill (once per level)
-    local lv = UnitLevel("player") or 1
+    local lv = AC.SafeNumber(AC.SafeCall(UnitLevel, "player"), 1)
     local pct = math.floor((cur / maxXp) * 100)
     if pct >= 90 and AC.state.sprintNotifiedLevel ~= lv then
         AC.state.sprintNotifiedLevel = lv
-        if AC.ShowCompanionPill then
-            AC.ShowCompanionPill(
+        if AC.Alerts then
+            local eta = AC.EstimateLevelETA()
+            local etaPart = eta and (" · 约 " .. AC.FormatShortDuration(eta)) or ""
+            AC.Alerts.NotifyPill(
+                "sprint_90",
                 "Interface\\Icons\\Spell_Holy_BlessedRecovery",
-                string.format("冲刺时刻！距离 Lv.%d 仅剩 %d%%", lv + 1, 100 - pct)
+                string.format("冲刺时刻！距离 Lv.%d 仅剩 %d%%%s", lv + 1, 100 - pct, etaPart)
             )
         end
     end
+    AC.ScheduleHUDRefresh()
 end)
 
 AC.RegisterEvent("PLAYER_LEVEL_UP", function(newLevel)
     if not AC.db then
         return
     end
-    newLevel = AC.SafeNumber(newLevel, (UnitLevel("player") or 1))
+    newLevel = AC.SafeNumber(newLevel, AC.SafeNumber(AC.SafeCall(UnitLevel, "player"), 1))
     local now = AC.Now()
-    local prevLevelDuration = AC.db.summary.levelPlayedSec or 0
-    local totalPlayed = AC.db.summary.totalPlayedSec or 0
+    local totalPlayed, prevLevelDuration = AC.GetLivePlayedSeconds()
     local mapID, zone, subzone = AC.GetPlayerMapInfo()
-
     local trigger = (AC.state.lastTriggerSource and AC.state.lastTriggerSource.label) or "冒险探索"
+
+    -- Snapshot previous level DNA BEFORE resetting per-level counters!
+    local topZone, topZonePct = AC.GetTopZoneForMap(AC.db.summary.levelZoneSeconds)
+    if topZone == "未知区域" then topZone = zone end
+    local prevQuests = AC.db.summary.levelQuests or 0
+    local prevKills = AC.db.summary.levelKills or 0
+    local prevDeaths = AC.db.summary.levelDeaths or 0
 
     local levelEntry = {
         id = AC.NextEventId(),
@@ -639,40 +791,66 @@ AC.RegisterEvent("PLAYER_LEVEL_UP", function(newLevel)
     AC.db.summary.currentLevel = newLevel
     AC.db.summary.levelPlayedSec = 0
     AC.db.summary.levelZoneSeconds = {}
+    AC.db.summary.levelQuests = 0
+    AC.db.summary.levelKills = 0
+    AC.db.summary.levelDeaths = 0
+    AC.db.summary.levelGoldDelta = 0
 
-    AC.AddMilestone("level_up", string.format("晋升至 Lv.%d（%s）", newLevel, zone), {
+    local ms = AC.AddMilestone("level_up", string.format("晋升至 Lv.%d（%s）", newLevel, zone), {
         level = newLevel,
         prevLevelSec = prevLevelDuration,
+        topZone = topZone,
+        topZonePct = topZonePct,
+        quests = prevQuests,
+        kills = prevKills,
+        deaths = prevDeaths,
         trigger = trigger,
     }, true)
 
-    -- Refresh authoritative /played after level up
-    C_Timer.After(1.0, function()
-        AC.RequestSilentTimePlayed()
-    end)
+    local insight = AC.BuildLevelComparisonInsight(prevLevelDuration, zone)
 
-    if AC.ShowLevelUpToast and AzerothChronicleDB.settings.showLevelUpToast then
-        AC.ShowLevelUpToast(newLevel, prevLevelDuration, zone, trigger)
+    if AC.Alerts then
+        AC.Alerts.NotifyCeremony({
+            kind = "levelup",
+            level = newLevel,
+            isEpic = (newLevel % 10 == 0),
+            title = string.format("恭喜晋升 Lv.%d！", newLevel),
+            subtitle = string.format("%s · 临门一脚：%s", zone, trigger),
+            badgeText = tostring(newLevel),
+            stat1Label = string.format("Lv.%d 耗时", math.max(1, newLevel - 1)),
+            stat1Val = AC.FormatDuration(prevLevelDuration),
+            stat2Label = "主战场地图",
+            stat2Val = topZonePct > 0 and string.format("%s (%d%%)", topZone, topZonePct) or topZone,
+            stat3Label = "本级战绩",
+            stat3Val = string.format("任务 %d · 击杀 %d", prevQuests, prevKills),
+            insight = insight,
+            milestone = ms,
+        })
     end
+
+    C_Timer.After(1.0, function()
+        AC.RequestPlayedTimeSafe()
+    end)
+    AC.ScheduleHUDRefresh()
 end)
 
 AC.RegisterEvent("ZONE_CHANGED_NEW_AREA", function()
-    if AC.db then
-        SwitchZoneIfNeeded(AC.Now())
-    end
+    if AC.db then SwitchZoneIfNeeded(AC.Now()) end
 end)
 
 AC.RegisterEvent("ZONE_CHANGED", function()
-    if AC.db then
-        SwitchZoneIfNeeded(AC.Now())
-    end
+    if AC.db then SwitchZoneIfNeeded(AC.Now()) end
 end)
 
 AC.RegisterEvent("QUEST_ACCEPTED", function(arg1, arg2)
-    -- Signature differs across WoW versions: (questID) in modern / (questLogIndex, questID) in older
     local questID = AC.SafeNumber(arg2 or arg1, 0)
     if questID > 0 and AC.charDB then
         AC.charDB.activeQuests[questID] = AC.Now()
+        -- Pre-cache title while quest is active in log so turned-in never becomes "任务 #ID"
+        local title = AC.GetQuestTitleSafe(questID)
+        if title and not title:match("^任务 #") then
+            AC.charDB.questTitles[questID] = title
+        end
     end
 end)
 
@@ -684,8 +862,9 @@ AC.RegisterEvent("QUEST_TURNED_IN", function(questID, xpReward, moneyReward)
     local title = AC.GetQuestTitleSafe(questID)
     local now = AC.Now()
     local acceptedAt = (AC.charDB and AC.charDB.activeQuests and AC.charDB.activeQuests[questID]) or now
-    if AC.charDB and AC.charDB.activeQuests then
-        AC.charDB.activeQuests[questID] = nil
+    if AC.charDB then
+        if AC.charDB.activeQuests then AC.charDB.activeQuests[questID] = nil end
+        if AC.charDB.questTitles then AC.charDB.questTitles[questID] = nil end
     end
     local mapID, zone = AC.GetPlayerMapInfo()
 
@@ -694,7 +873,7 @@ AC.RegisterEvent("QUEST_TURNED_IN", function(questID, xpReward, moneyReward)
         id = AC.NextEventId(),
         questId = questID,
         title = title,
-        level = UnitLevel("player") or 1,
+        level = AC.SafeNumber(AC.SafeCall(UnitLevel, "player"), 1),
         mapId = mapID,
         zone = zone,
         acceptedAt = acceptedAt,
@@ -704,21 +883,35 @@ AC.RegisterEvent("QUEST_TURNED_IN", function(questID, xpReward, moneyReward)
     })
 
     AC.db.summary.totalQuests = (AC.db.summary.totalQuests or 0) + 1
+    AC.db.summary.levelQuests = (AC.db.summary.levelQuests or 0) + 1
     AC.state.sessionQuests = AC.state.sessionQuests + 1
     AC.state.lastTriggerSource = { kind = "quest", label = "完成任务：" .. title }
 
-    -- Milestone every 50 quests
     if AC.db.summary.totalQuests % 50 == 0 then
-        AC.AddMilestone("quest_count", string.format("累计完成 %d 个任务", AC.db.summary.totalQuests), {
-            count = AC.db.summary.totalQuests,
-        }, false)
+        local cnt = AC.db.summary.totalQuests
+        AC.AddMilestone("quest_count", string.format("累计完成 %d 个任务", cnt), { count = cnt }, false)
+        if AC.Alerts then
+            AC.Alerts.NotifyBanner({
+                icon = "Interface\\Icons\\INV_Misc_Book_09",
+                title = string.format("里程碑达成：累计完成 %d 个任务！", cnt),
+                subtitle = "你的艾泽拉斯任务史又翻开崭新一页",
+                accent = "gold",
+            })
+        end
     end
+    AC.ScheduleHUDRefresh()
 end)
 
 -- Money context events
 AC.RegisterEvent("PLAYER_MONEY", RecordMoneyChange)
-AC.RegisterEvent("MERCHANT_SHOW", function() SetMoneyContext("vendor") end)
-AC.RegisterEvent("MERCHANT_CLOSED", function() SetMoneyContext("other") end)
+AC.RegisterEvent("MERCHANT_SHOW", function()
+    SetMoneyContext("vendor")
+    AC.state.prevRepairCost = AC.SafeNumber(AC.SafeCall(GetRepairAllCost), 0)
+end)
+AC.RegisterEvent("MERCHANT_CLOSED", function()
+    SetMoneyContext("other")
+    AC.state.prevRepairCost = 0
+end)
 AC.RegisterEvent("MAIL_SHOW", function() SetMoneyContext("mail") end)
 AC.RegisterEvent("MAIL_CLOSED", function() SetMoneyContext("other") end)
 AC.RegisterEvent("AUCTION_HOUSE_SHOW", function() SetMoneyContext("ah") end)
@@ -730,13 +923,40 @@ AC.RegisterEvent("TAXIMAP_CLOSED", function() SetMoneyContext("other") end)
 AC.RegisterEvent("TRAINER_SHOW", function() SetMoneyContext("trainer") end)
 AC.RegisterEvent("TRAINER_CLOSED", function() SetMoneyContext("other") end)
 
--- Achievements (if enabled on flavor)
 AC.RegisterEvent("ACHIEVEMENT_EARNED", function(achievementID)
     achievementID = AC.SafeNumber(achievementID, 0)
-    if achievementID > 0 and GetAchievementInfo then
-        local _, name = GetAchievementInfo(achievementID)
-        if AC.IsSafeValue(name) and name then
+    if achievementID > 0 and type(GetAchievementInfo) == "function" then
+        local _, name = AC.SafeCall(GetAchievementInfo, achievementID)
+        name = AC.SafeString(name, "")
+        if name ~= "" then
             AC.AddMilestone("achievement", "达成成就：" .. name, { achievementId = achievementID }, false)
         end
     end
 end)
+
+--- Trim bulky historical detail arrays in SavedVariables after syncing to local SQLite.
+--- Keeps summary, levelHistory, milestones, and latest 120 detailed rows so SavedVariables stays tiny.
+function AC.PruneSavedVariables(keepLast)
+    if not AC.db then
+        return 0
+    end
+    keepLast = keepLast or 120
+    local removed = 0
+    local function trimArray(arr)
+        if type(arr) ~= "table" or #arr <= keepLast then
+            return
+        end
+        local cut = #arr - keepLast
+        local fresh = {}
+        for i = cut + 1, #arr do
+            fresh[#fresh + 1] = arr[i]
+        end
+        removed = removed + cut
+        return fresh
+    end
+    AC.db.goldLedger = trimArray(AC.db.goldLedger) or AC.db.goldLedger
+    AC.db.zoneSessions = trimArray(AC.db.zoneSessions) or AC.db.zoneSessions
+    AC.db.questEvents = trimArray(AC.db.questEvents) or AC.db.questEvents
+    AC.db.sessions = trimArray(AC.db.sessions) or AC.db.sessions
+    return removed
+end

@@ -1,25 +1,37 @@
--- Azeroth Chronicle: Core initialization, WoW Forever (1.60.x / 12.x engine) compatibility layer,
--- and Secret Value safety helpers.
+-- Azeroth Chronicle: Core Runtime, Secret-Value Safety Layer & SavedVariables Schema (v0.3.0)
+-- Engineered for zero taint, minimal GC pressure, and WoW Forever 1.60.1 compatibility.
 
 local ADDON_NAME, AC = ...
 _G.AzerothChronicle = AC
 
-AC.VERSION = "0.2.0"
-AC.SCHEMA_VERSION = 1
+AC.ADDON_NAME = ADDON_NAME
+AC.VERSION = "0.3.0"
+AC.SCHEMA_VERSION = 2
 
 -- ============================================================================
--- 1. Secret Value & API Safety Helpers (WoW Forever 1.60.x / 12.x Engine)
+-- 1. Secret Value & API Safety Helpers (WoW Forever 1.60.1 / 12.x Engine)
 -- ============================================================================
 
---- Returns true if a value is safe to inspect/compare/serialize in Lua (not a 12.x Secret Value).
 function AC.IsSafeValue(v)
     if v == nil then
         return true
     end
-    if issecretvalue and issecretvalue(v) then
-        return false
+    if type(issecretvalue) == "function" then
+        local ok, secret = pcall(issecretvalue, v)
+        return ok and not secret
     end
     return true
+end
+
+function AC.SafeCall(fn, ...)
+    if type(fn) ~= "function" then
+        return nil
+    end
+    local ok, a, b, c = pcall(fn, ...)
+    if not ok then
+        return nil
+    end
+    return a, b, c
 end
 
 function AC.SafeString(v, fallback)
@@ -38,11 +50,18 @@ function AC.SafeNumber(v, fallback)
     if not AC.IsSafeValue(v) then
         return fallback or 0
     end
-    if type(v) == "number" then
+    if type(v) == "number" and v == v and v < math.huge and v > -math.huge then
         return v
     end
     local n = tonumber(v)
     return n or (fallback or 0)
+end
+
+function AC.SafeBool(v)
+    if AC.IsSafeValue(v) and type(v) == "boolean" then
+        return v
+    end
+    return nil
 end
 
 function AC.Now()
@@ -67,6 +86,19 @@ function AC.FormatDuration(seconds)
     end
 end
 
+function AC.FormatShortDuration(sec)
+    sec = math.max(0, math.floor(sec or 0))
+    local h = math.floor(sec / 3600)
+    local m = math.floor((sec % 3600) / 60)
+    if h > 0 then
+        return string.format("%dh%02dm", h, m)
+    elseif m > 0 then
+        return string.format("%dm", m)
+    else
+        return string.format("%ds", sec)
+    end
+end
+
 function AC.FormatMoney(copper)
     copper = math.floor(copper or 0)
     local sign = copper < 0 and "-" or ""
@@ -83,19 +115,29 @@ function AC.FormatMoney(copper)
     end
 end
 
+function AC.FormatSignedMoney(copper)
+    copper = math.floor(copper or 0)
+    if copper > 0 then
+        return "+" .. AC.FormatMoney(copper)
+    end
+    return AC.FormatMoney(copper)
+end
+
 function AC.Print(msg)
-    DEFAULT_CHAT_FRAME:AddMessage("|cFFC89B3C[艾泽拉斯行纪]|r " .. tostring(msg))
+    if DEFAULT_CHAT_FRAME then
+        DEFAULT_CHAT_FRAME:AddMessage("|cFFC89B3C[艾泽拉斯行纪]|r " .. tostring(msg))
+    end
 end
 
 function AC.GetClassColorRGB(classToken)
     local token = classToken
     if not token then
-        local _, ct = UnitClass("player")
+        local _, ct = AC.SafeCall(UnitClass, "player")
         token = AC.SafeString(ct, "")
     end
     if C_ClassColor and C_ClassColor.GetClassColor and token ~= "" then
-        local c = C_ClassColor.GetClassColor(token)
-        if c then
+        local c = AC.SafeCall(C_ClassColor.GetClassColor, token)
+        if c and AC.IsSafeValue(c.r) then
             return c.r, c.g, c.b
         end
     end
@@ -107,7 +149,7 @@ function AC.GetClassColorRGB(classToken)
 end
 
 -- ============================================================================
--- 2. Cross-Flavor Compatibility Helpers (Forever 1.60.x / Classic / Retail)
+-- 2. Cross-Flavor Compatibility Helpers (Forever 1.60.1 / Classic / Retail)
 -- ============================================================================
 
 function AC.GetGameFlavor()
@@ -127,35 +169,46 @@ function AC.GetGameFlavor()
     return "wow_" .. tostring(tocVersion)
 end
 
+function AC.GetRealmSafe()
+    local r = AC.SafeString(AC.SafeCall(GetRealmName), "")
+    if r == "" then
+        r = AC.SafeString(AC.SafeCall(GetNormalizedRealmName), "")
+    end
+    return r ~= "" and r or "无限服"
+end
+
 function AC.GetPlayerMapInfo()
     local mapID = 0
     if C_Map and C_Map.GetBestMapForUnit then
-        local ok, id = pcall(C_Map.GetBestMapForUnit, "player")
-        if ok and AC.IsSafeValue(id) and type(id) == "number" then
+        local id = AC.SafeCall(C_Map.GetBestMapForUnit, "player")
+        if AC.IsSafeValue(id) and type(id) == "number" then
             mapID = id
         end
     end
-    local zone = AC.SafeString(GetRealZoneText and GetRealZoneText() or GetZoneText(), "未知区域")
+    local zone = AC.SafeString(AC.SafeCall(GetRealZoneText) or AC.SafeCall(GetZoneText), "未知区域")
     if zone == "" then
         zone = "未知区域"
     end
-    local subzone = AC.SafeString(GetSubZoneText and GetSubZoneText(), "")
+    local subzone = AC.SafeString(AC.SafeCall(GetSubZoneText), "")
     return mapID, zone, subzone
 end
 
 function AC.GetQuestTitleSafe(questID)
-    if not questID then
+    if not questID or questID <= 0 then
         return "未知任务"
     end
+    if AC.charDB and AC.charDB.questTitles and AC.charDB.questTitles[questID] then
+        return AC.charDB.questTitles[questID]
+    end
     if C_QuestLog and C_QuestLog.GetTitleForQuestID then
-        local ok, title = pcall(C_QuestLog.GetTitleForQuestID, questID)
-        if ok and AC.IsSafeValue(title) and type(title) == "string" and title ~= "" then
+        local title = AC.SafeCall(C_QuestLog.GetTitleForQuestID, questID)
+        if AC.IsSafeValue(title) and type(title) == "string" and title ~= "" then
             return title
         end
     end
     if C_QuestLog and C_QuestLog.GetQuestInfo then
-        local ok, title = pcall(C_QuestLog.GetQuestInfo, questID)
-        if ok and AC.IsSafeValue(title) and type(title) == "string" and title ~= "" then
+        local title = AC.SafeCall(C_QuestLog.GetQuestInfo, questID)
+        if AC.IsSafeValue(title) and type(title) == "string" and title ~= "" then
             return title
         end
     end
@@ -163,18 +216,13 @@ function AC.GetQuestTitleSafe(questID)
 end
 
 function AC.IsPlayerAFK()
-    local ok, afk = pcall(UnitIsAFK, "player")
-    if ok and AC.IsSafeValue(afk) then
-        return afk == true
-    end
-    return false
+    return AC.SafeBool(AC.SafeCall(UnitIsAFK, "player")) == true
 end
 
 function AC.ParseNpcIDFromGUID(guid)
     if not AC.IsSafeValue(guid) or type(guid) ~= "string" then
         return 0
     end
-    -- Format: Creature-0-xxxx-xxxx-xxxx-NPCID-SpawnUID
     local unitType, _, _, _, _, npcID = strsplit("-", guid)
     if unitType == "Creature" or unitType == "Vehicle" then
         return tonumber(npcID) or 0
@@ -183,44 +231,61 @@ function AC.ParseNpcIDFromGUID(guid)
 end
 
 -- ============================================================================
--- 3. SavedVariables Initialization & Character Profile
+-- 3. SavedVariables Initialization & Schema Migration
 -- ============================================================================
+
+local DEFAULT_SETTINGS = {
+    autoScreenshotOnLevelUp = false,
+    trackZoneIntervalSec = 15,
+    minimapAngle = 220,
+    hudMode = "card",       -- "card" | "off"
+    hudLocked = false,
+    hudCombatFade = true,
+    alertCeremony = true,   -- Tier 1: Level-Up & Boss First-Kill modal (combat-deferred)
+    alertBanner = true,     -- Tier 2: Nemesis revenge / Gold / Quality / Quest milestones
+    alertPill = true,       -- Tier 3: 90% sprint / New zone / Combat-deferred receipt
+    alertSound = true,      -- Subtle Blizzard native sound on Tier 1 ceremony
+}
+
+function AC.GetSetting(key)
+    if AzerothChronicleDB and AzerothChronicleDB.settings and AzerothChronicleDB.settings[key] ~= nil then
+        return AzerothChronicleDB.settings[key]
+    end
+    return DEFAULT_SETTINGS[key]
+end
+
+function AC.SetSetting(key, val)
+    if AzerothChronicleDB and AzerothChronicleDB.settings then
+        AzerothChronicleDB.settings[key] = val
+    end
+end
 
 function AC.InitDB()
     AzerothChronicleDB = AzerothChronicleDB or {}
     AzerothChronicleDB.schemaVersion = AC.SCHEMA_VERSION
     AzerothChronicleDB.addonVersion = AC.VERSION
-    AzerothChronicleDB.settings = AzerothChronicleDB.settings or {
-        autoScreenshotOnLevelUp = false,
-        showLevelUpToast = true,
-        trackZoneIntervalSec = 15,
-        minimapAngle = 220,
-        hudMode = "card",         -- "card" (迷你圆环伴侣块) | "off"
-        hudLocked = false,
-        hudCombatFade = true,
-    }
-    if not AzerothChronicleDB.settings.hudMode or AzerothChronicleDB.settings.hudMode == "ribbon" then
+    AzerothChronicleDB.settings = AzerothChronicleDB.settings or {}
+    for k, v in pairs(DEFAULT_SETTINGS) do
+        if AzerothChronicleDB.settings[k] == nil then
+            AzerothChronicleDB.settings[k] = v
+        end
+    end
+    -- Migrate deprecated "ribbon" mode cleanly to "card"
+    if AzerothChronicleDB.settings.hudMode == "ribbon" then
         AzerothChronicleDB.settings.hudMode = "card"
-    end
-    if AzerothChronicleDB.settings.hudCombatFade == nil then
-        AzerothChronicleDB.settings.hudCombatFade = true
-    end
-    if not AzerothChronicleDB.settings.minimapAngle then
-        AzerothChronicleDB.settings.minimapAngle = 220
     end
     AzerothChronicleDB.characters = AzerothChronicleDB.characters or {}
 
-    local guid = AC.SafeString(UnitGUID("player"), "")
-    local name = AC.SafeString(UnitName("player"), "Unknown")
-    local realm = AC.SafeString(GetRealmName(), "UnknownRealm")
+    local guid = AC.SafeString(AC.SafeCall(UnitGUID, "player"), "")
+    local name = AC.SafeString(AC.SafeCall(UnitName, "player"), "Unknown")
+    local realm = AC.GetRealmSafe()
     if guid == "" then
         guid = realm .. "-" .. name
     end
 
-    local _, classToken = UnitClass("player")
-    local classLocalized = UnitClass("player")
-    local raceLocalized = UnitRace("player")
-    local faction = UnitFactionGroup("player")
+    local classLocalized, classToken = AC.SafeCall(UnitClass, "player")
+    local raceLocalized = AC.SafeCall(UnitRace, "player")
+    local faction = AC.SafeCall(UnitFactionGroup, "player")
 
     AC.charKey = guid
     local db = AzerothChronicleDB.characters[guid]
@@ -239,43 +304,66 @@ function AC.InitDB()
             },
             nextEventId = 1,
             summary = {
-                currentLevel = UnitLevel("player") or 1,
+                currentLevel = AC.SafeNumber(AC.SafeCall(UnitLevel, "player"), 1),
                 totalPlayedSec = 0,
                 levelPlayedSec = 0,
                 totalKills = 0,
                 totalDeaths = 0,
                 totalQuests = 0,
-                lastMoney = GetMoney() or 0,
-                levelZoneSeconds = {}, -- [zoneName] = seconds for current level (fast in-game UI)
+                lastMoney = AC.SafeNumber(AC.SafeCall(GetMoney), 0),
+                levelZoneSeconds = {},
+                levelQuests = 0,
+                levelKills = 0,
+                levelDeaths = 0,
+                levelGoldDelta = 0,
+                highestGoldSeen = AC.SafeNumber(AC.SafeCall(GetMoney), 0),
+                highestItemQualitySeen = 0,
+                bossFirstKills = {},
             },
             sessions = {},
             levelHistory = {},
             zoneSessions = {},
             questEvents = {},
-            combatStats = {},  -- keyed by "YYYY-MM-DD|level|mapID|npcID|npcName|rank" -> count
+            combatStats = {},
             deathRecords = {},
             goldLedger = {},
             milestones = {},
-            partyTime = {},    -- keyed by "Name-Realm" -> { seconds = N, lastSeen = ts, sessions = N }
+            partyTime = {},
         }
         AzerothChronicleDB.characters[guid] = db
     else
         db.meta.name = name
-        db.meta.realm = realm
+        if realm ~= "无限服" or (db.meta.realm or "") == "" then
+            db.meta.realm = realm
+        end
         db.meta.flavor = AC.GetGameFlavor()
         db.meta.className = AC.SafeString(classLocalized, db.meta.className)
         db.meta.classToken = AC.SafeString(classToken, db.meta.classToken)
         db.meta.faction = AC.SafeString(faction, db.meta.faction)
         db.meta.race = AC.SafeString(raceLocalized, db.meta.race)
+
+        -- Backfill new v0.3.0 summary fields safely
+        local s = db.summary
+        s.levelZoneSeconds = s.levelZoneSeconds or {}
+        s.levelQuests = s.levelQuests or 0
+        s.levelKills = s.levelKills or 0
+        s.levelDeaths = s.levelDeaths or 0
+        s.levelGoldDelta = s.levelGoldDelta or 0
+        s.highestGoldSeen = s.highestGoldSeen or s.lastMoney or 0
+        s.highestItemQualitySeen = s.highestItemQualitySeen or 0
+        s.bossFirstKills = s.bossFirstKills or {}
         db.partyTime = db.partyTime or {}
-        db.summary.levelZoneSeconds = db.summary.levelZoneSeconds or {}
     end
 
     AC.db = db
     AzerothChronicleCharDB = AzerothChronicleCharDB or {
         activeQuests = {},
+        questTitles = {},
         uiPos = nil,
+        hudCardPos = nil,
     }
+    AzerothChronicleCharDB.activeQuests = AzerothChronicleCharDB.activeQuests or {}
+    AzerothChronicleCharDB.questTitles = AzerothChronicleCharDB.questTitles or {}
     AC.charDB = AzerothChronicleCharDB
     return db
 end
@@ -287,18 +375,21 @@ function AC.NextEventId()
 end
 
 -- ============================================================================
--- 4. Event Frame Dispatcher
+-- 4. Lightweight Event Dispatcher + Telemetry Counter
 -- ============================================================================
 
 AC.eventFrame = CreateFrame("Frame", "AzerothChronicleEventFrame")
 AC.handlers = {}
+AC.metrics = {
+    eventsDispatched = 0,
+    hudRefreshes = 0,
+}
 
 function AC.RegisterEvent(event, fn)
     if not AC.handlers[event] then
         AC.handlers[event] = {}
         local ok = pcall(AC.eventFrame.RegisterEvent, AC.eventFrame, event)
         if not ok then
-            -- Event may not exist in this flavor; skip gracefully.
             return false
         end
     end
@@ -311,10 +402,36 @@ AC.eventFrame:SetScript("OnEvent", function(_, event, ...)
     if not list then
         return
     end
-    for _, fn in ipairs(list) do
-        local ok, err = pcall(fn, ...)
+    AC.metrics.eventsDispatched = AC.metrics.eventsDispatched + 1
+    for i = 1, #list do
+        local ok, err = pcall(list[i], ...)
         if not ok and AC.DEBUG then
             AC.Print("Event error [" .. tostring(event) .. "]: " .. tostring(err))
         end
     end
 end)
+
+function AC.GetPerformanceStats()
+    local memKB = 0
+    if type(UpdateAddOnMemoryUsage) == "function" and type(GetAddOnMemoryUsage) == "function" then
+        pcall(UpdateAddOnMemoryUsage)
+        local kb = AC.SafeCall(GetAddOnMemoryUsage, AC.ADDON_NAME)
+        memKB = AC.SafeNumber(kb, 0)
+    end
+    local dbRows = 0
+    if AC.db then
+        dbRows = #(AC.db.sessions or {})
+            + #(AC.db.levelHistory or {})
+            + #(AC.db.zoneSessions or {})
+            + #(AC.db.questEvents or {})
+            + #(AC.db.deathRecords or {})
+            + #(AC.db.goldLedger or {})
+            + #(AC.db.milestones or {})
+    end
+    return {
+        memKB = memKB,
+        events = AC.metrics.eventsDispatched,
+        hudRefreshes = AC.metrics.hudRefreshes,
+        storedRows = dbRows,
+    }
+end

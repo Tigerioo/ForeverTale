@@ -120,6 +120,36 @@ body {
   grid-template-columns: repeat(4, 1fr);
   gap: 16px;
 }
+.archetype-bar {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 16px;
+  background: linear-gradient(135deg, rgba(200, 155, 60, 0.12), rgba(22, 27, 38, 0.95));
+  border: 1px solid var(--border-strong);
+  border-radius: 12px;
+  padding: 14px 20px;
+}
+.archetype-title {
+  font-size: 18px;
+  font-weight: 700;
+  color: var(--gold-bright);
+  margin-top: 2px;
+}
+.archetype-traits {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 8px;
+}
+.trait-chip {
+  font-size: 12px;
+  padding: 3px 10px;
+  border-radius: 99px;
+  background: rgba(15, 18, 25, 0.72);
+  border: 1px solid var(--border);
+  color: var(--text);
+}
 .kpi-card {
   background: var(--panel);
   border: 1px solid var(--border);

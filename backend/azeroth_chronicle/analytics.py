@@ -160,11 +160,55 @@ class ChronicleAnalytics:
                 (char_guid,),
             ).fetchall()
 
+            gold_cats = conn.execute(
+                """
+                SELECT category,
+                       SUM(CASE WHEN delta_copper > 0 THEN delta_copper ELSE 0 END) AS inc,
+                       SUM(CASE WHEN delta_copper < 0 THEN ABS(delta_copper) ELSE 0 END) AS exp
+                FROM gold_ledger
+                WHERE char_guid = ?
+                GROUP BY category
+                """,
+                (char_guid,),
+            ).fetchall()
+
+        cat_map = {r["category"]: (r["inc"], r["exp"]) for r in gold_cats}
+        traits: list[dict[str, str]] = []
+        if quest_count >= 20 and quest_count * 8 >= total_kills:
+            traits.append({"tag": "细品剧情派", "desc": f"累计完成 {quest_count} 个艾泽拉斯任务"})
+        elif total_kills >= 100:
+            traits.append({"tag": "野外猎手", "desc": f"累计经验击杀 {total_kills} 只怪物"})
+        else:
+            traits.append({"tag": "启程冒险者", "desc": f"已留下 {max(1, unique_zones)} 张地图足迹"})
+
+        if total_deaths == 0 and ch["total_played_sec"] >= 3600:
+            traits.append({"tag": "铁血不灭", "desc": "记录期内保持零阵亡"})
+        elif nemesis_info and nemesis_info["revenge_kills"] > 0:
+            traits.append({"tag": "恩怨必报", "desc": f"已反杀最大宿敌 {nemesis_info['killer_name']} {nemesis_info['revenge_kills']} 次"})
+        elif total_deaths > 0:
+            traits.append({"tag": "越挫越勇", "desc": f"历经 {total_deaths} 次阵亡仍在前行"})
+
+        ah_inc = cat_map.get("ah", (0, 0))[0]
+        quest_inc = cat_map.get("quest", (0, 0))[0]
+        repair_exp = cat_map.get("repair", (0, 0))[1]
+        if ah_inc > quest_inc and ah_inc >= 100000:
+            traits.append({"tag": "地精商贩", "desc": f"拍卖行累计创收 {_copper_to_gold(ah_inc)}g"})
+        elif repair_exp >= 50000:
+            traits.append({"tag": "铁匠铺 VIP", "desc": f"修理装备累计花费 {_copper_to_gold(repair_exp)}g"})
+        elif unique_zones >= 5:
+            traits.append({"tag": "艾泽拉斯行者", "desc": f"足迹已遍布 {unique_zones} 张地图"})
+
+        archetype_title = " · ".join(t["tag"] for t in traits[:2]) if traits else "艾泽拉斯行者"
+
         return {
             "character": {
                 **dict(ch),
                 "total_played_hours": _sec_to_hours(ch["total_played_sec"]),
                 "gold_balance": _copper_to_gold(ch["last_money_copper"]),
+            },
+            "adventurer_profile": {
+                "title": archetype_title,
+                "traits": traits,
             },
             "kpis": {
                 "total_played_hours": _sec_to_hours(ch["total_played_sec"]),

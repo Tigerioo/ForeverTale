@@ -1,33 +1,28 @@
--- Azeroth Chronicle: Pixel-Faithful Dark-Gold Companion UI
--- Matches the approved Azeroth Chronicle prototype mockup:
---   * Sleek dark charcoal & ornate warm-gold frame with top horizontal tabs
---   * Class icon + "Lv.XX 职业" badge
---   * True 0-100% glowing golden circular progress ring (custom anti-aliased TGA)
---   * 3 pill stat rows (本级耗时 / 累计游戏 / 今日净增)
---   * Luminous gradient zone bars (Amber / Teal / Royal Blue) with hover duration tooltip
---   * RPG-icon milestone cards + green sync dot + 记随笔 / 导出复盘 modals
---   * 100% taint-free (zero Blizzard global overwrites, zero protected API calls)
+-- Azeroth Chronicle: 1:1 Dark-Gold Companion Main Panel (v0.3.0)
+-- 5 views: 总览 (Circular Ring Prototype) / 升级记录 / 地图足迹 / 宿敌画像 / 本次冒险
 
 local _, AC = ...
 
 local MEDIA = "Interface\\AddOns\\AzerothChronicle\\Media\\"
-local PANEL_W, PANEL_H = 680, 434
+local PANEL_W, PANEL_H = 688, 438
 local activeTab = "overview"
 
 local ZONE_STYLES = {
-    { fill = { 0.88, 0.57, 0.16 }, track = { 0.22, 0.15, 0.06, 0.92 }, border = { 0.68, 0.48, 0.18, 0.65 } }, -- Amber Gold
-    { fill = { 0.09, 0.58, 0.55 }, track = { 0.06, 0.18, 0.18, 0.92 }, border = { 0.18, 0.56, 0.54, 0.65 } }, -- Deep Teal
-    { fill = { 0.20, 0.39, 0.78 }, track = { 0.08, 0.13, 0.24, 0.92 }, border = { 0.28, 0.45, 0.78, 0.65 } }, -- Royal Blue
+    { fill = { 0.88, 0.57, 0.16 }, track = { 0.22, 0.15, 0.06, 0.92 }, border = { 0.68, 0.48, 0.18, 0.65 } },
+    { fill = { 0.09, 0.58, 0.55 }, track = { 0.06, 0.18, 0.18, 0.92 }, border = { 0.18, 0.56, 0.54, 0.65 } },
+    { fill = { 0.20, 0.39, 0.78 }, track = { 0.08, 0.13, 0.24, 0.92 }, border = { 0.28, 0.45, 0.78, 0.65 } },
 }
 
 local MILESTONE_ICONS = {
-    level_up    = "Interface\\Icons\\Spell_Holy_BlessedRecovery",
-    boss_kill   = "Interface\\Icons\\INV_Sword_04",
-    quest_count = "Interface\\Icons\\Achievement_General",
-    first_mount = "Interface\\Icons\\Ability_Mount_RidingHorse",
-    achievement = "Interface\\Icons\\Achievement_General",
-    custom_note = "Interface\\Icons\\INV_Misc_Note_01",
-    quest       = "Interface\\Icons\\INV_Misc_Book_09",
+    level_up          = "Interface\\Icons\\Spell_Holy_BlessedRecovery",
+    boss_kill         = "Interface\\Icons\\INV_Sword_04",
+    nemesis_revenge   = "Interface\\Icons\\INV_Sword_04",
+    quest_count       = "Interface\\Icons\\Achievement_General",
+    wealth            = "Interface\\Icons\\INV_Misc_Coin_02",
+    gear_breakthrough = "Interface\\Icons\\INV_Chest_Plate06",
+    first_mount       = "Interface\\Icons\\Ability_Mount_RidingHorse",
+    achievement       = "Interface\\Icons\\Achievement_General",
+    custom_note       = "Interface\\Icons\\INV_Misc_Note_01",
 }
 
 local function ApplyBox(frame, bg, border, edgeSize)
@@ -92,18 +87,6 @@ local function CreateCard(parent, w, h)
     return f
 end
 
-local function FormatSignedMoney(copper)
-    copper = math.floor(copper or 0)
-    if copper > 0 then
-        return "+" .. AC.FormatMoney(copper)
-    end
-    return AC.FormatMoney(copper)
-end
-
--- ============================================================================
--- True 0-100% Glowing Golden Circular Progress Ring (ClipsChildren + SetRotation)
--- ============================================================================
-
 local function CreateCircularProgressRing(parent, size)
     local holder = CreateFrame("Frame", nil, parent)
     holder:SetSize(size, size)
@@ -113,32 +96,24 @@ local function CreateCircularProgressRing(parent, size)
     track:SetTexture(MEDIA .. "RingTrack.tga")
 
     local halfW = size / 2
-
-    -- Right half clip box: holds RingLeftHalf.tga rotated clockwise (0..-180 deg) for 0..50%
     local rightClip = CreateFrame("Frame", nil, holder)
     rightClip:SetSize(halfW, size)
     rightClip:SetPoint("TOPRIGHT", holder, "TOPRIGHT", 0, 0)
-    if rightClip.SetClipsChildren then
-        rightClip:SetClipsChildren(true)
-    end
+    if rightClip.SetClipsChildren then rightClip:SetClipsChildren(true) end
     local rightArc = rightClip:CreateTexture(nil, "ARTWORK")
     rightArc:SetSize(size, size)
     rightArc:SetPoint("CENTER", holder, "CENTER", 0, 0)
     rightArc:SetTexture(MEDIA .. "RingLeftHalf.tga")
 
-    -- Left half clip box: holds RingRightHalf.tga rotated clockwise (0..-180 deg) for 50..100%
     local leftClip = CreateFrame("Frame", nil, holder)
     leftClip:SetSize(halfW, size)
     leftClip:SetPoint("TOPLEFT", holder, "TOPLEFT", 0, 0)
-    if leftClip.SetClipsChildren then
-        leftClip:SetClipsChildren(true)
-    end
+    if leftClip.SetClipsChildren then leftClip:SetClipsChildren(true) end
     local leftArc = leftClip:CreateTexture(nil, "ARTWORK")
     leftArc:SetSize(size, size)
     leftArc:SetPoint("CENTER", holder, "CENTER", 0, 0)
     leftArc:SetTexture(MEDIA .. "RingRightHalf.tga")
 
-    -- Center labels ("Lv.42" + "(64%)")
     local lvText = holder:CreateFontString(nil, "OVERLAY", "GameFontNormalHuge")
     lvText:SetPoint("CENTER", holder, "CENTER", 0, 10)
     lvText:SetTextColor(0.95, 0.87, 0.70)
@@ -225,36 +200,38 @@ local function ShowNoteDialog()
     AC.noteDialog.editBox:SetFocus()
 end
 
+AC.OpenQuickNoteDialog = ShowNoteDialog
+
 local function BuildRecapText()
     if not AC.db then
         return "暂无数据"
     end
     local s = AC.db.summary
     local ses = AC.state.session or {}
-    local lv = UnitLevel("player") or s.currentLevel or 1
+    local lv = AC.SafeNumber(AC.SafeCall(UnitLevel, "player"), s.currentLevel or 1)
+    local totalPlayed, levelPlayed = AC.GetLivePlayedSeconds()
+    local profile = AC.ComputeAdventurerProfile()
     local lines = {
         string.format("# 艾泽拉斯行纪复盘 · %s (Lv.%d %s)", AC.db.meta.name or "", lv, AC.db.meta.className or ""),
-        string.format("- 本级已耗时：%s | 累计游戏：%s", AC.FormatDuration(s.levelPlayedSec), AC.FormatDuration(s.totalPlayedSec)),
-        string.format("- 本次冒险：有效 %s（挂机 %s）| 击杀 %d | 阵亡 %d | 任务 %d | 金币 %s",
+        string.format("- 冒险画像：%s", profile.title),
+        string.format("- 本级耗时：%s | 累计游戏：%s", AC.FormatDuration(levelPlayed), AC.FormatDuration(totalPlayed)),
+        string.format("- 本次冒险：有效 %s（挂机 %s）| 经验击杀 %d | 阵亡 %d | 任务 %d | 金币 %s",
             AC.FormatDuration(ses.activeSeconds or 0),
             AC.FormatDuration(ses.afkSeconds or 0),
             AC.state.sessionKills or 0,
             AC.state.sessionDeaths or 0,
             AC.state.sessionQuests or 0,
-            FormatSignedMoney(AC.state.sessionGoldDelta or 0)
+            AC.FormatSignedMoney(AC.state.sessionGoldDelta or 0)
         ),
     }
-    local zList = {}
-    for zn, sec in pairs(s.levelZoneSeconds or {}) do
-        table.insert(zList, { name = zn, sec = sec })
+    local topZone, topPct = AC.GetTopZoneForMap(s.levelZoneSeconds)
+    if topPct > 0 then
+        table.insert(lines, string.format("- 本级主战场：%s (%d%%)", topZone, topPct))
     end
-    table.sort(zList, function(a, b) return a.sec > b.sec end)
-    if #zList > 0 then
-        local zParts = {}
-        for i = 1, math.min(3, #zList) do
-            table.insert(zParts, string.format("%s %s", zList[i].name, AC.FormatDuration(zList[i].sec)))
-        end
-        table.insert(lines, "- 本级主要足迹：" .. table.concat(zParts, " / "))
+    local nem = AC.GetNemesisLeaderboard(1)
+    if nem[1] then
+        table.insert(lines, string.format("- 最大宿敌：%s（击杀你 %d 次 / 已反杀 %d 次）",
+            nem[1].name, nem[1].deaths, nem[1].revenge))
     end
     if #AC.db.milestones > 0 then
         table.insert(lines, "- 最近里程碑：")
@@ -263,7 +240,6 @@ local function BuildRecapText()
             table.insert(lines, string.format("  * [Lv.%d] %s", m.level or lv, m.title or ""))
         end
     end
-    table.insert(lines, "（提示：下线或输入 /reload 后，本地伴侣 Web 端与 AI 史官将自动同步完整记录）")
     return table.concat(lines, "\n")
 end
 
@@ -271,7 +247,7 @@ local function ShowExportRecapDialog()
     if not AC.exportDialog then
         local d = CreateFrame("Frame", "AzerothChronicleExportDialog", UIParent,
             BackdropTemplateMixin and "BackdropTemplate" or nil)
-        d:SetSize(480, 236)
+        d:SetSize(480, 248)
         d:SetPoint("CENTER", UIParent, "CENTER", 0, 40)
         d:SetFrameStrata("DIALOG")
         d:EnableMouse(true)
@@ -301,8 +277,7 @@ local function ShowExportRecapDialog()
         d.editBox = eb
         AC.exportDialog = d
     end
-    local text = BuildRecapText()
-    AC.exportDialog.editBox:SetText(text)
+    AC.exportDialog.editBox:SetText(BuildRecapText())
     AC.exportDialog:Show()
     AC.exportDialog.editBox:SetFocus()
     AC.exportDialog.editBox:HighlightText()
@@ -313,8 +288,7 @@ end
 -- ============================================================================
 
 local function UpdateMinimapButtonPosition(btn)
-    local angle = math.rad((AzerothChronicleDB and AzerothChronicleDB.settings
-        and AzerothChronicleDB.settings.minimapAngle) or 220)
+    local angle = math.rad(AC.GetSetting("minimapAngle") or 220)
     local radius = 80
     btn:ClearAllPoints()
     btn:SetPoint("CENTER", Minimap, "CENTER", math.cos(angle) * radius, math.sin(angle) * radius)
@@ -349,58 +323,43 @@ function AC.BuildMinimapButton()
             local cx, cy = GetCursorPosition()
             local scale = Minimap:GetEffectiveScale()
             cx, cy = cx / scale, cy / scale
-            local deg = math.deg(math.atan2(cy - my, cx - mx))
-            if AzerothChronicleDB and AzerothChronicleDB.settings then
-                AzerothChronicleDB.settings.minimapAngle = deg
-            end
+            AC.SetSetting("minimapAngle", math.deg(math.atan2(cy - my, cx - mx)))
             UpdateMinimapButtonPosition(self)
         end)
     end)
-
-    btn:SetScript("OnDragStop", function(self)
-        self:SetScript("OnUpdate", nil)
-    end)
-
+    btn:SetScript("OnDragStop", function(self) self:SetScript("OnUpdate", nil) end)
     btn:SetScript("OnClick", function(_, mouseBtn)
-        if mouseBtn == "RightButton" then
-            ShowNoteDialog()
-        else
-            AC.ToggleUI()
-        end
+        if mouseBtn == "RightButton" then ShowNoteDialog() else AC.ToggleUI() end
     end)
-
     btn:SetScript("OnEnter", function(self)
         GameTooltip:SetOwner(self, "ANCHOR_LEFT")
         GameTooltip:AddLine("|cFFF0CB7EAzeroth Chronicle · 艾泽拉斯行纪|r")
-        if AC.db and AC.db.summary then
-            local s = AC.db.summary
-            GameTooltip:AddDoubleLine("本级耗时：", AC.FormatDuration(s.levelPlayedSec), 0.78, 0.75, 0.70, 1, 0.85, 0.45)
-            GameTooltip:AddDoubleLine("本场击杀 / 任务：",
+        if AC.db then
+            local _, levelPlayed = AC.GetLivePlayedSeconds()
+            GameTooltip:AddDoubleLine("本级耗时：", AC.FormatDuration(levelPlayed), 0.78, 0.75, 0.70, 1, 0.85, 0.45)
+            GameTooltip:AddDoubleLine("经验击杀 / 任务：",
                 string.format("%d / %d", AC.state.sessionKills or 0, AC.state.sessionQuests or 0),
                 0.78, 0.75, 0.70, 0.95, 0.93, 0.88)
-            GameTooltip:AddDoubleLine("今日净增：", FormatSignedMoney(AC.state.sessionGoldDelta or 0),
+            GameTooltip:AddDoubleLine("今日净增：", AC.FormatSignedMoney(AC.state.sessionGoldDelta or 0),
                 0.78, 0.75, 0.70, 0.4, 0.92, 0.55)
         end
         GameTooltip:AddLine(" ")
         GameTooltip:AddLine("|cFF9CA3AF左键：打开伴侣面板  |  右键：记随笔  |  拖动：移动图标|r")
         GameTooltip:Show()
     end)
-
-    btn:SetScript("OnLeave", function()
-        GameTooltip:Hide()
-    end)
+    btn:SetScript("OnLeave", function() GameTooltip:Hide() end)
 
     UpdateMinimapButtonPosition(btn)
     AC.minimapBtn = btn
 end
 
 -- ============================================================================
--- Main Companion Window (1:1 Prototype Layout)
+-- Main Companion Window (5 Tabs)
 -- ============================================================================
 
 local function CreateTopTab(parent, label, key, xOffset)
     local btn = CreateFrame("Button", nil, parent)
-    btn:SetSize(88, 38)
+    btn:SetSize(78, 38)
     btn:SetPoint("TOPLEFT", parent, "TOPLEFT", xOffset, -38)
 
     btn.text = btn:CreateFontString(nil, "OVERLAY", "GameFontNormal")
@@ -419,14 +378,10 @@ local function CreateTopTab(parent, label, key, xOffset)
         AC.RefreshUI()
     end)
     btn:SetScript("OnEnter", function(self)
-        if activeTab ~= key then
-            self.text:SetTextColor(0.95, 0.88, 0.72)
-        end
+        if activeTab ~= key then self.text:SetTextColor(0.95, 0.88, 0.72) end
     end)
     btn:SetScript("OnLeave", function(self)
-        if activeTab ~= key then
-            self.text:SetTextColor(0.72, 0.68, 0.60)
-        end
+        if activeTab ~= key then self.text:SetTextColor(0.72, 0.68, 0.60) end
     end)
     return btn
 end
@@ -460,11 +415,10 @@ function AC.BuildUI()
     f:SetFrameStrata("DIALOG")
     f:Hide()
 
-    -- Outer ornate dark-charcoal & warm-bronze frame
     ApplyBox(f, { 0.095, 0.088, 0.078, 0.96 }, { 0.62, 0.50, 0.30, 0.92 }, 2)
     AddGoldCorners(f)
 
-    -- 1. Top Title Bar (36px)
+    -- 1. Top Title Bar
     local titleBar = CreateFrame("Frame", nil, f, BackdropTemplateMixin and "BackdropTemplate" or nil)
     titleBar:SetPoint("TOPLEFT", f, "TOPLEFT", 2, -2)
     titleBar:SetPoint("TOPRIGHT", f, "TOPRIGHT", -2, -2)
@@ -475,7 +429,6 @@ function AC.BuildUI()
     title:SetPoint("CENTER", titleBar, "CENTER", 0, 0)
     title:SetText("|cFFF0CB7EAzeroth Chronicle|r")
 
-    -- Compact dark-crimson square close button (matches mockup top-right X)
     local closeBtn = CreateFrame("Button", nil, titleBar, BackdropTemplateMixin and "BackdropTemplate" or nil)
     closeBtn:SetSize(24, 24)
     closeBtn:SetPoint("RIGHT", titleBar, "RIGHT", -6, 0)
@@ -488,7 +441,7 @@ function AC.BuildUI()
     closeBtn:SetScript("OnLeave", function(self) self:SetBackdropColor(0.42, 0.12, 0.10, 0.95) end)
     closeBtn:SetScript("OnClick", function() f:Hide() end)
 
-    -- 2. Sub-Header Nav Bar (Class Icon + Lv.XX 职业 | 4 Horizontal Tabs)
+    -- 2. Sub-Header Nav Bar (Class Icon + 5 Tabs)
     local classBox = CreateFrame("Frame", nil, f, BackdropTemplateMixin and "BackdropTemplate" or nil)
     classBox:SetSize(28, 28)
     classBox:SetPoint("TOPLEFT", f, "TOPLEFT", 18, -43)
@@ -503,10 +456,11 @@ function AC.BuildUI()
     f.charBadge:SetTextColor(0.92, 0.86, 0.74)
 
     f.tabs = {
-        overview = CreateTopTab(f, "总览", "overview", 232),
-        levels   = CreateTopTab(f, "升级记录", "levels", 334),
-        zones    = CreateTopTab(f, "地图足迹", "zones", 436),
-        session  = CreateTopTab(f, "本次冒险", "session", 538),
+        overview = CreateTopTab(f, "总览", "overview", 224),
+        levels   = CreateTopTab(f, "升级记录", "levels", 312),
+        zones    = CreateTopTab(f, "地图足迹", "zones", 400),
+        nemesis  = CreateTopTab(f, "宿敌画像", "nemesis", 488),
+        session  = CreateTopTab(f, "本次冒险", "session", 576),
     }
 
     local navLine = f:CreateTexture(nil, "ARTWORK")
@@ -515,13 +469,13 @@ function AC.BuildUI()
     navLine:SetPoint("TOPRIGHT", f, "TOPRIGHT", -16, -77)
     navLine:SetColorTexture(0.42, 0.35, 0.24, 0.75)
 
-    -- 3. Content Body (648 x 304)
+    -- 3. Content Body (656 x 304)
     f.content = CreateFrame("Frame", nil, f)
     f.content:SetPoint("TOPLEFT", f, "TOPLEFT", 16, -88)
-    f.content:SetSize(648, 300)
+    f.content:SetSize(656, 304)
 
-    -- 3A. Overview Left Card (264 x 300)
-    f.overviewLeft = CreateCard(f.content, 264, 300)
+    -- 3A. Overview Left Card (268 x 304)
+    f.overviewLeft = CreateCard(f.content, 268, 304)
     f.overviewLeft:SetPoint("TOPLEFT", f.content, "TOPLEFT", 0, 0)
 
     f.ring = CreateCircularProgressRing(f.overviewLeft, 152)
@@ -531,7 +485,7 @@ function AC.BuildUI()
     local statLabels = { "本级耗时", "累计游戏", "今日净增" }
     for i, lbl in ipairs(statLabels) do
         local pill = CreateFrame("Frame", nil, f.overviewLeft, BackdropTemplateMixin and "BackdropTemplate" or nil)
-        pill:SetSize(218, 28)
+        pill:SetSize(222, 28)
         pill:SetPoint("TOP", f.ring, "BOTTOM", 0, -10 - (i - 1) * 35)
         ApplyBox(pill, { 0.115, 0.108, 0.098, 0.92 }, { 0.34, 0.29, 0.21, 0.70 }, 1)
 
@@ -547,9 +501,9 @@ function AC.BuildUI()
         f.statRows[i] = v
     end
 
-    -- 3B. Overview Right-Top Card: 本级地图停留 (370 x 144)
-    f.overviewZones = CreateCard(f.content, 370, 144)
-    f.overviewZones:SetPoint("TOPLEFT", f.content, "TOPLEFT", 278, 0)
+    -- 3B. Overview Right-Top Card: 本级地图停留 (374 x 146)
+    f.overviewZones = CreateCard(f.content, 374, 146)
+    f.overviewZones:SetPoint("TOPLEFT", f.content, "TOPLEFT", 282, 0)
 
     local zTitle = f.overviewZones:CreateFontString(nil, "OVERLAY", "GameFontNormal")
     zTitle:SetPoint("TOPLEFT", f.overviewZones, "TOPLEFT", 14, -12)
@@ -560,7 +514,7 @@ function AC.BuildUI()
     for i = 1, 3 do
         local st = ZONE_STYLES[i]
         local track = CreateFrame("Frame", nil, f.overviewZones, BackdropTemplateMixin and "BackdropTemplate" or nil)
-        track:SetSize(342, 26)
+        track:SetSize(346, 26)
         track:SetPoint("TOPLEFT", f.overviewZones, "TOPLEFT", 14, -38 - (i - 1) * 33)
         ApplyBox(track, st.track, st.border, 1)
         track:EnableMouse(true)
@@ -588,9 +542,7 @@ function AC.BuildUI()
                 GameTooltip:Show()
             end
         end)
-        track:SetScript("OnLeave", function()
-            if GameTooltip then GameTooltip:Hide() end
-        end)
+        track:SetScript("OnLeave", function() if GameTooltip then GameTooltip:Hide() end end)
         f.zoneBars[i] = slot
     end
 
@@ -600,9 +552,9 @@ function AC.BuildUI()
     f.zoneEmptyHint:SetText("每 15 秒自动统计本级地图停留（自动剔除挂机）")
     f.zoneEmptyHint:Hide()
 
-    -- 3C. Overview Right-Bottom Card: 成长里程碑 (370 x 144)
-    f.overviewMilestones = CreateCard(f.content, 370, 144)
-    f.overviewMilestones:SetPoint("TOPLEFT", f.content, "TOPLEFT", 278, -156)
+    -- 3C. Overview Right-Bottom Card: 成长里程碑 (374 x 146)
+    f.overviewMilestones = CreateCard(f.content, 374, 146)
+    f.overviewMilestones:SetPoint("TOPLEFT", f.content, "TOPLEFT", 282, -158)
 
     local mTitle = f.overviewMilestones:CreateFontString(nil, "OVERLAY", "GameFontNormal")
     mTitle:SetPoint("TOPLEFT", f.overviewMilestones, "TOPLEFT", 14, -12)
@@ -612,7 +564,7 @@ function AC.BuildUI()
     f.milestoneRows = {}
     for i = 1, 3 do
         local row = CreateFrame("Frame", nil, f.overviewMilestones, BackdropTemplateMixin and "BackdropTemplate" or nil)
-        row:SetSize(342, 28)
+        row:SetSize(346, 28)
         row:SetPoint("TOPLEFT", f.overviewMilestones, "TOPLEFT", 14, -38 - (i - 1) * 33)
         ApplyBox(row, { 0.11, 0.10, 0.09, 0.90 }, { 0.34, 0.28, 0.20, 0.65 }, 1)
 
@@ -642,8 +594,8 @@ function AC.BuildUI()
     f.milestoneEmptyHint:SetText("点击下方「记随笔」或升级/击败首领后自动留档")
     f.milestoneEmptyHint:Hide()
 
-    -- 3D. Secondary Tabs Card (升级记录 / 地图足迹 / 本次冒险)
-    f.listCard = CreateCard(f.content, 648, 300)
+    -- 3D. Secondary Tabs Card
+    f.listCard = CreateCard(f.content, 656, 304)
     f.listCard:SetPoint("TOPLEFT", f.content, "TOPLEFT", 0, 0)
 
     f.listTitle = f.listCard:CreateFontString(nil, "OVERLAY", "GameFontNormal")
@@ -658,13 +610,13 @@ function AC.BuildUI()
 
     f.listBody = f.listCard:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
     f.listBody:SetPoint("TOPLEFT", f.listCard, "TOPLEFT", 16, -48)
-    f.listBody:SetWidth(616)
+    f.listBody:SetWidth(624)
     f.listBody:SetJustifyH("LEFT")
     f.listBody:SetSpacing(8)
     f.listBody:SetTextColor(0.90, 0.86, 0.78)
     f.listCard:Hide()
 
-    -- 4. Footer Bar (Green Dot + Status | 记随笔 + 导出复盘)
+    -- 4. Footer Bar
     local dot = f:CreateTexture(nil, "ARTWORK")
     dot:SetSize(13, 13)
     dot:SetPoint("BOTTOMLEFT", f, "BOTTOMLEFT", 18, 16)
@@ -675,18 +627,21 @@ function AC.BuildUI()
     f.footer:SetTextColor(0.76, 0.72, 0.65)
     f.footer:SetText("本地数据就绪 · 下线自动同步")
 
-    local exportBtn = CreatePillButton(f, "导出复盘", 82, 24, ShowExportRecapDialog)
+    local exportBtn = CreatePillButton(f, "导出复盘", 76, 24, ShowExportRecapDialog)
     exportBtn:SetPoint("BOTTOMRIGHT", f, "BOTTOMRIGHT", -16, 11)
 
-    local noteBtn = CreatePillButton(f, "记随笔", 70, 24, ShowNoteDialog)
-    noteBtn:SetPoint("RIGHT", exportBtn, "LEFT", -8, 0)
+    local noteBtn = CreatePillButton(f, "记随笔", 64, 24, ShowNoteDialog)
+    noteBtn:SetPoint("RIGHT", exportBtn, "LEFT", -6, 0)
 
-    local hudBtn = CreatePillButton(f, "伴侣HUD", 76, 24, function()
-        if AC.ToggleHUD then
-            AC.ToggleHUD()
-        end
+    local hudBtn = CreatePillButton(f, "伴侣HUD", 70, 24, function()
+        if AC.ToggleHUD then AC.ToggleHUD() end
     end)
-    hudBtn:SetPoint("RIGHT", noteBtn, "LEFT", -8, 0)
+    hudBtn:SetPoint("RIGHT", noteBtn, "LEFT", -6, 0)
+
+    local cfgBtn = CreatePillButton(f, "设置", 52, 24, function()
+        if AC.OpenSettings then AC.OpenSettings() end
+    end)
+    cfgBtn:SetPoint("RIGHT", hudBtn, "LEFT", -6, 0)
 
     AC.uiFrame = f
     return f
@@ -698,12 +653,12 @@ function AC.RefreshUI()
     end
     local f = AC.uiFrame
     local s = AC.db.summary
-    local lv = UnitLevel("player") or s.currentLevel or 1
-    local xp = UnitXP("player") or 0
-    local xpMax = math.max(1, UnitXPMax("player") or 1)
+    local lv = AC.SafeNumber(AC.SafeCall(UnitLevel, "player"), s.currentLevel or 1)
+    local xp = AC.SafeNumber(AC.SafeCall(UnitXP, "player"), 0)
+    local xpMax = math.max(1, AC.SafeNumber(AC.SafeCall(UnitXPMax, "player"), 1))
     local pct = math.floor((xp / xpMax) * 100)
+    local totalPlayed, levelPlayed = AC.GetLivePlayedSeconds()
 
-    -- Update class icon from Blizzard's native class atlas coordinates
     local classToken = AC.db.meta.classToken or ""
     if CLASS_ICON_TCOORDS and CLASS_ICON_TCOORDS[classToken] then
         local c = CLASS_ICON_TCOORDS[classToken]
@@ -734,11 +689,10 @@ function AC.RefreshUI()
 
     if isOv then
         f.ring:SetProgress(lv, pct)
-        f.statRows[1]:SetText(AC.FormatDuration(s.levelPlayedSec))
-        f.statRows[2]:SetText(AC.FormatDuration(s.totalPlayedSec))
-        f.statRows[3]:SetText(FormatSignedMoney(AC.state.sessionGoldDelta))
+        f.statRows[1]:SetText(AC.FormatDuration(levelPlayed))
+        f.statRows[2]:SetText(AC.FormatDuration(totalPlayed))
+        f.statRows[3]:SetText(AC.FormatSignedMoney(AC.state.sessionGoldDelta))
 
-        -- Top 3 zones for current level
         local zList = {}
         local totalZ = 0
         for zName, sec in pairs(s.levelZoneSeconds or {}) do
@@ -764,7 +718,6 @@ function AC.RefreshUI()
             end
         end
 
-        -- Latest 3 milestones
         local totalM = #AC.db.milestones
         f.milestoneEmptyHint:SetShown(totalM == 0)
         for i = 1, 3 do
@@ -791,9 +744,9 @@ function AC.RefreshUI()
                 AC.FormatDuration(rec.levelPlayedSec), rec.zone or "", rec.triggerSource or ""
             ))
         end
-        f.listBody:SetText(#lines > 0 and table.concat(lines, "\n") or "尚无升级记录，下一次升级时将自动留档。")
+        f.listBody:SetText(#lines > 0 and table.concat(lines, "\n") or "尚无升级记录，下一次升级时将自动留档并弹出脱战纪念确认框。")
     elseif activeTab == "zones" then
-        f.listTitle:SetText("地图足迹停留排行（累计有效时长）")
+        f.listTitle:SetText("地图足迹停留排行（累计有效时长 · 已剔除挂机）")
         local agg = {}
         for _, zs in ipairs(AC.db.zoneSessions) do
             agg[zs.zone] = (agg[zs.zone] or 0) + (zs.activeSeconds or 0)
@@ -812,20 +765,44 @@ function AC.RefreshUI()
             table.insert(lines, string.format("|cFFF0CB7E%2d.|r  %-18s   %s", i, arr[i].zone, AC.FormatDuration(arr[i].sec)))
         end
         f.listBody:SetText(#lines > 0 and table.concat(lines, "\n") or "继续探索艾泽拉斯，每 15 秒自动记录有效停留时长。")
+    elseif activeTab == "nemesis" then
+        local profile = AC.ComputeAdventurerProfile()
+        f.listTitle:SetText("冒险画像与宿敌恩怨录  ·  " .. profile.title)
+        local lines = { "|cFFF0CB7E【你的艾泽拉斯画像】|r" }
+        for _, tr in ipairs(profile.traits) do
+            table.insert(lines, string.format("  • |cFFFFE8A3%s|r — %s", tr.tag, tr.desc))
+        end
+        table.insert(lines, "")
+        table.insert(lines, "|cFFF0CB7E【宿敌恩怨榜（仅统计敌对目标）】|r")
+        local nem = AC.GetNemesisLeaderboard(5)
+        if #nem == 0 then
+            table.insert(lines, "  尚未记录宿敌，继续保持无伤传说！")
+        else
+            for i, n in ipairs(nem) do
+                local status = (n.revenge > 0)
+                    and string.format("|cFF4ADE80已复仇（反杀 %d 次）|r", n.revenge)
+                    or "|cFFF87171尚未反杀|r"
+                table.insert(lines, string.format("  %d. %-16s  杀你 %d 次 · %s · %s",
+                    i, n.name, n.deaths, n.lastZone, status))
+            end
+        end
+        f.listBody:SetText(table.concat(lines, "\n"))
     elseif activeTab == "session" then
-        f.listTitle:SetText("本次冒险小结")
+        f.listTitle:SetText("本次冒险小结 & 性能自检")
         local ses = AC.state.session or {}
+        local perf = AC.GetPerformanceStats()
         f.listBody:SetText(table.concat({
-            "本次有效冒险时长：  " .. AC.FormatDuration(ses.activeSeconds or 0),
-            "本次挂机 (AFK) 时长：" .. AC.FormatDuration(ses.afkSeconds or 0),
-            "本次获取经验：      " .. tostring(AC.state.sessionXpGained or 0),
-            "本次完成任务：      " .. tostring(AC.state.sessionQuests or 0),
-            "本次击杀怪物：      " .. tostring(AC.state.sessionKills or 0),
-            "本次阵亡次数：      " .. tostring(AC.state.sessionDeaths or 0),
-            "本次金币净变动：    " .. FormatSignedMoney(AC.state.sessionGoldDelta or 0),
-            "累计完成任务 / 击杀：" .. string.format("%d / %d", s.totalQuests or 0, s.totalKills or 0),
+            "本次有效冒险时长：    " .. AC.FormatDuration(ses.activeSeconds or 0),
+            "本次挂机 (AFK) 时长： " .. AC.FormatDuration(ses.afkSeconds or 0),
+            "本次获取经验：        " .. tostring(AC.state.sessionXpGained or 0),
+            "本次完成任务：        " .. tostring(AC.state.sessionQuests or 0),
+            "本次经验击杀：        " .. tostring(AC.state.sessionKills or 0),
+            "本次阵亡次数：        " .. tostring(AC.state.sessionDeaths or 0),
+            "本次金币净变动：      " .. AC.FormatSignedMoney(AC.state.sessionGoldDelta or 0),
             "",
-            "|cFF9CA3AF提示：输入 /reload 或下线落盘后，本地 Web 看板与 AI 史官将同步本次完整记录。|r",
+            string.format("|cFF4ADE80性能自检：|r内存 %.1f KB · 已处理事件 %d · 存档行 %d · 零 CLEU 帧率损耗",
+                perf.memKB, perf.events, perf.storedRows),
+            "|cFF9CA3AF提示：可随时输入 /ac test levelup 预览升级仪式确认框，/ac config 打开原生设置页。|r",
         }, "\n"))
     end
 end
@@ -838,34 +815,6 @@ function AC.ToggleUI()
         AC.RefreshUI()
         f:Show()
     end
-end
-
-function AC.ShowLevelUpToast(newLevel, prevDurationSec, zone, trigger)
-    if not AC.toastFrame then
-        local t = CreateFrame("Frame", "AzerothChronicleToast", UIParent,
-            BackdropTemplateMixin and "BackdropTemplate" or nil)
-        t:SetSize(360, 86)
-        t:SetPoint("TOP", UIParent, "TOP", 0, -120)
-        t:SetFrameStrata("DIALOG")
-        ApplyBox(t, { 0.095, 0.088, 0.078, 0.96 }, { 0.86, 0.68, 0.32, 0.95 }, 2)
-        AddGoldCorners(t)
-
-        t.title = t:CreateFontString(nil, "OVERLAY", "GameFontNormalLarge")
-        t.title:SetPoint("TOP", t, "TOP", 0, -16)
-        t.body = t:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
-        t.body:SetPoint("TOP", t.title, "BOTTOM", 0, -10)
-        t:Hide()
-        AC.toastFrame = t
-    end
-    AC.toastFrame.title:SetText(string.format("|cFFF0CB7E成长里程碑：恭喜晋升 Lv.%d|r", newLevel))
-    AC.toastFrame.body:SetText(string.format("上一级耗时 %s · %s · %s",
-        AC.FormatDuration(prevDurationSec), zone or "", trigger or ""))
-    AC.toastFrame:Show()
-    C_Timer.After(8, function()
-        if AC.toastFrame then
-            AC.toastFrame:Hide()
-        end
-    end)
 end
 
 AC.RegisterEvent("PLAYER_LOGIN", function()

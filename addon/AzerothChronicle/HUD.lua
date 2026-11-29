@@ -1,8 +1,5 @@
--- Azeroth Chronicle: On-Screen Companion Card HUD (方案 B · 迷你圆环伴侣块)
---   * Compact 260x92 dark-charcoal & warm-gold corner widget with a 64x64 glowing golden circular XP ring
---     + 3 stacked live companion rows (Zone time / Level time & ETA / Quests, Kills, Gold).
---   * Floating Dynamic Event Pill above the card (Nemesis Revenge, 90% Sprint, New Zone).
---   * 100% taint-free, optional combat auto-fade, position lock, and saved window position.
+-- Azeroth Chronicle: On-Screen Companion Card HUD (方案 B · 迷你圆环伴侣块, v0.3.0)
+-- Optimized for zero idle OnUpdate and throttled dirty refreshes via AC.ScheduleHUDRefresh().
 
 local _, AC = ...
 
@@ -40,40 +37,19 @@ local function AddGoldCorners(parent, len)
     end
 end
 
-local function FormatShortDuration(sec)
-    sec = math.max(0, math.floor(sec or 0))
-    local h = math.floor(sec / 3600)
-    local m = math.floor((sec % 3600) / 60)
-    if h > 0 then
-        return string.format("%dh%02dm", h, m)
-    elseif m > 0 then
-        return string.format("%dm", m)
-    else
-        return string.format("%ds", sec)
-    end
-end
-
-local function FormatSignedMoney(copper)
-    copper = math.floor(copper or 0)
-    if copper > 0 then
-        return "+" .. AC.FormatMoney(copper)
-    end
-    return AC.FormatMoney(copper)
-end
-
 local function ShowHUDTooltip(owner)
     if not GameTooltip or not AC.db then
         return
     end
-    local s = AC.db.summary
-    local lv = UnitLevel("player") or s.currentLevel or 1
-    local xp = UnitXP("player") or 0
-    local xpMax = math.max(1, UnitXPMax("player") or 1)
+    local lv = AC.SafeNumber(AC.SafeCall(UnitLevel, "player"), AC.db.summary.currentLevel or 1)
+    local xp = AC.SafeNumber(AC.SafeCall(UnitXP, "player"), 0)
+    local xpMax = math.max(1, AC.SafeNumber(AC.SafeCall(UnitXPMax, "player"), 1))
     local pct = math.floor((xp / xpMax) * 100)
-    local rested = (GetXPExhaustion and GetXPExhaustion()) or 0
+    local rested = AC.SafeNumber(AC.SafeCall(GetXPExhaustion), 0)
     local restedPct = math.floor((rested / xpMax) * 100)
     local etaSec, xpPerHour = AC.EstimateLevelETA()
     local zoneName, zoneSec = AC.GetCurrentZoneLiveStats()
+    local totalPlayed, levelPlayed = AC.GetLivePlayedSeconds()
 
     GameTooltip:SetOwner(owner, "ANCHOR_LEFT")
     GameTooltip:AddLine(string.format("|cFFF0CB7E艾泽拉斯行纪 · Lv.%d %s|r", lv, AC.db.meta.className or ""))
@@ -83,29 +59,24 @@ local function ShowHUDTooltip(owner)
     end
     if xpPerHour and xpPerHour > 0 then
         GameTooltip:AddDoubleLine("升级速率 / ETA：",
-            string.format("%d XP/h · 预计 %s", math.floor(xpPerHour), etaSec and FormatShortDuration(etaSec) or "--"),
+            string.format("%d XP/h · 预计 %s", math.floor(xpPerHour), etaSec and AC.FormatShortDuration(etaSec) or "--"),
             0.78, 0.75, 0.70, 1.0, 0.84, 0.42)
     end
     GameTooltip:AddDoubleLine("当前地图本级停留：", string.format("%s · %s", zoneName, AC.FormatDuration(zoneSec)),
         0.78, 0.75, 0.70, 0.92, 0.86, 0.74)
     GameTooltip:AddDoubleLine("本级 / 累计游戏：",
-        string.format("%s / %s", AC.FormatDuration(s.levelPlayedSec), AC.FormatDuration(s.totalPlayedSec)),
+        string.format("%s / %s", AC.FormatDuration(levelPlayed), AC.FormatDuration(totalPlayed)),
         0.78, 0.75, 0.70, 0.92, 0.86, 0.74)
     GameTooltip:AddDoubleLine("本次战绩：",
-        string.format("任务 %d · 击杀 %d · 阵亡 %d · %s",
+        string.format("任务 %d · 经验击杀 %d · 阵亡 %d · %s",
             AC.state.sessionQuests or 0, AC.state.sessionKills or 0, AC.state.sessionDeaths or 0,
-            FormatSignedMoney(AC.state.sessionGoldDelta or 0)),
+            AC.FormatSignedMoney(AC.state.sessionGoldDelta or 0)),
         0.78, 0.75, 0.70, 0.45, 0.92, 0.58)
     GameTooltip:AddLine(" ")
-    local lockTxt = (AzerothChronicleDB and AzerothChronicleDB.settings and AzerothChronicleDB.settings.hudLocked)
-        and "已锁定" or "可拖动"
+    local lockTxt = AC.GetSetting("hudLocked") and "已锁定" or "可拖动"
     GameTooltip:AddLine("|cFF9CA3AF左键：打开行纪面板  |  右键：锁定位置(" .. lockTxt .. ")  |  拖动：移动位置|r")
     GameTooltip:Show()
 end
-
--- ============================================================================
--- Mini Circular XP Ring (64 x 64)
--- ============================================================================
 
 local function CreateMiniRing(parent, size)
     local holder = CreateFrame("Frame", nil, parent)
@@ -140,8 +111,13 @@ local function CreateMiniRing(parent, size)
     lvText:SetPoint("CENTER", holder, "CENTER", 0, 0)
     lvText:SetTextColor(0.97, 0.87, 0.62)
 
+    local lastLv, lastPct = nil, nil
     function holder:SetProgress(lv, pct)
         pct = math.max(0, math.min(100, pct or 0))
+        if lv == lastLv and pct == lastPct then
+            return
+        end
+        lastLv, lastPct = lv, pct
         lvText:SetText(tostring(lv or 1))
         if pct <= 0 then
             rightArc:Hide()
@@ -161,17 +137,13 @@ local function CreateMiniRing(parent, size)
     return holder
 end
 
--- ============================================================================
--- Companion Card HUD (260 x 92, defaults below minimap)
--- ============================================================================
-
 local function BuildCardHUD()
     if AC.hudCard then
         return AC.hudCard
     end
     local f = CreateFrame("Frame", "AzerothChronicleCardHUD", UIParent,
         BackdropTemplateMixin and "BackdropTemplate" or nil)
-    f:SetSize(260, 92)
+    f:SetSize(262, 92)
     if AC.charDB and AC.charDB.hudCardPos then
         local p = AC.charDB.hudCardPos
         f:SetPoint(p.point or "TOPRIGHT", UIParent, p.relPoint or "TOPRIGHT", p.x or -22, p.y or -228)
@@ -187,7 +159,7 @@ local function BuildCardHUD()
     AddGoldCorners(f, 8)
 
     f:SetScript("OnDragStart", function(self)
-        if AzerothChronicleDB and AzerothChronicleDB.settings and AzerothChronicleDB.settings.hudLocked then
+        if AC.GetSetting("hudLocked") then
             return
         end
         self:StartMoving()
@@ -203,9 +175,7 @@ local function BuildCardHUD()
 
     f:SetScript("OnMouseUp", function(_, button)
         if button == "LeftButton" then
-            if AC.ToggleUI then
-                AC.ToggleUI()
-            end
+            if AC.ToggleUI then AC.ToggleUI() end
         elseif button == "RightButton" then
             AC.ToggleHUDLock()
         end
@@ -244,147 +214,76 @@ local function BuildCardHUD()
     return f
 end
 
--- ============================================================================
--- Floating Dynamic Companion Event Pill (above Companion Card HUD)
--- ============================================================================
-
-local pillTimer = nil
-
-function AC.ShowCompanionPill(iconPath, text)
-    if not text or text == "" then
-        return
-    end
-    local anchor = (AC.hudCard and AC.hudCard:IsShown()) and AC.hudCard or UIParent
-
-    if not AC.hudPill then
-        local p = CreateFrame("Frame", "AzerothChronicleCompanionPill", UIParent,
-            BackdropTemplateMixin and "BackdropTemplate" or nil)
-        p:SetHeight(28)
-        p:SetFrameStrata("MEDIUM")
-        ApplyBox(p, { 0.11, 0.095, 0.075, 0.96 }, { 0.86, 0.68, 0.30, 0.95 }, 1)
-
-        p.icon = p:CreateTexture(nil, "ARTWORK")
-        p.icon:SetSize(16, 16)
-        p.icon:SetPoint("LEFT", p, "LEFT", 10, 0)
-        p.icon:SetTexCoord(0.08, 0.92, 0.08, 0.92)
-
-        p.text = p:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
-        p.text:SetPoint("LEFT", p.icon, "RIGHT", 7, 0)
-        p.text:SetTextColor(0.98, 0.86, 0.54)
-        p:Hide()
-        AC.hudPill = p
-    end
-
-    local p = AC.hudPill
-    p.icon:SetTexture(iconPath or "Interface\\Icons\\INV_Misc_Book_09")
-    p.text:SetText(text)
-    local w = math.max(180, math.min(360, (p.text:GetStringWidth() or 160) + 44))
-    p:SetWidth(w)
-    p:ClearAllPoints()
-    if anchor == UIParent then
-        p:SetPoint("TOP", UIParent, "TOP", 0, -140)
-    else
-        p:SetPoint("BOTTOMRIGHT", anchor, "TOPRIGHT", 0, 8)
-    end
-    p:Show()
-
-    if pillTimer and pillTimer.Cancel then
-        pillTimer:Cancel()
-    end
-    pillTimer = C_Timer.NewTimer(5.5, function()
-        if AC.hudPill then
-            AC.hudPill:Hide()
-        end
-    end)
-end
-
--- ============================================================================
--- HUD State Control & Refresh
--- ============================================================================
-
 function AC.ApplyHUDCombatAlpha(inCombat)
-    local fade = AzerothChronicleDB and AzerothChronicleDB.settings and AzerothChronicleDB.settings.hudCombatFade
-    local alpha = (inCombat and fade) and 0.32 or 1.0
-    if AC.hudCard then AC.hudCard:SetAlpha(alpha) end
+    local alpha = (inCombat and AC.GetSetting("hudCombatFade")) and 0.32 or 1.0
+    if AC.hudCard then
+        AC.hudCard:SetAlpha(alpha)
+    end
 end
 
 function AC.RefreshHUD()
     if not AC.db then
         return
     end
-    local mode = (AzerothChronicleDB and AzerothChronicleDB.settings and AzerothChronicleDB.settings.hudMode) or "card"
-
-    if mode == "off" then
+    if AC.GetSetting("hudMode") == "off" then
         if AC.hudCard then AC.hudCard:Hide() end
         return
     end
 
-    local s = AC.db.summary
-    local lv = UnitLevel("player") or s.currentLevel or 1
-    local xp = UnitXP("player") or 0
-    local xpMax = math.max(1, UnitXPMax("player") or 1)
+    AC.metrics.hudRefreshes = AC.metrics.hudRefreshes + 1
+    local lv = AC.SafeNumber(AC.SafeCall(UnitLevel, "player"), AC.db.summary.currentLevel or 1)
+    local xp = AC.SafeNumber(AC.SafeCall(UnitXP, "player"), 0)
+    local xpMax = math.max(1, AC.SafeNumber(AC.SafeCall(UnitXPMax, "player"), 1))
     local pct = math.floor((xp / xpMax) * 100)
 
     local zoneName, zoneSec = AC.GetCurrentZoneLiveStats()
+    local _, levelPlayed = AC.GetLivePlayedSeconds()
     local etaSec = AC.EstimateLevelETA()
-    local etaStr = etaSec and FormatShortDuration(etaSec) or "计算中"
-    local kills = AC.state.sessionKills or 0
-    local quests = AC.state.sessionQuests or 0
-    local moneyStr = FormatSignedMoney(AC.state.sessionGoldDelta or 0)
+    local etaStr = etaSec and AC.FormatShortDuration(etaSec) or "计算中"
 
     local c = BuildCardHUD()
     c:Show()
     c.ring:SetProgress(lv, pct)
-    c.line1:SetText(string.format("%s · 停留 %s", zoneName, FormatShortDuration(zoneSec)))
-    c.line2:SetText(string.format("本级 %s · ETA %s", FormatShortDuration(s.levelPlayedSec), etaStr))
-    c.line3:SetText(string.format("任务 %d · 击杀 %d · %s", quests, kills, moneyStr))
+    c.line1:SetText(string.format("%s · 停留 %s", zoneName, AC.FormatShortDuration(zoneSec)))
+    c.line2:SetText(string.format("本级 %s · ETA %s", AC.FormatShortDuration(levelPlayed), etaStr))
+    c.line3:SetText(string.format("任务 %d · 击杀 %d · %s",
+        AC.state.sessionQuests or 0, AC.state.sessionKills or 0,
+        AC.FormatSignedMoney(AC.state.sessionGoldDelta or 0)))
 end
 
 function AC.SetHUDMode(mode)
-    if mode == "on" then
-        mode = "card"
-    end
+    if mode == "on" then mode = "card" end
     if mode ~= "card" and mode ~= "off" then
-        AC.Print("HUD 命令可选：|cFFFFD100on|r（显示伴侣块） / |cFFFFD100off|r（隐藏） / |cFFFFD100lock|r / |cFFFFD100fade|r")
+        AC.Print("HUD 命令可选：|cFFFFD100on|r / |cFFFFD100off|r / |cFFFFD100lock|r / |cFFFFD100fade|r")
         return
     end
-    if AzerothChronicleDB and AzerothChronicleDB.settings then
-        AzerothChronicleDB.settings.hudMode = mode
-    end
+    AC.SetSetting("hudMode", mode)
     AC.RefreshHUD()
     AC.Print("迷你圆环伴侣块 HUD 已" .. (mode == "card" and "|cFF4ADE80显示|r" or "|cFFF87171隐藏|r"))
 end
 
 function AC.ToggleHUD()
-    local cur = (AzerothChronicleDB and AzerothChronicleDB.settings and AzerothChronicleDB.settings.hudMode) or "card"
-    AC.SetHUDMode(cur == "off" and "card" or "off")
+    AC.SetHUDMode(AC.GetSetting("hudMode") == "off" and "card" or "off")
 end
 
 function AC.ToggleHUDLock()
-    if not AzerothChronicleDB or not AzerothChronicleDB.settings then return end
-    local locked = not AzerothChronicleDB.settings.hudLocked
-    AzerothChronicleDB.settings.hudLocked = locked
+    local locked = not AC.GetSetting("hudLocked")
+    AC.SetSetting("hudLocked", locked)
     AC.Print("伴侣块 HUD 位置已" .. (locked and "|cFFF0CB7E锁定|r" or "|cFF4ADE80解锁（可自由拖动）|r"))
 end
 
 function AC.ToggleHUDCombatFade()
-    if not AzerothChronicleDB or not AzerothChronicleDB.settings then return end
-    local fade = not AzerothChronicleDB.settings.hudCombatFade
-    AzerothChronicleDB.settings.hudCombatFade = fade
+    local fade = not AC.GetSetting("hudCombatFade")
+    AC.SetSetting("hudCombatFade", fade)
     AC.Print("战斗中伴侣块自动淡出已" .. (fade and "|cFF4ADE80开启|r" or "|cFFF87171关闭|r"))
 end
 
--- Lifecycle & live event hooks
 AC.RegisterEvent("PLAYER_LOGIN", function()
     C_Timer.After(0.5, function()
         AC.RefreshHUD()
     end)
 end)
 
-AC.RegisterEvent("PLAYER_XP_UPDATE", function() AC.RefreshHUD() end)
-AC.RegisterEvent("UPDATE_EXHAUSTION", function() AC.RefreshHUD() end)
-AC.RegisterEvent("PLAYER_LEVEL_UP", function() AC.RefreshHUD() end)
-AC.RegisterEvent("ZONE_CHANGED_NEW_AREA", function() AC.RefreshHUD() end)
-AC.RegisterEvent("PLAYER_MONEY", function() AC.RefreshHUD() end)
+AC.RegisterEvent("UPDATE_EXHAUSTION", function() AC.ScheduleHUDRefresh() end)
 AC.RegisterEvent("PLAYER_REGEN_DISABLED", function() AC.ApplyHUDCombatAlpha(true) end)
 AC.RegisterEvent("PLAYER_REGEN_ENABLED", function() AC.ApplyHUDCombatAlpha(false) end)
