@@ -4,7 +4,7 @@
 ## Notes: WoW Forever Travel Journal & Adventure Chronicle — passively records your leveling journey, zone footprints, flights, nemesis, companions, gold ledger, heritage progress, and shareable travel postcards.
 ## Notes-zhCN: 魔兽世界无限服个人旅行日志与全维度冒险统计——静默记录每级耗时、地图足迹、鸟点航旅、宿敌与战友、财富账本、随笔心情与传承进度，一键生成旅行手账卡片。
 ## Author: Tigerio
-## Version: 0.8.0
+## Version: 0.9.0
 ## IconTexture: Interface\Icons\INV_Misc_Book_09
 ## SavedVariables: ForeverTaleDB
 ## SavedVariablesPerCharacter: ForeverTaleCharDB
@@ -14,6 +14,7 @@ Analytics.lua
 Charts.lua
 Insights.lua
 Heritage.lua
+Armory.lua
 Tracker.lua
 Alerts.lua
 HUD.lua

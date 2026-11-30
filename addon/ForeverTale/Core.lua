@@ -8,8 +8,8 @@ _G.AzerothChronicle = AC
 AC.ADDON_NAME = ADDON_NAME
 AC.BRAND_ZH = "无限物语"
 AC.BRAND_EN = "ForeverTale"
-AC.VERSION = "0.8.0"
-AC.SCHEMA_VERSION = 4
+AC.VERSION = "0.9.0"
+AC.SCHEMA_VERSION = 5
 
 -- ============================================================================
 -- 1. Secret Value & API Safety Helpers (WoW Forever 1.60.1 / 12.x Engine)
@@ -180,29 +180,106 @@ function AC.GetRealmSafe()
     return r ~= "" and r or "无限服"
 end
 
+-- Capital cities excluded from wilderness adventure footprints
+AC.CAPITAL_CITY_MAP_IDS = {
+    [1453] = true, -- Stormwind City / 暴风城
+    [1454] = true, -- Orgrimmar / 奥格瑞玛
+    [1455] = true, -- Ironforge / 铁炉堡
+    [1456] = true, -- Thunder Bluff / 雷霆崖
+    [1457] = true, -- Darnassus / 达纳苏斯
+    [1458] = true, -- Undercity / 幽暗城
+    [84]   = true, -- Stormwind (Retail ID)
+    [85]   = true, -- Orgrimmar (Retail ID)
+    [87]   = true, -- Ironforge (Retail ID)
+    [88]   = true, -- Thunder Bluff (Retail ID)
+    [89]   = true, -- Darnassus (Retail ID)
+    [90]   = true, -- Undercity (Retail ID)
+    [103]  = true, -- The Exodar / 埃索达
+    [110]  = true, -- Silvermoon City / 银月城
+    [111]  = true, -- Shattrath City / 沙塔斯城
+    [125]  = true, -- Dalaran / 达拉然
+    [1947] = true, -- The Exodar (Classic)
+    [1954] = true, -- Silvermoon City (Classic)
+    [1955] = true, -- Shattrath City (Classic)
+}
+
+AC.CAPITAL_CITY_NAMES = {
+    ["暴风城"] = true, ["Stormwind City"] = true, ["Stormwind"] = true,
+    ["铁炉堡"] = true, ["Ironforge"] = true,
+    ["达纳苏斯"] = true, ["Darnassus"] = true,
+    ["奥格瑞玛"] = true, ["Orgrimmar"] = true,
+    ["幽暗城"] = true, ["Undercity"] = true,
+    ["雷霆崖"] = true, ["Thunder Bluff"] = true,
+    ["埃索达"] = true, ["The Exodar"] = true,
+    ["银月城"] = true, ["Silvermoon City"] = true,
+    ["沙塔斯城"] = true, ["Shattrath City"] = true,
+    ["达拉然"] = true, ["Dalaran"] = true,
+}
+
+function AC.IsCapitalCity(mapId, zoneName)
+    if type(mapId) == "number" and mapId > 0 and AC.CAPITAL_CITY_MAP_IDS[mapId] then
+        return true
+    end
+    if type(zoneName) == "string" and zoneName ~= "" then
+        if AC.CAPITAL_CITY_NAMES[zoneName] then
+            return true
+        end
+        if C_Map and C_Map.GetMapInfo and type(mapId) == "number" and mapId > 0 then
+            local info = AC.SafeCall(C_Map.GetMapInfo, mapId)
+            if type(info) == "table" and AC.IsSafeValue(info.name) and AC.CAPITAL_CITY_NAMES[info.name] then
+                return true
+            end
+        end
+    end
+    return false
+end
+
+function AC.ResolveCanonicalZone(mapId, fallbackZone)
+    local resolvedId = (type(mapId) == "number" and mapId > 0) and mapId or 0
+    local resolvedName = ""
+    if resolvedId > 0 and C_Map and C_Map.GetMapInfo then
+        local curId = resolvedId
+        for _ = 1, 6 do
+            local info = AC.SafeCall(C_Map.GetMapInfo, curId)
+            if type(info) ~= "table" or not AC.IsSafeValue(info.name) then
+                break
+            end
+            local mt = AC.IsSafeValue(info.mapType) and info.mapType or nil
+            -- Climb out of Micro (5) / Orphan (6) indoor sub-maps to their parent Zone (3)
+            if (mt == 5 or mt == 6) and AC.IsSafeValue(info.parentMapID) and type(info.parentMapID) == "number" and info.parentMapID > 0 then
+                curId = info.parentMapID
+            else
+                resolvedId = curId
+                if type(info.name) == "string" and info.name ~= "" then
+                    resolvedName = info.name
+                end
+                break
+            end
+        end
+    end
+    if resolvedName == "" then
+        resolvedName = AC.SafeString(fallbackZone, "")
+    end
+    if resolvedName == "" then
+        resolvedName = "未知区域"
+    end
+    return resolvedId, resolvedName
+end
+
 function AC.GetPlayerMapInfo()
-    local mapID = 0
-    local canonicalZone = ""
+    local rawMapID = 0
     if C_Map and C_Map.GetBestMapForUnit then
         local id = AC.SafeCall(C_Map.GetBestMapForUnit, "player")
         if AC.IsSafeValue(id) and type(id) == "number" then
-            mapID = id
-            if C_Map.GetMapInfo then
-                local info = AC.SafeCall(C_Map.GetMapInfo, mapID)
-                if type(info) == "table" and AC.IsSafeValue(info.name) and type(info.name) == "string" and info.name ~= "" then
-                    canonicalZone = info.name
-                end
-            end
+            rawMapID = id
         end
     end
     local rawZone = AC.SafeString(AC.SafeCall(GetRealZoneText) or AC.SafeCall(GetZoneText), "")
     local subzone = AC.SafeString(AC.SafeCall(GetSubZoneText), "")
-    local zone = (canonicalZone ~= "") and canonicalZone or rawZone
-    if zone == "" then
-        zone = "未知区域"
-    end
-    -- Preserve indoor room name (e.g. "湖畔镇大厅") in subzone when parent zone is canonicalized
-    if canonicalZone ~= "" and rawZone ~= "" and rawZone ~= canonicalZone then
+    local mapID, zone = AC.ResolveCanonicalZone(rawMapID, rawZone)
+
+    -- Preserve indoor room name (e.g. "湖畔镇大厅" / "湖畔镇旅店") strictly in subzone
+    if zone ~= "" and rawZone ~= "" and rawZone ~= zone then
         subzone = rawZone
     end
     return mapID, zone, subzone
@@ -385,6 +462,9 @@ function AC.InitDB()
             flightRecords = {},
             legacySnapshot = {},
             legacyUnlocks = {},
+            gearCatalog = {},
+            gearHistory = {},
+            armorySnapshot = {},
         }
         ForeverTaleDB.characters[guid] = db
     else
@@ -416,6 +496,9 @@ function AC.InitDB()
         db.flightRecords = db.flightRecords or {}
         db.legacySnapshot = db.legacySnapshot or {}
         db.legacyUnlocks = db.legacyUnlocks or {}
+        db.gearCatalog = db.gearCatalog or {}
+        db.gearHistory = db.gearHistory or {}
+        db.armorySnapshot = db.armorySnapshot or {}
     end
 
     AC.db = db

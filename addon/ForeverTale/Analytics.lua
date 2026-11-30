@@ -95,12 +95,91 @@ function Analytics.ListCharacters()
 end
 
 local function CollectZonesMap(db, isLive)
-    local byZone = {}
-    local function ensure(z)
-        if not z or z == "" then z = "未知区域" end
-        if not byZone[z] then
-            byZone[z] = {
-                zone = z,
+    local byKey = {}
+    local mapIdToName = {}
+    local mapIdZoneScore = {}
+    local zoneMeta = (AC.Heritage and AC.Heritage.ZONE_META) or {}
+
+    local function registerNameCandidate(mapId, name, weight)
+        if type(mapId) ~= "number" or mapId <= 0 or type(name) ~= "string" or name == "" or name == "未知区域" then
+            return
+        end
+        if not mapIdToName[mapId] and C_Map and C_Map.GetMapInfo and AC.ResolveCanonicalZone then
+            local _, cname = AC.ResolveCanonicalZone(mapId, "")
+            if cname ~= "" and cname ~= "未知区域" then
+                mapIdToName[mapId] = cname
+                return
+            end
+        end
+        -- Offline fallback: prioritize canonical Classic zone names in ZONE_META, else highest weight
+        local score = (weight or 1) + (zoneMeta[name] and 100000000 or 0)
+        mapIdZoneScore[mapId] = mapIdZoneScore[mapId] or {}
+        mapIdZoneScore[mapId][name] = (mapIdZoneScore[mapId][name] or 0) + score
+    end
+
+    for _, zs in ipairs(db.zoneSessions or {}) do
+        registerNameCandidate(zs.mapId, zs.zone, (zs.activeSeconds or 1) + 1)
+    end
+    if isLive and AC.state and AC.state.currentZone then
+        local cz = AC.state.currentZone
+        registerNameCandidate(cz.mapId, cz.zone, (cz.activeSeconds or 1) + 1)
+    end
+    for _, q in ipairs(db.questEvents or {}) do
+        registerNameCandidate(q.mapId, q.zone, 5)
+    end
+    for _, d in ipairs(db.deathRecords or {}) do
+        registerNameCandidate(d.mapId, d.zone, 5)
+    end
+
+    for mapId, candidates in pairs(mapIdZoneScore) do
+        if not mapIdToName[mapId] then
+            local bestName, bestScore = nil, -1
+            for nm, sc in pairs(candidates) do
+                if sc > bestScore then
+                    bestScore = sc
+                    bestName = nm
+                end
+            end
+            if bestName then
+                mapIdToName[mapId] = bestName
+            end
+        end
+    end
+
+    local function resolveKeyAndName(mapId, rawZone)
+        local mid = (type(mapId) == "number" and mapId > 0) and mapId or 0
+        local canonicalId = mid
+        local canonicalName = ""
+        if mid > 0 then
+            if AC.ResolveCanonicalZone and C_Map and C_Map.GetMapInfo then
+                canonicalId, canonicalName = AC.ResolveCanonicalZone(mid, rawZone)
+            end
+            if canonicalName == "" or canonicalName == "未知区域" then
+                canonicalName = mapIdToName[mid] or rawZone or ""
+            end
+        else
+            canonicalName = rawZone or ""
+        end
+        if canonicalName == "" then
+            canonicalName = "未知区域"
+        end
+        if AC.IsCapitalCity and AC.IsCapitalCity(canonicalId, canonicalName) then
+            return nil, nil
+        end
+        -- Strictly one entry per map: unify by canonical mapId when known, else by zone name
+        local aggKey = (canonicalId > 0) and ("map:" .. tostring(canonicalId)) or ("name:" .. canonicalName)
+        return aggKey, canonicalName
+    end
+
+    local function ensure(mapId, rawZone)
+        local key, zName = resolveKeyAndName(mapId, rawZone)
+        if not key then
+            return nil
+        end
+        if not byKey[key] then
+            byKey[key] = {
+                mapId = (type(mapId) == "number" and mapId > 0) and mapId or 0,
+                zone = zName,
                 activeSec = 0,
                 visits = 0,
                 minLv = 999,
@@ -109,40 +188,48 @@ local function CollectZonesMap(db, isLive)
                 deaths = 0,
             }
         end
-        return byZone[z]
+        return byKey[key]
     end
 
     for _, zs in ipairs(db.zoneSessions or {}) do
-        local row = ensure(zs.zone)
-        row.activeSec = row.activeSec + (zs.activeSeconds or 0)
-        row.visits = row.visits + 1
-        local lv = zs.level or 1
-        if lv < row.minLv then row.minLv = lv end
-        if lv > row.maxLv then row.maxLv = lv end
+        local row = ensure(zs.mapId, zs.zone)
+        if row then
+            row.activeSec = row.activeSec + (zs.activeSeconds or 0)
+            row.visits = row.visits + 1
+            local lv = zs.level or 1
+            if lv < row.minLv then row.minLv = lv end
+            if lv > row.maxLv then row.maxLv = lv end
+        end
     end
 
     if isLive and AC.state and AC.state.currentZone and AC.state.currentZone.zone then
         local cz = AC.state.currentZone
-        local row = ensure(cz.zone)
-        row.activeSec = row.activeSec + (cz.activeSeconds or 0)
-        local lv = cz.level or 1
-        if lv < row.minLv then row.minLv = lv end
-        if lv > row.maxLv then row.maxLv = lv end
-        if row.visits == 0 then row.visits = 1 end
+        local row = ensure(cz.mapId, cz.zone)
+        if row then
+            row.activeSec = row.activeSec + (cz.activeSeconds or 0)
+            local lv = cz.level or 1
+            if lv < row.minLv then row.minLv = lv end
+            if lv > row.maxLv then row.maxLv = lv end
+            if row.visits == 0 then row.visits = 1 end
+        end
     end
 
     for _, q in ipairs(db.questEvents or {}) do
-        local row = ensure(q.zone)
-        row.quests = row.quests + 1
+        local row = ensure(q.mapId, q.zone)
+        if row then
+            row.quests = row.quests + 1
+        end
     end
 
     for _, d in ipairs(db.deathRecords or {}) do
-        local row = ensure(d.zone)
-        row.deaths = row.deaths + 1
+        local row = ensure(d.mapId, d.zone)
+        if row then
+            row.deaths = row.deaths + 1
+        end
     end
 
     local sorted = {}
-    for _, row in pairs(byZone) do
+    for _, row in pairs(byKey) do
         if row.minLv == 999 then row.minLv = 1 end
         if row.activeSec > 0 or row.quests > 0 or row.deaths > 0 then
             table.insert(sorted, row)
@@ -1040,6 +1127,25 @@ function Analytics.BuildMarkdownRecap(charKey)
                 local prefix = (m.type == "custom_note") and "[随笔]" or "[里程碑]"
                 table.insert(lines, string.format("- %s [Lv.%d · %s] %s",
                     prefix, m.level or 1, m.zone or "艾泽拉斯", m.title))
+            end
+        end
+    end
+
+    if AC.Armory and AC.Armory.GetSummary then
+        local arm = AC.Armory.GetSummary(charKey)
+        if arm and ((arm.weaponTotal or 0) > 0 or (arm.totalOwned or 0) > 0) then
+            table.insert(lines, "")
+            table.insert(lines, "## 兵器谱与传家宝")
+            if (arm.weaponTotal or 0) > 0 then
+                table.insert(lines, string.format("- 武器外观：**%d / %d** | 护甲外观：**%d / %d** | 已收录实得装备：**%d** 件",
+                    arm.weaponCollected or 0, arm.weaponTotal or 0,
+                    arm.armorCollected or 0, arm.armorTotal or 0,
+                    arm.totalOwned or 0))
+            end
+            if arm.topWeapon then
+                local tw = arm.topWeapon
+                table.insert(lines, string.format("- 陪伴最久武器：**%s**（陪伴 %s · 并肩击败 %d 敌手）",
+                    tw.name or "", AC.FormatDuration(tw.equippedSec or 0), tw.killsWith or 0))
             end
         end
     end

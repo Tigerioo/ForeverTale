@@ -12,6 +12,7 @@ dependencies = [
     "uvicorn>=0.32.0",
     "watchdog>=5.0.0",
     "mcp>=1.2.0",
+    "openpyxl>=3.1.5",
 ]
 
 [project.optional-dependencies]
@@ -24,6 +25,8 @@ dev = [
 azeroth-sync = "azeroth_chronicle.sync:main"
 azeroth-web = "azeroth_chronicle.web_app:main"
 azeroth-mcp = "azeroth_chronicle.mcp_server:main"
+forevertale-excel = "azeroth_chronicle.excel_export:main"
+forevertale-sync = "azeroth_chronicle.merger:main"
 
 [tool.hatch.build.targets.wheel]
 packages = ["azeroth_chronicle"]

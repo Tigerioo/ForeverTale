@@ -645,6 +645,14 @@ async function syncLocalSavedVariables(btn) {
 }
 
 document.getElementById("exportPosterBtn").addEventListener("click", exportChroniclePoster);
+const excelBtn = document.getElementById("exportExcelBtn");
+if (excelBtn) {
+  excelBtn.addEventListener("click", () => {
+    if (!state.activeGuid) return;
+    const q = encodeURIComponent(state.activeGuid);
+    window.location.href = `/api/export-excel?character=${q}`;
+  });
+}
 const mdBtn = document.getElementById("exportMarkdownBtn");
 if (mdBtn) mdBtn.addEventListener("click", exportTravelJournalMarkdown);
 const syncBtn = document.getElementById("syncLocalBtn");

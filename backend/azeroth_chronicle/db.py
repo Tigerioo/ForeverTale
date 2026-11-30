@@ -199,6 +199,52 @@ CREATE TABLE IF NOT EXISTS legacy_unlocks (
     PRIMARY KEY (char_guid, source_id)
 );
 
+CREATE TABLE IF NOT EXISTS armory_categories (
+    char_guid TEXT NOT NULL REFERENCES characters(char_guid),
+    cat_id INTEGER NOT NULL,
+    name TEXT NOT NULL,
+    is_weapon INTEGER NOT NULL DEFAULT 0,
+    collected INTEGER NOT NULL DEFAULT 0,
+    total INTEGER NOT NULL DEFAULT 0,
+    pct INTEGER NOT NULL DEFAULT 0,
+    PRIMARY KEY (char_guid, cat_id)
+);
+
+CREATE TABLE IF NOT EXISTS gear_catalog (
+    char_guid TEXT NOT NULL REFERENCES characters(char_guid),
+    item_id INTEGER NOT NULL,
+    name TEXT NOT NULL,
+    quality INTEGER DEFAULT 1,
+    item_level INTEGER DEFAULT 0,
+    slot_name TEXT DEFAULT '',
+    equip_type TEXT DEFAULT '',
+    is_weapon INTEGER NOT NULL DEFAULT 0,
+    first_level INTEGER DEFAULT 1,
+    min_level INTEGER DEFAULT 1,
+    max_level INTEGER DEFAULT 1,
+    first_zone TEXT DEFAULT '',
+    equipped_sec INTEGER DEFAULT 0,
+    kills_with INTEGER DEFAULT 0,
+    first_seen_at TEXT NOT NULL,
+    PRIMARY KEY (char_guid, item_id)
+);
+
+CREATE TABLE IF NOT EXISTS gear_history (
+    char_guid TEXT NOT NULL REFERENCES characters(char_guid),
+    source_id INTEGER NOT NULL,
+    occurred_at TEXT NOT NULL,
+    level INTEGER DEFAULT 1,
+    zone_name TEXT DEFAULT '',
+    slot_name TEXT DEFAULT '',
+    item_id INTEGER DEFAULT 0,
+    name TEXT NOT NULL,
+    quality INTEGER DEFAULT 1,
+    equip_type TEXT DEFAULT '',
+    prev_name TEXT DEFAULT '',
+    prev_sec INTEGER DEFAULT 0,
+    PRIMARY KEY (char_guid, source_id)
+);
+
 CREATE INDEX IF NOT EXISTS idx_zone_sessions_char_level ON zone_sessions(char_guid, level);
 CREATE INDEX IF NOT EXISTS idx_quest_events_char_level ON quest_events(char_guid, level);
 CREATE INDEX IF NOT EXISTS idx_combat_stats_char_npc ON combat_stats(char_guid, npc_name);
@@ -306,6 +352,9 @@ def upsert_character_bundle(
         "flights": 0,
         "legacy_challenges": 0,
         "legacy_unlocks": 0,
+        "armory_categories": 0,
+        "gear_catalog": 0,
+        "gear_history": 0,
     }
 
     for s in _as_list(char_data.get("sessions")):
@@ -653,5 +702,105 @@ def upsert_character_bundle(
             ),
         )
         counts["legacy_unlocks"] += 1
+
+    arm_snap = char_data.get("armorySnapshot")
+    if isinstance(arm_snap, dict):
+        for cat in _as_list(arm_snap.get("categories")):
+            cid = int(cat.get("id") or 0)
+            if cid <= 0:
+                continue
+            conn.execute(
+                """
+                INSERT INTO armory_categories (char_guid, cat_id, name, is_weapon, collected, total, pct)
+                VALUES (?, ?, ?, ?, ?, ?, ?)
+                ON CONFLICT(char_guid, cat_id) DO UPDATE SET
+                    name = excluded.name,
+                    is_weapon = excluded.is_weapon,
+                    collected = MAX(armory_categories.collected, excluded.collected),
+                    total = MAX(armory_categories.total, excluded.total),
+                    pct = MAX(armory_categories.pct, excluded.pct)
+                """,
+                (
+                    char_guid,
+                    cid,
+                    str(cat.get("name") or f"分类 #{cid}"),
+                    1 if cat.get("isWeapon") else 0,
+                    int(cat.get("collected") or 0),
+                    int(cat.get("total") or 0),
+                    int(cat.get("pct") or 0),
+                ),
+            )
+            counts["armory_categories"] += 1
+
+    gear_cat = char_data.get("gearCatalog")
+    if isinstance(gear_cat, dict):
+        for k_item, rec in gear_cat.items():
+            if not isinstance(rec, dict):
+                continue
+            iid = int(rec.get("itemId") or k_item or 0)
+            if iid <= 0:
+                continue
+            conn.execute(
+                """
+                INSERT INTO gear_catalog (
+                    char_guid, item_id, name, quality, item_level, slot_name, equip_type,
+                    is_weapon, first_level, min_level, max_level, first_zone,
+                    equipped_sec, kills_with, first_seen_at
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                ON CONFLICT(char_guid, item_id) DO UPDATE SET
+                    name = excluded.name,
+                    quality = excluded.quality,
+                    item_level = MAX(gear_catalog.item_level, excluded.item_level),
+                    equip_type = COALESCE(NULLIF(excluded.equip_type, ''), gear_catalog.equip_type),
+                    min_level = MIN(gear_catalog.min_level, excluded.min_level),
+                    max_level = MAX(gear_catalog.max_level, excluded.max_level),
+                    equipped_sec = MAX(gear_catalog.equipped_sec, excluded.equipped_sec),
+                    kills_with = MAX(gear_catalog.kills_with, excluded.kills_with)
+                """,
+                (
+                    char_guid,
+                    iid,
+                    str(rec.get("name") or f"装备 #{iid}"),
+                    int(rec.get("quality") or 1),
+                    int(rec.get("itemLevel") or 0),
+                    str(rec.get("slotName") or ""),
+                    str(rec.get("equipType") or ""),
+                    1 if rec.get("isWeapon") else 0,
+                    int(rec.get("firstLevel") or 1),
+                    int(rec.get("minLevel") or rec.get("firstLevel") or 1),
+                    int(rec.get("maxLevel") or rec.get("firstLevel") or 1),
+                    str(rec.get("firstZone") or ""),
+                    int(rec.get("equippedSec") or 0),
+                    int(rec.get("killsWith") or 0),
+                    ts_to_iso(rec.get("firstSeenAt")),
+                ),
+            )
+            counts["gear_catalog"] += 1
+
+    for idx, gh in enumerate(_as_list(char_data.get("gearHistory")), start=1):
+        conn.execute(
+            """
+            INSERT INTO gear_history (
+                char_guid, source_id, occurred_at, level, zone_name, slot_name,
+                item_id, name, quality, equip_type, prev_name, prev_sec
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            ON CONFLICT(char_guid, source_id) DO NOTHING
+            """,
+            (
+                char_guid,
+                int(gh.get("id") or idx),
+                ts_to_iso(gh.get("occurredAt")),
+                int(gh.get("level") or 1),
+                str(gh.get("zone") or ""),
+                str(gh.get("slotName") or ""),
+                int(gh.get("itemId") or 0),
+                str(gh.get("name") or ""),
+                int(gh.get("quality") or 1),
+                str(gh.get("equipType") or ""),
+                str(gh.get("prevName") or ""),
+                int(gh.get("prevSec") or 0),
+            ),
+        )
+        counts["gear_history"] += 1
 
     return counts

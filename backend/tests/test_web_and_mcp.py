@@ -63,6 +63,20 @@ def test_web_app_endpoints(tmp_path: Path) -> None:
     assert "无限物语 · 艾泽拉斯旅行手账" in report["markdown"]
     assert "最深足迹 TOP 6" in report["markdown"]
 
+    xl_resp = client.get("/api/export-excel")
+    assert xl_resp.status_code == 200
+    assert "spreadsheetml" in xl_resp.headers["content-type"]
+    import io
+    from openpyxl import load_workbook
+
+    wb = load_workbook(io.BytesIO(xl_resp.content))
+    assert set([
+        "旅途总览", "野外足迹", "升级编年史", "财富明细", "宿敌与战友",
+        "鸟点航旅", "随笔与高光", "任务明细", "传承档案", "兵器谱图鉴", "装备寿命与换装",
+    ]).issubset(set(wb.sheetnames))
+    assert wb["旅途总览"].max_row >= 10
+    assert wb["野外足迹"].max_row >= 5
+
 
 def test_sync_forevertale_saved_variables(tmp_path: Path) -> None:
     from azeroth_chronicle.sync import sync_lua_file

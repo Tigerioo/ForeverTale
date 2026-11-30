@@ -9,11 +9,12 @@ from typing import Any
 
 import uvicorn
 from fastapi import FastAPI, HTTPException, Query
-from fastapi.responses import FileResponse
+from fastapi.responses import FileResponse, Response
 from fastapi.staticfiles import StaticFiles
 
 from .analytics import ChronicleAnalytics
 from .db import DEFAULT_DB_PATH
+from .excel_export import content_disposition_filename, export_character_excel_bytes
 from .sync import discover_saved_variables, seed_demo_data, sync_lua_file
 
 STATIC_DIR = Path(__file__).resolve().parent.parent / "static"
@@ -91,6 +92,15 @@ def create_app(db_path: Path | str | None = None) -> FastAPI:
     @app.get("/api/travel-report")
     def api_travel_report(character: str | None = None) -> dict[str, Any]:
         return analytics.build_travel_journal_markdown(_guid(character))
+
+    @app.get("/api/export-excel")
+    def api_export_excel(character: str | None = None) -> Response:
+        filename, payload = export_character_excel_bytes(resolved_db, _guid(character))
+        return Response(
+            content=payload,
+            media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+            headers={"Content-Disposition": content_disposition_filename(filename)},
+        )
 
     @app.post("/api/sync-local")
     def api_sync_local() -> dict[str, Any]:

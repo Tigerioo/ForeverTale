@@ -19,6 +19,9 @@ local catalogFilter = "nearby"
 local catalogSearch = ""
 local selectedChallengeId = nil
 local journeyTopMode = "chart" -- "chart" | "rows"
+local armorySubTab = "codex"   -- "codex" | "lifetime" | "history"
+local armoryCatFilter = "weapon" -- "weapon" | "armor" | "all"
+local selectedArmoryCatId = nil
 
 local MILESTONE_ICONS = {
     level_up           = "Interface\\Icons\\Spell_Holy_BlessedRecovery",
@@ -1357,6 +1360,467 @@ local function BuildGoldView(parent)
 end
 
 -- ----------------------------------------------------------------------------
+-- VIEW 5: 兵器谱 (Blizzard Transmog Codex + Equipment Lifetime + Evolution)
+-- ----------------------------------------------------------------------------
+local function ShowGearTooltip(owner, itemLink, extraLines)
+    if not GameTooltip then return end
+    GameTooltip:SetOwner(owner, "ANCHOR_RIGHT")
+    local shownLink = false
+    if type(itemLink) == "string" and itemLink ~= "" and GameTooltip.SetHyperlink then
+        local ok = pcall(GameTooltip.SetHyperlink, GameTooltip, itemLink)
+        shownLink = ok
+    end
+    if not shownLink and extraLines and #extraLines > 0 then
+        GameTooltip:AddLine(extraLines[1], 0.96, 0.84, 0.50)
+        for i = 2, #extraLines do
+            GameTooltip:AddLine(extraLines[i], 0.80, 0.78, 0.72, true)
+        end
+    elseif shownLink and extraLines and #extraLines > 0 then
+        GameTooltip:AddLine(" ")
+        for i = 1, #extraLines do
+            GameTooltip:AddLine(extraLines[i], 0.94, 0.80, 0.44, true)
+        end
+    end
+    GameTooltip:Show()
+end
+
+local function BuildArmoryView(parent)
+    local C = GetC()
+    local v = CreateFrame("Frame", nil, parent)
+    v:SetAllPoints(parent)
+
+    -- Top 4 KPI Cards (h = 64)
+    v.kpis = {
+        weapon  = C.CreateKPICard(v, 164, 64, "武器外观收录", C.COLORS.textGold, C.COLORS.borderGold),
+        armor   = C.CreateKPICard(v, 164, 64, "护甲外观收录", C.COLORS.textTeal),
+        owned   = C.CreateKPICard(v, 164, 64, "已收录实得装备", C.COLORS.textWarm),
+        bestWep = C.CreateKPICard(v, 164, 64, "最久陪伴武器", C.COLORS.textGreen),
+    }
+    v.kpis.weapon:SetPoint("TOPLEFT", 0, 0)
+    v.kpis.armor:SetPoint("TOPLEFT", 172, 0)
+    v.kpis.owned:SetPoint("TOPLEFT", 344, 0)
+    v.kpis.bestWep:SetPoint("TOPLEFT", 516, 0)
+
+    -- Sub-tab & Filter Row (y = -72, h = 26)
+    v.subBtns = {}
+    local subDefs = {
+        { key = "codex",    label = "百兵图鉴",   w = 88 },
+        { key = "lifetime", label = "传家宝寿命", w = 96 },
+        { key = "history",  label = "换装进化史", w = 96 },
+    }
+    local sx = 0
+    for _, sd in ipairs(subDefs) do
+        local b = C.CreatePillButton(v, sd.label, sd.w, 24, function()
+            armorySubTab = sd.key
+            v:Refresh()
+        end)
+        b:SetPoint("TOPLEFT", sx, -72)
+        v.subBtns[sd.key] = b
+        sx = sx + sd.w + 8
+    end
+
+    -- Category filter pills (only shown in codex sub-tab)
+    v.filterBar = CreateFrame("Frame", nil, v)
+    v.filterBar:SetSize(280, 24)
+    v.filterBar:SetPoint("TOPRIGHT", 0, -72)
+    v.filterBtns = {}
+    local fDefs = {
+        { key = "weapon", label = "仅武器", w = 62 },
+        { key = "armor",  label = "仅护甲", w = 62 },
+        { key = "all",    label = "全部",   w = 52 },
+    }
+    local fx = 34
+    for _, fd in ipairs(fDefs) do
+        local fb = C.CreatePillButton(v.filterBar, fd.label, fd.w, 24, function()
+            armoryCatFilter = fd.key
+            selectedArmoryCatId = nil
+            v:Refresh()
+        end)
+        fb:SetPoint("LEFT", fx, 0)
+        v.filterBtns[fd.key] = fb
+        fx = fx + fd.w + 6
+    end
+    local refBtn = C.CreatePillButton(v.filterBar, "刷新", 52, 24, function()
+        if AC.Armory then
+            AC.Armory.ScanEquippedSlots(false)
+            AC.Armory.ScanTransmogCollection(true)
+        end
+        v:Refresh()
+    end)
+    refBtn:SetPoint("RIGHT", 0, 0)
+
+    -- Sub Panel 1: Codex (Left Categories + Right Collected Items)
+    local pCodex = CreateFrame("Frame", nil, v)
+    pCodex:SetPoint("TOPLEFT", 0, -104)
+    pCodex:SetSize(CONTENT_W, 386)
+
+    local catCard = C.CreateCard(pCodex, 294, 386)
+    catCard:SetPoint("TOPLEFT", 0, 0)
+    _, v.catHint = AddCardHeader(catCard, "装备分类图鉴", "点击查看已收集")
+    v.catScroll = C.CreateScrollArea(catCard, 274, 342)
+    v.catScroll:SetPoint("TOPLEFT", 10, -34)
+    v.catPool = {}
+
+    local itemCard = C.CreateCard(pCodex, 380, 386, C.COLORS.borderGold)
+    itemCard:SetPoint("TOPLEFT", 302, 0)
+    v.itemTitle, v.itemHint = AddCardHeader(itemCard, "已收录外观清单", "悬停查看装备属性", C.COLORS.textGold)
+    v.itemScroll = C.CreateScrollArea(itemCard, 360, 342)
+    v.itemScroll:SetPoint("TOPLEFT", 10, -34)
+    v.itemPool = {}
+
+    -- Sub Panel 2: Lifetime Ranking
+    local pLife = CreateFrame("Frame", nil, v)
+    pLife:SetPoint("TOPLEFT", 0, -104)
+    pLife:SetSize(CONTENT_W, 386)
+    local lifeCard = C.CreateCard(pLife, CONTENT_W, 386, C.COLORS.borderGold)
+    lifeCard:SetPoint("TOPLEFT", 0, 0)
+    _, v.lifeHint = AddCardHeader(lifeCard, "陪你走过最久的装备（传家宝排行）", "自动剔除挂机时间", C.COLORS.textGold)
+    v.lifeScroll = C.CreateScrollArea(lifeCard, CONTENT_W - 20, 342)
+    v.lifeScroll:SetPoint("TOPLEFT", 10, -34)
+    v.lifePool = {}
+
+    -- Sub Panel 3: Swap Evolution Timeline
+    local pHist = CreateFrame("Frame", nil, v)
+    pHist:SetPoint("TOPLEFT", 0, -104)
+    pHist:SetSize(CONTENT_W, 386)
+    local histCard = C.CreateCard(pHist, CONTENT_W, 386)
+    histCard:SetPoint("TOPLEFT", 0, 0)
+    _, v.histHint = AddCardHeader(histCard, "1–60 级武器与蓝紫装换装进化史", "按时间倒序")
+    v.histScroll = C.CreateScrollArea(histCard, CONTENT_W - 20, 342)
+    v.histScroll:SetPoint("TOPLEFT", 10, -34)
+    v.histPool = {}
+
+    v.subPanels = { codex = pCodex, lifetime = pLife, history = pHist }
+
+    function v:RefreshCodexDetail(catObj, data)
+        ClearPool(self.itemPool)
+        if not catObj then
+            self.itemTitle:SetText("已收录外观清单")
+            self.itemHint:SetText("请先点选左侧分类")
+            self.itemScroll:SetContentHeight(10)
+            return
+        end
+        self.itemTitle:SetText(string.format("%s（%d / %d · %d%%）", catObj.name, catObj.collected, catObj.total, catObj.pct))
+
+        local list = {}
+        if data.isLive and AC.Armory then
+            list = AC.Armory.GetCategoryCollectedItems(catObj.id) or {}
+        end
+        -- Fallback to personal gearCatalog matching this equipType if transmog source details are empty
+        if #list == 0 then
+            for _, rec in ipairs(data.lifetimeList or {}) do
+                if rec.equipType == catObj.name or rec.slotName == catObj.name then
+                    table.insert(list, {
+                        itemId = rec.itemId,
+                        name = rec.name,
+                        link = rec.link,
+                        icon = rec.icon,
+                        quality = rec.quality,
+                        subText = string.format("Lv.%d 入手于 %s", rec.firstLevel or 1, rec.firstZone or "艾泽拉斯"),
+                    })
+                end
+            end
+        end
+
+        self.itemHint:SetText(string.format("已展示 %d 件 · 悬停看属性", #list))
+        local iy = 0
+        for idx, it in ipairs(list) do
+            local row = self.itemPool[idx]
+            if not row then
+                row = CreateFrame("Button", nil, self.itemScroll.content, BackdropTemplateMixin and "BackdropTemplate" or nil)
+                row:SetSize(344, 34)
+                C.ApplyBox(row, { 0.10, 0.088, 0.075, 0.88 }, { 0.30, 0.24, 0.16, 0.65 }, 1)
+                row.icon = row:CreateTexture(nil, "ARTWORK")
+                row.icon:SetSize(22, 22)
+                row.icon:SetPoint("LEFT", 7, 0)
+                row.icon:SetTexCoord(0.08, 0.92, 0.08, 0.92)
+                row.name = row:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+                row.name:SetPoint("TOPLEFT", 35, -5)
+                row.name:SetWidth(296)
+                row.name:SetJustifyH("LEFT")
+                row.name:SetWordWrap(false)
+                row.sub = row:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+                row.sub:SetPoint("TOPLEFT", 35, -19)
+                row.sub:SetWidth(296)
+                row.sub:SetJustifyH("LEFT")
+                row.sub:SetWordWrap(false)
+                row.sub:SetTextColor(0.58, 0.54, 0.46)
+                self.itemPool[idx] = row
+            end
+            row:ClearAllPoints()
+            row:SetPoint("TOPLEFT", 0, -iy)
+            row.icon:SetTexture(it.icon or "Interface\\Icons\\INV_Sword_04")
+            local r, g, b = AC.Armory.GetQualityColor(it.quality)
+            row.name:SetText(it.name or "未知装备")
+            row.name:SetTextColor(r, g, b)
+            local subInfo = it.subText
+            if not subInfo then
+                subInfo = (it.itemLevel and it.itemLevel > 0) and ("物品等级 " .. tostring(it.itemLevel)) or "战网衣柜已解锁"
+            end
+            row.sub:SetText(subInfo)
+            row:SetScript("OnEnter", function(s)
+                s:SetBackdropBorderColor(0.86, 0.68, 0.30, 0.95)
+                ShowGearTooltip(s, it.link, { "★ 无限物语 · 兵器谱已收录" })
+            end)
+            row:SetScript("OnLeave", function(s)
+                s:SetBackdropBorderColor(0.30, 0.24, 0.16, 0.65)
+                if GameTooltip then GameTooltip:Hide() end
+            end)
+            row:Show()
+            iy = iy + 38
+        end
+        if #list == 0 then
+            local empty = self.itemPool[1]
+            if not empty then
+                empty = CreateFrame("Frame", nil, self.itemScroll.content)
+                empty:SetSize(344, 42)
+                empty.name = empty:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+                empty.name:SetPoint("TOPLEFT", 8, -8)
+                empty.name:SetWidth(328)
+                empty.name:SetJustifyH("LEFT")
+                empty.name:SetTextColor(0.62, 0.58, 0.50)
+                self.itemPool[1] = empty
+            end
+            empty:ClearAllPoints()
+            empty:SetPoint("TOPLEFT", 0, 0)
+            empty.name:SetText(catObj.collected > 0
+                and "该分类已解锁外观暂未缓存物品明细，稍后点右上角「刷新」即可加载。"
+                or "该分类尚待解锁第一件外观，冒险途中装备即可自动收录！")
+            if empty.icon then empty.icon:Hide() end
+            if empty.sub then empty.sub:SetText("") end
+            empty:Show()
+            iy = 46
+        else
+            if self.itemPool[1] and self.itemPool[1].icon then self.itemPool[1].icon:Show() end
+        end
+        self.itemScroll:SetContentHeight(math.max(10, iy))
+    end
+
+    function v:Refresh()
+        if not AC.Armory then return end
+        local data = AC.Armory.GetSummary(selectedCharKey)
+
+        local wPct = data.weaponTotal > 0 and math.floor((data.weaponCollected / data.weaponTotal) * 100 + 0.5) or 0
+        local aPct = data.armorTotal > 0 and math.floor((data.armorCollected / data.armorTotal) * 100 + 0.5) or 0
+        self.kpis.weapon:SetData(
+            data.weaponTotal > 0 and string.format("%d / %d", data.weaponCollected, data.weaponTotal) or "--",
+            string.format("武器收集率 %d%%", wPct)
+        )
+        self.kpis.armor:SetData(
+            data.armorTotal > 0 and string.format("%d / %d", data.armorCollected, data.armorTotal) or "--",
+            string.format("护甲收集率 %d%%", aPct)
+        )
+        local qc = data.qualityCounts or {}
+        self.kpis.owned:SetData(
+            string.format("%d 件", data.totalOwned or 0),
+            string.format("紫%d · 蓝%d · 绿%d", qc[4] or 0, qc[3] or 0, qc[2] or 0)
+        )
+        if data.topWeapon then
+            self.kpis.bestWep:SetData(
+                data.topWeapon.name or "武器",
+                string.format("陪伴 %s · 斩%d", AC.FormatShortDuration(data.topWeapon.equippedSec or 0), data.topWeapon.killsWith or 0)
+            )
+        else
+            self.kpis.bestWep:SetData("记录中", "装备武器后自动累计")
+        end
+
+        for k, b in pairs(self.subBtns) do b:SetActive(k == armorySubTab) end
+        for k, p in pairs(self.subPanels) do p:SetShown(k == armorySubTab) end
+        self.filterBar:SetShown(armorySubTab == "codex")
+
+        if armorySubTab == "codex" then
+            for k, fb in pairs(self.filterBtns) do fb:SetActive(k == armoryCatFilter) end
+
+            local filteredCats = {}
+            for _, cat in ipairs(data.categories or {}) do
+                if armoryCatFilter == "all"
+                    or (armoryCatFilter == "weapon" and cat.isWeapon)
+                    or (armoryCatFilter == "armor" and not cat.isWeapon) then
+                    table.insert(filteredCats, cat)
+                end
+            end
+
+            self.catHint:SetText(string.format("%d 类 · 点选查看", #filteredCats))
+            ClearPool(self.catPool)
+            local selectedObj = nil
+            local cy = 0
+            for idx, cat in ipairs(filteredCats) do
+                if not selectedArmoryCatId then selectedArmoryCatId = cat.id end
+                if cat.id == selectedArmoryCatId then selectedObj = cat end
+
+                local row = self.catPool[idx]
+                if not row then
+                    row = C.CreateHorizontalBarRow(self.catScroll.content, 258, false)
+                    self.catPool[idx] = row
+                end
+                row:ClearAllPoints()
+                row:SetPoint("TOPLEFT", 0, -cy)
+                local isSel = (cat.id == selectedArmoryCatId)
+                local prefix = isSel and "★ " or ""
+                row:SetRow(
+                    prefix .. cat.name,
+                    string.format("%d/%d (%d%%)", cat.collected, cat.total, cat.pct),
+                    cat.total > 0 and (cat.collected / cat.total) or 0,
+                    isSel and "gold" or (cat.isWeapon and "teal" or "blue")
+                )
+                row:SetScript("OnClick", function()
+                    selectedArmoryCatId = cat.id
+                    v:Refresh()
+                end)
+                row:Show()
+                cy = cy + 33
+            end
+            if not selectedObj and filteredCats[1] then
+                selectedObj = filteredCats[1]
+                selectedArmoryCatId = selectedObj.id
+            end
+            self.catScroll:SetContentHeight(math.max(10, cy))
+            self:RefreshCodexDetail(selectedObj, data)
+
+        elseif armorySubTab == "lifetime" then
+            local list = data.lifetimeList or {}
+            self.lifeHint:SetText(string.format("共 %d 件装备建档 · 悬停看属性", #list))
+            ClearPool(self.lifePool)
+            local ly = 0
+            for idx, rec in ipairs(list) do
+                local row = self.lifePool[idx]
+                if not row then
+                    row = CreateFrame("Button", nil, self.lifeScroll.content, BackdropTemplateMixin and "BackdropTemplate" or nil)
+                    row:SetSize(CONTENT_W - 36, 40)
+                    C.ApplyBox(row, { 0.10, 0.088, 0.075, 0.88 }, { 0.30, 0.24, 0.16, 0.62 }, 1)
+                    row.icon = row:CreateTexture(nil, "ARTWORK")
+                    row.icon:SetSize(26, 26)
+                    row.icon:SetPoint("LEFT", 8, 0)
+                    row.icon:SetTexCoord(0.08, 0.92, 0.08, 0.92)
+                    row.name = row:CreateFontString(nil, "OVERLAY", "GameFontNormal")
+                    row.name:SetPoint("TOPLEFT", 42, -5)
+                    row.name:SetWidth(340)
+                    row.name:SetJustifyH("LEFT")
+                    row.name:SetWordWrap(false)
+                    row.sub = row:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+                    row.sub:SetPoint("TOPLEFT", 42, -23)
+                    row.sub:SetWidth(360)
+                    row.sub:SetJustifyH("LEFT")
+                    row.sub:SetWordWrap(false)
+                    row.sub:SetTextColor(0.62, 0.58, 0.50)
+                    row.right = row:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+                    row.right:SetPoint("TOPRIGHT", -10, -7)
+                    row.right:SetTextColor(0.95, 0.80, 0.42)
+                    row.right2 = row:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+                    row.right2:SetPoint("BOTTOMRIGHT", -10, 6)
+                    row.right2:SetTextColor(0.50, 0.88, 0.82)
+                    self.lifePool[idx] = row
+                end
+                row:ClearAllPoints()
+                row:SetPoint("TOPLEFT", 0, -ly)
+                row.icon:SetTexture(rec.icon or "Interface\\Icons\\INV_Sword_04")
+                local r, g, b = AC.Armory.GetQualityColor(rec.quality)
+                row.name:SetText(string.format("%d. %s  [%s]", idx, rec.name or "装备", rec.equipType or rec.slotName or ""))
+                row.name:SetTextColor(r, g, b)
+                row.sub:SetText(string.format("Lv.%d 入手于 %s · 伴随等级 Lv.%d–%d",
+                    rec.firstLevel or 1, rec.firstZone or "艾泽拉斯", rec.minLevel or rec.firstLevel or 1, rec.maxLevel or rec.firstLevel or 1))
+                row.right:SetText("陪伴 " .. AC.FormatDuration(rec.equippedSec or 0))
+                row.right2:SetText(string.format("并肩击败 %d 敌手", rec.killsWith or 0))
+                row:SetScript("OnEnter", function(s)
+                    s:SetBackdropBorderColor(0.86, 0.68, 0.30, 0.95)
+                    ShowGearTooltip(s, rec.link, {
+                        string.format("★ 陪伴时长：%s · 并肩击败 %d 敌手", AC.FormatDuration(rec.equippedSec or 0), rec.killsWith or 0),
+                        string.format("首次佩戴：Lv.%d · %s", rec.firstLevel or 1, rec.firstZone or "艾泽拉斯"),
+                    })
+                end)
+                row:SetScript("OnLeave", function(s)
+                    s:SetBackdropBorderColor(0.30, 0.24, 0.16, 0.62)
+                    if GameTooltip then GameTooltip:Hide() end
+                end)
+                row:Show()
+                ly = ly + 44
+            end
+            self.lifeScroll:SetContentHeight(math.max(10, ly))
+
+        elseif armorySubTab == "history" then
+            local hist = data.history or {}
+            self.histHint:SetText(string.format("共 %d 次换装记录", #hist))
+            ClearPool(self.histPool)
+            local hy = 0
+            for idx, h in ipairs(hist) do
+                local row = self.histPool[idx]
+                if not row then
+                    row = CreateFrame("Button", nil, self.histScroll.content, BackdropTemplateMixin and "BackdropTemplate" or nil)
+                    row:SetSize(CONTENT_W - 36, 40)
+                    C.ApplyBox(row, { 0.10, 0.088, 0.075, 0.88 }, { 0.30, 0.24, 0.16, 0.62 }, 1)
+                    row.icon = row:CreateTexture(nil, "ARTWORK")
+                    row.icon:SetSize(24, 24)
+                    row.icon:SetPoint("LEFT", 8, 0)
+                    row.icon:SetTexCoord(0.08, 0.92, 0.08, 0.92)
+                    row.top = row:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+                    row.top:SetPoint("TOPLEFT", 40, -6)
+                    row.top:SetWidth(460)
+                    row.top:SetJustifyH("LEFT")
+                    row.top:SetWordWrap(false)
+                    row.bot = row:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+                    row.bot:SetPoint("TOPLEFT", 40, -22)
+                    row.bot:SetWidth(480)
+                    row.bot:SetJustifyH("LEFT")
+                    row.bot:SetWordWrap(false)
+                    row.bot:SetTextColor(0.62, 0.58, 0.50)
+                    row.time = row:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+                    row.time:SetPoint("TOPRIGHT", -10, -7)
+                    row.time:SetTextColor(0.56, 0.51, 0.44)
+                    self.histPool[idx] = row
+                end
+                row:ClearAllPoints()
+                row:SetPoint("TOPLEFT", 0, -hy)
+                row.icon:SetTexture(h.icon or "Interface\\Icons\\INV_Sword_04")
+                local r, g, b = AC.Armory.GetQualityColor(h.quality)
+                row.top:SetText(string.format("[%s] 换上 %s", h.slotName or "装备", h.name or "新装备"))
+                row.top:SetTextColor(r, g, b)
+                local prevDesc = (h.prevName and h.prevName ~= "")
+                    and string.format(" · 告别 %s（曾陪伴 %s）", h.prevName, AC.FormatShortDuration(h.prevSec or 0))
+                    or ""
+                row.bot:SetText(string.format("Lv.%d · %s%s", h.level or 1, h.zone or "艾泽拉斯", prevDesc))
+                row.time:SetText(FormatShortDate(h.occurredAt))
+                row:SetScript("OnEnter", function(s)
+                    s:SetBackdropBorderColor(0.86, 0.68, 0.30, 0.95)
+                    ShowGearTooltip(s, h.link, { string.format("换装时刻：Lv.%d · %s", h.level or 1, h.zone or "艾泽拉斯") })
+                end)
+                row:SetScript("OnLeave", function(s)
+                    s:SetBackdropBorderColor(0.30, 0.24, 0.16, 0.62)
+                    if GameTooltip then GameTooltip:Hide() end
+                end)
+                row:Show()
+                hy = hy + 44
+            end
+            if #hist == 0 then
+                local empty = self.histPool[1]
+                if not empty then
+                    empty = CreateFrame("Frame", nil, self.histScroll.content)
+                    empty:SetSize(CONTENT_W - 36, 40)
+                    empty.top = empty:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+                    empty.top:SetPoint("TOPLEFT", 8, -10)
+                    empty.top:SetWidth(580)
+                    empty.top:SetJustifyH("LEFT")
+                    empty.top:SetTextColor(0.62, 0.58, 0.50)
+                    self.histPool[1] = empty
+                end
+                empty:ClearAllPoints()
+                empty:SetPoint("TOPLEFT", 0, 0)
+                empty.top:SetText("以后每次更换武器或穿上新的绿/蓝/紫装，这里会自动串联成你的 1–60 级换装进化史！")
+                if empty.icon then empty.icon:Hide() end
+                if empty.bot then empty.bot:SetText("") end
+                if empty.time then empty.time:SetText("") end
+                empty:Show()
+                hy = 44
+            else
+                if self.histPool[1] and self.histPool[1].icon then self.histPool[1].icon:Show() end
+            end
+            self.histScroll:SetContentHeight(math.max(10, hy))
+        end
+    end
+
+    return v
+end
+
+-- ----------------------------------------------------------------------------
 -- VIEW 6: 战网家族 (Auto-Shown Only When >= 2 Characters Exist)
 -- ----------------------------------------------------------------------------
 local function BuildFamilyView(parent)
@@ -1518,7 +1982,7 @@ local function ToggleCharacterDropdown(anchorBtn)
     charDropdown:Show()
 end
 
-local PRIMARY_NAV_KEYS = { "overview", "journey", "nemesis", "gold", "catalog", "family" }
+local PRIMARY_NAV_KEYS = { "overview", "journey", "nemesis", "gold", "armory", "catalog", "family" }
 
 local function CreateMainPanel()
     if AC.uiFrame then
@@ -1602,19 +2066,20 @@ local function CreateMainPanel()
 
     charBtn:SetScript("OnClick", function(s) ToggleCharacterDropdown(s) end)
 
-    -- Primary Navigation (6 clean travel journal chapters; 战网家族 auto-hides when < 2 chars)
+    -- Primary Navigation (7 clean travel journal chapters; 战网家族 auto-hides when < 2 chars)
     local navDefs = {
         { key = "overview", label = "行纪总览",   icon = "Interface\\Icons\\INV_Misc_Book_09" },
         { key = "journey",  label = "足迹与航旅", icon = "Interface\\Icons\\INV_Misc_Map_01" },
         { key = "nemesis",  label = "宿敌与战友", icon = "Interface\\Icons\\INV_Sword_04" },
         { key = "gold",     label = "财富账本",   icon = "Interface\\Icons\\INV_Misc_Coin_02" },
+        { key = "armory",   label = "兵器谱",     icon = "Interface\\Icons\\INV_Chest_Plate06" },
         { key = "catalog",  label = "传承档案",   icon = "Interface\\Icons\\Achievement_General" },
         { key = "family",   label = "战网家族",   icon = "Interface\\Icons\\INV_Banner_03" },
     }
     for i, nd in ipairs(navDefs) do
         local nb = CreateFrame("Button", nil, sidebar, BackdropTemplateMixin and "BackdropTemplate" or nil)
-        nb:SetSize(SIDEBAR_W - 20, 34)
-        nb:SetPoint("TOPLEFT", 10, -122 - (i - 1) * 40)
+        nb:SetSize(SIDEBAR_W - 20, 32)
+        nb:SetPoint("TOPLEFT", 10, -118 - (i - 1) * 36)
         C.ApplyBox(nb, { 0.08, 0.07, 0.06, 0.0 }, { 0.30, 0.24, 0.16, 0.0 }, 1)
 
         nb.bar = nb:CreateTexture(nil, "OVERLAY")
@@ -1711,6 +2176,7 @@ local function CreateMainPanel()
     views.journey  = BuildJourneyView(contentHost)
     views.nemesis  = BuildNemesisView(contentHost)
     views.gold     = BuildGoldView(contentHost)
+    views.armory   = BuildArmoryView(contentHost)
     views.catalog  = BuildCatalogView(contentHost)
     views.family   = BuildFamilyView(contentHost)
 
@@ -1801,11 +2267,13 @@ function AC.OpenTab(tabKey)
         tabKey = "journey"
     elseif tabKey == "heritage" or tabKey == "legacy" or tabKey == "heritage_home" then
         tabKey = "catalog"
+    elseif tabKey == "gear" or tabKey == "weapons" then
+        tabKey = "armory"
     elseif tabKey == "notes" or tabKey == "more" then
         tabKey = "overview"
     end
     if not views[tabKey] and tabKey ~= "overview" and tabKey ~= "journey" and tabKey ~= "nemesis"
-        and tabKey ~= "gold" and tabKey ~= "catalog" and tabKey ~= "family" then
+        and tabKey ~= "gold" and tabKey ~= "armory" and tabKey ~= "catalog" and tabKey ~= "family" then
         tabKey = "overview"
     end
     activeTab = tabKey

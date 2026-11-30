@@ -7,12 +7,14 @@ __pycache__/
 dist/
 build/
 
-# Local SQLite databases & personal saves
+# Local SQLite databases & personal saves / exports
 *.db
 *.db-shm
 *.db-wal
 *.sqlite
 *.sqlite3
+exports/
+*.xlsx
 
 # macOS / Editors
 .DS_Store

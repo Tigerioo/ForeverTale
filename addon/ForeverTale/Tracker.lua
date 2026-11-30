@@ -222,16 +222,19 @@ end
 
 local function FlushCurrentZone(now)
     local cz = AC.state.currentZone
-    if not cz then
+    if not cz or not AC.db then
         return
     end
-    if cz.activeSeconds > 0 then
-        -- Merge with previous entry if same session, zone, and level to keep SavedVariables compact
+    -- Exclude capital cities from wilderness adventure footprints
+    if cz.activeSeconds > 0 and not (AC.IsCapitalCity and AC.IsCapitalCity(cz.mapId, cz.zone)) then
+        -- Merge with previous entry if same session, canonical map, and level
         local list = AC.db.zoneSessions
         local last = list[#list]
+        local sameMap = last and (((cz.mapId or 0) > 0 and last.mapId == cz.mapId) or last.zone == cz.zone)
         if last and last.sessionId == (AC.state.session and AC.state.session.sessionId or "")
-            and last.zone == cz.zone and last.level == cz.level then
+            and sameMap and last.level == cz.level then
             last.leftAt = now
+            last.zone = cz.zone
             last.activeSeconds = (last.activeSeconds or 0) + cz.activeSeconds
             if cz.subzone ~= "" then
                 last.subzone = cz.subzone
@@ -257,13 +260,15 @@ local function SwitchZoneIfNeeded(now)
     local mapID, zone, subzone = AC.GetPlayerMapInfo()
     local level = AC.SafeNumber(AC.SafeCall(UnitLevel, "player"), 1)
     local cz = AC.state.currentZone
-    if cz and cz.mapId == mapID and cz.zone == zone and cz.level == level then
+    if cz and cz.level == level and ((mapID > 0 and cz.mapId == mapID) or (mapID == 0 and cz.zone == zone)) then
         cz.subzone = subzone
         return
     end
     FlushCurrentZone(now)
 
-    if AC.state.knownZones and zone ~= "" and zone ~= "未知区域" and not AC.state.knownZones[zone] then
+    if AC.state.knownZones and zone ~= "" and zone ~= "未知区域"
+        and not (AC.IsCapitalCity and AC.IsCapitalCity(mapID, zone))
+        and not AC.state.knownZones[zone] then
         AC.state.knownZones[zone] = true
         if AC.Alerts and AC.state.session and (now - (AC.state.session.loginAt or now)) > 10 then
             AC.Alerts.NotifyPill("new_zone", "Interface\\Icons\\INV_Misc_Map_01", "探索新足迹：首次踏足 " .. zone)
@@ -354,6 +359,9 @@ local function StartHeartbeat()
             AC.db.summary.totalPlayedSec = totalLive
             AC.db.summary.levelPlayedSec = lvlLive
             TrackPartyCompanions(dt)
+            if AC.Armory and AC.Armory.TickEquipped then
+                AC.Armory.TickEquipped(dt)
+            end
         end
 
         if AC.RefreshUI and AC.uiFrame and AC.uiFrame:IsShown() then
@@ -505,6 +513,10 @@ local function RecordMobKill(npcId, npcName, rank)
                 allowNote = true,
             })
         end
+    end
+
+    if AC.Armory and AC.Armory.OnKill then
+        AC.Armory.OnKill()
     end
 
     AC.ScheduleHUDRefresh()

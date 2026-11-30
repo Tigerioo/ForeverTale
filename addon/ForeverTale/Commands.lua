@@ -22,6 +22,8 @@ SlashCmdList["FOREVERTALE"] = function(msg)
         if AC.OpenTab then AC.OpenTab("nemesis") end
     elseif cmd == "gold" or cmd == "wealth" then
         if AC.OpenTab then AC.OpenTab("gold") end
+    elseif cmd == "armory" or cmd == "gear" or cmd == "weapons" then
+        if AC.OpenTab then AC.OpenTab("armory") end
     elseif cmd == "legacy" or cmd == "heritage" or cmd == "catalog" then
         if AC.OpenTab then AC.OpenTab("catalog") end
     elseif cmd == "family" or cmd == "alts" then
@@ -107,7 +109,7 @@ SlashCmdList["FOREVERTALE"] = function(msg)
         AC.Print("  |cFFFFD100/ft|r — 打开 / 关闭旅行日志主面板")
         AC.Print("  |cFFFFD100/ft poster|r / |cFFFFD100/ft export|r — 生成旅行手账卡片 / 导出文字日志")
         AC.Print("  |cFFFFD100/ft note [文字]|r — 随手写一句旅途随笔（不带文字弹窗输入）")
-        AC.Print("  |cFFFFD100/ft journey|r / |cFFFFD100/ft nemesis|r / |cFFFFD100/ft gold|r / |cFFFFD100/ft legacy|r — 直达对应篇章")
+        AC.Print("  |cFFFFD100/ft journey|r / |cFFFFD100/ft nemesis|r / |cFFFFD100/ft gold|r / |cFFFFD100/ft armory|r / |cFFFFD100/ft legacy|r — 直达对应篇章")
         AC.Print("  |cFFFFD100/ft hud [on|off|lock|fade]|r — 屏幕小卡片开关 / 锁定 / 战斗淡出")
         AC.Print("  |cFFFFD100/ft config|r / |cFFFFD100/ft stats|r / |cFFFFD100/ft prune|r — 设置 / 快捷统计 / 日志瘦身")
     else

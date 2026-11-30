@@ -16,6 +16,136 @@ _FORBIDDEN_SQL_RE = re.compile(
     re.IGNORECASE,
 )
 
+CAPITAL_CITY_MAP_IDS: set[int] = {
+    1453, 1454, 1455, 1456, 1457, 1458,
+    84, 85, 87, 88, 89, 90,
+    103, 110, 111, 125, 1947, 1954, 1955,
+}
+
+CAPITAL_CITY_NAMES: set[str] = {
+    "暴风城", "Stormwind City", "Stormwind",
+    "铁炉堡", "Ironforge",
+    "达纳苏斯", "Darnassus",
+    "奥格瑞玛", "Orgrimmar",
+    "幽暗城", "Undercity",
+    "雷霆崖", "Thunder Bluff",
+    "埃索达", "The Exodar",
+    "银月城", "Silvermoon City",
+    "沙塔斯城", "Shattrath City",
+    "达拉然", "Dalaran",
+}
+
+
+def _is_capital_city(map_id: int | None, zone_name: str | None) -> bool:
+    if map_id and int(map_id) in CAPITAL_CITY_MAP_IDS:
+        return True
+    if zone_name and zone_name in CAPITAL_CITY_NAMES:
+        return True
+    return False
+
+
+def _aggregate_wilderness_zones(conn: sqlite3.Connection, char_guid: str) -> list[dict[str, Any]]:
+    """Aggregate wilderness footprints: exclude capital cities and deduplicate indoor subzones by map_id."""
+    zs_rows = conn.execute(
+        """
+        SELECT map_id, zone_name, active_seconds, entered_at, level
+        FROM zone_sessions
+        WHERE char_guid = ?
+        """,
+        (char_guid,),
+    ).fetchall()
+    q_rows = conn.execute(
+        "SELECT map_id, zone_name FROM quest_events WHERE char_guid = ?", (char_guid,)
+    ).fetchall()
+    d_rows = conn.execute(
+        "SELECT map_id, zone_name FROM death_records WHERE char_guid = ?", (char_guid,)
+    ).fetchall()
+
+    # Determine canonical display name per map_id (prefer highest accumulated seconds)
+    name_weights: dict[int, dict[str, int]] = {}
+    for r in zs_rows:
+        mid = int(r["map_id"] or 0)
+        zn = r["zone_name"] or ""
+        if mid > 0 and zn and zn != "未知区域":
+            name_weights.setdefault(mid, {})[zn] = name_weights.get(mid, {}).get(zn, 0) + int(r["active_seconds"] or 0) + 1
+    for r in q_rows:
+        mid = int(r["map_id"] or 0)
+        zn = r["zone_name"] or ""
+        if mid > 0 and zn and zn != "未知区域":
+            name_weights.setdefault(mid, {})[zn] = name_weights.get(mid, {}).get(zn, 0) + 1
+    canonical_by_map: dict[int, str] = {
+        mid: max(cands.items(), key=lambda kv: kv[1])[0] for mid, cands in name_weights.items() if cands
+    }
+
+    buckets: dict[str, dict[str, Any]] = {}
+
+    def ensure(map_id: int | None, raw_zone: str | None) -> dict[str, Any] | None:
+        mid = int(map_id or 0)
+        zname = (canonical_by_map.get(mid) if mid > 0 else None) or (raw_zone or "") or "未知区域"
+        if _is_capital_city(mid, zname):
+            return None
+        key = f"map:{mid}" if mid > 0 else f"name:{zname}"
+        if key not in buckets:
+            buckets[key] = {
+                "map_id": mid,
+                "zone_name": zname,
+                "total_sec": 0,
+                "first_visited": "",
+                "min_level": 999,
+                "max_level": 0,
+                "levels_set": set(),
+                "quests": 0,
+                "deaths": 0,
+            }
+        return buckets[key]
+
+    for r in zs_rows:
+        b = ensure(r["map_id"], r["zone_name"])
+        if not b:
+            continue
+        b["total_sec"] += int(r["active_seconds"] or 0)
+        lv = int(r["level"] or 1)
+        b["levels_set"].add(lv)
+        if lv < b["min_level"]:
+            b["min_level"] = lv
+        if lv > b["max_level"]:
+            b["max_level"] = lv
+        ent = r["entered_at"] or ""
+        if ent and (not b["first_visited"] or ent < b["first_visited"]):
+            b["first_visited"] = ent
+
+    for r in q_rows:
+        b = ensure(r["map_id"], r["zone_name"])
+        if b:
+            b["quests"] += 1
+
+    for r in d_rows:
+        b = ensure(r["map_id"], r["zone_name"])
+        if b:
+            b["deaths"] += 1
+
+    results: list[dict[str, Any]] = []
+    for b in buckets.values():
+        if b["total_sec"] <= 0 and b["quests"] <= 0 and b["deaths"] <= 0:
+            continue
+        min_lv = 1 if b["min_level"] == 999 else b["min_level"]
+        max_lv = max(min_lv, b["max_level"])
+        results.append(
+            {
+                "zone_name": b["zone_name"],
+                "total_sec": b["total_sec"],
+                "seconds": b["total_sec"],
+                "hours": _sec_to_hours(b["total_sec"]),
+                "first_visited": b["first_visited"],
+                "level_band": f"Lv.{min_lv}-{max_lv}",
+                "levels_visited": len(b["levels_set"]) or 1,
+                "quests": b["quests"],
+                "deaths": b["deaths"],
+            }
+        )
+    results.sort(key=lambda x: (x["total_sec"], x["quests"]), reverse=True)
+    return results
+
 
 def _copper_to_gold(copper: int) -> float:
     return round(copper / 10000.0, 2)
@@ -84,9 +214,8 @@ class ChronicleAnalytics:
             total_deaths = conn.execute(
                 "SELECT COUNT(*) FROM death_records WHERE char_guid = ?", (char_guid,)
             ).fetchone()[0]
-            unique_zones = conn.execute(
-                "SELECT COUNT(DISTINCT zone_name) FROM zone_sessions WHERE char_guid = ?", (char_guid,)
-            ).fetchone()[0]
+            wilderness_zones = _aggregate_wilderness_zones(conn, char_guid)
+            unique_zones = len(wilderness_zones)
 
             level_rows = conn.execute(
                 """
@@ -98,17 +227,7 @@ class ChronicleAnalytics:
                 (char_guid,),
             ).fetchall()
 
-            top_zones = conn.execute(
-                """
-                SELECT zone_name, SUM(active_seconds) AS total_sec, COUNT(DISTINCT level) AS levels_visited
-                FROM zone_sessions
-                WHERE char_guid = ?
-                GROUP BY zone_name
-                ORDER BY total_sec DESC
-                LIMIT 8
-                """,
-                (char_guid,),
-            ).fetchall()
+            top_zones = wilderness_zones[:8]
 
             top_nemesis = conn.execute(
                 """
@@ -487,33 +606,16 @@ class ChronicleAnalytics:
                     "deaths": [dict(r) for r in deaths],
                 }
 
-            rows = conn.execute(
-                """
-                SELECT zs.zone_name,
-                       SUM(zs.active_seconds) AS total_sec,
-                       MIN(zs.entered_at) AS first_visited,
-                       MIN(zs.level) AS min_level,
-                       MAX(zs.level) AS max_level,
-                       (SELECT COUNT(*) FROM quest_events q
-                        WHERE q.char_guid = zs.char_guid AND q.zone_name = zs.zone_name) AS quests,
-                       (SELECT COUNT(*) FROM death_records d
-                        WHERE d.char_guid = zs.char_guid AND d.zone_name = zs.zone_name) AS deaths
-                FROM zone_sessions zs
-                WHERE zs.char_guid = ?
-                GROUP BY zs.zone_name
-                ORDER BY total_sec DESC
-                """,
-                (char_guid,),
-            ).fetchall()
+            rows = _aggregate_wilderness_zones(conn, char_guid)
 
         return {
             "zones": [
                 {
                     "zone_name": r["zone_name"],
-                    "hours": _sec_to_hours(r["total_sec"]),
-                    "seconds": r["total_sec"],
+                    "hours": r["hours"],
+                    "seconds": r["seconds"],
                     "first_visited": r["first_visited"],
-                    "level_band": f"Lv.{r['min_level']}-{r['max_level']}",
+                    "level_band": r["level_band"],
                     "quests": r["quests"],
                     "deaths": r["deaths"],
                 }

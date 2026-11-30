@@ -172,7 +172,7 @@ local function BuildCardHUD()
     end
     local f = CreateFrame("Frame", "ForeverTaleCardHUD", UIParent,
         BackdropTemplateMixin and "BackdropTemplate" or nil)
-    f:SetSize(262, 92)
+    f:SetSize(296, 88)
     if AC.charDB and AC.charDB.hudCardPos then
         local p = AC.charDB.hudCardPos
         f:SetPoint(p.point or "TOPRIGHT", UIParent, p.relPoint or "TOPRIGHT", p.x or -22, p.y or -228)
@@ -215,11 +215,11 @@ local function BuildCardHUD()
         if GameTooltip then GameTooltip:Hide() end
     end)
 
-    f.ring = CreateMiniRing(f, 64)
-    f.ring:SetPoint("LEFT", f, "LEFT", 14, 0)
+    f.ring = CreateMiniRing(f, 60)
+    f.ring:SetPoint("LEFT", f, "LEFT", 12, 0)
 
     f.line1 = f:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
-    f.line1:SetPoint("TOPLEFT", f.ring, "TOPRIGHT", 12, -4)
+    f.line1:SetPoint("TOPLEFT", f.ring, "TOPRIGHT", 11, -3)
     f.line1:SetPoint("RIGHT", f, "RIGHT", -12, 0)
     f.line1:SetJustifyH("LEFT")
     f.line1:SetWordWrap(false)
@@ -268,7 +268,6 @@ function AC.RefreshHUD()
     local zoneName, zoneSec = AC.GetCurrentZoneLiveStats()
     local _, levelPlayed = AC.GetLivePlayedSeconds()
     local etaSec = AC.EstimateLevelETA()
-    local etaStr = etaSec and AC.FormatShortDuration(etaSec) or "计算中"
 
     local c = BuildCardHUD()
     c:Show()
@@ -280,12 +279,23 @@ function AC.RefreshHUD()
     elseif ze and not ze.completed and ze.max > 0 then
         c.line1:SetText(string.format("%s · 探索 %d/%d", zoneName, ze.cur, ze.max))
     else
-        c.line1:SetText(string.format("%s · 停留 %s", zoneName, AC.FormatShortDuration(zoneSec)))
+        c.line1:SetText(string.format("%s · %s", zoneName, AC.FormatShortDuration(zoneSec)))
     end
-    c.line2:SetText(string.format("本级 %s · ETA %s", AC.FormatShortDuration(levelPlayed), etaStr))
+    local etaPart = etaSec and ("约剩 " .. AC.FormatShortDuration(etaSec)) or "估算中"
+    c.line2:SetText(string.format("本级 %s · %s", AC.FormatShortDuration(levelPlayed), etaPart))
     c.line3:SetText(string.format("任务 %d · 击杀 %d · %s",
         AC.state.sessionQuests or 0, AC.state.sessionKills or 0,
         AC.FormatSignedMoney(AC.state.sessionGoldDelta or 0)))
+
+    -- Auto-fit card width cleanly so long zone names or durations never truncate
+    local w1 = (c.line1.GetUnboundedStringWidth and c.line1:GetUnboundedStringWidth()) or c.line1:GetStringWidth() or 0
+    local w2 = (c.line2.GetUnboundedStringWidth and c.line2:GetUnboundedStringWidth()) or c.line2:GetStringWidth() or 0
+    local w3 = (c.line3.GetUnboundedStringWidth and c.line3:GetUnboundedStringWidth()) or c.line3:GetStringWidth() or 0
+    local maxTextW = math.max(w1, w2, w3)
+    local targetW = math.max(296, math.min(360, math.ceil(maxTextW) + 102))
+    if math.abs((c:GetWidth() or 0) - targetW) >= 4 then
+        c:SetWidth(targetW)
+    end
 end
 
 function AC.SetHUDMode(mode)
