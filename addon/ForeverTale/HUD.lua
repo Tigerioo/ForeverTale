@@ -2,6 +2,7 @@
 -- Optimized for zero idle OnUpdate and throttled dirty refreshes via AC.ScheduleHUDRefresh().
 
 local _, AC = ...
+local L = AC.L
 
 local MEDIA = "Interface\\AddOns\\ForeverTale\\Media\\"
 
@@ -52,58 +53,64 @@ local function ShowHUDTooltip(owner)
     local totalPlayed, levelPlayed = AC.GetLivePlayedSeconds()
 
     GameTooltip:SetOwner(owner, "ANCHOR_LEFT")
-    GameTooltip:AddLine(string.format("|cFFF0CB7E无限物语 · Lv.%d %s|r", lv, AC.db.meta.className or ""))
-    GameTooltip:AddDoubleLine("当前经验：", string.format("%d / %d (%d%%)", xp, xpMax, pct), 0.78, 0.75, 0.70, 0.96, 0.92, 0.82)
+    GameTooltip:AddLine(string.format(L["|cFFF0CB7E无限物语 · Lv.%d %s|r"], lv, AC.db.meta.className or ""))
+    GameTooltip:AddDoubleLine(L["当前经验："], string.format("%d / %d (%d%%)", xp, xpMax, pct), 0.78, 0.75, 0.70, 0.96, 0.92, 0.82)
     if rested > 0 then
-        GameTooltip:AddDoubleLine("双倍休息经验：", string.format("+%d (%d%%)", rested, restedPct), 0.78, 0.75, 0.70, 0.45, 0.76, 1.0)
+        GameTooltip:AddDoubleLine(L["双倍休息经验："], string.format("+%d (%d%%)", rested, restedPct), 0.78, 0.75, 0.70, 0.45, 0.76, 1.0)
     end
     if xpPerHour and xpPerHour > 0 then
-        GameTooltip:AddDoubleLine("升级速率 / ETA：",
-            string.format("%d XP/h · 预计 %s", math.floor(xpPerHour), etaSec and AC.FormatShortDuration(etaSec) or "--"),
+        GameTooltip:AddDoubleLine(L["升级速率 / ETA："],
+            string.format(L["%d XP/h · 预计 %s"], math.floor(xpPerHour), etaSec and AC.FormatShortDuration(etaSec) or "--"),
             0.78, 0.75, 0.70, 1.0, 0.84, 0.42)
     end
-    GameTooltip:AddDoubleLine("当前地图本级停留：", string.format("%s · %s", zoneName, AC.FormatDuration(zoneSec)),
+    GameTooltip:AddDoubleLine(L["当前地图本级停留："], string.format("%s · %s", zoneName, AC.FormatDuration(zoneSec)),
         0.78, 0.75, 0.70, 0.92, 0.86, 0.74)
     if AC.Heritage then
         local pinned = AC.Heritage.GetPinnedChallenge and AC.Heritage.GetPinnedChallenge() or nil
         if pinned then
-            GameTooltip:AddDoubleLine("★ 钉选传承焦点：",
+            GameTooltip:AddDoubleLine(L["★ 钉选传承焦点："],
                 string.format("%s (%d/%d · %d%%)", pinned.name, pinned.cur, pinned.max, pinned.pct),
                 0.96, 0.82, 0.42, 0.98, 0.90, 0.62)
             if not pinned.completed and pinned.missing and #pinned.missing > 0 then
                 local pm = {}
                 for i = 1, math.min(3, #pinned.missing) do pm[i] = pinned.missing[i] end
-                GameTooltip:AddDoubleLine("焦点尚缺子项：", table.concat(pm, "、"), 0.78, 0.75, 0.70, 0.50, 0.90, 0.84)
+                GameTooltip:AddDoubleLine(L["焦点尚缺子项："], table.concat(pm, "、"), 0.78, 0.75, 0.70, 0.50, 0.90, 0.84)
             end
         end
         local ze = AC.Heritage.GetCurrentZoneExplore()
         if ze then
-            local statusStr = ze.completed and "已全图制霸"
+            local statusStr = ze.completed and L["已全图制霸"]
                 or string.format("%d/%d (%d%%)", ze.cur, ze.max, ze.pct)
-            GameTooltip:AddDoubleLine("当前地图传承探索：", statusStr, 0.78, 0.75, 0.70, 0.45, 0.90, 0.86)
+            GameTooltip:AddDoubleLine(L["当前地图传承探索："], statusStr, 0.78, 0.75, 0.70, 0.45, 0.90, 0.86)
             if not ze.completed and ze.missing and #ze.missing > 0 then
                 local preview = {}
                 for i = 1, math.min(3, #ze.missing) do preview[i] = ze.missing[i] end
-                GameTooltip:AddDoubleLine("尚缺探索区域：", table.concat(preview, "、"), 0.78, 0.75, 0.70, 0.95, 0.82, 0.48)
+                GameTooltip:AddDoubleLine(L["尚缺探索区域："], table.concat(preview, "、"), 0.78, 0.75, 0.70, 0.95, 0.82, 0.48)
             end
         end
         local hs = AC.Heritage.GetSummary()
         if hs and hs.total > 0 then
-            GameTooltip:AddDoubleLine("传承挑战总进度：", string.format("%d / %d", hs.completed, hs.total),
+            GameTooltip:AddDoubleLine(L["传承挑战总进度："], string.format("%d / %d", hs.completed, hs.total),
                 0.78, 0.75, 0.70, 0.96, 0.82, 0.44)
         end
     end
-    GameTooltip:AddDoubleLine("本级 / 累计游戏：",
+    local s = AC.db.summary or {}
+    GameTooltip:AddDoubleLine(L["本级 / 累计游戏："],
         string.format("%s / %s", AC.FormatDuration(levelPlayed), AC.FormatDuration(totalPlayed)),
         0.78, 0.75, 0.70, 0.92, 0.86, 0.74)
-    GameTooltip:AddDoubleLine("本次战绩：",
-        string.format("任务 %d · 经验击杀 %d · 阵亡 %d · %s",
+    GameTooltip:AddDoubleLine(L["本级战绩："],
+        string.format(L["任务 %d · 击杀 %d · 阵亡 %d · %s"],
+            s.levelQuests or 0, s.levelKills or 0, s.levelDeaths or 0,
+            AC.FormatSignedMoney(s.levelGoldDelta or 0)),
+        0.78, 0.75, 0.70, 0.45, 0.92, 0.58)
+    GameTooltip:AddDoubleLine(L["本次登录："],
+        string.format(L["任务 %d · 击杀 %d · 阵亡 %d · %s"],
             AC.state.sessionQuests or 0, AC.state.sessionKills or 0, AC.state.sessionDeaths or 0,
             AC.FormatSignedMoney(AC.state.sessionGoldDelta or 0)),
-        0.78, 0.75, 0.70, 0.45, 0.92, 0.58)
+        0.78, 0.75, 0.70, 0.72, 0.72, 0.68)
     GameTooltip:AddLine(" ")
-    local lockTxt = AC.GetSetting("hudLocked") and "已锁定" or "可拖动"
-    GameTooltip:AddLine("|cFF9CA3AF左键：打开无限物语日志  |  右键：锁定位置(" .. lockTxt .. ")  |  拖动：移动|r")
+    local lockTxt = AC.GetSetting("hudLocked") and L["已锁定"] or L["可拖动"]
+    GameTooltip:AddLine(L["|cFF9CA3AF左键：打开无限物语日志  |  右键：锁定位置("] .. lockTxt .. L[")  |  拖动：移动|r"])
     GameTooltip:Show()
 end
 
@@ -277,15 +284,16 @@ function AC.RefreshHUD()
     if pinned and not pinned.completed then
         c.line1:SetText(string.format("★ %s %d/%d", pinned.name, pinned.cur, pinned.max))
     elseif ze and not ze.completed and ze.max > 0 then
-        c.line1:SetText(string.format("%s · 探索 %d/%d", zoneName, ze.cur, ze.max))
+        c.line1:SetText(string.format(L["%s · 探索 %d/%d"], zoneName, ze.cur, ze.max))
     else
         c.line1:SetText(string.format("%s · %s", zoneName, AC.FormatShortDuration(zoneSec)))
     end
-    local etaPart = etaSec and ("约剩 " .. AC.FormatShortDuration(etaSec)) or "估算中"
-    c.line2:SetText(string.format("本级 %s · %s", AC.FormatShortDuration(levelPlayed), etaPart))
-    c.line3:SetText(string.format("任务 %d · 击杀 %d · %s",
-        AC.state.sessionQuests or 0, AC.state.sessionKills or 0,
-        AC.FormatSignedMoney(AC.state.sessionGoldDelta or 0)))
+    local etaPart = etaSec and (L["约剩 "] .. AC.FormatShortDuration(etaSec)) or L["估算中"]
+    c.line2:SetText(string.format(L["本级 %s · %s"], AC.FormatShortDuration(levelPlayed), etaPart))
+    local sum = AC.db.summary or {}
+    c.line3:SetText(string.format(L["任务 %d · 击杀 %d · %s"],
+        sum.levelQuests or 0, sum.levelKills or 0,
+        AC.FormatSignedMoney(sum.levelGoldDelta or 0)))
 
     -- Auto-fit card width cleanly so long zone names or durations never truncate
     local w1 = (c.line1.GetUnboundedStringWidth and c.line1:GetUnboundedStringWidth()) or c.line1:GetStringWidth() or 0
@@ -301,12 +309,12 @@ end
 function AC.SetHUDMode(mode)
     if mode == "on" then mode = "card" end
     if mode ~= "card" and mode ~= "off" then
-        AC.Print("HUD 命令可选：|cFFFFD100on|r / |cFFFFD100off|r / |cFFFFD100lock|r / |cFFFFD100fade|r")
+        AC.Print(L["HUD 命令可选：|cFFFFD100on|r / |cFFFFD100off|r / |cFFFFD100lock|r / |cFFFFD100fade|r"])
         return
     end
     AC.SetSetting("hudMode", mode)
     AC.RefreshHUD()
-    AC.Print("迷你圆环伴侣块 HUD 已" .. (mode == "card" and "|cFF4ADE80显示|r" or "|cFFF87171隐藏|r"))
+    AC.Print(L["迷你圆环伴侣块 HUD 已"] .. (mode == "card" and L["|cFF4ADE80显示|r"] or L["|cFFF87171隐藏|r"]))
 end
 
 function AC.ToggleHUD()
@@ -316,13 +324,13 @@ end
 function AC.ToggleHUDLock()
     local locked = not AC.GetSetting("hudLocked")
     AC.SetSetting("hudLocked", locked)
-    AC.Print("伴侣块 HUD 位置已" .. (locked and "|cFFF0CB7E锁定|r" or "|cFF4ADE80解锁（可自由拖动）|r"))
+    AC.Print(L["伴侣块 HUD 位置已"] .. (locked and L["|cFFF0CB7E锁定|r"] or L["|cFF4ADE80解锁（可自由拖动）|r"]))
 end
 
 function AC.ToggleHUDCombatFade()
     local fade = not AC.GetSetting("hudCombatFade")
     AC.SetSetting("hudCombatFade", fade)
-    AC.Print("战斗中伴侣块自动淡出已" .. (fade and "|cFF4ADE80开启|r" or "|cFFF87171关闭|r"))
+    AC.Print(L["战斗中伴侣块自动淡出已"] .. (fade and L["|cFF4ADE80开启|r"] or L["|cFFF87171关闭|r"]))
 end
 
 AC.RegisterEvent("PLAYER_LOGIN", function()

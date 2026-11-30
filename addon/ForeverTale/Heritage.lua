@@ -6,6 +6,7 @@
 --   * Incremental refresh only on ACHIEVEMENT_EARNED, ZONE_CHANGED_NEW_AREA, and 2s-debounced CRITERIA_UPDATE.
 
 local _, AC = ...
+local L = AC.L
 
 local Heritage = {}
 AC.Heritage = Heritage
@@ -78,31 +79,90 @@ Heritage.ZONE_META = {
     ["月光林地"]     = { c = "KAL", min = 1,  max = 60, adj = { "费伍德森林", "冬泉谷" } },
 }
 
+-- English -> Canonical ZONE_META key alias table for enUS / enGB clients
+Heritage.EN_ZONE_ALIAS = {
+    ["Stormwind City"] = "暴风城", ["Stormwind"] = "暴风城",
+    ["Elwynn Forest"] = "艾尔文森林",
+    ["Westfall"] = "西部荒野",
+    ["Redridge Mountains"] = "赤脊山",
+    ["Duskwood"] = "暮色森林",
+    ["Stranglethorn Vale"] = "荆棘谷",
+    ["Deadwind Pass"] = "逆风小径",
+    ["Swamp of Sorrows"] = "悲伤沼泽",
+    ["Blasted Lands"] = "诅咒之地",
+    ["Ironforge"] = "铁炉堡",
+    ["Dun Morogh"] = "丹莫罗",
+    ["Loch Modan"] = "洛克莫丹",
+    ["Wetlands"] = "湿地",
+    ["Arathi Highlands"] = "阿拉希高地",
+    ["Hillsbrad Foothills"] = "希尔斯布莱德丘陵",
+    ["Alterac Mountains"] = "奥特兰克山脉",
+    ["The Hinterlands"] = "辛特兰", ["Hinterlands"] = "辛特兰",
+    ["Undercity"] = "幽暗城",
+    ["Tirisfal Glades"] = "提瑞斯法林地",
+    ["Silverpine Forest"] = "银松森林",
+    ["Badlands"] = "荒芜之地",
+    ["Searing Gorge"] = "灼热峡谷",
+    ["Burning Steppes"] = "燃烧平原",
+    ["Western Plaguelands"] = "西瘟疫之地",
+    ["Eastern Plaguelands"] = "东瘟疫之地",
+    ["Orgrimmar"] = "奥格瑞玛",
+    ["Durotar"] = "杜隆塔尔",
+    ["The Barrens"] = "贫瘠之地", ["Barrens"] = "贫瘠之地",
+    ["Thunder Bluff"] = "雷霆崖",
+    ["Mulgore"] = "莫高雷",
+    ["Darnassus"] = "达纳苏斯",
+    ["Teldrassil"] = "泰达希尔",
+    ["Darkshore"] = "黑海岸",
+    ["Ashenvale"] = "灰谷",
+    ["Stonetalon Mountains"] = "石爪山脉",
+    ["Desolace"] = "凄凉之地",
+    ["Dustwallow Marsh"] = "尘泥沼泽",
+    ["Thousand Needles"] = "千针石林",
+    ["Feralas"] = "菲拉斯",
+    ["Tanaris"] = "塔纳利斯",
+    ["Un'Goro Crater"] = "安戈洛环形山",
+    ["Silithus"] = "希利苏斯",
+    ["Felwood"] = "费伍德森林",
+    ["Azshara"] = "艾萨拉",
+    ["Winterspring"] = "冬泉谷",
+    ["Moonglade"] = "月光林地",
+}
+
+local function CanonicalZoneMetaKey(z)
+    if not z or z == "" then return nil end
+    if Heritage.ZONE_META[z] then return z end
+    return Heritage.EN_ZONE_ALIAS[z] or z
+end
+
 function Heritage.GetZoneProximity(currentZone, targetZone, playerLevel)
     if not targetZone or targetZone == "" then
         return 4, nil
     end
-    if currentZone and currentZone ~= "" and (currentZone == targetZone or currentZone:find(targetZone, 1, true) or targetZone:find(currentZone, 1, true)) then
-        return 0, "当前地图"
+    local curKey = CanonicalZoneMetaKey(currentZone)
+    local tgtKey = CanonicalZoneMetaKey(targetZone)
+    if currentZone and currentZone ~= "" and (currentZone == targetZone or curKey == tgtKey
+        or currentZone:find(targetZone, 1, true) or targetZone:find(currentZone, 1, true)) then
+        return 0, L["当前地图"]
     end
-    local curMeta = currentZone and Heritage.ZONE_META[currentZone] or nil
-    local tgtMeta = Heritage.ZONE_META[targetZone]
+    local curMeta = curKey and Heritage.ZONE_META[curKey] or nil
+    local tgtMeta = tgtKey and Heritage.ZONE_META[tgtKey] or nil
     if curMeta and curMeta.adj then
         for _, a in ipairs(curMeta.adj) do
-            if a == targetZone then
-                return 1, "相邻地图"
+            if a == tgtKey then
+                return 1, L["相邻地图"]
             end
         end
     end
     playerLevel = playerLevel or 1
     if tgtMeta and curMeta and tgtMeta.c == curMeta.c then
         if playerLevel >= (tgtMeta.min - 4) and playerLevel <= (tgtMeta.max + 4) then
-            return 2, "适合本级"
+            return 2, L["适合本级"]
         end
         return 3, nil
     end
     if tgtMeta and playerLevel >= (tgtMeta.min - 3) and playerLevel <= (tgtMeta.max + 3) then
-        return 2, "适合本级"
+        return 2, L["适合本级"]
     end
     return 4, nil
 end
@@ -188,7 +248,7 @@ local function InspectSingleChallenge(id, catId, catName)
     return {
         id = aid,
         catId = catId or 0,
-        catName = catName or "传承挑战",
+        catName = catName or L["传承挑战"],
         name = nameStr,
         desc = AC.SafeString(desc, ""),
         icon = AC.IsSafeValue(icon) and icon or "Interface\\Icons\\INV_Misc_Book_09",
@@ -283,7 +343,7 @@ function Heritage.ScanAll()
             end
             table.insert(cache.categories, {
                 id = catID,
-                name = catName ~= "" and catName or ("分类 #" .. tostring(catID)),
+                name = catName ~= "" and catName or (L["分类 #"] .. tostring(catID)),
                 total = totalNum,
                 completed = catComp,
             })
@@ -349,7 +409,7 @@ function Heritage.CheckCurrentZoneRadar(allowNudge)
             AC.Alerts.NotifyPill(
                 "explore_radar_" .. tostring(entry.id),
                 "Interface\\Icons\\INV_Misc_Map_01",
-                string.format("%s %d/%d！顺路去「%s」即可点亮传承", entry.name, entry.cur, entry.max, nextSpot),
+                string.format(L["%s %d/%d！顺路去「%s」即可点亮传承"], entry.name, entry.cur, entry.max, nextSpot),
                 120
             )
         end
@@ -416,12 +476,12 @@ function Heritage.SetPinnedChallenge(id)
     if not AC.charDB then return end
     if id and AC.charDB.pinnedHeritageId == id then
         AC.charDB.pinnedHeritageId = nil
-        AC.Print("已取消钉选的传承追踪目标。")
+        AC.Print(L["已取消钉选的传承追踪目标。"])
     else
         AC.charDB.pinnedHeritageId = id
         local entry = id and cache.byId[id] or nil
         if entry then
-            AC.Print(string.format("已将 |cFFFFD100%s (%d/%d)|r 钉选至伴侣块 HUD 实时追踪！", entry.name, entry.cur, entry.max))
+            AC.Print(string.format(L["已将 |cFFFFD100%s (%d/%d)|r 钉选至伴侣块 HUD 实时追踪！"], entry.name, entry.cur, entry.max))
         end
     end
     if AC.ScheduleHUDRefresh then AC.ScheduleHUDRefresh() end
@@ -491,27 +551,27 @@ function Heritage.GetLoginRecommendation()
     local curExp = Heritage.GetCurrentZoneExplore()
     if curExp and not curExp.completed and #(curExp.missing or {}) > 0 then
         local rem = math.max(1, curExp.max - curExp.cur)
-        return string.format("你在%s，再走 %d 处（如「%s」）即可点亮探索传承！",
+        return string.format(L["你在%s，再走 %d 处（如「%s」）即可点亮探索传承！"],
             zone, rem, curExp.missing[1]), curExp
     end
 
     local pinned = Heritage.GetPinnedChallenge()
     if pinned and not pinned.completed then
-        local hint = (#(pinned.missing or {}) > 0) and (" · 缺「" .. pinned.missing[1] .. "」") or ""
-        return string.format("钉选传承「%s」当前 %d/%d%s", pinned.name, pinned.cur, pinned.max, hint), pinned
+        local hint = (#(pinned.missing or {}) > 0) and (L[" · 缺「"] .. pinned.missing[1] .. "」") or ""
+        return string.format(L["钉选传承「%s」当前 %d/%d%s"], pinned.name, pinned.cur, pinned.max, hint), pinned
     end
 
     local nearest = Heritage.GetNearestChallenges(1)
     local top = nearest and nearest[1] or nil
     if top and top.pct >= 50 then
         if #(top.missing or {}) > 0 then
-            return string.format("「%s」已 %d/%d，去「%s」即可推进！", top.name, top.cur, top.max, top.missing[1]), top
+            return string.format(L["「%s」已 %d/%d，去「%s」即可推进！"], top.name, top.cur, top.max, top.missing[1]), top
         end
-        return string.format("「%s」已完成 %d/%d (%d%%)，顺手就能点亮！", top.name, top.cur, top.max, top.pct), top
+        return string.format(L["「%s」已完成 %d/%d (%d%%)，顺手就能点亮！"], top.name, top.cur, top.max, top.pct), top
     end
 
     if cache.total > 0 then
-        return string.format("当前传承进度 %d/%d，点开小卡片或 /ft 查看旅行日志。", cache.completed, cache.total), nil
+        return string.format(L["当前传承进度 %d/%d，点开小卡片或 /ft 查看旅行日志。"], cache.completed, cache.total), nil
     end
     return nil
 end
@@ -541,7 +601,7 @@ function Heritage.OnAchievementEarned(achievementID)
     local entry = InspectSingleChallenge(
         achievementID,
         existing and existing.catId or 0,
-        existing and existing.catName or "传承挑战"
+        existing and existing.catName or L["传承挑战"]
     )
     if not entry then
         return
@@ -583,7 +643,7 @@ function Heritage.OnAchievementEarned(achievementID)
     })
 
     local msType = entry.isExplore and "heritage_explore" or "heritage_challenge"
-    local msTitle = (entry.isExplore and "传承探索制霸：" or "达成传承挑战：") .. entry.name
+    local msTitle = (entry.isExplore and L["传承探索制霸："] or L["达成传承挑战："]) .. entry.name
     AC.AddMilestone(msType, msTitle, {
         achievementId = achievementID,
         catName = entry.catName,
@@ -592,11 +652,11 @@ function Heritage.OnAchievementEarned(achievementID)
 
     if AC.Alerts then
         local sub = entry.isExplore and zoneSec > 60
-            and string.format("在%s冒险 %s 后完成探索传承", zone, AC.FormatDuration(zoneSec))
-            or string.format("Lv.%d · %s · 已收入传承图鉴", lv, zone)
+            and string.format(L["在%s冒险 %s 后完成探索传承"], zone, AC.FormatDuration(zoneSec))
+            or string.format(L["Lv.%d · %s · 已收入传承图鉴"], lv, zone)
         AC.Alerts.NotifyBanner({
             icon = entry.icon or "Interface\\Icons\\INV_Misc_Map_01",
-            title = "★ 达成传承：" .. entry.name .. "！",
+            title = L["★ 达成传承："] .. entry.name .. "！",
             subtitle = sub,
             accent = entry.isExplore and "teal" or "gold",
             allowNote = true,

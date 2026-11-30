@@ -1,0 +1,30 @@
+name: Package & Release ForeverTale
+
+on:
+  push:
+    tags:
+      - 'v*'
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Package & Publish via BigWigsMods Packager
+        uses: BigWigsMods/packager@v2
+        env:
+          # Automatically uploads to GitHub Releases on every v* tag.
+          # Once you create your addon projects on CurseForge / Wago / WoWInterface,
+          # add CF_API_KEY / WAGO_API_TOKEN / WOWI_API_TOKEN to GitHub Repo Secrets
+          # and add X-Curse-Project-ID / X-Wago-ID / X-WoWI-ID to ForeverTale.toc.
+          GITHUB_OAUTH: ${{ secrets.GITHUB_TOKEN }}
+          CF_API_KEY: ${{ secrets.CF_API_KEY }}
+          WAGO_API_TOKEN: ${{ secrets.WAGO_API_TOKEN }}
+          WOWI_API_TOKEN: ${{ secrets.WOWI_API_TOKEN }}

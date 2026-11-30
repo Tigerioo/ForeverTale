@@ -2,6 +2,7 @@
 -- 100% pure WoW API widgets (BackdropTemplate + Texture + ScrollFrame), zero taint, zero external libs.
 
 local _, AC = ...
+local L = AC.L
 
 local Charts = {}
 AC.Charts = Charts
@@ -251,7 +252,7 @@ function Charts.CreateVerticalBarChart(parent, w, h)
             self.barPool[i]:Hide()
         end
         if not items or #items == 0 then
-            self.emptyText:SetText(emptyMsg or "暂无足够记录，冒险升级后将自动绘制曲线")
+            self.emptyText:SetText(emptyMsg or L["暂无足够记录，冒险升级后将自动绘制曲线"])
             self.emptyText:Show()
             for idx = 1, 3 do self.yLabels[idx]:SetText("") end
             return

@@ -3,6 +3,7 @@
 -- Zero OnUpdate loops, zero combat overhead, full Battle.net multi-character aggregation.
 
 local _, AC = ...
+local L = AC.L
 
 local Analytics = {}
 AC.Analytics = Analytics
@@ -32,13 +33,17 @@ end
 
 local function FormatDayKey(ts)
     if not ts or ts <= 0 then
-        return "未知日期"
+        return L["未知日期"]
     end
     return date("%Y-%m-%d", ts)
 end
 
 function Analytics.GetGoldCategoryLabel(cat)
-    return GOLD_CAT_LABELS[cat] or cat or "其他"
+    local key = GOLD_CAT_LABELS[cat]
+    if key then
+        return L[key]
+    end
+    return cat or L["其他"]
 end
 
 function Analytics.GetCharacterDB(charKey)
@@ -71,8 +76,8 @@ function Analytics.ListCharacters()
         table.insert(list, {
             guid = guid,
             isLive = isLive,
-            name = meta.name or "未知角色",
-            realm = meta.realm or "无限服",
+            name = meta.name or L["未知角色"],
+            realm = meta.realm or L["无限服"],
             race = meta.race or "",
             className = meta.className or "",
             classToken = meta.classToken or "",
@@ -101,12 +106,12 @@ local function CollectZonesMap(db, isLive)
     local zoneMeta = (AC.Heritage and AC.Heritage.ZONE_META) or {}
 
     local function registerNameCandidate(mapId, name, weight)
-        if type(mapId) ~= "number" or mapId <= 0 or type(name) ~= "string" or name == "" or name == "未知区域" then
+        if type(mapId) ~= "number" or mapId <= 0 or type(name) ~= "string" or name == "" or name == L["未知区域"] then
             return
         end
         if not mapIdToName[mapId] and C_Map and C_Map.GetMapInfo and AC.ResolveCanonicalZone then
             local _, cname = AC.ResolveCanonicalZone(mapId, "")
-            if cname ~= "" and cname ~= "未知区域" then
+            if cname ~= "" and cname ~= L["未知区域"] then
                 mapIdToName[mapId] = cname
                 return
             end
@@ -154,14 +159,14 @@ local function CollectZonesMap(db, isLive)
             if AC.ResolveCanonicalZone and C_Map and C_Map.GetMapInfo then
                 canonicalId, canonicalName = AC.ResolveCanonicalZone(mid, rawZone)
             end
-            if canonicalName == "" or canonicalName == "未知区域" then
+            if canonicalName == "" or canonicalName == L["未知区域"] then
                 canonicalName = mapIdToName[mid] or rawZone or ""
             end
         else
             canonicalName = rawZone or ""
         end
         if canonicalName == "" then
-            canonicalName = "未知区域"
+            canonicalName = L["未知区域"]
         end
         if AC.IsCapitalCity and AC.IsCapitalCity(canonicalId, canonicalName) then
             return nil, nil
@@ -249,47 +254,47 @@ local function ComputeArchetype(db, isLive, level, totalPlayedSec, zones, legacy
     local deaths = s.totalDeaths or 0
     local quests = s.totalQuests or 0
     local kills = s.totalKills or 0
-    local className = (db.meta and db.meta.className) or "冒险者"
+    local className = (db.meta and db.meta.className) or L["冒险者"]
 
-    local prefix = "艾泽拉斯行者"
+    local prefix = L["艾泽拉斯行者"]
     if deaths == 0 and level >= 15 then
-        prefix = "不灭铁人"
+        prefix = L["不灭铁人"]
     elseif deaths <= 3 and totalPlayedSec >= 36000 then
-        prefix = "坚毅先锋"
+        prefix = L["坚毅先锋"]
     elseif quests >= 120 then
-        prefix = "博学行者"
+        prefix = L["博学行者"]
     elseif kills >= 400 then
-        prefix = "铁血猎手"
+        prefix = L["铁血猎手"]
     elseif flightsCount >= 10 then
-        prefix = "云端旅人"
+        prefix = L["云端旅人"]
     end
 
     local suffix = className
     if legacyDone >= 10 then
-        suffix = "传承筑梦者"
+        suffix = L["传承筑梦者"]
     elseif legacyDone >= 1 then
-        suffix = "无限服探索者"
+        suffix = L["无限服探索者"]
     elseif #zones >= 8 then
-        suffix = "万里踏足者"
+        suffix = L["万里踏足者"]
     end
 
     local traits = {}
     if deaths == 0 and level >= 10 then
-        table.insert(traits, "零阵亡纪录")
+        table.insert(traits, L["零阵亡纪录"])
     elseif deaths > 0 then
-        table.insert(traits, string.format("百折不挠 (%d次阵亡)", deaths))
+        table.insert(traits, string.format(L["百折不挠 (%d次阵亡)"], deaths))
     end
     if legacyDone > 0 then
-        table.insert(traits, string.format("传承点亮 %d 项", legacyDone))
+        table.insert(traits, string.format(L["传承点亮 %d 项"], legacyDone))
     end
     if zones[1] and zones[1].activeSec >= 3600 then
-        table.insert(traits, "最爱" .. zones[1].zone)
+        table.insert(traits, L["最爱"] .. zones[1].zone)
     end
     if flightsCount >= 3 then
-        table.insert(traits, string.format("航旅 %d 次", flightsCount))
+        table.insert(traits, string.format(L["航旅 %d 次"], flightsCount))
     end
     if #traits == 0 then
-        table.insert(traits, "无限服纯手打")
+        table.insert(traits, L["无限服纯手打"])
     end
 
     return prefix .. " · " .. suffix, traits
@@ -365,10 +370,10 @@ function Analytics.GetOverview(charKey)
     end
 
     -- Nemesis top 1 for fun profile
-    local nemesisName, nemesisDeaths = "暂无宿敌", 0
+    local nemesisName, nemesisDeaths = L["暂无宿敌"], 0
     local killerMap = {}
     for _, d in ipairs(db.deathRecords or {}) do
-        if d.killerName and d.killerName ~= "" and d.killerName ~= "环境 / 未知敌人" then
+        if d.killerName and d.killerName ~= "" and d.killerName ~= L["环境 / 未知敌人"] then
             killerMap[d.killerName] = (killerMap[d.killerName] or 0) + 1
             if killerMap[d.killerName] > nemesisDeaths then
                 nemesisDeaths = killerMap[d.killerName]
@@ -376,6 +381,10 @@ function Analytics.GetOverview(charKey)
             end
         end
     end
+
+    local serverQuests = (db.serverProfile and db.serverProfile.completedQuestsTotal) or 0
+    local trackedQuests = s.totalQuests or 0
+    local effectiveQuests = math.max(trackedQuests, serverQuests)
 
     return {
         isLive = isLive,
@@ -385,7 +394,9 @@ function Analytics.GetOverview(charKey)
         totalPlayedSec = totalPlayedSec,
         levelPlayedSec = levelPlayedSec,
         moneyCopper = moneyCopper,
-        totalQuests = s.totalQuests or 0,
+        totalQuests = effectiveQuests,
+        trackedQuests = trackedQuests,
+        serverQuests = serverQuests,
         totalKills = s.totalKills or 0,
         totalDeaths = s.totalDeaths or 0,
         totalFlights = flightsCount,
@@ -424,8 +435,8 @@ function Analytics.GetLevelJourney(charKey, fromLv, toLv)
                 level = num,
                 durationSec = sec,
                 totalPlayedSec = lv.totalPlayedSec or 0,
-                zone = lv.zone or "未知区域",
-                triggerSource = lv.triggerSource or "冒险探索",
+                zone = lv.zone or L["未知区域"],
+                triggerSource = lv.triggerSource or L["冒险探索"],
                 reachedAt = lv.reachedAt or 0,
                 isCurrent = false,
             }
@@ -435,12 +446,12 @@ function Analytics.GetLevelJourney(charKey, fromLv, toLv)
                 value = sec / 3600,
                 displayValue = AC.FormatDuration(sec),
                 accent = "gold",
-                tooltipTitle = string.format("晋升至 Lv.%d", num),
+                tooltipTitle = string.format(L["晋升至 Lv.%d"], num),
                 tooltipLines = {
-                    "上一级耗时：" .. AC.FormatDuration(sec),
-                    "达成地点：" .. item.zone,
-                    "升级来源：" .. item.triggerSource,
-                    "记录时间：" .. FormatDateShort(item.reachedAt),
+                    L["上一级耗时："] .. AC.FormatDuration(sec),
+                    L["达成地点："] .. item.zone,
+                    L["升级来源："] .. item.triggerSource,
+                    L["记录时间："] .. FormatDateShort(item.reachedAt),
                 },
             })
             if sec > 0 then
@@ -465,10 +476,10 @@ function Analytics.GetLevelJourney(charKey, fromLv, toLv)
             value = curSec / 3600,
             displayValue = AC.FormatDuration(curSec),
             accent = "teal",
-            tooltipTitle = string.format("当前等级 Lv.%d（进行中）", curLv),
+            tooltipTitle = string.format(L["当前等级 Lv.%d（进行中）"], curLv),
             tooltipLines = {
-                "本级已耗时：" .. AC.FormatDuration(curSec),
-                "提示：升级后将正式刻入编年史",
+                L["本级已耗时："] .. AC.FormatDuration(curSec),
+                L["提示：升级后将正式刻入编年史"],
             },
         })
     end
@@ -513,8 +524,8 @@ function Analytics.GetZonesAndFlights(charKey)
         local cost = fl.costCopper or 0
         totalSec = totalSec + dur
         totalCost = totalCost + cost
-        local fromLabel = (fl.fromSubzone and fl.fromSubzone ~= "") and fl.fromSubzone or (fl.fromZone or "起点")
-        local toLabel = (fl.toSubzone and fl.toSubzone ~= "") and fl.toSubzone or (fl.toZone or "终点")
+        local fromLabel = (fl.fromSubzone and fl.fromSubzone ~= "") and fl.fromSubzone or (fl.fromZone or L["起点"])
+        local toLabel = (fl.toSubzone and fl.toSubzone ~= "") and fl.toSubzone or (fl.toZone or L["终点"])
         local key = fromLabel .. " -> " .. toLabel
         local r = routeMap[key]
         if not r then
@@ -547,7 +558,7 @@ function Analytics.GetZonesAndFlights(charKey)
             totalFlights = math.max(totalFlights, (db.summary and db.summary.totalFlights) or 0),
             totalSeconds = math.max(totalSec, (db.summary and db.summary.totalFlightSeconds) or 0),
             totalCostCopper = totalCost,
-            topRoute = routes[1] and routes[1].route or "暂无航线",
+            topRoute = routes[1] and routes[1].route or L["暂无航线"],
             routes = routes,
             recent = recent,
         },
@@ -586,8 +597,8 @@ function Analytics.GetNemesisAndCompanions(charKey)
     local nemMap = {}
     local deaths = db.deathRecords or {}
     for _, d in ipairs(deaths) do
-        local killer = d.killerName or "环境 / 未知敌人"
-        if killer ~= "环境 / 未知敌人" and killer ~= "" then
+        local killer = d.killerName or L["环境 / 未知敌人"]
+        if killer ~= L["环境 / 未知敌人"] and killer ~= "" then
             local rec = nemMap[killer]
             if not rec then
                 rec = { name = killer, deaths = 0, lastZone = d.zone or "", lastLevel = d.level or 1 }
@@ -680,7 +691,7 @@ function Analytics.GetGoldAnalytics(charKey)
                 label = Analytics.GetGoldCategoryLabel(cat),
                 amount = math.abs(delta),
                 level = row.level or 1,
-                zone = row.zone or "未知区域",
+                zone = row.zone or L["未知区域"],
                 recordedAt = row.recordedAt or 0,
             })
         end
@@ -739,9 +750,9 @@ function Analytics.GetGoldAnalytics(charKey)
             value = bal / 10000,
             displayValue = AC.FormatMoney(bal),
             accent = "gold",
-            tooltipTitle = string.format("Lv.%d 时期资产快照", lv),
+            tooltipTitle = string.format(L["Lv.%d 时期资产快照"], lv),
             tooltipLines = {
-                "记录余额：" .. AC.FormatMoney(bal),
+                L["记录余额："] .. AC.FormatMoney(bal),
             },
         })
     end
@@ -760,14 +771,14 @@ function Analytics.GetGoldAnalytics(charKey)
 end
 
 local function ComputeHeritageRank(completed, total)
-    if completed >= 90 then return "无限服传奇宗师"
-    elseif completed >= 60 then return "永恒传承大师"
-    elseif completed >= 30 then return "艾泽拉斯守望者"
-    elseif completed >= 15 then return "秘境行纪官"
-    elseif completed >= 5 then return "印记寻路人"
-    elseif completed >= 1 then return "传承启程者"
+    if completed >= 90 then return L["无限服传奇宗师"]
+    elseif completed >= 60 then return L["永恒传承大师"]
+    elseif completed >= 30 then return L["艾泽拉斯守望者"]
+    elseif completed >= 15 then return L["秘境物语官"]
+    elseif completed >= 5 then return L["印记寻路人"]
+    elseif completed >= 1 then return L["传承启程者"]
     end
-    return "初入无限服"
+    return L["初入无限服"]
 end
 
 function Analytics.GetAccountLegacyProgress(filterMode, searchText, currentZone, playerLevel)
@@ -791,8 +802,8 @@ function Analytics.GetAccountLegacyProgress(filterMode, searchText, currentZone,
         if not cur then
             mergedById[entry.id] = {
                 id = entry.id,
-                catName = entry.catName or "传承挑战",
-                name = entry.name or ("传承 #" .. tostring(entry.id)),
+                catName = entry.catName or L["传承挑战"],
+                name = entry.name or (L["传承 #"] .. tostring(entry.id)),
                 desc = entry.desc or "",
                 icon = entry.icon or "Interface\\Icons\\Achievement_General",
                 completed = entry.completed == true,
@@ -838,7 +849,7 @@ function Analytics.GetAccountLegacyProgress(filterMode, searchText, currentZone,
     local chars = (ForeverTaleDB and ForeverTaleDB.characters) or {}
     for guid, cdb in pairs(chars) do
         local meta = cdb.meta or {}
-        local charName = meta.name or "未知角色"
+        local charName = meta.name or L["未知角色"]
         local className = meta.className or ""
         local classToken = meta.classToken or ""
         local lv = (cdb.summary and cdb.summary.currentLevel) or 1
@@ -872,7 +883,7 @@ function Analytics.GetAccountLegacyProgress(filterMode, searchText, currentZone,
                     className = className,
                     classToken = classToken,
                     name = name,
-                    catName = catName or "传承挑战",
+                    catName = catName or L["传承挑战"],
                     isExplore = isExplore == true,
                     level = uLevel or lv,
                     zone = zone or "",
@@ -887,9 +898,14 @@ function Analytics.GetAccountLegacyProgress(filterMode, searchText, currentZone,
         end
         for _, m in ipairs(cdb.milestones or {}) do
             if m.type == "achievement" or m.type == "heritage_explore" or m.type == "heritage_challenge" then
-                local clean = (m.title or ""):gsub("^达成成就：", ""):gsub("^传承探索制霸：", ""):gsub("^达成传承挑战：", "")
-                local isExp = (m.type == "heritage_explore") or (clean:find("^探索") ~= nil)
-                pushUnlock(clean, isExp and "探索" or "传承挑战", isExp, m.level, m.zone, m.subzone, m.recordedAt)
+                local clean = (m.title or "")
+                    :gsub("^达成成就：", "")
+                    :gsub("^传承探索制霸：", "")
+                    :gsub("^达成传承挑战：", "")
+                    :gsub("^Zone Explored: ", "")
+                    :gsub("^Heritage Unlocked: ", "")
+                local isExp = (m.type == "heritage_explore") or (clean:find("^探索") ~= nil) or (clean:find("^Explore ") ~= nil)
+                pushUnlock(clean, isExp and L["探索"] or L["传承挑战"], isExp, m.level, m.zone, m.subzone, m.recordedAt)
             end
         end
 
@@ -942,7 +958,7 @@ function Analytics.GetAccountLegacyProgress(filterMode, searchText, currentZone,
             if ch.completed then expDone = expDone + 1 end
         end
 
-        local cName = ch.catName or "综合"
+        local cName = ch.catName or L["综合"]
         local cRec = catMap[cName]
         if not cRec then
             cRec = { name = cName, total = 0, completed = 0 }
@@ -956,7 +972,7 @@ function Analytics.GetAccountLegacyProgress(filterMode, searchText, currentZone,
             proxRank, proxTag = AC.Heritage.GetZoneProximity(currentZone, ch.zoneKey, playerLevel)
         elseif not ch.completed and ch.pct >= 65 then
             proxRank = 2
-            proxTag = "快完成"
+            proxTag = L["快完成"]
         end
         ch.proxRank = proxRank
         ch.proxTag = proxTag
@@ -1018,11 +1034,11 @@ function Analytics.GetAccountLegacyProgress(filterMode, searchText, currentZone,
             label = shortLbl,
             value = c.pct,
             displayValue = string.format("%d/%d", c.completed, c.total),
-            accent = c.name:find("探索") and "teal" or barAccents[((i - 1) % 3) + 1],
+            accent = (c.name:find("探索") or c.name:lower():find("explor")) and "teal" or barAccents[((i - 1) % 3) + 1],
             tooltipTitle = c.name,
             tooltipLines = {
-                string.format("已完成：%d / %d (%d%%)", c.completed, c.total, c.pct),
-                string.format("还差：%d 项", math.max(0, c.total - c.completed)),
+                string.format(L["已完成：%d / %d (%d%%)"], c.completed, c.total, c.pct),
+                string.format(L["还差：%d 项"], math.max(0, c.total - c.completed)),
             },
         })
     end
@@ -1067,7 +1083,7 @@ end
 function Analytics.BuildMarkdownRecap(charKey)
     local ov = Analytics.GetOverview(charKey)
     if not ov then
-        return "暂无数据。"
+        return L["暂无数据。"]
     end
     local leg = Analytics.GetAccountLegacyProgress("all")
     local zf = Analytics.GetZonesAndFlights(charKey)
@@ -1076,27 +1092,27 @@ function Analytics.BuildMarkdownRecap(charKey)
     local db = select(1, Analytics.GetCharacterDB(charKey))
 
     local lines = {
-        string.format("# 无限物语 · 艾泽拉斯旅行日志 — %s (%s)", ov.meta.name or "冒险者", ov.meta.realm or "无限服"),
-        string.format("- 角色档案：Lv.%d %s %s | 冒险画像：**%s**",
-            ov.level, ov.meta.race or "", ov.meta.className or "", ov.archetypeTitle or "艾泽拉斯旅人"),
-        string.format("- 旅途总览：累计游玩 **%s** | 踏足 **%d** 张地图 | 完成 **%d** 任务 | 击败 **%d** 敌手 | 阵亡 **%d** 次",
+        string.format(L["# 无限物语 · 艾泽拉斯旅行日志 — %s (%s)"], ov.meta.name or L["冒险者"], ov.meta.realm or L["无限服"]),
+        string.format(L["- 角色档案：Lv.%d %s %s | 冒险画像：**%s**"],
+            ov.level, ov.meta.race or "", ov.meta.className or "", ov.archetypeTitle or L["艾泽拉斯旅人"]),
+        string.format(L["- 旅途总览：累计游玩 **%s** | 踏足 **%d** 张地图 | 完成 **%d** 任务 | 击败 **%d** 敌手 | 阵亡 **%d** 次"],
             AC.FormatDuration(ov.totalPlayedSec), ov.zonesVisited or 0, ov.totalQuests or 0, ov.totalKills or 0, ov.totalDeaths or 0
         ),
-        string.format("- 航旅与财富：乘坐狮鹫/飞龙 **%d** 次（空中 %s） | 当前资产 **%s**（净收支 %s）",
+        string.format(L["- 航旅与财富：乘坐狮鹫/飞龙 **%d** 次（空中 %s） | 当前资产 **%s**（净收支 %s）"],
             zf.flights.totalFlights or 0, AC.FormatShortDuration(zf.flights.totalSeconds or 0),
             AC.FormatMoney(ga.currentCopper), AC.FormatSignedMoney(ga.netCopper or 0)
         ),
-        string.format("- 传承印记：**%d / %d (%d%%)** | 探索制霸 %d / %d",
+        string.format(L["- 传承印记：**%d / %d (%d%%)** | 探索制霸 %d / %d"],
             leg.summary.completed, leg.summary.total, leg.summary.pct,
             leg.summary.exploreCompleted, leg.summary.exploreTotal
         ),
         "",
-        "## 最深足迹 TOP 5",
+        L["## 最深足迹 TOP 5"],
     }
 
     for i = 1, math.min(5, #zf.zones) do
         local z = zf.zones[i]
-        table.insert(lines, string.format("%d. **%s** — 停留 %s（%d 任务 · %d 次阵亡）",
+        table.insert(lines, string.format(L["%d. **%s** — 停留 %s（%d 任务 · %d 次阵亡）"],
             i, z.zone, AC.FormatDuration(z.activeSec), z.quests or 0, z.deaths or 0))
     end
 
@@ -1104,29 +1120,29 @@ function Analytics.BuildMarkdownRecap(charKey)
     local topComp = nc and nc.companions and nc.companions[1] or nil
     if topNem or topComp then
         table.insert(lines, "")
-        table.insert(lines, "## 宿敌与同行战友")
+        table.insert(lines, L["## 宿敌与同行战友"])
         if topNem then
             local revenge = (topNem.kills or 0) > 0
-                and string.format("，已反杀 %d 次成功复仇", topNem.kills)
-                or "，尚未成功复仇"
-            table.insert(lines, string.format("- 头号宿敌：**%s**（曾让你阵亡 %d 次%s）", topNem.name, topNem.deaths or 0, revenge))
+                and string.format(L["，已反杀 %d 次成功复仇"], topNem.kills)
+                or L["，尚未成功复仇"]
+            table.insert(lines, string.format(L["- 头号宿敌：**%s**（曾让你阵亡 %d 次%s）"], topNem.name, topNem.deaths or 0, revenge))
         end
         if topComp then
-            table.insert(lines, string.format("- 黄金搭档：**%s**（并肩同行 %s）", topComp.name, AC.FormatDuration(topComp.seconds or 0)))
+            table.insert(lines, string.format(L["- 黄金搭档：**%s**（并肩同行 %s）"], topComp.name, AC.FormatDuration(topComp.seconds or 0)))
         end
     end
 
     if db and #(db.milestones or {}) > 0 then
         table.insert(lines, "")
-        table.insert(lines, "## 近期旅途高光与随笔")
+        table.insert(lines, L["## 近期旅途高光与随笔"])
         local added = 0
         for i = #db.milestones, 1, -1 do
             local m = db.milestones[i]
             if m and m.title and added < 8 then
                 added = added + 1
-                local prefix = (m.type == "custom_note") and "[随笔]" or "[里程碑]"
+                local prefix = (m.type == "custom_note") and L["[随笔]"] or L["[里程碑]"]
                 table.insert(lines, string.format("- %s [Lv.%d · %s] %s",
-                    prefix, m.level or 1, m.zone or "艾泽拉斯", m.title))
+                    prefix, m.level or 1, m.zone or L["艾泽拉斯"], m.title))
             end
         end
     end
@@ -1135,17 +1151,38 @@ function Analytics.BuildMarkdownRecap(charKey)
         local arm = AC.Armory.GetSummary(charKey)
         if arm and ((arm.weaponTotal or 0) > 0 or (arm.totalOwned or 0) > 0) then
             table.insert(lines, "")
-            table.insert(lines, "## 兵器谱与传家宝")
+            table.insert(lines, L["## 兵器谱与传家宝"])
             if (arm.weaponTotal or 0) > 0 then
-                table.insert(lines, string.format("- 武器外观：**%d / %d** | 护甲外观：**%d / %d** | 已收录实得装备：**%d** 件",
+                table.insert(lines, string.format(L["- 武器外观：**%d / %d** | 护甲外观：**%d / %d** | 已收录实得装备：**%d** 件"],
                     arm.weaponCollected or 0, arm.weaponTotal or 0,
                     arm.armorCollected or 0, arm.armorTotal or 0,
                     arm.totalOwned or 0))
             end
             if arm.topWeapon then
                 local tw = arm.topWeapon
-                table.insert(lines, string.format("- 陪伴最久武器：**%s**（陪伴 %s · 并肩击败 %d 敌手）",
+                table.insert(lines, string.format(L["- 陪伴最久武器：**%s**（陪伴 %s · 并肩击败 %d 敌手）"],
                     tw.name or "", AC.FormatDuration(tw.equippedSec or 0), tw.killsWith or 0))
+            end
+        end
+    end
+
+    if AC.Profile and AC.Profile.GetSummary then
+        local prof = AC.Profile.GetSummary(charKey)
+        if prof then
+            table.insert(lines, "")
+            table.insert(lines, L["## 生涯档案（声望 · 专业 · 荣誉）"])
+            local rawRank = (prof.pvp and prof.pvp.rankName) or ""
+            local pvpRankLabel = (rawRank == "" or rawRank == "无军衔") and L["无军衔"] or rawRank
+            table.insert(lines, string.format(L["- 阵营声望：已结识 **%d** 阵营（崇拜 %d · 崇敬 %d） | 荣誉击杀 **%d**（%s）"],
+                #(prof.reputations or {}), prof.exaltedCount or 0, prof.reveredCount or 0,
+                (prof.pvp and prof.pvp.lifetimeHK) or 0, pvpRankLabel))
+            if #(prof.professions or {}) > 0 then
+                local pParts = {}
+                for _, pr in ipairs(prof.professions) do
+                    local rTxt = (pr.recipesKnown or 0) > 0 and string.format(L["(%d配方)"], pr.recipesKnown) or ""
+                    table.insert(pParts, string.format("%s %d/%d%s", pr.name, pr.rank or 0, pr.maxRank or 0, rTxt))
+                end
+                table.insert(lines, L["- 专业技能："] .. table.concat(pParts, " · "))
             end
         end
     end

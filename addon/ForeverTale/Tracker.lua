@@ -9,6 +9,7 @@
 --   * Gold ledger 3s coalescing & SavedVariables pruning support (/ac prune)
 
 local _, AC = ...
+local L = AC.L
 
 AC.state = {
     session = nil,
@@ -266,12 +267,12 @@ local function SwitchZoneIfNeeded(now)
     end
     FlushCurrentZone(now)
 
-    if AC.state.knownZones and zone ~= "" and zone ~= "未知区域"
+    if AC.state.knownZones and zone ~= "" and zone ~= L["未知区域"]
         and not (AC.IsCapitalCity and AC.IsCapitalCity(mapID, zone))
         and not AC.state.knownZones[zone] then
         AC.state.knownZones[zone] = true
         if AC.Alerts and AC.state.session and (now - (AC.state.session.loginAt or now)) > 10 then
-            AC.Alerts.NotifyPill("new_zone", "Interface\\Icons\\INV_Misc_Map_01", "探索新足迹：首次踏足 " .. zone)
+            AC.Alerts.NotifyPill("new_zone", "Interface\\Icons\\INV_Misc_Map_01", L["探索新足迹：首次踏足 "] .. zone)
         end
     end
 
@@ -376,9 +377,9 @@ end
 -- ============================================================================
 
 local WEALTH_THRESHOLDS = {
-    { copper = 100000,   label = "10g",   title = "财富里程碑：身家突破 10 金！" },
-    { copper = 1000000,  label = "100g",  title = "财富里程碑：随身金币突破 100 金！" },
-    { copper = 10000000, label = "1000g", title = "财富里程碑：艾泽拉斯大富豪，突破 1,000 金！" },
+    { copper = 100000,   label = "10g",   title = L["财富里程碑：身家突破 10 金！"] },
+    { copper = 1000000,  label = "100g",  title = L["财富里程碑：随身金币突破 100 金！"] },
+    { copper = 10000000, label = "1000g", title = L["财富里程碑：艾泽拉斯大富豪，突破 1,000 金！"] },
 }
 
 local function SetMoneyContext(ctx)
@@ -396,7 +397,7 @@ local function CheckWealthMilestones(prevHighest, current)
                 AC.Alerts.NotifyBanner({
                     icon = "Interface\\Icons\\INV_Misc_Coin_02",
                     title = th.title,
-                    subtitle = "当前随身资产 " .. AC.FormatMoney(current) .. " · 已记入财富编年史",
+                    subtitle = L["当前随身资产 "] .. AC.FormatMoney(current) .. L[" · 已记入财富编年史"],
                     accent = "teal",
                 })
             end
@@ -494,21 +495,21 @@ local function RecordMobKill(npcId, npcName, rank)
     AC.db.summary.totalKills = (AC.db.summary.totalKills or 0) + 1
     AC.db.summary.levelKills = (AC.db.summary.levelKills or 0) + 1
     AC.state.sessionKills = AC.state.sessionKills + 1
-    AC.state.lastTriggerSource = { kind = "kill", label = "击杀 " .. npcName }
+    AC.state.lastTriggerSource = { kind = "kill", label = L["击杀 "] .. npcName }
 
     -- O(1) Nemesis Revenge check!
     local deathCount = AC.state.killerCounts[npcName] or 0
     if deathCount > 0 and not AC.state.avengedInSession[npcName] then
         AC.state.avengedInSession[npcName] = true
-        AC.AddMilestone("nemesis_revenge", "宿敌复仇：成功反杀 " .. npcName, {
+        AC.AddMilestone("nemesis_revenge", L["宿敌复仇：成功反杀 "] .. npcName, {
             killer = npcName,
             previousDeaths = deathCount,
         }, false)
         if AC.Alerts then
             AC.Alerts.NotifyBanner({
                 icon = "Interface\\Icons\\INV_Sword_04",
-                title = "宿敌复仇成功！",
-                subtitle = string.format("反杀 %s · 曾在他手下阵亡 %d 次，今日一雪前耻", npcName, deathCount),
+                title = L["宿敌复仇成功！"],
+                subtitle = string.format(L["反杀 %s · 曾在他手下阵亡 %d 次，今日一雪前耻"], npcName, deathCount),
                 accent = "gold",
                 allowNote = true,
             })
@@ -570,7 +571,7 @@ AC.RegisterEvent("ENCOUNTER_END", function(encounterID, encounterName, _, groupS
 
     if AC.IsSafeValue(success) and success == 1 then
         local eid = AC.SafeNumber(encounterID, 0)
-        local name = AC.SafeString(encounterName, "首领 #" .. tostring(eid))
+        local name = AC.SafeString(encounterName, L["首领 #"] .. tostring(eid))
         local gSize = AC.SafeNumber(groupSize, 1)
         local _, zone = AC.GetPlayerMapInfo()
         RecordMobKill(eid, name, "boss")
@@ -579,7 +580,7 @@ AC.RegisterEvent("ENCOUNTER_END", function(encounterID, encounterName, _, groupS
         local isFirst = not firstKills[name]
         firstKills[name] = (firstKills[name] or 0) + 1
 
-        local ms = AC.AddMilestone("boss_kill", (isFirst and "首领首杀：" or "击败首领：") .. name, {
+        local ms = AC.AddMilestone("boss_kill", (isFirst and L["首领首杀："] or L["击败首领："]) .. name, {
             encounterId = eid,
             groupSize = gSize,
             durationSec = duration,
@@ -589,9 +590,9 @@ AC.RegisterEvent("ENCOUNTER_END", function(encounterID, encounterName, _, groupS
         if isFirst and AC.Alerts then
             AC.Alerts.NotifyCeremony({
                 kind = "boss",
-                title = "首领首杀纪念：" .. name .. "！",
-                subtitle = string.format("%s · %d 人小队%s", zone, gSize,
-                    duration > 0 and ("历时 " .. AC.FormatDuration(duration) .. " 击败") or "成功击败"),
+                title = L["首领首杀纪念："] .. name .. "！",
+                subtitle = string.format(L["%s · %d 人小队%s"], zone, gSize,
+                    duration > 0 and (L["历时 "] .. AC.FormatDuration(duration) .. L[" 击败"]) or L["成功击败"]),
                 badgeText = "BOSS",
                 milestone = ms,
             })
@@ -605,7 +606,7 @@ AC.RegisterEvent("PLAYER_DEAD", function()
         return
     end
     local mapID, zone, subzone = AC.GetPlayerMapInfo()
-    local killer = AC.state.lastHostileName or "环境 / 未知敌人"
+    local killer = AC.state.lastHostileName or L["环境 / 未知敌人"]
 
     table.insert(AC.db.deathRecords, {
         id = AC.NextEventId(),
@@ -621,7 +622,7 @@ AC.RegisterEvent("PLAYER_DEAD", function()
     AC.db.summary.totalDeaths = (AC.db.summary.totalDeaths or 0) + 1
     AC.db.summary.levelDeaths = (AC.db.summary.levelDeaths or 0) + 1
     AC.state.sessionDeaths = AC.state.sessionDeaths + 1
-    if killer ~= "环境 / 未知敌人" then
+    if killer ~= L["环境 / 未知敌人"] then
         AC.state.killerCounts[killer] = (AC.state.killerCounts[killer] or 0) + 1
     end
     AC.ScheduleHUDRefresh()
@@ -645,16 +646,16 @@ AC.RegisterEvent("PLAYER_EQUIPMENT_CHANGED", function(slot)
     if q > prev and (q == 3 or q == 4) then
         AC.db.summary.highestItemQualitySeen = q
         local link = AC.SafeString(AC.SafeCall(GetInventoryItemLink, "player", slot), "")
-        local qLabel = (q == 4) and "史诗紫装" or "精良蓝装"
-        AC.AddMilestone("gear_breakthrough", "装备跃迁：首次穿戴" .. qLabel, {
+        local qLabel = (q == 4) and L["史诗紫装"] or L["精良蓝装"]
+        AC.AddMilestone("gear_breakthrough", L["装备跃迁：首次穿戴"] .. qLabel, {
             quality = q,
             itemLink = link,
         }, false)
         if AC.Alerts then
             AC.Alerts.NotifyBanner({
                 icon = "Interface\\Icons\\INV_Chest_Plate06",
-                title = "装备跃迁：首次穿戴" .. qLabel .. "！",
-                subtitle = (link ~= "" and ("新装备：" .. link) or "角色战力迈入全新阶段"),
+                title = L["装备跃迁：首次穿戴"] .. qLabel .. "！",
+                subtitle = (link ~= "" and (L["新装备："] .. link) or L["角色战力迈入全新阶段"]),
                 accent = "gold",
             })
         end
@@ -720,15 +721,15 @@ local function FinishActiveFlight(forceFlush)
 
     local totalF = AC.db.summary.totalFlights
     if totalF % 25 == 0 then
-        AC.AddMilestone("flight_count", string.format("航旅里程碑：累计乘坐飞行点 %d 次", totalF), {
+        AC.AddMilestone("flight_count", string.format(L["航旅里程碑：累计乘坐飞行点 %d 次"], totalF), {
             count = totalF,
             totalFlightSeconds = AC.db.summary.totalFlightSeconds,
         }, false)
         if AC.Alerts then
             AC.Alerts.NotifyBanner({
                 icon = "Interface\\Icons\\Ability_Mount_Gryphon_01",
-                title = string.format("航旅里程碑：累计飞行 %d 次！", totalF),
-                subtitle = string.format("已在艾泽拉斯云端累计飞行 %s", AC.FormatDuration(AC.db.summary.totalFlightSeconds)),
+                title = string.format(L["航旅里程碑：累计飞行 %d 次！"], totalF),
+                subtitle = string.format(L["已在艾泽拉斯云端累计飞行 %s"], AC.FormatDuration(AC.db.summary.totalFlightSeconds)),
                 accent = "teal",
             })
         end
@@ -780,13 +781,13 @@ AC.RegisterEvent("PLAYER_LOGIN", function()
     StartHeartbeat()
     AC.RequestPlayedTimeSafe()
 
-    AC.Print(string.format("v%s 已就绪，正在静默记录你的艾泽拉斯旅程。输入 |cFFFFD100/ft|r 打开旅行日志，|cFFFFD100/ft help|r 查看命令。", AC.VERSION))
+    AC.Print(string.format(L["v%s 已就绪，正在静默记录你的艾泽拉斯旅程。输入 |cFFFFD100/ft|r 打开旅行日志，|cFFFFD100/ft help|r 查看命令。"], AC.VERSION))
 end)
 
 AC.RegisterEvent("PLAYER_ENTERING_WORLD", function()
     if AC.db and AC.db.meta then
         local r = AC.GetRealmSafe()
-        if r ~= "无限服" or (AC.db.meta.realm or "") == "" then
+        if r ~= L["无限服"] or (AC.db.meta.realm or "") == "" then
             AC.db.meta.realm = r
         end
     end
@@ -854,11 +855,11 @@ AC.RegisterEvent("PLAYER_XP_UPDATE", function()
         AC.state.sprintNotifiedLevel = lv
         if AC.Alerts then
             local eta = AC.EstimateLevelETA()
-            local etaPart = eta and (" · 约 " .. AC.FormatShortDuration(eta)) or ""
+            local etaPart = eta and (L[" · 约 "] .. AC.FormatShortDuration(eta)) or ""
             AC.Alerts.NotifyPill(
                 "sprint_90",
                 "Interface\\Icons\\Spell_Holy_BlessedRecovery",
-                string.format("冲刺时刻！距离 Lv.%d 仅剩 %d%%%s", lv + 1, 100 - pct, etaPart)
+                string.format(L["冲刺时刻！距离 Lv.%d 仅剩 %d%%%s"], lv + 1, 100 - pct, etaPart)
             )
         end
     end
@@ -873,11 +874,11 @@ AC.RegisterEvent("PLAYER_LEVEL_UP", function(newLevel)
     local now = AC.Now()
     local totalPlayed, prevLevelDuration = AC.GetLivePlayedSeconds()
     local mapID, zone, subzone = AC.GetPlayerMapInfo()
-    local trigger = (AC.state.lastTriggerSource and AC.state.lastTriggerSource.label) or "冒险探索"
+    local trigger = (AC.state.lastTriggerSource and AC.state.lastTriggerSource.label) or L["冒险探索"]
 
     -- Snapshot previous level DNA BEFORE resetting per-level counters!
     local topZone, topZonePct = AC.GetTopZoneForMap(AC.db.summary.levelZoneSeconds)
-    if topZone == "未知区域" then topZone = zone end
+    if topZone == L["未知区域"] then topZone = zone end
     local prevQuests = AC.db.summary.levelQuests or 0
     local prevKills = AC.db.summary.levelKills or 0
     local prevDeaths = AC.db.summary.levelDeaths or 0
@@ -904,7 +905,7 @@ AC.RegisterEvent("PLAYER_LEVEL_UP", function(newLevel)
     AC.db.summary.levelDeaths = 0
     AC.db.summary.levelGoldDelta = 0
 
-    local ms = AC.AddMilestone("level_up", string.format("晋升至 Lv.%d（%s）", newLevel, zone), {
+    local ms = AC.AddMilestone("level_up", string.format(L["晋升至 Lv.%d（%s）"], newLevel, zone), {
         level = newLevel,
         prevLevelSec = prevLevelDuration,
         topZone = topZone,
@@ -922,15 +923,15 @@ AC.RegisterEvent("PLAYER_LEVEL_UP", function(newLevel)
             kind = "levelup",
             level = newLevel,
             isEpic = (newLevel % 10 == 0),
-            title = string.format("恭喜晋升 Lv.%d！", newLevel),
-            subtitle = string.format("%s · 临门一脚：%s", zone, trigger),
+            title = string.format(L["恭喜晋升 Lv.%d！"], newLevel),
+            subtitle = string.format(L["%s · 临门一脚：%s"], zone, trigger),
             badgeText = tostring(newLevel),
-            stat1Label = string.format("Lv.%d 耗时", math.max(1, newLevel - 1)),
+            stat1Label = string.format(L["Lv.%d 耗时"], math.max(1, newLevel - 1)),
             stat1Val = AC.FormatDuration(prevLevelDuration),
-            stat2Label = "主战场地图",
+            stat2Label = L["主战场地图"],
             stat2Val = topZonePct > 0 and string.format("%s (%d%%)", topZone, topZonePct) or topZone,
-            stat3Label = "本级战绩",
-            stat3Val = string.format("任务 %d · 击杀 %d", prevQuests, prevKills),
+            stat3Label = L["本级战绩"],
+            stat3Val = string.format(L["任务 %d · 击杀 %d"], prevQuests, prevKills),
             insight = insight,
             milestone = ms,
         })
@@ -956,7 +957,7 @@ AC.RegisterEvent("QUEST_ACCEPTED", function(arg1, arg2)
         AC.charDB.activeQuests[questID] = AC.Now()
         -- Pre-cache title while quest is active in log so turned-in never becomes "任务 #ID"
         local title = AC.GetQuestTitleSafe(questID)
-        if title and not title:match("^任务 #") then
+        if title and not title:match("^任务 #") and not title:match("^Quest #") then
             AC.charDB.questTitles[questID] = title
         end
     end
@@ -993,16 +994,16 @@ AC.RegisterEvent("QUEST_TURNED_IN", function(questID, xpReward, moneyReward)
     AC.db.summary.totalQuests = (AC.db.summary.totalQuests or 0) + 1
     AC.db.summary.levelQuests = (AC.db.summary.levelQuests or 0) + 1
     AC.state.sessionQuests = AC.state.sessionQuests + 1
-    AC.state.lastTriggerSource = { kind = "quest", label = "完成任务：" .. title }
+    AC.state.lastTriggerSource = { kind = "quest", label = L["完成任务："] .. title }
 
     if AC.db.summary.totalQuests % 50 == 0 then
         local cnt = AC.db.summary.totalQuests
-        AC.AddMilestone("quest_count", string.format("累计完成 %d 个任务", cnt), { count = cnt }, false)
+        AC.AddMilestone("quest_count", string.format(L["累计完成 %d 个任务"], cnt), { count = cnt }, false)
         if AC.Alerts then
             AC.Alerts.NotifyBanner({
                 icon = "Interface\\Icons\\INV_Misc_Book_09",
-                title = string.format("里程碑达成：累计完成 %d 个任务！", cnt),
-                subtitle = "你的艾泽拉斯任务史又翻开崭新一页",
+                title = string.format(L["里程碑达成：累计完成 %d 个任务！"], cnt),
+                subtitle = L["你的艾泽拉斯任务史又翻开崭新一页"],
                 accent = "gold",
             })
         end

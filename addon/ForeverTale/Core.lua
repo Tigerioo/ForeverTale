@@ -8,8 +8,15 @@ _G.AzerothChronicle = AC
 AC.ADDON_NAME = ADDON_NAME
 AC.BRAND_ZH = "无限物语"
 AC.BRAND_EN = "ForeverTale"
-AC.VERSION = "0.9.0"
-AC.SCHEMA_VERSION = 5
+AC.VERSION = "1.0.0"
+AC.SCHEMA_VERSION = 6
+
+-- Default passthrough locale table (overridden by Locales.lua right after load)
+AC.L = setmetatable({}, {
+    __index = function(_, key)
+        return type(key) == "string" and key or tostring(key or "")
+    end,
+})
 
 -- ============================================================================
 -- 1. Secret Value & API Safety Helpers (WoW Forever 1.60.1 / 12.x Engine)
@@ -128,7 +135,7 @@ end
 
 function AC.Print(msg)
     if DEFAULT_CHAT_FRAME then
-        DEFAULT_CHAT_FRAME:AddMessage("|cFFC89B3C[无限物语]|r " .. tostring(msg))
+        DEFAULT_CHAT_FRAME:AddMessage(AC.L["|cFFC89B3C[无限物语]|r "] .. tostring(msg))
     end
 end
 
@@ -177,7 +184,7 @@ function AC.GetRealmSafe()
     if r == "" then
         r = AC.SafeString(AC.SafeCall(GetNormalizedRealmName), "")
     end
-    return r ~= "" and r or "无限服"
+    return r ~= "" and r or AC.L["无限服"]
 end
 
 -- Capital cities excluded from wilderness adventure footprints
@@ -261,7 +268,7 @@ function AC.ResolveCanonicalZone(mapId, fallbackZone)
         resolvedName = AC.SafeString(fallbackZone, "")
     end
     if resolvedName == "" then
-        resolvedName = "未知区域"
+        resolvedName = AC.L["未知区域"]
     end
     return resolvedId, resolvedName
 end
@@ -287,7 +294,7 @@ end
 
 function AC.GetQuestTitleSafe(questID)
     if not questID or questID <= 0 then
-        return "未知任务"
+        return AC.L["未知任务"]
     end
     if AC.charDB and AC.charDB.questTitles and AC.charDB.questTitles[questID] then
         return AC.charDB.questTitles[questID]
@@ -304,7 +311,7 @@ function AC.GetQuestTitleSafe(questID)
             return title
         end
     end
-    return "任务 #" .. tostring(questID)
+    return AC.L["任务 #"] .. tostring(questID)
 end
 
 function AC.IsPlayerAFK()
@@ -339,6 +346,7 @@ local DEFAULT_SETTINGS = {
     alertExploreRadar = true, -- Tier 3: Nearby Exploration Radar when current zone >= 75%
     alertSound = true,      -- Subtle Blizzard native sound on milestone
     onboardingDone = false, -- 3-step first-open guide
+    locale = "auto",        -- "auto" | "zh" | "en"
 }
 
 local function DeepCopyTable(src, seen)
@@ -465,11 +473,12 @@ function AC.InitDB()
             gearCatalog = {},
             gearHistory = {},
             armorySnapshot = {},
+            serverProfile = {},
         }
         ForeverTaleDB.characters[guid] = db
     else
         db.meta.name = name
-        if realm ~= "无限服" or (db.meta.realm or "") == "" then
+        if (realm ~= "无限服" and realm ~= "WoW Forever") or (db.meta.realm or "") == "" then
             db.meta.realm = realm
         end
         db.meta.flavor = AC.GetGameFlavor()
@@ -499,6 +508,7 @@ function AC.InitDB()
         db.gearCatalog = db.gearCatalog or {}
         db.gearHistory = db.gearHistory or {}
         db.armorySnapshot = db.armorySnapshot or {}
+        db.serverProfile = db.serverProfile or {}
     end
 
     AC.db = db

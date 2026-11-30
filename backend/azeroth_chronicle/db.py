@@ -245,6 +245,16 @@ CREATE TABLE IF NOT EXISTS gear_history (
     PRIMARY KEY (char_guid, source_id)
 );
 
+CREATE TABLE IF NOT EXISTS server_profile (
+    char_guid TEXT PRIMARY KEY REFERENCES characters(char_guid),
+    completed_quests_total INTEGER DEFAULT 0,
+    lifetime_hk INTEGER DEFAULT 0,
+    pvp_rank_number INTEGER DEFAULT 0,
+    pvp_rank_name TEXT DEFAULT '',
+    profile_json TEXT DEFAULT '{}',
+    updated_at TEXT NOT NULL
+);
+
 CREATE INDEX IF NOT EXISTS idx_zone_sessions_char_level ON zone_sessions(char_guid, level);
 CREATE INDEX IF NOT EXISTS idx_quest_events_char_level ON quest_events(char_guid, level);
 CREATE INDEX IF NOT EXISTS idx_combat_stats_char_npc ON combat_stats(char_guid, npc_name);
@@ -802,5 +812,32 @@ def upsert_character_bundle(
             ),
         )
         counts["gear_history"] += 1
+
+    sp = char_data.get("serverProfile")
+    if isinstance(sp, dict) and sp:
+        pvp = sp.get("pvp") if isinstance(sp.get("pvp"), dict) else {}
+        conn.execute(
+            """
+            INSERT INTO server_profile (
+                char_guid, completed_quests_total, lifetime_hk, pvp_rank_number, pvp_rank_name, profile_json, updated_at
+            ) VALUES (?, ?, ?, ?, ?, ?, ?)
+            ON CONFLICT(char_guid) DO UPDATE SET
+                completed_quests_total = MAX(server_profile.completed_quests_total, excluded.completed_quests_total),
+                lifetime_hk = MAX(server_profile.lifetime_hk, excluded.lifetime_hk),
+                pvp_rank_number = MAX(server_profile.pvp_rank_number, excluded.pvp_rank_number),
+                pvp_rank_name = COALESCE(NULLIF(excluded.pvp_rank_name, ''), server_profile.pvp_rank_name),
+                profile_json = excluded.profile_json,
+                updated_at = excluded.updated_at
+            """,
+            (
+                char_guid,
+                int(sp.get("completedQuestsTotal") or 0),
+                int(pvp.get("lifetimeHK") or 0),
+                int(pvp.get("rankNumber") or 0),
+                str(pvp.get("rankName") or ""),
+                json.dumps(sp, ensure_ascii=False),
+                ts_to_iso(sp.get("updatedAt")),
+            ),
+        )
 
     return counts

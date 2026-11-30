@@ -5,6 +5,7 @@
 --   * Zero taint, zero protected API calls, built-in /ac test preview suite.
 
 local _, AC = ...
+local L = AC.L
 
 local Alerts = {}
 AC.Alerts = Alerts
@@ -224,7 +225,7 @@ local function DrainBannerQueue()
             Alerts.HideBanner()
         end)
 
-        b.posterBtn = CreateActionBtn(b, "生成战报", 68, 22, true, function()
+        b.posterBtn = CreateActionBtn(b, L["生成战报"], 68, 22, true, function()
             Alerts.HideBanner()
             if AC.ShowPoster then
                 AC.ShowPoster()
@@ -232,7 +233,7 @@ local function DrainBannerQueue()
         end)
         b.posterBtn:SetPoint("RIGHT", b, "RIGHT", -22, 0)
 
-        b.noteBtn = CreateActionBtn(b, "记一笔", 52, 22, false, function()
+        b.noteBtn = CreateActionBtn(b, L["记一笔"], 52, 22, false, function()
             Alerts.HideBanner()
             if AC.OpenQuickNoteDialog then
                 AC.OpenQuickNoteDialog()
@@ -262,7 +263,7 @@ local function DrainBannerQueue()
 
     b:SetBackdropBorderColor(borderCol[1], borderCol[2], borderCol[3], borderCol[4])
     b.icon:SetTexture(payload.icon or "Interface\\Icons\\INV_Misc_Book_09")
-    b.title:SetText(payload.title or "重要里程碑")
+    b.title:SetText(payload.title or L["重要里程碑"])
     b.title:SetTextColor(titleCol[1], titleCol[2], titleCol[3])
     b.subtitle:SetText(payload.subtitle or "")
     b.posterBtn:SetShown(payload.allowPoster == true)
@@ -430,7 +431,7 @@ local function BuildCeremonyModal()
     local ph = f.moodInput:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
     ph:SetPoint("LEFT", f.moodInput, "LEFT", 10, 0)
     ph:SetTextColor(0.50, 0.46, 0.40)
-    ph:SetText("写一句此刻的心情（选填，将随本级档案一起同步给 AI 史官）...")
+    ph:SetText(L["写一句此刻的心情（选填，将随本级档案永久保存）..."])
     f.moodInput:SetScript("OnTextChanged", function(self)
         ph:SetShown((self:GetText() or "") == "")
     end)
@@ -444,9 +445,9 @@ local function BuildCeremonyModal()
             end
             if not activeCeremony.isTest then
                 AC.AddMilestone("custom_note", mood, { source = activeCeremony.kind or "ceremony" }, false)
-                AC.Print("已将此刻心情收入行纪：|cFFFFE8A3" .. mood .. "|r")
+                AC.Print(L["已将此刻心情收入物语：|cFFFFE8A3"] .. mood .. "|r")
             else
-                AC.Print("（预览模式）已体验心情记录：" .. mood)
+                AC.Print(L["（预览模式）已体验心情记录："] .. mood)
             end
         end
         f.moodInput:SetText("")
@@ -467,15 +468,15 @@ local function BuildCeremonyModal()
     local footHint = f:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
     footHint:SetPoint("BOTTOMLEFT", f, "BOTTOMLEFT", 20, 20)
     footHint:SetTextColor(0.56, 0.52, 0.46)
-    footHint:SetText("战斗中自动暂存 · 留空点确认即留档")
+    footHint:SetText(L["战斗中自动暂存 · 留空点确认即留档"])
 
-    local confirmBtn = CreateActionBtn(f, "收入行纪", 96, 28, true, ConfirmArchive)
+    local confirmBtn = CreateActionBtn(f, L["收入物语"], 96, 28, true, ConfirmArchive)
     confirmBtn:SetPoint("BOTTOMRIGHT", f, "BOTTOMRIGHT", -20, 14)
 
-    local shotBtn = CreateActionBtn(f, "留影截图", 86, 28, false, function()
+    local shotBtn = CreateActionBtn(f, L["留影截图"], 86, 28, false, function()
         if type(Screenshot) == "function" then
             pcall(Screenshot)
-            AC.Print("已留影截图！同步本机时将自动与本次里程碑关联。")
+            AC.Print(L["已留影截图！同步本机时将自动与本次里程碑关联。"])
         end
     end)
     shotBtn:SetPoint("RIGHT", confirmBtn, "LEFT", -8, 0)
@@ -501,27 +502,27 @@ function Alerts.TryShowNextCeremony()
 
     if payload.isEpic then
         f:SetBackdropBorderColor(1.0, 0.80, 0.28, 1.0)
-        f.headerTitle:SetText("★ 艾泽拉斯史诗里程碑 · 整十级盛典 ★")
+        f.headerTitle:SetText(L["★ 艾泽拉斯史诗里程碑 · 整十级盛典 ★"])
     elseif isLevelUp then
         f:SetBackdropBorderColor(0.80, 0.62, 0.28, 0.98)
-        f.headerTitle:SetText("艾泽拉斯成长里程碑 · 升级纪念")
+        f.headerTitle:SetText(L["艾泽拉斯成长里程碑 · 升级纪念"])
     else
         f:SetBackdropBorderColor(0.86, 0.48, 0.24, 0.98)
-        f.headerTitle:SetText("艾泽拉斯荣耀时刻 · 首领首杀纪念")
+        f.headerTitle:SetText(L["艾泽拉斯荣耀时刻 · 首领首杀纪念"])
     end
 
     f.badgeText:SetText(payload.badgeText or "★")
-    f.titleText:SetText(payload.title or "成长里程碑")
+    f.titleText:SetText(payload.title or L["成长里程碑"])
     f.subtitleText:SetText(payload.subtitle or "")
 
     if isLevelUp then
         f:SetHeight(376)
         f.statsRow:Show()
-        f.statBoxes[1].label:SetText(payload.stat1Label or "上一级耗时")
+        f.statBoxes[1].label:SetText(payload.stat1Label or L["上一级耗时"])
         f.statBoxes[1].value:SetText(payload.stat1Val or "--")
-        f.statBoxes[2].label:SetText(payload.stat2Label or "主战场地图")
+        f.statBoxes[2].label:SetText(payload.stat2Label or L["主战场地图"])
         f.statBoxes[2].value:SetText(payload.stat2Val or "--")
-        f.statBoxes[3].label:SetText(payload.stat3Label or "本级战绩")
+        f.statBoxes[3].label:SetText(payload.stat3Label or L["本级战绩"])
         f.statBoxes[3].value:SetText(payload.stat3Val or "--")
         if payload.insight and payload.insight ~= "" then
             f.insightBox:Show()
@@ -548,8 +549,8 @@ function Alerts.NotifyCeremony(payload)
 
     if IsInCombatNow() and not payload.isTest then
         -- Never obstruct combat! Flash subtle Tier 3 receipt and defer until combat ends.
-        local label = payload.level and ("已记下 Lv." .. tostring(payload.level) .. " 纪念，脱战后为你展开")
-            or "已记下荣耀纪念，脱战后为你展开"
+        local label = payload.level and (L["已记下 Lv."] .. tostring(payload.level) .. L[" 纪念，脱战后为你展开"])
+            or L["已记下荣耀纪念，脱战后为你展开"]
         Alerts.NotifyPill("combat_defer", "Interface\\Icons\\INV_Misc_Book_09", label)
         return
     end
@@ -587,37 +588,37 @@ function Alerts.RunTest(kind)
             isTest = true,
             level = lv + 1,
             isEpic = ((lv + 1) % 10 == 0),
-            title = string.format("恭喜晋升 Lv.%d！（预览）", lv + 1),
-            subtitle = string.format("%s · 临门一脚：完成任务《无限物语测试》", zone),
+            title = string.format(L["恭喜晋升 Lv.%d！（预览）"], lv + 1),
+            subtitle = string.format(L["%s · 临门一脚：完成任务《无限物语测试》"], zone),
             badgeText = tostring(lv + 1),
-            stat1Label = string.format("Lv.%d 耗时", lv),
+            stat1Label = string.format(L["Lv.%d 耗时"], lv),
             stat1Val = "2h 18m",
-            stat2Label = "主战场地图",
+            stat2Label = L["主战场地图"],
             stat2Val = zone .. " (78%)",
-            stat3Label = "本级战绩",
-            stat3Val = "任务 9 · 击杀 64",
-            insight = "节奏洞察：本级比近 5 级平均耗时快了 14%，升级手感火热！",
+            stat3Label = L["本级战绩"],
+            stat3Val = L["任务 9 · 击杀 64"],
+            insight = L["节奏洞察：本级比近 5 级平均耗时快了 14%，升级手感火热！"],
         })
     elseif kind == "boss" then
         Alerts.NotifyCeremony({
             kind = "boss",
             isTest = true,
-            title = "首领首杀纪念：范克里夫！（预览）",
-            subtitle = "死亡矿井 · 5 人小队历时 2m 14s 击败",
+            title = L["首领首杀纪念：范克里夫！（预览）"],
+            subtitle = L["死亡矿井 · 5 人小队历时 2m 14s 击败"],
             badgeText = "BOSS",
         })
     elseif kind == "banner" then
         Alerts.NotifyBanner({
             icon = "Interface\\Icons\\INV_Sword_04",
-            title = "宿敌复仇成功！（预览）",
-            subtitle = "反杀 黑石哨兵 · 曾在他手下阵亡 1 次，今日一雪前耻",
+            title = L["宿敌复仇成功！（预览）"],
+            subtitle = L["反杀 黑石哨兵 · 曾在他手下阵亡 1 次，今日一雪前耻"],
             accent = "gold",
             allowNote = true,
         })
     elseif kind == "pill" then
         Alerts.NotifyPill("test_pill", "Interface\\Icons\\Spell_Holy_BlessedRecovery",
-            string.format("冲刺时刻！距离 Lv.%d 仅剩 10%% · 约 12m", lv + 1))
+            string.format(L["冲刺时刻！距离 Lv.%d 仅剩 10%% · 约 12m"], lv + 1))
     else
-        AC.Print("预览命令：|cFFFFD100/ft test levelup|r | |cFFFFD100boss|r | |cFFFFD100banner|r | |cFFFFD100pill|r")
+        AC.Print(L["预览命令：|cFFFFD100/ft test levelup|r | |cFFFFD100boss|r | |cFFFFD100banner|r | |cFFFFD100pill|r"])
     end
 end

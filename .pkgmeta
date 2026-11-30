@@ -1,0 +1,21 @@
+package-as: ForeverTale
+
+enable-nolib-creation: no
+
+move-folders:
+  ForeverTale/addon/ForeverTale: ForeverTale
+
+manual-changelog:
+  filename: CHANGELOG.md
+  markup-type: markdown
+
+ignore:
+  - .github
+  - .gitignore
+  - backend
+  - dist
+  - docs
+  - exports
+  - scripts
+  - README.md
+  - CHANGELOG.md

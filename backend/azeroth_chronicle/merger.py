@@ -368,6 +368,75 @@ def _merge_character(bundles: list[dict[str, Any]]) -> dict[str, Any]:
                     if rec.get("link"):
                         cur["link"] = rec["link"]
 
+    # 7B. Server-side Career Profile (reputations, professions, PvP, collections, completed quests)
+    server_profile: dict[str, Any] = {}
+    sp_updated = 0
+    sp_quests = 0
+    sp_reps: dict[int, dict[str, Any]] = {}
+    sp_profs: dict[str, dict[str, Any]] = {}
+    sp_recipes: dict[str, int] = {}
+    sp_pvp = {"lifetimeHK": 0, "rankNumber": 0, "rankName": "无军衔", "rankProgress": 0}
+    sp_collections: dict[str, dict[str, Any]] = {}
+    sp_stats: dict[int, dict[str, Any]] = {}
+    for b in ordered:
+        sp = b.get("serverProfile")
+        if not isinstance(sp, dict) or not sp:
+            continue
+        sp_updated = max(sp_updated, int(sp.get("updatedAt") or 0))
+        sp_quests = max(sp_quests, int(sp.get("completedQuestsTotal") or 0))
+        for r in _as_list(sp.get("reputations")):
+            rid = int(r.get("id") or 0)
+            if rid <= 0:
+                continue
+            cur = sp_reps.get(rid)
+            if not cur or int(r.get("value") or 0) >= int(cur.get("value") or 0):
+                sp_reps[rid] = copy.deepcopy(r)
+        for pr in _as_list(sp.get("professions")):
+            nm = str(pr.get("name") or "")
+            if not nm:
+                continue
+            cur = sp_profs.get(nm)
+            if not cur or int(pr.get("rank") or 0) >= int(cur.get("rank") or 0):
+                sp_profs[nm] = copy.deepcopy(pr)
+        rc = sp.get("recipeCounts")
+        if isinstance(rc, dict):
+            for k_rc, v_rc in rc.items():
+                sp_recipes[str(k_rc)] = max(sp_recipes.get(str(k_rc), 0), int(v_rc or 0))
+        pvp = sp.get("pvp")
+        if isinstance(pvp, dict):
+            sp_pvp["lifetimeHK"] = max(sp_pvp["lifetimeHK"], int(pvp.get("lifetimeHK") or 0))
+            if int(pvp.get("rankNumber") or 0) >= sp_pvp["rankNumber"]:
+                sp_pvp["rankNumber"] = int(pvp.get("rankNumber") or 0)
+                if pvp.get("rankName"):
+                    sp_pvp["rankName"] = str(pvp["rankName"])
+                sp_pvp["rankProgress"] = int(pvp.get("rankProgress") or 0)
+        cols = sp.get("collections")
+        if isinstance(cols, dict):
+            for ckey in ("mounts", "pets", "toys"):
+                cval = cols.get(ckey)
+                if isinstance(cval, dict):
+                    prev = sp_collections.get(ckey)
+                    if not prev or int(cval.get("collected") or 0) >= int(prev.get("collected") or 0):
+                        sp_collections[ckey] = copy.deepcopy(cval)
+        for st in _as_list(sp.get("statistics")):
+            sid = int(st.get("id") or 0)
+            if sid > 0:
+                sp_stats[sid] = copy.deepcopy(st)
+
+    if sp_updated > 0 or sp_quests > 0 or sp_reps or sp_profs:
+        for nm, pr in sp_profs.items():
+            pr["recipesKnown"] = max(int(pr.get("recipesKnown") or 0), sp_recipes.get(nm, 0))
+        server_profile = {
+            "updatedAt": sp_updated,
+            "completedQuestsTotal": sp_quests,
+            "reputations": sorted(sp_reps.values(), key=lambda x: (-int(x.get("standing") or 0), -int(x.get("value") or 0), str(x.get("name") or ""))),
+            "professions": [sp_profs[k] for k in sorted(sp_profs.keys())],
+            "recipeCounts": sp_recipes,
+            "pvp": sp_pvp,
+            "collections": sp_collections,
+            "statistics": [sp_stats[k] for k in sorted(sp_stats.keys())],
+        }
+
     # 8. Summary reconciliation (monotonic maxima + latest balance)
     newest_sum = copy.deepcopy(newest.get("summary") or {})
     boss_first_kills: dict[str, int] = {}
@@ -463,6 +532,7 @@ def _merge_character(bundles: list[dict[str, Any]]) -> dict[str, Any]:
         "gearCatalog": gear_catalog,
         "gearHistory": gear_history,
         "armorySnapshot": armory_snapshot,
+        "serverProfile": server_profile,
     }
 
 

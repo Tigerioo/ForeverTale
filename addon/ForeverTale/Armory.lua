@@ -4,6 +4,7 @@
 -- 3) 1-60 Weapon & Gear Evolution timeline (PLAYER_EQUIPMENT_CHANGED, zero CLEU, zero OnUpdate)
 
 local _, AC = ...
+local L = AC.L
 
 local Armory = {}
 AC.Armory = Armory
@@ -41,6 +42,17 @@ local QUALITY_COLORS = {
     [4] = { 0.72, 0.34, 0.98, "|cFFA335EE" },
     [5] = { 1.00, 0.50, 0.00, "|cFFFF8000" },
 }
+
+function Armory.GetSlotLabel(slotName, slotId)
+    if slotName and slotName ~= "" then
+        return L[slotName]
+    end
+    local def = slotId and SLOT_BY_ID[slotId]
+    if def then
+        return L[def.name]
+    end
+    return L["栏位"] .. tostring(slotId or "")
+end
 
 function Armory.GetQualityColor(q)
     local c = QUALITY_COLORS[q or 1] or QUALITY_COLORS[1]
@@ -258,7 +270,7 @@ function Armory.GetCategoryCollectedItems(catId)
                     if type(src) == "table" and src.isCollected == true and src.itemID and not seenItem[src.itemID] then
                         seenItem[src.itemID] = true
                         local info = SafeGetItemInfo(src.itemID)
-                        local name = (info and info.name ~= "" and info.name) or AC.SafeString(src.name, "外观 #" .. tostring(src.itemID))
+                        local name = (info and info.name ~= "" and info.name) or AC.SafeString(src.name, L["外观 #"] .. tostring(src.itemID))
                         local quality = (info and info.quality) or AC.SafeNumber(src.quality, 2)
                         local icon = (info and info.icon) or SafeGetItemIcon(src.itemID)
                         local link = (info and info.link ~= "" and info.link) or ("item:" .. tostring(src.itemID))
@@ -303,7 +315,7 @@ local function RecordGearItem(slotId, itemLink, isSwap)
     end
 
     local slotDef = SLOT_BY_ID[slotId]
-    local slotName = slotDef and slotDef.name or ("栏位" .. tostring(slotId))
+    local slotName = slotDef and slotDef.name or (L["栏位"] .. tostring(slotId))
     local isWeapon = slotDef and slotDef.isWeapon or false
     local info = SafeGetItemInfo(itemLink)
     local lv = AC.SafeNumber(AC.SafeCall(UnitLevel, "player"), (db.summary and db.summary.currentLevel) or 1)
@@ -315,7 +327,7 @@ local function RecordGearItem(slotId, itemLink, isSwap)
     if not rec then
         rec = {
             itemId = itemId,
-            name = (info and info.name ~= "" and info.name) or itemLink:match("%[(.-)%]") or ("物品 #" .. tostring(itemId)),
+            name = (info and info.name ~= "" and info.name) or itemLink:match("%[(.-)%]") or (L["物品 #"] .. tostring(itemId)),
             link = itemLink,
             icon = (info and info.icon) or SafeGetItemIcon(itemId),
             quality = (info and info.quality) or 1,
@@ -329,7 +341,7 @@ local function RecordGearItem(slotId, itemLink, isSwap)
             firstLevel = lv,
             minLevel = lv,
             maxLevel = lv,
-            firstZone = zone or "艾泽拉斯",
+            firstZone = zone or L["艾泽拉斯"],
             equippedSec = 0,
             killsWith = 0,
         }
@@ -359,7 +371,7 @@ local function RecordGearItem(slotId, itemLink, isSwap)
                 id = AC.NextEventId(),
                 occurredAt = now,
                 level = lv,
-                zone = zone or "艾泽拉斯",
+                zone = zone or L["艾泽拉斯"],
                 slotId = slotId,
                 slotName = slotName,
                 isWeapon = isWeapon,
@@ -569,7 +581,7 @@ AC.RegisterEvent("TRANSMOG_COLLECTION_SOURCE_ADDED", function(sourceID)
                         itemName = info.name
                     end
                 end
-                local msg = itemName and ("兵器谱 +1：收录外观《" .. itemName .. "》") or "兵器谱 +1：解锁了新的装备外观！"
+                local msg = itemName and (L["兵器谱 +1：收录外观《"] .. itemName .. "》") or L["兵器谱 +1：解锁了新的装备外观！"]
                 AC.Alerts.NotifyPill("tmog_add", "Interface\\Icons\\INV_Sword_04", msg)
             end
             if AC.RefreshUI then AC.RefreshUI() end

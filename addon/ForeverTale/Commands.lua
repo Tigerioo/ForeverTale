@@ -1,6 +1,7 @@
 -- ForeverTale (无限物语): Slash Commands (/ft, /forevertale, /ac) — v0.8.0
 
 local _, AC = ...
+local L = AC.L
 
 SLASH_FOREVERTALE1 = "/ft"
 SLASH_FOREVERTALE2 = "/forevertale"
@@ -24,6 +25,8 @@ SlashCmdList["FOREVERTALE"] = function(msg)
         if AC.OpenTab then AC.OpenTab("gold") end
     elseif cmd == "armory" or cmd == "gear" or cmd == "weapons" then
         if AC.OpenTab then AC.OpenTab("armory") end
+    elseif cmd == "profile" or cmd == "career" or cmd == "rep" or cmd == "pvp" then
+        if AC.OpenTab then AC.OpenTab("profile") end
     elseif cmd == "legacy" or cmd == "heritage" or cmd == "catalog" then
         if AC.OpenTab then AC.OpenTab("catalog") end
     elseif cmd == "family" or cmd == "alts" then
@@ -40,7 +43,7 @@ SlashCmdList["FOREVERTALE"] = function(msg)
             return
         end
         AC.AddMilestone("custom_note", rest, { author = "player" }, false)
-        AC.Print("已写入旅途随笔：|cFFFFE8A3" .. rest .. "|r")
+        AC.Print(L["已写入旅途随笔：|cFFFFE8A3"] .. rest .. "|r")
     elseif cmd == "hud" then
         local sub = rest:lower()
         if sub == "" then
@@ -52,24 +55,24 @@ SlashCmdList["FOREVERTALE"] = function(msg)
         elseif sub == "fade" then
             if AC.ToggleHUDCombatFade then AC.ToggleHUDCombatFade() end
         else
-            AC.Print("用法：|cFFFFD100/ft hud [on|off|lock|fade]|r")
+            AC.Print(L["用法：|cFFFFD100/ft hud [on|off|lock|fade]|r"])
         end
     elseif cmd == "alert" then
         local map = {
-            ceremony = { key = "alertCeremony",     label = "升级/首杀纪念弹窗" },
-            banner   = { key = "alertBanner",       label = "旅途高光与传承横幅" },
-            pill     = { key = "alertPill",         label = "上线导览与顺路提示气泡" },
-            explore  = { key = "alertExploreRadar", label = "顺路探索提醒" },
-            sound    = { key = "alertSound",        label = "轻柔提示音" },
+            ceremony = { key = "alertCeremony",     label = L["升级/首杀纪念弹窗"] },
+            banner   = { key = "alertBanner",       label = L["旅途高光与传承横幅"] },
+            pill     = { key = "alertPill",         label = L["上线导览与顺路提示气泡"] },
+            explore  = { key = "alertExploreRadar", label = L["顺路探索提醒"] },
+            sound    = { key = "alertSound",        label = L["轻柔提示音"] },
         }
         local target = map[rest:lower()]
         if not target then
-            AC.Print("用法：|cFFFFD100/ft alert [ceremony|banner|pill|explore|sound]|r")
+            AC.Print(L["用法：|cFFFFD100/ft alert [ceremony|banner|pill|explore|sound]|r"])
             return
         end
         local nextVal = not AC.GetSetting(target.key)
         AC.SetSetting(target.key, nextVal)
-        AC.Print(target.label .. "已" .. (nextVal and "|cFF4ADE80开启|r" or "|cFFF87171关闭|r"))
+        AC.Print(target.label .. L["已"] .. (nextVal and L["|cFF4ADE80开启|r"] or L["|cFFF87171关闭|r"]))
     elseif cmd == "test" then
         if AC.Alerts then
             AC.Alerts.RunTest(rest)
@@ -77,21 +80,21 @@ SlashCmdList["FOREVERTALE"] = function(msg)
     elseif cmd == "perf" then
         local st = AC.GetPerformanceStats()
         AC.Print(string.format(
-            "运行状态：占用 %.1f KB | 记录 %d 条 | 面板刷新 %d 次（轻量静默模式）",
+            L["运行状态：占用 %.1f KB | 记录 %d 条 | 面板刷新 %d 次（轻量静默模式）"],
             st.memKB, st.storedRows, st.hudRefreshes
         ))
     elseif cmd == "prune" then
         local n = AC.PruneSavedVariables(120)
-        AC.Print(string.format("日志瘦身完成：清理了 %d 条旧流水（汇总统计、升级史、里程碑与随笔均完整保留）。", n))
+        AC.Print(string.format(L["日志瘦身完成：清理了 %d 条旧流水（汇总统计、升级史、里程碑与随笔均完整保留）。"], n))
     elseif cmd == "stats" then
         local s = AC.db and AC.db.summary
         if not s then
-            AC.Print("旅途数据尚未初始化。")
+            AC.Print(L["旅途数据尚未初始化。"])
             return
         end
         local totalPlayed, levelPlayed = AC.GetLivePlayedSeconds()
         AC.Print(string.format(
-            "Lv.%d | 累计 %s | 本级 %s | 击败 %d | 阵亡 %d | 任务 %d | 本次净收支 %s",
+            L["Lv.%d | 累计 %s | 本级 %s | 击败 %d | 阵亡 %d | 任务 %d | 本次净收支 %s"],
             AC.SafeNumber(AC.SafeCall(UnitLevel, "player"), s.currentLevel or 1),
             AC.FormatDuration(totalPlayed),
             AC.FormatDuration(levelPlayed),
@@ -103,16 +106,29 @@ SlashCmdList["FOREVERTALE"] = function(msg)
     elseif cmd == "screenshot" then
         local cur = AC.GetSetting("autoScreenshotOnLevelUp")
         AC.SetSetting("autoScreenshotOnLevelUp", not cur)
-        AC.Print("升级/首杀自动截屏留念已" .. (not cur and "|cFF4ADE80开启|r" or "|cFFF87171关闭|r"))
+        AC.Print(L["升级/首杀自动截屏留念已"] .. (not cur and L["|cFF4ADE80开启|r"] or L["|cFFF87171关闭|r"]))
+    elseif cmd == "lang" or cmd == "language" then
+        local sub = rest:lower()
+        local modeLabels = { auto = L["自动"], zh = L["简体中文"], en = L["English"] }
+        if sub == "auto" or sub == "zh" or sub == "en" then
+            if AC.SetLocaleOverride then
+                AC.SetLocaleOverride(sub)
+            end
+            AC.Print(string.format(L["语言已切换为 %s（部分静态标签 /reload 后完全刷新）。"], modeLabels[sub] or sub))
+        else
+            local curMode = AC.GetLocaleMode and AC.GetLocaleMode() or "auto"
+            AC.Print(string.format(L["用法：|cFFFFD100/ft lang [auto|zh|en]|r（当前：%s）"], modeLabels[curMode] or curMode))
+        end
     elseif cmd == "help" then
-        AC.Print("无限物语可用命令（v" .. AC.VERSION .. "，兼容 /ac）：")
-        AC.Print("  |cFFFFD100/ft|r — 打开 / 关闭旅行日志主面板")
-        AC.Print("  |cFFFFD100/ft poster|r / |cFFFFD100/ft export|r — 生成旅行手账卡片 / 导出文字日志")
-        AC.Print("  |cFFFFD100/ft note [文字]|r — 随手写一句旅途随笔（不带文字弹窗输入）")
-        AC.Print("  |cFFFFD100/ft journey|r / |cFFFFD100/ft nemesis|r / |cFFFFD100/ft gold|r / |cFFFFD100/ft armory|r / |cFFFFD100/ft legacy|r — 直达对应篇章")
-        AC.Print("  |cFFFFD100/ft hud [on|off|lock|fade]|r — 屏幕小卡片开关 / 锁定 / 战斗淡出")
-        AC.Print("  |cFFFFD100/ft config|r / |cFFFFD100/ft stats|r / |cFFFFD100/ft prune|r — 设置 / 快捷统计 / 日志瘦身")
+        AC.Print(L["无限物语可用命令（v"] .. AC.VERSION .. L["，兼容 /ac）："])
+        AC.Print(L["  |cFFFFD100/ft|r — 打开 / 关闭旅行日志主面板"])
+        AC.Print(L["  |cFFFFD100/ft poster|r / |cFFFFD100/ft export|r — 生成旅行手账卡片 / 导出文字日志"])
+        AC.Print(L["  |cFFFFD100/ft note [文字]|r — 随手写一句旅途随笔（不带文字弹窗输入）"])
+        AC.Print("  |cFFFFD100/ft journey|r / |cFFFFD100/ft nemesis|r / |cFFFFD100/ft gold|r / |cFFFFD100/ft armory|r / |cFFFFD100/ft profile|r / |cFFFFD100/ft legacy|r")
+        AC.Print(L["  |cFFFFD100/ft hud [on|off|lock|fade]|r — 屏幕小卡片开关 / 锁定 / 战斗淡出"])
+        AC.Print(L["  |cFFFFD100/ft lang [auto|zh|en]|r — 切换界面语言（自动 / 中文 / English）"])
+        AC.Print(L["  |cFFFFD100/ft config|r / |cFFFFD100/ft stats|r / |cFFFFD100/ft prune|r — 设置 / 快捷统计 / 日志瘦身"])
     else
-        AC.Print("未知命令，输入 |cFFFFD100/ft help|r 查看全部用法。")
+        AC.Print(L["未知命令，输入 |cFFFFD100/ft help|r 查看全部用法。"])
     end
 end

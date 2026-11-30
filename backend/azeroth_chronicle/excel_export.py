@@ -219,6 +219,15 @@ def build_character_workbook(
             (char_guid,),
         ).fetchall()
 
+        sp_row = conn.execute(
+            """
+            SELECT completed_quests_total, lifetime_hk, pvp_rank_number, pvp_rank_name, profile_json
+            FROM server_profile
+            WHERE char_guid = ?
+            """,
+            (char_guid,),
+        ).fetchone()
+
     c = ov["character"]
     k = ov["kpis"]
     prof = ov.get("adventurer_profile") or {"title": "艾泽拉斯旅人", "traits": []}
@@ -481,6 +490,52 @@ def build_character_workbook(
         ws_gear,
         ["记录类型", "装备名称", "品质", "分类/栏位", "等级段", "陪伴时长(小时)", "并肩击败", "获取/换装详情"],
         gear_rows_out,
+    )
+
+    # Sheet 12: 声望与生涯档案
+    ws_prof = wb.create_sheet("声望与生涯档案")
+    prof_rows_out: list[list[Any]] = []
+    if sp_row:
+        try:
+            sp_data = json.loads(sp_row["profile_json"] or "{}")
+        except Exception:  # noqa: BLE001
+            sp_data = {}
+        prof_rows_out.append([
+            "荣誉与任务",
+            "历史完成总任务数",
+            sp_row["completed_quests_total"] or 0,
+            f"终身荣誉击杀 {sp_row['lifetime_hk'] or 0} · 军衔 {sp_row['pvp_rank_name'] or '无军衔'}",
+        ])
+        cols = sp_data.get("collections") if isinstance(sp_data.get("collections"), dict) else {}
+        for ck, clabel in (("mounts", "坐骑收藏"), ("pets", "小宠物收藏"), ("toys", "玩具箱收藏")):
+            cd = cols.get(ck)
+            if isinstance(cd, dict) and cd.get("available"):
+                prof_rows_out.append(["战网藏品", clabel, f"{cd.get('collected', 0)} / {cd.get('total', 0)}", "随战网账号永久同步"])
+        for pr in sp_data.get("professions") or []:
+            if isinstance(pr, dict):
+                r_cnt = pr.get("recipesKnown") or 0
+                prof_rows_out.append([
+                    "专业技能",
+                    pr.get("name", ""),
+                    f"{pr.get('rank', 0)} / {pr.get('maxRank', 75)}",
+                    f"已掌握 {r_cnt} 张配方" if r_cnt > 0 else ("主专业" if pr.get("isPrimary") else "副专业"),
+                ])
+        for rep in sp_data.get("reputations") or []:
+            if isinstance(rep, dict):
+                prof_rows_out.append([
+                    "阵营声望",
+                    rep.get("name", ""),
+                    f"{rep.get('standingLabel', '')} ({rep.get('pct', 0)}%)",
+                    f"{rep.get('cur', 0)} / {rep.get('max', 1)}",
+                ])
+        for st in sp_data.get("statistics") or []:
+            if isinstance(st, dict):
+                prof_rows_out.append(["官方统计", st.get("name", ""), st.get("value", ""), st.get("category", "")])
+    _style_table_sheet(
+        ws_prof,
+        ["分类", "项目名称", "当前数值 / 进度", "补充说明"],
+        prof_rows_out,
+        [16, 28, 22, 36],
     )
 
     stamp = datetime.now().strftime("%Y%m%d")

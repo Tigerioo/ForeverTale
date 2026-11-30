@@ -2,6 +2,7 @@
 -- Clean player-facing toggles on top; journal utilities neatly separated below.
 
 local _, AC = ...
+local L = AC.L
 
 local settingsCategory = nil
 
@@ -46,44 +47,44 @@ local function BuildSettingsPanel()
     end
 
     local panel = CreateFrame("Frame", "ForeverTaleSettingsPanel")
-    panel.name = "无限物语"
+    panel.name = L["无限物语"]
 
     local title = panel:CreateFontString(nil, "OVERLAY", "GameFontNormalLarge")
     title:SetPoint("TOPLEFT", 18, -18)
-    title:SetText(string.format("|cFFF0CB7E无限物语 · ForeverTale|r  |cFF9CA3AFv%s|r", AC.VERSION))
+    title:SetText(string.format(L["|cFFF0CB7E无限物语 · ForeverTale|r  |cFF9CA3AFv%s|r"], AC.VERSION))
 
     local sub = panel:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
     sub:SetPoint("TOPLEFT", title, "BOTTOMLEFT", 0, -6)
     sub:SetTextColor(0.75, 0.72, 0.66)
-    sub:SetText("你的艾泽拉斯旅行日志与冒险统计，勾选即时生效 · 输入 /ft 打开面板")
+    sub:SetText(L["你的艾泽拉斯旅行日志与冒险统计，勾选即时生效 · 输入 /ft 打开面板"])
 
-    CreateCheckbox(panel, "显示屏幕旅伴小卡片（HUD）",
-        "实时展示当前等级进度、地图足迹与已钉选的传承目标", "hudMode", -60)
+    CreateCheckbox(panel, L["显示屏幕旅伴小卡片（HUD）"],
+        L["实时展示当前等级进度、地图足迹与已钉选的传承目标"], "hudMode", -60)
 
-    CreateCheckbox(panel, "锁定屏幕小卡片位置",
-        "防止误拖移动位置（也可直接右键小卡片快速锁定）", "hudLocked", -108)
+    CreateCheckbox(panel, L["锁定屏幕小卡片位置"],
+        L["防止误拖移动位置（也可直接右键小卡片快速锁定）"], "hudLocked", -108)
 
-    CreateCheckbox(panel, "战斗中小卡片自动淡出",
-        "进入战斗时自动变半透明，脱战恢复", "hudCombatFade", -156)
+    CreateCheckbox(panel, L["战斗中小卡片自动淡出"],
+        L["进入战斗时自动变半透明，脱战恢复"], "hudCombatFade", -156)
 
-    CreateCheckbox(panel, "顺路探索提醒（进度 ≥ 75% 且仅剩 1–3 处时）",
-        "经过快探索完的地图时轻声提示尚缺地点", "alertExploreRadar", -208)
+    CreateCheckbox(panel, L["顺路探索提醒（进度 ≥ 75% 且仅剩 1–3 处时）"],
+        L["经过快探索完的地图时轻声提示尚缺地点"], "alertExploreRadar", -208)
 
-    CreateCheckbox(panel, "高光里程碑与达成传承时弹出荣耀横幅",
-        "屏幕上方 8 秒横幅，支持一键写随笔或生成旅行手账卡片", "alertBanner", -256)
+    CreateCheckbox(panel, L["高光里程碑与达成传承时弹出荣耀横幅"],
+        L["屏幕上方 8 秒横幅，支持一键写随笔或生成旅行手账卡片"], "alertBanner", -256)
 
-    CreateCheckbox(panel, "上线导览与顺路提示气泡",
-        "上线后轻声播报旅途摘要与附近可顺路探索的地图", "alertPill", -304)
+    CreateCheckbox(panel, L["上线导览与顺路提示气泡"],
+        L["上线后轻声播报旅途摘要与附近可顺路探索的地图"], "alertPill", -304)
 
-    CreateCheckbox(panel, "开启升级与首杀纪念弹窗（默认关闭，按需勾选）",
-        "升级或首杀脱战后弹出纪念卡片，方便立刻写一句心情随笔", "alertCeremony", -352)
+    CreateCheckbox(panel, L["开启升级与首杀纪念弹窗（默认关闭，按需勾选）"],
+        L["升级或首杀脱战后弹出纪念卡片，方便立刻写一句心情随笔"], "alertCeremony", -352)
 
-    CreateCheckbox(panel, "轻柔提示音",
-        "达成里程碑或传承时播放暴雪原生柔和提示音", "alertSound", -400)
+    CreateCheckbox(panel, L["轻柔提示音"],
+        L["达成里程碑或传承时播放暴雪原生柔和提示音"], "alertSound", -400)
 
     local advLabel = panel:CreateFontString(nil, "OVERLAY", "GameFontNormal")
     advLabel:SetPoint("TOPLEFT", 20, -456)
-    advLabel:SetText("|cFFF0CB7E旅行日志快捷工具|r")
+    advLabel:SetText(L["|cFFF0CB7E旅行日志快捷工具|r"])
 
     local function AddBtn(label, x, y, w, fn)
         local b = CreateFrame("Button", nil, panel, "UIPanelButtonTemplate")
@@ -94,32 +95,47 @@ local function BuildSettingsPanel()
         return b
     end
 
-    AddBtn("打开旅行日志", 20, -482, 108, function() if AC.ToggleUI then AC.ToggleUI() end end)
-    AddBtn("生成手账卡片", 136, -482, 108, function() if AC.ShowPoster then AC.ShowPoster() end end)
-    AddBtn("预览高光横幅", 252, -482, 108, function()
+    AddBtn(L["打开旅行日志"], 20, -482, 108, function() if AC.ToggleUI then AC.ToggleUI() end end)
+    AddBtn(L["生成手账卡片"], 136, -482, 108, function() if AC.ShowPoster then AC.ShowPoster() end end)
+    AddBtn(L["预览高光横幅"], 252, -482, 108, function()
         if AC.Alerts then
             AC.Alerts.NotifyBanner({
                 icon = "Interface\\Icons\\INV_Misc_Book_09",
-                title = "★ 旅途高光：探索西部荒野达成！",
-                subtitle = "预览效果 · 点击右侧按钮即可写一句随笔或生成手账卡片",
+                title = L["★ 旅途高光：探索西部荒野达成！"],
+                subtitle = L["预览效果 · 点击右侧按钮即可写一句随笔或生成手账卡片"],
                 accent = "teal",
                 allowNote = true,
                 allowPoster = true,
             })
         end
     end)
-    AddBtn("重看新手导览", 368, -482, 108, function()
+    AddBtn(L["重看新手导览"], 368, -482, 108, function()
         AC.SetSetting("onboardingDone", false)
         if AC.OpenTab then AC.OpenTab("overview") end
     end)
 
-    AddBtn("导出文字日志", 20, -514, 108, function() if AC.OpenExportDialog then AC.OpenExportDialog() end end)
-    AddBtn("清理旧流水瘦身", 136, -514, 118, function()
+    AddBtn(L["导出文字日志"], 20, -514, 108, function() if AC.OpenExportDialog then AC.OpenExportDialog() end end)
+    AddBtn(L["清理旧流水瘦身"], 136, -514, 118, function()
         if AC.PruneSavedVariables then
             local n = AC.PruneSavedVariables(120)
-            AC.Print(string.format("已清理 %d 条历史流水，汇总统计、里程碑与随笔完整保留。", n))
+            AC.Print(string.format(L["已清理 %d 条历史流水，汇总统计、里程碑与随笔完整保留。"], n))
         end
     end)
+
+    local langLabel = panel:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+    langLabel:SetPoint("TOPLEFT", 20, -552)
+    langLabel:SetTextColor(0.85, 0.78, 0.62)
+    langLabel:SetText(L["界面语言："])
+
+    local function SwitchLang(mode, labelText)
+        if AC.SetLocaleOverride then
+            AC.SetLocaleOverride(mode)
+            AC.Print(string.format(L["语言已切换为 %s（部分静态标签 /reload 后完全刷新）。"], labelText))
+        end
+    end
+    AddBtn(L["自动"], 96, -546, 68, function() SwitchLang("auto", L["自动"]) end)
+    AddBtn("简体中文", 170, -546, 78, function() SwitchLang("zh", "简体中文") end)
+    AddBtn("English", 254, -546, 78, function() SwitchLang("en", "English") end)
 
     panel.perfText = panel:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
     panel.perfText:SetPoint("TOPLEFT", 264, -520)
@@ -127,7 +143,7 @@ local function BuildSettingsPanel()
 
     panel:SetScript("OnShow", function(self)
         local st = AC.GetPerformanceStats()
-        self.perfText:SetText(string.format("占用 %.1f KB · 已记录 %d 条", st.memKB, st.storedRows))
+        self.perfText:SetText(string.format(L["占用 %.1f KB · 已记录 %d 条"], st.memKB, st.storedRows))
     end)
 
     if Settings and Settings.RegisterCanvasLayoutCategory then
@@ -148,7 +164,7 @@ function AC.OpenSettings()
     elseif InterfaceOptionsFrame_OpenToCategory and AC.settingsPanel then
         pcall(InterfaceOptionsFrame_OpenToCategory, AC.settingsPanel)
     else
-        AC.Print("请按 ESC -> 选项 -> 插件 -> 无限物语 打开设置。")
+        AC.Print(L["请按 ESC -> 选项 -> 插件 -> 无限物语 打开设置。"])
     end
 end
 

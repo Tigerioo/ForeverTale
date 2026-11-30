@@ -72,7 +72,7 @@ def test_web_app_endpoints(tmp_path: Path) -> None:
     wb = load_workbook(io.BytesIO(xl_resp.content))
     assert set([
         "旅途总览", "野外足迹", "升级编年史", "财富明细", "宿敌与战友",
-        "鸟点航旅", "随笔与高光", "任务明细", "传承档案", "兵器谱图鉴", "装备寿命与换装",
+        "鸟点航旅", "随笔与高光", "任务明细", "传承档案", "兵器谱图鉴", "装备寿命与换装", "声望与生涯档案",
     ]).issubset(set(wb.sheetnames))
     assert wb["旅途总览"].max_row >= 10
     assert wb["野外足迹"].max_row >= 5
