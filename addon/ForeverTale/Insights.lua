@@ -64,7 +64,7 @@ function AC.BuildLevelComparisonInsight(prevDurationSec, zoneName)
         end
     end
 
-    return string.format("行纪档案：已为你永久记录本次升级切片，下线自动同步至本机 SQLite。")
+    return "旅途留痕：已为你永久记录本次升级时刻与耗时切片。"
 end
 
 --- Computes the character's Nemesis Grudge Leaderboard (sorted by deaths caused, with revenge kills).

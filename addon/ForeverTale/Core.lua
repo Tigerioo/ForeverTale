@@ -1,12 +1,15 @@
--- Azeroth Chronicle: Core Runtime, Secret-Value Safety Layer & SavedVariables Schema (v0.3.0)
+-- ForeverTale (无限物语): Core Runtime, Secret-Value Safety Layer & SavedVariables Schema (v0.8.0)
 -- Engineered for zero taint, minimal GC pressure, and WoW Forever 1.60.1 compatibility.
 
 local ADDON_NAME, AC = ...
+_G.ForeverTale = AC
 _G.AzerothChronicle = AC
 
 AC.ADDON_NAME = ADDON_NAME
-AC.VERSION = "0.7.0"
-AC.SCHEMA_VERSION = 3
+AC.BRAND_ZH = "无限物语"
+AC.BRAND_EN = "ForeverTale"
+AC.VERSION = "0.8.0"
+AC.SCHEMA_VERSION = 4
 
 -- ============================================================================
 -- 1. Secret Value & API Safety Helpers (WoW Forever 1.60.1 / 12.x Engine)
@@ -125,7 +128,7 @@ end
 
 function AC.Print(msg)
     if DEFAULT_CHAT_FRAME then
-        DEFAULT_CHAT_FRAME:AddMessage("|cFFC89B3C[艾泽拉斯行纪]|r " .. tostring(msg))
+        DEFAULT_CHAT_FRAME:AddMessage("|cFFC89B3C[无限物语]|r " .. tostring(msg))
     end
 end
 
@@ -261,34 +264,66 @@ local DEFAULT_SETTINGS = {
     onboardingDone = false, -- 3-step first-open guide
 }
 
+local function DeepCopyTable(src, seen)
+    if type(src) ~= "table" then
+        return src
+    end
+    seen = seen or {}
+    if seen[src] then
+        return seen[src]
+    end
+    local copy = {}
+    seen[src] = copy
+    for k, v in pairs(src) do
+        copy[DeepCopyTable(k, seen)] = DeepCopyTable(v, seen)
+    end
+    return copy
+end
+
+local function HasAnyKey(tbl)
+    return type(tbl) == "table" and next(tbl) ~= nil
+end
+
 function AC.GetSetting(key)
-    if AzerothChronicleDB and AzerothChronicleDB.settings and AzerothChronicleDB.settings[key] ~= nil then
-        return AzerothChronicleDB.settings[key]
+    if ForeverTaleDB and ForeverTaleDB.settings and ForeverTaleDB.settings[key] ~= nil then
+        return ForeverTaleDB.settings[key]
     end
     return DEFAULT_SETTINGS[key]
 end
 
 function AC.SetSetting(key, val)
-    if AzerothChronicleDB and AzerothChronicleDB.settings then
-        AzerothChronicleDB.settings[key] = val
+    if ForeverTaleDB and ForeverTaleDB.settings then
+        ForeverTaleDB.settings[key] = val
     end
 end
 
 function AC.InitDB()
-    AzerothChronicleDB = AzerothChronicleDB or {}
-    AzerothChronicleDB.schemaVersion = AC.SCHEMA_VERSION
-    AzerothChronicleDB.addonVersion = AC.VERSION
-    AzerothChronicleDB.settings = AzerothChronicleDB.settings or {}
+    -- Seamless in-memory migration if legacy AzerothChronicleDB is loaded alongside ForeverTale
+    if (not ForeverTaleDB or not HasAnyKey(ForeverTaleDB.characters))
+        and type(_G.AzerothChronicleDB) == "table"
+        and HasAnyKey(_G.AzerothChronicleDB.characters) then
+        ForeverTaleDB = DeepCopyTable(_G.AzerothChronicleDB)
+    end
+    if (not ForeverTaleCharDB or not HasAnyKey(ForeverTaleCharDB))
+        and type(_G.AzerothChronicleCharDB) == "table"
+        and HasAnyKey(_G.AzerothChronicleCharDB) then
+        ForeverTaleCharDB = DeepCopyTable(_G.AzerothChronicleCharDB)
+    end
+
+    ForeverTaleDB = ForeverTaleDB or {}
+    ForeverTaleDB.schemaVersion = AC.SCHEMA_VERSION
+    ForeverTaleDB.addonVersion = AC.VERSION
+    ForeverTaleDB.settings = ForeverTaleDB.settings or {}
     for k, v in pairs(DEFAULT_SETTINGS) do
-        if AzerothChronicleDB.settings[k] == nil then
-            AzerothChronicleDB.settings[k] = v
+        if ForeverTaleDB.settings[k] == nil then
+            ForeverTaleDB.settings[k] = v
         end
     end
     -- Migrate deprecated "ribbon" mode cleanly to "card"
-    if AzerothChronicleDB.settings.hudMode == "ribbon" then
-        AzerothChronicleDB.settings.hudMode = "card"
+    if ForeverTaleDB.settings.hudMode == "ribbon" then
+        ForeverTaleDB.settings.hudMode = "card"
     end
-    AzerothChronicleDB.characters = AzerothChronicleDB.characters or {}
+    ForeverTaleDB.characters = ForeverTaleDB.characters or {}
 
     local guid = AC.SafeString(AC.SafeCall(UnitGUID, "player"), "")
     local name = AC.SafeString(AC.SafeCall(UnitName, "player"), "Unknown")
@@ -302,7 +337,7 @@ function AC.InitDB()
     local faction = AC.SafeCall(UnitFactionGroup, "player")
 
     AC.charKey = guid
-    local db = AzerothChronicleDB.characters[guid]
+    local db = ForeverTaleDB.characters[guid]
     if not db then
         db = {
             meta = {
@@ -351,7 +386,7 @@ function AC.InitDB()
             legacySnapshot = {},
             legacyUnlocks = {},
         }
-        AzerothChronicleDB.characters[guid] = db
+        ForeverTaleDB.characters[guid] = db
     else
         db.meta.name = name
         if realm ~= "无限服" or (db.meta.realm or "") == "" then
@@ -363,7 +398,7 @@ function AC.InitDB()
         db.meta.faction = AC.SafeString(faction, db.meta.faction)
         db.meta.race = AC.SafeString(raceLocalized, db.meta.race)
 
-        -- Backfill new v0.4.0 summary fields safely
+        -- Backfill new v0.4.0+ summary fields safely
         local s = db.summary
         s.levelZoneSeconds = s.levelZoneSeconds or {}
         s.levelQuests = s.levelQuests or 0
@@ -384,15 +419,15 @@ function AC.InitDB()
     end
 
     AC.db = db
-    AzerothChronicleCharDB = AzerothChronicleCharDB or {
+    ForeverTaleCharDB = ForeverTaleCharDB or {
         activeQuests = {},
         questTitles = {},
         uiPos = nil,
         hudCardPos = nil,
     }
-    AzerothChronicleCharDB.activeQuests = AzerothChronicleCharDB.activeQuests or {}
-    AzerothChronicleCharDB.questTitles = AzerothChronicleCharDB.questTitles or {}
-    AC.charDB = AzerothChronicleCharDB
+    ForeverTaleCharDB.activeQuests = ForeverTaleCharDB.activeQuests or {}
+    ForeverTaleCharDB.questTitles = ForeverTaleCharDB.questTitles or {}
+    AC.charDB = ForeverTaleCharDB
     return db
 end
 
@@ -406,7 +441,7 @@ end
 -- 4. Lightweight Event Dispatcher + Telemetry Counter
 -- ============================================================================
 
-AC.eventFrame = CreateFrame("Frame", "AzerothChronicleEventFrame")
+AC.eventFrame = CreateFrame("Frame", "ForeverTaleEventFrame")
 AC.handlers = {}
 AC.metrics = {
     eventsDispatched = 0,

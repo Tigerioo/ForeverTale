@@ -1,26 +1,24 @@
--- Azeroth Chronicle: Player-First 900x570 Heritage Companion UI (v0.7.0)
--- Action-oriented design:
---   * Default Landing: 传承图鉴 ("适合现在" proximity sort + live search + full checklist + 1-click HUD pin)
---   * Primary Tabs (2-3): 传承图鉴 / 我的足迹 / 战网家族 (auto-shown only when >= 2 characters)
---   * Top Strip: Only 3 headline numbers (传承 / 探索 / 快完成)
---   * Secondary "更多" Drawer: 随笔 / 升级记录 / 金币简报
---   * 3-Step First-Run Onboarding Guide (accessible anytime via "?")
--- Zero developer jargon, unified terminology ("传承" & "图鉴"), zero taint, zero unsupported glyphs.
+-- ForeverTale (无限物语): Personal Travel Journal & Analytics Companion UI (v0.8.0)
+-- Travel-journal-first layout (900x570):
+--   * Default Landing: 行纪总览 (Archetype + 4 KPIs + Top Zones + Highlights/Notes Timeline)
+--   * Primary Tabs: 行纪总览 / 足迹与航旅 / 宿敌与战友 / 财富账本 / 传承档案 / 战网家族 (>=2 alts)
+--   * Bottom Actions: ★ 旅行手账 (Poster) / 记随笔 / 设置
+-- Zero developer jargon, zero taint, zero unsupported glyphs.
 
 local _, AC = ...
 
-local MEDIA = "Interface\\AddOns\\AzerothChronicle\\Media\\"
+local MEDIA = "Interface\\AddOns\\ForeverTale\\Media\\"
 local PANEL_W, PANEL_H = 900, 570
 local SIDEBAR_W = 192
 local CONTENT_X = SIDEBAR_W + 12
 local CONTENT_W = PANEL_W - CONTENT_X - 14 -- 682
 
-local activeTab = "catalog"
+local activeTab = "overview"
 local selectedCharKey = nil
 local catalogFilter = "nearby"
 local catalogSearch = ""
 local selectedChallengeId = nil
-local moreSubTab = "notes"
+local journeyTopMode = "chart" -- "chart" | "rows"
 
 local MILESTONE_ICONS = {
     level_up           = "Interface\\Icons\\Spell_Holy_BlessedRecovery",
@@ -74,7 +72,7 @@ end
 local function ShowNoteDialog()
     local C = GetC()
     if not AC.noteDialog then
-        local d = CreateFrame("Frame", "AzerothChronicleNoteDialog", UIParent,
+        local d = CreateFrame("Frame", "ForeverTaleNoteDialog", UIParent,
             BackdropTemplateMixin and "BackdropTemplate" or nil)
         d:SetSize(420, 130)
         d:SetPoint("CENTER", UIParent, "CENTER", 0, 80)
@@ -131,7 +129,7 @@ end
 local function ShowExportDialog()
     local C = GetC()
     if not AC.exportDialog then
-        local d = CreateFrame("Frame", "AzerothChronicleExportDialog", UIParent,
+        local d = CreateFrame("Frame", "ForeverTaleExportDialog", UIParent,
             BackdropTemplateMixin and "BackdropTemplate" or nil)
         d:SetSize(560, 390)
         d:SetPoint("CENTER", UIParent, "CENTER", 0, 30)
@@ -146,10 +144,10 @@ local function ShowExportDialog()
 
         local title = d:CreateFontString(nil, "OVERLAY", "GameFontNormalLarge")
         title:SetPoint("TOPLEFT", 18, -14)
-        title:SetText("导出传承记录（Ctrl+C / Cmd+C 复制）")
+        title:SetText("导出无限物语旅行日志（Ctrl+C / Cmd+C 复制）")
         title:SetTextColor(0.95, 0.80, 0.45)
 
-        local sf = CreateFrame("ScrollFrame", "AzerothChronicleExportScroll", d, "UIPanelScrollFrameTemplate")
+        local sf = CreateFrame("ScrollFrame", "ForeverTaleExportScroll", d, "UIPanelScrollFrameTemplate")
         sf:SetPoint("TOPLEFT", 16, -44)
         sf:SetPoint("BOTTOMRIGHT", -36, 48)
 
@@ -189,16 +187,16 @@ end
 
 local onboardingSteps = {
     {
-        title = "1 / 3 · 打开即看「适合现在」与搜索",
-        body = "图鉴首页默认按离你最近、最适合你当前等级的传承排序。\n在顶部搜索框输入任何传承名或地名（比如「灯塔」），立刻就能查到还缺哪几处。",
+        title = "1 / 3 · 静默记录你的艾泽拉斯物语",
+        body = "无限物语会在后台零卡顿记录你的每级耗时、地图足迹、鸟点航旅、\n宿敌与战友、财富收支以及传承进度，完全不打扰你专心冒险。",
     },
     {
-        title = "2 / 3 · 一键「钉选到屏幕」边玩边追",
-        body = "点选左侧任意一项未完成的传承，再点右侧的「★ 钉选到屏幕」，\n屏幕小卡片就会实时显示它的进度，练级路上不用反复打开面板。",
+        title = "2 / 3 · 随手写一句旅途随笔",
+        body = "点左下角「记随笔」或聊天框输入 /ft note 即可记下此刻的心情，\n它会与升级、首杀、达成传承一起沉淀为你的专属成长时间轴。",
     },
     {
-        title = "3 / 3 · 达成传承，一键分享战报",
-        body = "每次点亮新传承时，屏幕上方会弹出荣耀横幅，直接点「生成战报」\n就能一键纯净截图保存，方便发公会群、NGA 或小红书留念！",
+        title = "3 / 3 · 一键生成旅行手账卡片",
+        body = "随时点击左下角「★ 旅行手账」，把你的游玩时长、最深足迹、宿敌战友\n与最新随笔浓缩成一张暗金手账卡片，一键纯净截图留念或分享！",
     },
 }
 
@@ -225,7 +223,7 @@ local function ShowOnboarding(stepIdx)
 
         local tag = box:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
         tag:SetPoint("TOPLEFT", 18, -14)
-        tag:SetText("欢迎使用无限服传承助手 · 新手引导")
+        tag:SetText("欢迎来到无限物语 · 旅行日志导览")
         tag:SetTextColor(0.50, 0.88, 0.82)
 
         box.title = box:CreateFontString(nil, "OVERLAY", "GameFontNormalLarge")
@@ -622,99 +620,345 @@ local function BuildCatalogView(parent)
 end
 
 -- ----------------------------------------------------------------------------
--- VIEW 2: 我的足迹 (Current Map Radar + Category Progress + Explored Zones)
+-- VIEW 1 (DEFAULT HOME): 行纪总览 (Travel Journal Home)
 -- ----------------------------------------------------------------------------
-local function BuildFootprintView(parent)
+local function BuildOverviewView(parent)
     local C = GetC()
     local v = CreateFrame("Frame", nil, parent)
     v:SetAllPoints(parent)
 
-    -- Top Row (h = 198): Left Current Map Card (278) + Right Category Chart (396)
-    local mapCard = C.CreateCard(v, 278, 198, C.COLORS.borderGold)
-    mapCard:SetPoint("TOPLEFT", 0, 0)
-    v.ringTitle = AddCardHeader(mapCard, "当前地图探索", "", C.COLORS.textTeal)
+    -- Hero Archetype & Quick Journal Bar (h = 68)
+    local heroCard = C.CreateCard(v, CONTENT_W, 68, C.COLORS.borderGold)
+    heroCard:SetPoint("TOPLEFT", 0, 0)
 
-    v.ring = C.CreateCircularProgressRing(mapCard, 102)
-    v.ring:SetPoint("TOPLEFT", 14, -40)
+    local heroIcon = heroCard:CreateTexture(nil, "ARTWORK")
+    heroIcon:SetSize(34, 34)
+    heroIcon:SetPoint("TOPLEFT", 14, -17)
+    heroIcon:SetTexture("Interface\\Icons\\INV_Misc_Book_09")
+    heroIcon:SetTexCoord(0.08, 0.92, 0.08, 0.92)
 
-    v.mapName = mapCard:CreateFontString(nil, "OVERLAY", "GameFontNormal")
-    v.mapName:SetPoint("TOPLEFT", 128, -42)
-    v.mapName:SetWidth(138)
-    v.mapName:SetJustifyH("LEFT")
-    v.mapName:SetWordWrap(false)
-    v.mapName:SetTextColor(0.96, 0.88, 0.70)
+    v.archTitle = heroCard:CreateFontString(nil, "OVERLAY", "GameFontNormalLarge")
+    v.archTitle:SetPoint("TOPLEFT", 58, -13)
+    v.archTitle:SetWidth(416)
+    v.archTitle:SetJustifyH("LEFT")
+    v.archTitle:SetWordWrap(false)
+    v.archTitle:SetTextColor(0.97, 0.83, 0.46)
 
-    v.mapMissing = mapCard:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
-    v.mapMissing:SetPoint("TOPLEFT", 128, -64)
-    v.mapMissing:SetWidth(138)
-    v.mapMissing:SetJustifyH("LEFT")
-    v.mapMissing:SetTextColor(0.76, 0.72, 0.64)
+    v.archTraits = heroCard:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+    v.archTraits:SetPoint("TOPLEFT", 58, -38)
+    v.archTraits:SetWidth(416)
+    v.archTraits:SetJustifyH("LEFT")
+    v.archTraits:SetWordWrap(false)
+    v.archTraits:SetTextColor(0.72, 0.67, 0.58)
 
-    v.mapBtn = C.CreatePillButton(mapCard, "在图鉴中查看", 136, 24, function()
-        if v.curMapId then
-            InspectChallengeInCatalog(v.curMapId, "explore")
-        else
-            AC.OpenTab("catalog")
-        end
+    local noteQuickBtn = C.CreatePillButton(heroCard, "+ 记随笔", 92, 28, function()
+        ShowNoteDialog()
     end, true)
-    v.mapBtn:SetPoint("BOTTOMRIGHT", -12, 12)
+    noteQuickBtn:SetPoint("TOPRIGHT", -108, -20)
 
-    local catCard = C.CreateCard(v, 396, 198)
-    catCard:SetPoint("TOPLEFT", 286, 0)
-    AddCardHeader(catCard, "各分类传承进度 (%)", "")
-    v.catChart = C.CreateVerticalBarChart(catCard, 376, 158)
-    v.catChart:SetPoint("TOPLEFT", 10, -32)
+    local exportQuickBtn = C.CreatePillButton(heroCard, "导出日志", 90, 28, function()
+        ShowExportDialog()
+    end)
+    exportQuickBtn:SetPoint("TOPRIGHT", -12, -20)
 
-    -- Bottom Row (h = 282): Visited Zones & Exploration Progress
-    local zCard = C.CreateCard(v, CONTENT_W, 282)
-    zCard:SetPoint("TOPLEFT", 0, -208)
-    _, v.zHint = AddCardHeader(zCard, "我的地图探索足迹", "点击地图直达图鉴")
-    v.zoneScroll = C.CreateScrollArea(zCard, CONTENT_W - 20, 240)
-    v.zoneScroll:SetPoint("TOPLEFT", 10, -34)
-    v.zonePool = {}
+    -- 4 Core Travel KPI Cards (y = -76, h = 66)
+    v.kpis = {
+        played  = C.CreateKPICard(v, 164, 66, "总冒险时长", C.COLORS.textGold, C.COLORS.borderGold),
+        zones   = C.CreateKPICard(v, 164, 66, "足迹与航旅", C.COLORS.textTeal),
+        quests  = C.CreateKPICard(v, 164, 66, "任务与征战", C.COLORS.textWarm),
+        wealth  = C.CreateKPICard(v, 164, 66, "当前财富",   C.COLORS.textGreen),
+    }
+    v.kpis.played:SetPoint("TOPLEFT", 0, -76)
+    v.kpis.zones:SetPoint("TOPLEFT", 172, -76)
+    v.kpis.quests:SetPoint("TOPLEFT", 344, -76)
+    v.kpis.wealth:SetPoint("TOPLEFT", 516, -76)
+
+    -- Bottom Left (w = 314, h = 338): Top Zones + Fun Memory Card
+    local zCard = C.CreateCard(v, 314, 240)
+    zCard:SetPoint("TOPLEFT", 0, -150)
+    _, v.zHint = AddCardHeader(zCard, "最深足迹 TOP 5", "点击查看探索")
+    v.zoneBars = {}
+    for i = 1, 5 do
+        local bar = C.CreateHorizontalBarRow(zCard, 290, false)
+        bar:SetPoint("TOPLEFT", 12, -34 - (i - 1) * 38)
+        v.zoneBars[i] = bar
+    end
+
+    local memCard = C.CreateCard(v, 314, 90, C.COLORS.borderGold)
+    memCard:SetPoint("TOPLEFT", 0, -398)
+    AddCardHeader(memCard, "旅途趣味档案", "", C.COLORS.textGold)
+    v.memLine1 = memCard:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+    v.memLine1:SetPoint("TOPLEFT", 12, -34)
+    v.memLine1:SetWidth(290)
+    v.memLine1:SetJustifyH("LEFT")
+    v.memLine1:SetWordWrap(false)
+    v.memLine1:SetTextColor(0.92, 0.86, 0.74)
+
+    v.memLine2 = memCard:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+    v.memLine2:SetPoint("TOPLEFT", 12, -56)
+    v.memLine2:SetWidth(290)
+    v.memLine2:SetJustifyH("LEFT")
+    v.memLine2:SetWordWrap(false)
+    v.memLine2:SetTextColor(0.56, 0.88, 0.82)
+
+    -- Bottom Right (w = 360, h = 338): Highlights & Notes Timeline
+    local tlCard = C.CreateCard(v, 360, 338)
+    tlCard:SetPoint("TOPLEFT", 322, -150)
+    _, v.tlHint = AddCardHeader(tlCard, "旅途高光与随笔", "按时间倒序")
+    v.tlScroll = C.CreateScrollArea(tlCard, 340, 292)
+    v.tlScroll:SetPoint("TOPLEFT", 10, -34)
+    v.tlPool = {}
 
     function v:Refresh()
         local ov = AC.Analytics.GetOverview(selectedCharKey)
-        local leg = AC.Analytics.GetAccountLegacyProgress("all")
-        local zf = AC.Analytics.GetZonesAndFlights(selectedCharKey)
-        if not ov or not leg then return end
+        local nc = AC.Analytics.GetNemesisAndCompanions(selectedCharKey)
+        if not ov then return end
 
-        local curExp = (ov.isLive and AC.Heritage) and AC.Heritage.GetCurrentZoneExplore() or nil
-        if curExp then
-            self.curMapId = curExp.id
-            self.ringTitle:SetText("当前地图探索")
-            self.ring:SetProgress(ov.level, curExp.pct, string.format("%d/%d", curExp.cur, curExp.max), string.format("%d%%", curExp.pct))
-            self.mapName:SetText(curExp.name)
-            if curExp.completed then
-                self.mapMissing:SetText("本图已全部探索完成！")
-            elseif #(curExp.missing or {}) > 0 then
-                self.mapMissing:SetText("还差：\n" .. table.concat(curExp.missing, "\n", 1, math.min(4, #curExp.missing)))
-            else
-                self.mapMissing:SetText("继续探索未开迷雾区域即可推进。")
+        self.archTitle:SetText(string.format("%s · %s", ov.meta.name or "艾泽拉斯旅人", ov.archetypeTitle or "艾泽拉斯旅人"))
+        local traitParts = {}
+        for i = 1, math.min(3, #(ov.traits or {})) do
+            local tr = ov.traits[i]
+            if type(tr) == "table" and tr.tag then
+                table.insert(traitParts, "◆ " .. tr.tag)
+            elseif type(tr) == "string" then
+                table.insert(traitParts, "◆ " .. tr)
             end
-        else
-            self.curMapId = nil
-            local ls = leg.summary
-            self.ringTitle:SetText("总传承进度")
-            local cTxt = ls.total > 0 and string.format("%d/%d", ls.completed, ls.total) or string.format("%d项", ls.completed)
-            self.ring:SetProgress(ov.level, ls.pct, cTxt, string.format("%d%%", ls.pct))
-            local _, z = AC.GetPlayerMapInfo()
-            self.mapName:SetText(z or "主城 / 室内")
-            self.mapMissing:SetText("进入野外地图后，这里会自动显示还缺哪些探索区域。")
+        end
+        self.archTraits:SetText(#traitParts > 0 and table.concat(traitParts, "   ") or "静默记录你的每一步艾泽拉斯物语")
+
+        self.kpis.played:SetData(string.format("%.1f h", (ov.totalPlayedSec or 0) / 3600),
+            string.format("Lv.%d · 本级 %s", ov.level or 1, AC.FormatShortDuration(ov.levelPlayedSec or 0)))
+        self.kpis.zones:SetData(string.format("%d 张地图", ov.zonesVisited or 0),
+            string.format("坐鸟 %d 次 · %s", ov.totalFlights or 0, AC.FormatShortDuration(ov.totalFlightSeconds or 0)))
+        self.kpis.quests:SetData(string.format("%d 任务", ov.totalQuests or 0),
+            string.format("击败 %d · 阵亡 %d", ov.totalKills or 0, ov.totalDeaths or 0))
+        local legSub = (ov.legacyTotal or 0) > 0
+            and string.format("传承 %d/%d", ov.legacyCompleted or 0, ov.legacyTotal)
+            or string.format("传承 %d 项", ov.legacyCompleted or 0)
+        self.kpis.wealth:SetData(AC.FormatMoney(ov.moneyCopper or 0), legSub)
+
+        -- Top 5 Zones
+        local zones = ov.topZones or {}
+        local maxSec = (zones[1] and zones[1].activeSec) or 1
+        local accents = { "gold", "teal", "blue", "teal", "gold" }
+        self.zHint:SetText(string.format("共踏足 %d 图", ov.zonesVisited or 0))
+        for i = 1, 5 do
+            local z = zones[i]
+            local bar = self.zoneBars[i]
+            if z then
+                local exp = AC.Heritage and AC.Heritage.GetExploreByZone(z.zone) or nil
+                bar:SetRow(
+                    string.format("%d. %s", i, z.zone),
+                    AC.FormatDuration(z.activeSec),
+                    z.activeSec / math.max(1, maxSec),
+                    accents[i],
+                    nil,
+                    z.zone,
+                    { "停留时长：" .. AC.FormatDuration(z.activeSec), string.format("任务 %d · 阵亡 %d", z.quests or 0, z.deaths or 0) }
+                )
+                bar:SetScript("OnClick", function()
+                    if exp then
+                        InspectChallengeInCatalog(exp.id, "explore")
+                    else
+                        AC.OpenTab("journey")
+                    end
+                end)
+                bar:Show()
+            else
+                bar:Hide()
+            end
         end
 
-        self.catChart:SetData(leg.categoryBars, "%", "等待传承数据加载")
+        -- Fun Memory Lines
+        local topNem = nc and nc.nemeses and nc.nemeses[1] or nil
+        local topComp = nc and nc.companions and nc.companions[1] or nil
+        if topNem then
+            local rev = topNem.avenged and ("已反杀" .. tostring(topNem.kills or 0)) or "未复仇"
+            self.memLine1:SetText(string.format("◆ 宿敌：%s（亡%d · %s）", topNem.name, topNem.deaths or 0, rev))
+        else
+            self.memLine1:SetText("◆ 宿敌：尚无阵亡记录，稳健旅人！")
+        end
+        if topComp then
+            self.memLine2:SetText(string.format("★ 战友：%s（同行 %s）", topComp.name, AC.FormatDuration(topComp.seconds or 0)))
+        else
+            self.memLine2:SetText("★ 战友：组队冒险后自动记录")
+        end
 
+        -- Highlights & Notes Timeline
+        local db = select(1, AC.Analytics.GetCharacterDB(selectedCharKey))
+        local allMs = (db and db.milestones) or {}
+        self.tlHint:SetText(string.format("共 %d 条记录", #allMs))
+        ClearPool(self.tlPool)
+        local ty = 0
+        local idx = 0
+        for i = #allMs, math.max(1, #allMs - 39), -1 do
+            idx = idx + 1
+            local m = allMs[i]
+            local row = self.tlPool[idx]
+            if not row then
+                row = CreateFrame("Frame", nil, self.tlScroll.content, BackdropTemplateMixin and "BackdropTemplate" or nil)
+                row:SetSize(324, 38)
+                C.ApplyBox(row, { 0.10, 0.088, 0.075, 0.85 }, { 0.28, 0.23, 0.16, 0.55 }, 1)
+                row.icon = row:CreateTexture(nil, "ARTWORK")
+                row.icon:SetSize(18, 18)
+                row.icon:SetPoint("LEFT", 8, 0)
+                row.icon:SetTexCoord(0.08, 0.92, 0.08, 0.92)
+                row.title = row:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+                row.title:SetPoint("TOPLEFT", 32, -5)
+                row.title:SetWidth(284)
+                row.title:SetJustifyH("LEFT")
+                row.title:SetWordWrap(false)
+                row.meta = row:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+                row.meta:SetPoint("TOPLEFT", 32, -21)
+                row.meta:SetWidth(284)
+                row.meta:SetJustifyH("LEFT")
+                row.meta:SetWordWrap(false)
+                row.meta:SetTextColor(0.58, 0.52, 0.44)
+                self.tlPool[idx] = row
+            end
+            row:ClearAllPoints()
+            row:SetPoint("TOPLEFT", 0, -ty)
+            row.icon:SetTexture(MILESTONE_ICONS[m.type] or MILESTONE_ICONS.achievement)
+            local isNote = (m.type == "custom_note")
+            row.title:SetText((isNote and "★ " or "") .. (m.title or ""))
+            if isNote then
+                row.title:SetTextColor(0.97, 0.86, 0.52)
+            else
+                row.title:SetTextColor(0.92, 0.88, 0.78)
+            end
+            row.meta:SetText(string.format("Lv.%d · %s · %s", m.level or 1, m.zone or "艾泽拉斯", FormatShortDate(m.occurredAt or m.recordedAt)))
+            row:Show()
+            ty = ty + 42
+        end
+        if idx == 0 then
+            local emptyRow = self.tlPool[1]
+            if not emptyRow then
+                emptyRow = CreateFrame("Frame", nil, self.tlScroll.content)
+                emptyRow:SetSize(324, 36)
+                emptyRow.title = emptyRow:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+                emptyRow.title:SetPoint("LEFT", 8, 0)
+                emptyRow.title:SetTextColor(0.62, 0.58, 0.50)
+                self.tlPool[1] = emptyRow
+            end
+            emptyRow:ClearAllPoints()
+            emptyRow:SetPoint("TOPLEFT", 0, 0)
+            emptyRow.title:SetText("点击上方「+ 记随笔」写下你的第一条艾泽拉斯日记吧！")
+            emptyRow:Show()
+            ty = 40
+        end
+        self.tlScroll:SetContentHeight(math.max(10, ty))
+    end
+
+    return v
+end
+
+-- ----------------------------------------------------------------------------
+-- VIEW 2: 足迹与航旅 (Leveling Curve + Zone Footprints + Flight Routes)
+-- ----------------------------------------------------------------------------
+local function BuildJourneyView(parent)
+    local C = GetC()
+    local v = CreateFrame("Frame", nil, parent)
+    v:SetAllPoints(parent)
+
+    -- Top Card (h = 194): Leveling Time Curve OR Detailed Level Log Toggle
+    local topCard = C.CreateCard(v, CONTENT_W, 194)
+    topCard:SetPoint("TOPLEFT", 0, 0)
+    _, v.topHint = AddCardHeader(topCard, "升级编年史（每级耗时）", "")
+
+    v.btnChartMode = C.CreatePillButton(topCard, "耗时柱图", 74, 22, function()
+        journeyTopMode = "chart"
+        v:Refresh()
+    end)
+    v.btnChartMode:SetPoint("TOPRIGHT", -94, -7)
+
+    v.btnRowsMode = C.CreatePillButton(topCard, "升级明细", 74, 22, function()
+        journeyTopMode = "rows"
+        v:Refresh()
+    end)
+    v.btnRowsMode:SetPoint("TOPRIGHT", -12, -7)
+
+    v.lvChart = C.CreateVerticalBarChart(topCard, CONTENT_W - 24, 150)
+    v.lvChart:SetPoint("TOPLEFT", 12, -34)
+
+    v.lvScroll = C.CreateScrollArea(topCard, CONTENT_W - 20, 150)
+    v.lvScroll:SetPoint("TOPLEFT", 10, -34)
+    v.lvPool = {}
+
+    -- Bottom Left (w = 376, h = 286): Visited Zones & Exploration
+    local zCard = C.CreateCard(v, 376, 286)
+    zCard:SetPoint("TOPLEFT", 0, -202)
+    _, v.zHint = AddCardHeader(zCard, "地图停留足迹", "点击直达探索")
+    v.zoneScroll = C.CreateScrollArea(zCard, 356, 242)
+    v.zoneScroll:SetPoint("TOPLEFT", 10, -34)
+    v.zonePool = {}
+
+    -- Bottom Right (w = 298, h = 286): Flight Master Log
+    local flCard = C.CreateCard(v, 298, 286, C.COLORS.borderGold)
+    flCard:SetPoint("TOPLEFT", 384, -202)
+    _, v.flHint = AddCardHeader(flCard, "鸟点航旅档案", "", C.COLORS.textBlue)
+
+    v.flSummary = flCard:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+    v.flSummary:SetPoint("TOPLEFT", 12, -34)
+    v.flSummary:SetWidth(274)
+    v.flSummary:SetJustifyH("LEFT")
+    v.flSummary:SetTextColor(0.86, 0.82, 0.72)
+
+    v.flScroll = C.CreateScrollArea(flCard, 278, 212)
+    v.flScroll:SetPoint("TOPLEFT", 10, -64)
+    v.flPool = {}
+
+    function v:Refresh()
+        local lj = AC.Analytics.GetLevelJourney(selectedCharKey, 1, 60)
+        local zf = AC.Analytics.GetZonesAndFlights(selectedCharKey)
+
+        self.btnChartMode:SetActive(journeyTopMode == "chart")
+        self.btnRowsMode:SetActive(journeyTopMode == "rows")
+        self.lvChart:SetShown(journeyTopMode == "chart")
+        self.lvScroll:SetShown(journeyTopMode == "rows")
+
+        if journeyTopMode == "chart" then
+            self.lvChart:SetData(lj.bars, "h", "角色升级后将自动记录每级耗时")
+        else
+            ClearPool(self.lvPool)
+            local ry = 0
+            for i = #lj.rows, 1, -1 do
+                local item = lj.rows[i]
+                local idx = #lj.rows - i + 1
+                local row = self.lvPool[idx]
+                if not row then
+                    row = CreateFrame("Frame", nil, self.lvScroll.content)
+                    row:SetSize(CONTENT_W - 36, 24)
+                    row.left = row:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+                    row.left:SetPoint("LEFT", 6, 0)
+                    row.left:SetWidth(450)
+                    row.left:SetJustifyH("LEFT")
+                    row.left:SetWordWrap(false)
+                    row.right = row:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+                    row.right:SetPoint("RIGHT", -6, 0)
+                    row.right:SetTextColor(0.66, 0.60, 0.50)
+                    self.lvPool[idx] = row
+                end
+                row:ClearAllPoints()
+                row:SetPoint("TOPLEFT", 0, -ry)
+                row.left:SetText(string.format("|cFFF2CC73Lv.%d|r  %s · %s", item.level, item.zone or "", item.triggerSource or ""))
+                row.right:SetText("耗时 " .. AC.FormatDuration(item.durationSec))
+                row:Show()
+                ry = ry + 26
+            end
+            self.lvScroll:SetContentHeight(math.max(10, ry))
+        end
+
+        -- Zones
         ClearPool(self.zonePool)
         local zy = 0
         local zones = zf.zones or {}
         local maxSec = (zones[1] and zones[1].activeSec) or 1
-        self.zHint:SetText(string.format("已踏足 %d 张地图", #zones))
+        self.zHint:SetText(string.format("共 %d 图", #zones))
         local accents = { "gold", "teal", "blue" }
         for idx, z in ipairs(zones) do
             local bar = self.zonePool[idx]
             if not bar then
-                bar = C.CreateHorizontalBarRow(self.zoneScroll.content, CONTENT_W - 36, false)
+                bar = C.CreateHorizontalBarRow(self.zoneScroll.content, 340, false)
                 self.zonePool[idx] = bar
             end
             bar:ClearAllPoints()
@@ -725,9 +969,9 @@ local function BuildFootprintView(parent)
             local tipLines = { "停留时长：" .. AC.FormatDuration(z.activeSec) }
             if exp then
                 if exp.completed then
-                    expTag = "  |cFFF2CC73[★ 已完成]|r"
+                    expTag = "  |cFFF2CC73[★ 制霸]|r"
                 else
-                    expTag = string.format("  |cFF7DE0D6[探索 %d/%d]|r", exp.cur, exp.max)
+                    expTag = string.format("  |cFF7DE0D6[%d/%d]|r", exp.cur, exp.max)
                     if #(exp.missing or {}) > 0 then
                         table.insert(tipLines, "还差：" .. table.concat(exp.missing, "、", 1, math.min(5, #exp.missing)))
                     end
@@ -752,13 +996,368 @@ local function BuildFootprintView(parent)
             zy = zy + 33
         end
         self.zoneScroll:SetContentHeight(math.max(10, zy))
+
+        -- Flights
+        local fl = zf.flights or { totalFlights = 0, totalSeconds = 0, totalCostCopper = 0, routes = {} }
+        self.flHint:SetText(string.format("%d 航次", fl.totalFlights or 0))
+        local flCostPart = (fl.totalCostCopper or 0) > 0 and (" · 车费 " .. AC.FormatMoney(fl.totalCostCopper)) or ""
+        self.flSummary:SetText("累计空中 " .. AC.FormatDuration(fl.totalSeconds or 0) .. flCostPart)
+
+        ClearPool(self.flPool)
+        local fy = 0
+        for idx, r in ipairs(fl.routes or {}) do
+            local row = self.flPool[idx]
+            if not row then
+                row = CreateFrame("Frame", nil, self.flScroll.content, BackdropTemplateMixin and "BackdropTemplate" or nil)
+                row:SetSize(262, 36)
+                C.ApplyBox(row, { 0.10, 0.088, 0.076, 0.85 }, { 0.28, 0.23, 0.16, 0.60 }, 1)
+                row.top = row:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+                row.top:SetPoint("TOPLEFT", 8, -5)
+                row.top:SetWidth(246)
+                row.top:SetJustifyH("LEFT")
+                row.top:SetWordWrap(false)
+                row.bot = row:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+                row.bot:SetPoint("TOPLEFT", 8, -20)
+                row.bot:SetTextColor(0.62, 0.72, 0.82)
+                self.flPool[idx] = row
+            end
+            row:ClearAllPoints()
+            row:SetPoint("TOPLEFT", 0, -fy)
+            row.top:SetText(r.route)
+            row.top:SetTextColor(0.94, 0.88, 0.76)
+            local rCost = (r.totalCost or 0) > 0 and (" · " .. AC.FormatMoney(r.totalCost)) or ""
+            row.bot:SetText(string.format("%d 次 · 累计 %s%s",
+                r.count or 0, AC.FormatShortDuration(r.totalSec or 0), rCost))
+            row:Show()
+            fy = fy + 40
+        end
+        if #(fl.routes or {}) == 0 then
+            local empty = self.flPool[1]
+            if not empty then
+                empty = CreateFrame("Frame", nil, self.flScroll.content)
+                empty:SetSize(262, 36)
+                empty.top = empty:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+                empty.top:SetPoint("TOPLEFT", 4, -4)
+                empty.top:SetWidth(252)
+                empty.top:SetJustifyH("LEFT")
+                empty.top:SetTextColor(0.62, 0.58, 0.50)
+                self.flPool[1] = empty
+            end
+            empty:ClearAllPoints()
+            empty:SetPoint("TOPLEFT", 0, 0)
+            empty.top:SetText("乘坐一次狮鹫或双足飞龙后，\n这里将自动记录你的常飞航线与空中时长。")
+            empty:Show()
+            fy = 44
+        end
+        self.flScroll:SetContentHeight(math.max(10, fy))
     end
 
     return v
 end
 
 -- ----------------------------------------------------------------------------
--- VIEW 3: 战网家族 (Auto-Shown Only When >= 2 Characters Exist)
+-- VIEW 3: 宿敌与战友 (Nemeses, Party Companions, Top Hunted, Recent Deaths)
+-- ----------------------------------------------------------------------------
+local function BuildNemesisView(parent)
+    local C = GetC()
+    local v = CreateFrame("Frame", nil, parent)
+    v:SetAllPoints(parent)
+
+    -- Top Left: Nemesis List
+    local nemCard = C.CreateCard(v, 336, 240, C.COLORS.borderGold)
+    nemCard:SetPoint("TOPLEFT", 0, 0)
+    _, v.nemHint = AddCardHeader(nemCard, "宿敌复仇录", "", C.COLORS.textRed)
+    v.nemScroll = C.CreateScrollArea(nemCard, 316, 196)
+    v.nemScroll:SetPoint("TOPLEFT", 10, -34)
+    v.nemPool = {}
+
+    -- Top Right: Party Companions
+    local compCard = C.CreateCard(v, 338, 240)
+    compCard:SetPoint("TOPLEFT", 344, 0)
+    _, v.compHint = AddCardHeader(compCard, "黄金同行战友", "", C.COLORS.textTeal)
+    v.compScroll = C.CreateScrollArea(compCard, 318, 196)
+    v.compScroll:SetPoint("TOPLEFT", 10, -34)
+    v.compPool = {}
+
+    -- Bottom Left: Most Hunted Mobs
+    local huntCard = C.CreateCard(v, 336, 242)
+    huntCard:SetPoint("TOPLEFT", 0, -248)
+    _, v.huntHint = AddCardHeader(huntCard, "狩猎统计 TOP", "")
+    v.huntScroll = C.CreateScrollArea(huntCard, 316, 198)
+    v.huntScroll:SetPoint("TOPLEFT", 10, -34)
+    v.huntPool = {}
+
+    -- Bottom Right: Recent Deaths
+    local deathCard = C.CreateCard(v, 338, 242)
+    deathCard:SetPoint("TOPLEFT", 344, -248)
+    _, v.deathHint = AddCardHeader(deathCard, "近期阵亡回顾", "")
+    v.deathScroll = C.CreateScrollArea(deathCard, 318, 198)
+    v.deathScroll:SetPoint("TOPLEFT", 10, -34)
+    v.deathPool = {}
+
+    function v:Refresh()
+        local nc = AC.Analytics.GetNemesisAndCompanions(selectedCharKey)
+
+        -- Nemeses
+        local nemeses = nc.nemeses or {}
+        self.nemHint:SetText(string.format("%d 位宿敌", #nemeses))
+        ClearPool(self.nemPool)
+        local ny = 0
+        for idx, n in ipairs(nemeses) do
+            local row = self.nemPool[idx]
+            if not row then
+                row = CreateFrame("Frame", nil, self.nemScroll.content, BackdropTemplateMixin and "BackdropTemplate" or nil)
+                row:SetSize(300, 36)
+                C.ApplyBox(row, { 0.11, 0.088, 0.078, 0.88 }, { 0.34, 0.22, 0.18, 0.65 }, 1)
+                row.top = row:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+                row.top:SetPoint("TOPLEFT", 8, -5)
+                row.top:SetWidth(204)
+                row.top:SetJustifyH("LEFT")
+                row.top:SetWordWrap(false)
+                row.status = row:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+                row.status:SetPoint("TOPRIGHT", -8, -5)
+                row.bot = row:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+                row.bot:SetPoint("TOPLEFT", 8, -20)
+                row.bot:SetTextColor(0.64, 0.58, 0.50)
+                self.nemPool[idx] = row
+            end
+            row:ClearAllPoints()
+            row:SetPoint("TOPLEFT", 0, -ny)
+            row.top:SetText(string.format("%d. %s", idx, n.name))
+            row.top:SetTextColor(0.96, 0.88, 0.78)
+            if n.avenged then
+                row.status:SetText(string.format("★ 已反杀 %d", n.kills or 0))
+                row.status:SetTextColor(0.45, 0.90, 0.62)
+            else
+                row.status:SetText("◆ 尚未复仇")
+                row.status:SetTextColor(0.96, 0.52, 0.44)
+            end
+            row.bot:SetText(string.format("让你阵亡 %d 次 · 出没于 %s (Lv.%d)", n.deaths or 0, n.lastZone or "未知", n.lastLevel or 1))
+            row:Show()
+            ny = ny + 40
+        end
+        if #nemeses == 0 then
+            local empty = self.nemPool[1]
+            if not empty then
+                empty = CreateFrame("Frame", nil, self.nemScroll.content)
+                empty:SetSize(300, 32)
+                empty.top = empty:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+                empty.top:SetPoint("LEFT", 6, 0)
+                empty.top:SetTextColor(0.62, 0.58, 0.50)
+                self.nemPool[1] = empty
+            end
+            empty:ClearAllPoints()
+            empty:SetPoint("TOPLEFT", 0, 0)
+            empty.top:SetText("尚无宿敌记录，保持无伤神话！")
+            empty:Show()
+            ny = 36
+        end
+        self.nemScroll:SetContentHeight(math.max(10, ny))
+
+        -- Companions
+        local comps = nc.companions or {}
+        self.compHint:SetText(string.format("%d 位伙伴", #comps))
+        ClearPool(self.compPool)
+        local cy = 0
+        local maxCompSec = (comps[1] and comps[1].seconds) or 1
+        for idx, cp in ipairs(comps) do
+            local bar = self.compPool[idx]
+            if not bar then
+                bar = C.CreateHorizontalBarRow(self.compScroll.content, 302, false)
+                self.compPool[idx] = bar
+            end
+            bar:ClearAllPoints()
+            bar:SetPoint("TOPLEFT", 0, -cy)
+            local label = (cp.className and cp.className ~= "") and (cp.name .. " · " .. cp.className) or cp.name
+            bar:SetRow(string.format("%d. %s", idx, label), AC.FormatDuration(cp.seconds or 0),
+                (cp.seconds or 0) / math.max(1, maxCompSec), "teal")
+            bar:Show()
+            cy = cy + 32
+        end
+        if #comps == 0 then
+            local empty = self.compPool[1]
+            if not empty then
+                empty = CreateFrame("Frame", nil, self.compScroll.content)
+                empty:SetSize(296, 40)
+                empty.t = empty:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+                empty.t:SetPoint("TOPLEFT", 6, -4)
+                empty.t:SetWidth(284)
+                empty.t:SetJustifyH("LEFT")
+                empty.t:SetTextColor(0.62, 0.58, 0.50)
+                self.compPool[1] = empty
+            end
+            empty:ClearAllPoints()
+            empty:SetPoint("TOPLEFT", 0, 0)
+            if empty.t then empty.t:SetText("与好友组队下本或做任务后，这里会自动累计同行时长。") end
+            empty:Show()
+            cy = 44
+        end
+        self.compScroll:SetContentHeight(math.max(10, cy))
+
+        -- Top Hunted
+        local hunted = nc.hunted or {}
+        self.huntHint:SetText(string.format("%d 种目标", #hunted))
+        ClearPool(self.huntPool)
+        local hy = 0
+        local maxKills = (hunted[1] and hunted[1].kills) or 1
+        for idx = 1, math.min(20, #hunted) do
+            local h = hunted[idx]
+            local bar = self.huntPool[idx]
+            if not bar then
+                bar = C.CreateHorizontalBarRow(self.huntScroll.content, 300, false)
+                self.huntPool[idx] = bar
+            end
+            bar:ClearAllPoints()
+            bar:SetPoint("TOPLEFT", 0, -hy)
+            bar:SetRow(string.format("%d. %s", idx, h.name), string.format("%d 次", h.kills or 0),
+                (h.kills or 0) / math.max(1, maxKills), "gold")
+            bar:Show()
+            hy = hy + 31
+        end
+        self.huntScroll:SetContentHeight(math.max(10, hy))
+
+        -- Recent Deaths
+        local deaths = nc.recentDeaths or {}
+        self.deathHint:SetText(string.format("近 %d 次", #deaths))
+        ClearPool(self.deathPool)
+        local dy = 0
+        for idx, d in ipairs(deaths) do
+            local row = self.deathPool[idx]
+            if not row then
+                row = CreateFrame("Frame", nil, self.deathScroll.content)
+                row:SetSize(302, 26)
+                row.left = row:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+                row.left:SetPoint("LEFT", 4, 0)
+                row.left:SetWidth(216)
+                row.left:SetJustifyH("LEFT")
+                row.left:SetWordWrap(false)
+                row.right = row:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+                row.right:SetPoint("RIGHT", -4, 0)
+                row.right:SetTextColor(0.56, 0.51, 0.44)
+                self.deathPool[idx] = row
+            end
+            row:ClearAllPoints()
+            row:SetPoint("TOPLEFT", 0, -dy)
+            row.left:SetText(string.format("|cFFF87171Lv.%d|r %s · %s",
+                d.level or 1, d.killerName or "未知敌人", d.zone or ""))
+            row.right:SetText(FormatShortDate(d.diedAt or d.recordedAt))
+            row:Show()
+            dy = dy + 28
+        end
+        self.deathScroll:SetContentHeight(math.max(10, dy))
+    end
+
+    return v
+end
+
+-- ----------------------------------------------------------------------------
+-- VIEW 4: 财富账本 (Gold KPIs + Category Breakdown + Biggest Expenses)
+-- ----------------------------------------------------------------------------
+local function BuildGoldView(parent)
+    local C = GetC()
+    local v = CreateFrame("Frame", nil, parent)
+    v:SetAllPoints(parent)
+
+    v.kpis = {
+        bal = C.CreateKPICard(v, 164, 66, "当前余额", C.COLORS.textGold, C.COLORS.borderGold),
+        inc = C.CreateKPICard(v, 164, 66, "累计收入", C.COLORS.textTeal),
+        exp = C.CreateKPICard(v, 164, 66, "累计支出", C.COLORS.textRed),
+        net = C.CreateKPICard(v, 164, 66, "旅途净收支", C.COLORS.textGreen),
+    }
+    v.kpis.bal:SetPoint("TOPLEFT", 0, 0)
+    v.kpis.inc:SetPoint("TOPLEFT", 172, 0)
+    v.kpis.exp:SetPoint("TOPLEFT", 344, 0)
+    v.kpis.net:SetPoint("TOPLEFT", 516, 0)
+
+    -- Left: Category Breakdown
+    local catCard = C.CreateCard(v, 356, 414)
+    catCard:SetPoint("TOPLEFT", 0, -76)
+    _, v.catHint = AddCardHeader(catCard, "收支来源分类", "")
+    v.catScroll = C.CreateScrollArea(catCard, 336, 368)
+    v.catScroll:SetPoint("TOPLEFT", 10, -34)
+    v.catPool = {}
+
+    -- Right Top: Balance by Level Chart
+    local balCard = C.CreateCard(v, 318, 196)
+    balCard:SetPoint("TOPLEFT", 364, -76)
+    AddCardHeader(balCard, "各等级资产走势 (G)", "")
+    v.balChart = C.CreateVerticalBarChart(balCard, 296, 152)
+    v.balChart:SetPoint("TOPLEFT", 10, -34)
+
+    -- Right Bottom: Biggest Expenses
+    local expCard = C.CreateCard(v, 318, 210)
+    expCard:SetPoint("TOPLEFT", 364, -280)
+    AddCardHeader(expCard, "单笔大额开销 TOP 8", "")
+    v.expScroll = C.CreateScrollArea(expCard, 298, 166)
+    v.expScroll:SetPoint("TOPLEFT", 10, -34)
+    v.expPool = {}
+
+    function v:Refresh()
+        local ga = AC.Analytics.GetGoldAnalytics(selectedCharKey)
+        self.kpis.bal:SetData(AC.FormatMoney(ga.currentCopper), ga.richestDay and ("最富日 " .. ga.richestDay) or "稳步积累中")
+        self.kpis.inc:SetData("+" .. AC.FormatMoney(ga.totalIn), "任务/拾取/售卖等")
+        self.kpis.exp:SetData("-" .. AC.FormatMoney(ga.totalOut), "修理/训练/飞行等")
+        self.kpis.net:SetData(AC.FormatSignedMoney(ga.netCopper), (ga.netCopper or 0) >= 0 and "收支盈余" or "重金投入")
+
+        ClearPool(self.catPool)
+        local gy = 0
+        local maxAmt = 1
+        for _, c in ipairs(ga.categories or {}) do
+            maxAmt = math.max(maxAmt, c.income or 0, c.expense or 0)
+        end
+        self.catHint:SetText(string.format("%d 个分类", #(ga.categories or {})))
+        for idx, c in ipairs(ga.categories or {}) do
+            local bar = self.catPool[idx]
+            if not bar then
+                bar = C.CreateHorizontalBarRow(self.catScroll.content, 320, false)
+                self.catPool[idx] = bar
+            end
+            bar:ClearAllPoints()
+            bar:SetPoint("TOPLEFT", 0, -gy)
+            local net = (c.income or 0) - (c.expense or 0)
+            bar:SetRow(c.label or c.category or "其他", AC.FormatSignedMoney(net),
+                math.max(c.income or 0, c.expense or 0) / maxAmt, net >= 0 and "teal" or "red",
+                nil, c.label,
+                { "收入：+" .. AC.FormatMoney(c.income or 0), "支出：-" .. AC.FormatMoney(c.expense or 0) })
+            bar:Show()
+            gy = gy + 33
+        end
+        self.catScroll:SetContentHeight(math.max(10, gy))
+
+        self.balChart:SetData(ga.levelBars or {}, "g", "冒险途中自动记录资产快照")
+
+        ClearPool(self.expPool)
+        local ey = 0
+        for idx, e in ipairs(ga.biggestExpenses or {}) do
+            local row = self.expPool[idx]
+            if not row then
+                row = CreateFrame("Frame", nil, self.expScroll.content)
+                row:SetSize(282, 24)
+                row.left = row:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+                row.left:SetPoint("LEFT", 4, 0)
+                row.left:SetWidth(196)
+                row.left:SetJustifyH("LEFT")
+                row.left:SetWordWrap(false)
+                row.right = row:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+                row.right:SetPoint("RIGHT", -4, 0)
+                row.right:SetTextColor(0.96, 0.50, 0.44)
+                self.expPool[idx] = row
+            end
+            row:ClearAllPoints()
+            row:SetPoint("TOPLEFT", 0, -ey)
+            row.left:SetText(string.format("Lv.%d %s · %s", e.level or 1, e.label or "支出", e.zone or ""))
+            row.right:SetText("-" .. AC.FormatMoney(e.amount or 0))
+            row:Show()
+            ey = ey + 26
+        end
+        self.expScroll:SetContentHeight(math.max(10, ey))
+    end
+
+    return v
+end
+
+-- ----------------------------------------------------------------------------
+-- VIEW 6: 战网家族 (Auto-Shown Only When >= 2 Characters Exist)
 -- ----------------------------------------------------------------------------
 local function BuildFamilyView(parent)
     local C = GetC()
@@ -767,14 +1366,14 @@ local function BuildFamilyView(parent)
 
     local famCard = C.CreateCard(v, 274, 490)
     famCard:SetPoint("TOPLEFT", 0, 0)
-    AddCardHeader(famCard, "角色传承贡献", "点击切换")
+    AddCardHeader(famCard, "家族角色档案", "点击切换")
     v.famScroll = C.CreateScrollArea(famCard, 254, 446)
     v.famScroll:SetPoint("TOPLEFT", 10, -34)
     v.famPool = {}
 
     local ulCard = C.CreateCard(v, 400, 490, C.COLORS.borderGold)
     ulCard:SetPoint("TOPLEFT", 282, 0)
-    AddCardHeader(ulCard, "传承达成记录", "", C.COLORS.textGold)
+    AddCardHeader(ulCard, "家族传承达成记录", "", C.COLORS.textGold)
     v.ulScroll = C.CreateScrollArea(ulCard, 380, 446)
     v.ulScroll:SetPoint("TOPLEFT", 10, -34)
     v.ulPool = {}
@@ -810,9 +1409,9 @@ local function BuildFamilyView(parent)
             local cr, cg, cb = AC.GetClassColorRGB(fc.classToken)
             row.name:SetText(fc.charName)
             row.name:SetTextColor(cr, cg, cb)
-            row.cnt:SetText(string.format("%d 项", fc.count))
+            row.cnt:SetText(string.format("%d 项传承", fc.count))
             row.meta:SetText(string.format("Lv.%d %s · %.1fh", fc.level, fc.className, (fc.playedSec or 0) / 3600))
-            row.items:SetText(#(fc.items or {}) > 0 and table.concat(fc.items, "、", 1, math.min(4, #fc.items)) or "暂无记录")
+            row.items:SetText(#(fc.items or {}) > 0 and table.concat(fc.items, "、", 1, math.min(4, #fc.items)) or "旅途启程中")
             row:SetScript("OnClick", function()
                 selectedCharKey = fc.guid
                 AC.RefreshUI()
@@ -853,207 +1452,6 @@ local function BuildFamilyView(parent)
             uy = uy + 40
         end
         self.ulScroll:SetContentHeight(math.max(10, uy))
-    end
-
-    return v
-end
-
--- ----------------------------------------------------------------------------
--- SECONDARY VIEW (via "更多" button): 随笔 / 升级记录 / 金币简报
--- ----------------------------------------------------------------------------
-local function BuildMoreView(parent)
-    local C = GetC()
-    local v = CreateFrame("Frame", nil, parent)
-    v:SetAllPoints(parent)
-
-    local subDefs = {
-        { key = "notes",     label = "随笔与里程碑" },
-        { key = "chronicle", label = "升级记录" },
-        { key = "gold",      label = "金币简报" },
-    }
-    v.subBtns = {}
-    local sx = 0
-    for _, sd in ipairs(subDefs) do
-        local bw = (sd.key == "notes") and 104 or 82
-        local b = C.CreatePillButton(v, sd.label, bw, 24, function()
-            moreSubTab = sd.key
-            v:Refresh()
-        end)
-        b:SetPoint("TOPLEFT", sx, 0)
-        v.subBtns[sd.key] = b
-        sx = sx + bw + 8
-    end
-
-    -- Sub 1: Notes & Milestones
-    local pNotes = CreateFrame("Frame", nil, v)
-    pNotes:SetPoint("TOPLEFT", 0, -34)
-    pNotes:SetSize(CONTENT_W, 456)
-
-    local noteCard = C.CreateCard(pNotes, CONTENT_W, 76, C.COLORS.borderGold)
-    noteCard:SetPoint("TOPLEFT", 0, 0)
-    AddCardHeader(noteCard, "记一句此刻的心情", "")
-    local eb = CreateFrame("EditBox", nil, noteCard, BackdropTemplateMixin and "BackdropTemplate" or nil)
-    eb:SetSize(554, 28)
-    eb:SetPoint("TOPLEFT", 12, -34)
-    eb:SetAutoFocus(false)
-    eb:SetFontObject(GameFontHighlightSmall)
-    eb:SetTextInsets(8, 8, 0, 0)
-    eb:SetMaxLetters(140)
-    C.ApplyBox(eb, { 0.04, 0.04, 0.04, 0.98 }, { 0.48, 0.38, 0.22, 0.88 }, 1)
-
-    local function SubmitNote()
-        local txt = (eb:GetText() or ""):match("^%s*(.-)%s*$")
-        if txt ~= "" then
-            AC.AddMilestone("custom_note", txt, { author = "player" }, false)
-            AC.Print("已保存随笔：|cFFFFE8A3" .. txt .. "|r")
-            eb:SetText("")
-            eb:ClearFocus()
-            v:Refresh()
-        end
-    end
-    eb:SetScript("OnEnterPressed", SubmitNote)
-    eb:SetScript("OnEscapePressed", function(self) self:ClearFocus() end)
-    local saveBtn = C.CreatePillButton(noteCard, "保存", 96, 28, SubmitNote, true)
-    saveBtn:SetPoint("LEFT", eb, "RIGHT", 8, 0)
-
-    local feedCard = C.CreateCard(pNotes, CONTENT_W, 370)
-    feedCard:SetPoint("TOPLEFT", 0, -86)
-    AddCardHeader(feedCard, "随笔与成长记录", "")
-    v.msScroll = C.CreateScrollArea(feedCard, CONTENT_W - 20, 326)
-    v.msScroll:SetPoint("TOPLEFT", 10, -34)
-    v.msPool = {}
-
-    -- Sub 2: Leveling Chronicle
-    local pChron = CreateFrame("Frame", nil, v)
-    pChron:SetPoint("TOPLEFT", 0, -34)
-    pChron:SetSize(CONTENT_W, 456)
-    local cChartCard = C.CreateCard(pChron, CONTENT_W, 204)
-    cChartCard:SetPoint("TOPLEFT", 0, 0)
-    AddCardHeader(cChartCard, "每级耗时（小时）", "")
-    v.lvChart = C.CreateVerticalBarChart(cChartCard, CONTENT_W - 24, 162)
-    v.lvChart:SetPoint("TOPLEFT", 12, -32)
-
-    local cTblCard = C.CreateCard(pChron, CONTENT_W, 242)
-    cTblCard:SetPoint("TOPLEFT", 0, -214)
-    AddCardHeader(cTblCard, "升级记录", "")
-    v.lvScroll = C.CreateScrollArea(cTblCard, CONTENT_W - 20, 198)
-    v.lvScroll:SetPoint("TOPLEFT", 10, -34)
-    v.lvPool = {}
-
-    -- Sub 3: Gold Summary
-    local pGold = CreateFrame("Frame", nil, v)
-    pGold:SetPoint("TOPLEFT", 0, -34)
-    pGold:SetSize(CONTENT_W, 456)
-    v.gkpis = {
-        bal = C.CreateKPICard(pGold, 222, 66, "当前金币", C.COLORS.textGold, C.COLORS.borderGold),
-        inc = C.CreateKPICard(pGold, 222, 66, "累计收入", C.COLORS.textTeal),
-        exp = C.CreateKPICard(pGold, 222, 66, "累计支出", C.COLORS.textRed),
-    }
-    v.gkpis.bal:SetPoint("TOPLEFT", 0, 0)
-    v.gkpis.inc:SetPoint("TOPLEFT", 230, 0)
-    v.gkpis.exp:SetPoint("TOPLEFT", 460, 0)
-
-    local gCard = C.CreateCard(pGold, CONTENT_W, 380)
-    gCard:SetPoint("TOPLEFT", 0, -76)
-    AddCardHeader(gCard, "金币收支来源", "")
-    v.gScroll = C.CreateScrollArea(gCard, CONTENT_W - 20, 336)
-    v.gScroll:SetPoint("TOPLEFT", 10, -34)
-    v.gPool = {}
-
-    v.subPanels = { notes = pNotes, chronicle = pChron, gold = pGold }
-
-    function v:Refresh()
-        for k, b in pairs(self.subBtns) do b:SetActive(k == moreSubTab) end
-        for k, p in pairs(self.subPanels) do p:SetShown(k == moreSubTab) end
-
-        if moreSubTab == "notes" then
-            local db = select(1, AC.Analytics.GetCharacterDB(selectedCharKey))
-            local allMs = (db and db.milestones) or {}
-            ClearPool(self.msPool)
-            local my = 0
-            local idx = 0
-            for i = #allMs, math.max(1, #allMs - 59), -1 do
-                idx = idx + 1
-                local m = allMs[i]
-                local row = self.msPool[idx]
-                if not row then
-                    row = CreateFrame("Frame", nil, self.msScroll.content)
-                    row:SetSize(CONTENT_W - 36, 26)
-                    row.icon = row:CreateTexture(nil, "ARTWORK")
-                    row.icon:SetSize(16, 16)
-                    row.icon:SetPoint("LEFT", 2, 0)
-                    row.title = row:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
-                    row.title:SetPoint("LEFT", 24, 0)
-                    row.title:SetWidth(410)
-                    row.title:SetJustifyH("LEFT")
-                    row.title:SetWordWrap(false)
-                    row.meta = row:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
-                    row.meta:SetPoint("RIGHT", -4, 0)
-                    row.meta:SetTextColor(0.58, 0.53, 0.45)
-                    self.msPool[idx] = row
-                end
-                row:ClearAllPoints()
-                row:SetPoint("TOPLEFT", 0, -my)
-                row.icon:SetTexture(MILESTONE_ICONS[m.type] or MILESTONE_ICONS.achievement)
-                row.title:SetText(m.title or "")
-                row.title:SetTextColor(0.92, 0.88, 0.78)
-                row.meta:SetText(string.format("Lv.%d · %s · %s", m.level or 1, m.zone or "", FormatShortDate(m.recordedAt)))
-                row:Show()
-                my = my + 28
-            end
-            self.msScroll:SetContentHeight(math.max(10, my))
-        elseif moreSubTab == "chronicle" then
-            local lj = AC.Analytics.GetLevelJourney(selectedCharKey, 1, 60)
-            self.lvChart:SetData(lj.bars, "h", "升级后自动记录耗时")
-            ClearPool(self.lvPool)
-            local ry = 0
-            for i = #lj.rows, 1, -1 do
-                local item = lj.rows[i]
-                local idx = #lj.rows - i + 1
-                local row = self.lvPool[idx]
-                if not row then
-                    row = CreateFrame("Frame", nil, self.lvScroll.content)
-                    row:SetSize(CONTENT_W - 36, 24)
-                    row.left = row:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
-                    row.left:SetPoint("LEFT", 6, 0)
-                    row.right = row:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
-                    row.right:SetPoint("RIGHT", -6, 0)
-                    row.right:SetTextColor(0.66, 0.60, 0.50)
-                    self.lvPool[idx] = row
-                end
-                row:ClearAllPoints()
-                row:SetPoint("TOPLEFT", 0, -ry)
-                row.left:SetText(string.format("|cFFF2CC73Lv.%d|r  %s · %s", item.level, item.zone, item.triggerSource))
-                row.right:SetText("耗时 " .. AC.FormatDuration(item.durationSec))
-                row:Show()
-                ry = ry + 26
-            end
-            self.lvScroll:SetContentHeight(math.max(10, ry))
-        elseif moreSubTab == "gold" then
-            local ga = AC.Analytics.GetGoldAnalytics(selectedCharKey)
-            self.gkpis.bal:SetData(AC.FormatMoney(ga.currentCopper), "")
-            self.gkpis.inc:SetData("+" .. AC.FormatMoney(ga.totalIn), "")
-            self.gkpis.exp:SetData("-" .. AC.FormatMoney(ga.totalOut), "")
-            ClearPool(self.gPool)
-            local gy = 0
-            local maxAmt = 1
-            for _, c in ipairs(ga.categories or {}) do
-                maxAmt = math.max(maxAmt, c.income, c.expense)
-            end
-            for idx, c in ipairs(ga.categories or {}) do
-                local bar = self.gPool[idx]
-                if not bar then
-                    bar = C.CreateHorizontalBarRow(self.gScroll.content, CONTENT_W - 36, false)
-                    self.gPool[idx] = bar
-                end
-                bar:ClearAllPoints()
-                bar:SetPoint("TOPLEFT", 0, -gy)
-                bar:SetRow(c.label, AC.FormatSignedMoney(c.net), math.max(c.income, c.expense) / maxAmt, c.net >= 0 and "teal" or "red")
-                bar:Show()
-                gy = gy + 32
-            end
-            self.gScroll:SetContentHeight(math.max(10, gy))
-        end
     end
 
     return v
@@ -1120,13 +1518,15 @@ local function ToggleCharacterDropdown(anchorBtn)
     charDropdown:Show()
 end
 
+local PRIMARY_NAV_KEYS = { "overview", "journey", "nemesis", "gold", "catalog", "family" }
+
 local function CreateMainPanel()
     if AC.uiFrame then
         return AC.uiFrame
     end
     local C = GetC()
 
-    local f = CreateFrame("Frame", "AzerothChronicleMainFrame", UIParent,
+    local f = CreateFrame("Frame", "ForeverTaleMainFrame", UIParent,
         BackdropTemplateMixin and "BackdropTemplate" or nil)
     f:SetSize(PANEL_W, PANEL_H)
     f:SetPoint("CENTER", UIParent, "CENTER", 0, 16)
@@ -1161,12 +1561,12 @@ local function CreateMainPanel()
     local brandIcon = sidebar:CreateTexture(nil, "ARTWORK")
     brandIcon:SetSize(18, 18)
     brandIcon:SetPoint("TOPLEFT", 12, -14)
-    brandIcon:SetTexture("Interface\\Icons\\Achievement_General")
+    brandIcon:SetTexture("Interface\\Icons\\INV_Misc_Book_09")
     brandIcon:SetTexCoord(0.08, 0.92, 0.08, 0.92)
 
     local brand = sidebar:CreateFontString(nil, "OVERLAY", "GameFontNormalLarge")
     brand:SetPoint("LEFT", brandIcon, "RIGHT", 6, 0)
-    brand:SetText("无限服传承助手")
+    brand:SetText("无限物语")
     brand:SetTextColor(0.96, 0.80, 0.42)
 
     f.rankSubText = sidebar:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
@@ -1178,23 +1578,23 @@ local function CreateMainPanel()
 
     -- Character Box
     local charBtn = CreateFrame("Button", nil, sidebar, BackdropTemplateMixin and "BackdropTemplate" or nil)
-    charBtn:SetSize(SIDEBAR_W - 22, 56)
-    charBtn:SetPoint("TOPLEFT", 11, -58)
+    charBtn:SetSize(SIDEBAR_W - 22, 54)
+    charBtn:SetPoint("TOPLEFT", 11, -56)
     C.ApplyBox(charBtn, { 0.10, 0.086, 0.070, 0.96 }, { 0.46, 0.36, 0.20, 0.85 }, 1)
 
     f.charNameText = charBtn:CreateFontString(nil, "OVERLAY", "GameFontNormal")
-    f.charNameText:SetPoint("TOPLEFT", 10, -10)
+    f.charNameText:SetPoint("TOPLEFT", 10, -9)
     f.charNameText:SetWidth(134)
     f.charNameText:SetJustifyH("LEFT")
     f.charNameText:SetWordWrap(false)
 
     f.charArrow = charBtn:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
-    f.charArrow:SetPoint("TOPRIGHT", -10, -11)
+    f.charArrow:SetPoint("TOPRIGHT", -10, -10)
     f.charArrow:SetText("v")
     f.charArrow:SetTextColor(0.92, 0.76, 0.38)
 
     f.charMetaText = charBtn:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
-    f.charMetaText:SetPoint("TOPLEFT", 10, -32)
+    f.charMetaText:SetPoint("TOPLEFT", 10, -31)
     f.charMetaText:SetWidth(150)
     f.charMetaText:SetJustifyH("LEFT")
     f.charMetaText:SetWordWrap(false)
@@ -1202,26 +1602,29 @@ local function CreateMainPanel()
 
     charBtn:SetScript("OnClick", function(s) ToggleCharacterDropdown(s) end)
 
-    -- Primary Navigation (3 clean tabs; 战网家族 auto-hides when < 2 characters!)
+    -- Primary Navigation (6 clean travel journal chapters; 战网家族 auto-hides when < 2 chars)
     local navDefs = {
-        { key = "catalog",   label = "传承图鉴", icon = "Interface\\Icons\\INV_Misc_Book_09" },
-        { key = "footprint", label = "我的足迹", icon = "Interface\\Icons\\INV_Misc_Map_01" },
-        { key = "family",    label = "战网家族", icon = "Interface\\Icons\\INV_Banner_03" },
+        { key = "overview", label = "行纪总览",   icon = "Interface\\Icons\\INV_Misc_Book_09" },
+        { key = "journey",  label = "足迹与航旅", icon = "Interface\\Icons\\INV_Misc_Map_01" },
+        { key = "nemesis",  label = "宿敌与战友", icon = "Interface\\Icons\\INV_Sword_04" },
+        { key = "gold",     label = "财富账本",   icon = "Interface\\Icons\\INV_Misc_Coin_02" },
+        { key = "catalog",  label = "传承档案",   icon = "Interface\\Icons\\Achievement_General" },
+        { key = "family",   label = "战网家族",   icon = "Interface\\Icons\\INV_Banner_03" },
     }
     for i, nd in ipairs(navDefs) do
         local nb = CreateFrame("Button", nil, sidebar, BackdropTemplateMixin and "BackdropTemplate" or nil)
-        nb:SetSize(SIDEBAR_W - 20, 38)
-        nb:SetPoint("TOPLEFT", 10, -132 - (i - 1) * 46)
+        nb:SetSize(SIDEBAR_W - 20, 34)
+        nb:SetPoint("TOPLEFT", 10, -122 - (i - 1) * 40)
         C.ApplyBox(nb, { 0.08, 0.07, 0.06, 0.0 }, { 0.30, 0.24, 0.16, 0.0 }, 1)
 
         nb.bar = nb:CreateTexture(nil, "OVERLAY")
         nb.bar:SetPoint("LEFT", 0, 0)
-        nb.bar:SetSize(3, 24)
+        nb.bar:SetSize(3, 22)
         nb.bar:SetColorTexture(0.95, 0.78, 0.38, 1)
         nb.bar:Hide()
 
         nb.icon = nb:CreateTexture(nil, "ARTWORK")
-        nb.icon:SetSize(17, 17)
+        nb.icon:SetSize(16, 16)
         nb.icon:SetPoint("LEFT", 10, 0)
         nb.icon:SetTexture(nd.icon)
         nb.icon:SetTexCoord(0.08, 0.92, 0.08, 0.92)
@@ -1249,45 +1652,43 @@ local function CreateMainPanel()
         navButtons[nd.key] = nb
     end
 
-    -- Bottom Sidebar: Share Poster + More + Settings (zero dev jargon!)
-    local posterBtn = C.CreatePillButton(sidebar, "★ 生成战报", SIDEBAR_W - 22, 34, function()
+    -- Bottom Sidebar: Travel Postcard + Quick Note + Settings
+    local posterBtn = C.CreatePillButton(sidebar, "★ 旅行手账", SIDEBAR_W - 22, 34, function()
         if AC.ShowPoster then
             AC.ShowPoster(selectedCharKey)
         end
     end, true)
     posterBtn:SetPoint("BOTTOMLEFT", 11, 52)
 
-    local moreBtn = C.CreatePillButton(sidebar, "更多", 81, 26, function()
-        AC.OpenTab("more")
+    local noteBtn = C.CreatePillButton(sidebar, "记随笔", 81, 26, function()
+        ShowNoteDialog()
     end)
-    moreBtn:SetPoint("BOTTOMLEFT", 11, 18)
-    navButtons["more"] = moreBtn
+    noteBtn:SetPoint("BOTTOMLEFT", 11, 18)
 
     local cfgBtn = C.CreatePillButton(sidebar, "设置", 81, 26, function()
         if AC.OpenSettings then AC.OpenSettings() end
     end)
-    cfgBtn:SetPoint("LEFT", moreBtn, "RIGHT", 8, 0)
+    cfgBtn:SetPoint("LEFT", noteBtn, "RIGHT", 8, 0)
 
-    -- Top Headline Strip (ONLY 3 Numbers + ? Guide + × Close)
+    -- Top Headline Strip (Travel Summary + ? Guide + × Close)
     local topStrip = C.CreateCard(f, CONTENT_W - 64, 44, C.COLORS.borderGold)
     topStrip:SetPoint("TOPLEFT", CONTENT_X, -12)
 
-    f.statLegacy = topStrip:CreateFontString(nil, "OVERLAY", "GameFontNormalLarge")
-    f.statLegacy:SetPoint("LEFT", 18, 0)
-    f.statLegacy:SetTextColor(0.96, 0.80, 0.42)
+    f.statPlayed = topStrip:CreateFontString(nil, "OVERLAY", "GameFontNormalLarge")
+    f.statPlayed:SetPoint("LEFT", 16, 0)
+    f.statPlayed:SetTextColor(0.96, 0.80, 0.42)
 
-    f.statExplore = topStrip:CreateFontString(nil, "OVERLAY", "GameFontNormalLarge")
-    f.statExplore:SetPoint("CENTER", -10, 0)
-    f.statExplore:SetTextColor(0.48, 0.88, 0.84)
+    f.statFootprint = topStrip:CreateFontString(nil, "OVERLAY", "GameFontNormalLarge")
+    f.statFootprint:SetPoint("CENTER", 0, 0)
+    f.statFootprint:SetTextColor(0.48, 0.88, 0.84)
 
-    local sprintStatBtn = CreateFrame("Button", nil, topStrip)
-    sprintStatBtn:SetSize(160, 32)
-    sprintStatBtn:SetPoint("RIGHT", -12, 0)
-    f.statSprint = sprintStatBtn:CreateFontString(nil, "OVERLAY", "GameFontNormalLarge")
-    f.statSprint:SetPoint("RIGHT", 0, 0)
-    f.statSprint:SetTextColor(0.44, 0.89, 0.60)
-    sprintStatBtn:SetScript("OnClick", function()
-        catalogFilter = "sprint"
+    local legacyStatBtn = CreateFrame("Button", nil, topStrip)
+    legacyStatBtn:SetSize(164, 32)
+    legacyStatBtn:SetPoint("RIGHT", -12, 0)
+    f.statLegacy = legacyStatBtn:CreateFontString(nil, "OVERLAY", "GameFontNormalLarge")
+    f.statLegacy:SetPoint("RIGHT", 0, 0)
+    f.statLegacy:SetTextColor(0.44, 0.89, 0.60)
+    legacyStatBtn:SetScript("OnClick", function()
         AC.OpenTab("catalog")
     end)
 
@@ -1306,10 +1707,12 @@ local function CreateMainPanel()
     contentHost:SetPoint("TOPLEFT", CONTENT_X, -66)
     contentHost:SetSize(CONTENT_W, 492)
 
-    views.catalog   = BuildCatalogView(contentHost)
-    views.footprint = BuildFootprintView(contentHost)
-    views.family    = BuildFamilyView(contentHost)
-    views.more      = BuildMoreView(contentHost)
+    views.overview = BuildOverviewView(contentHost)
+    views.journey  = BuildJourneyView(contentHost)
+    views.nemesis  = BuildNemesisView(contentHost)
+    views.gold     = BuildGoldView(contentHost)
+    views.catalog  = BuildCatalogView(contentHost)
+    views.family   = BuildFamilyView(contentHost)
 
     for _, vw in pairs(views) do
         vw:Hide()
@@ -1333,37 +1736,29 @@ local function UpdateShellVisuals()
         navButtons.family:SetShown(hasAlts)
     end
     if not hasAlts and activeTab == "family" then
-        activeTab = "catalog"
+        activeTab = "overview"
     end
 
-    local db, isLive = AC.Analytics.GetCharacterDB(selectedCharKey)
-    if db and db.meta then
-        local cr, cg, cb = AC.GetClassColorRGB(db.meta.classToken)
-        AC.uiFrame.charNameText:SetText(db.meta.name or "冒险者")
+    local ov = AC.Analytics.GetOverview(selectedCharKey)
+    if ov and ov.meta then
+        local cr, cg, cb = AC.GetClassColorRGB(ov.meta.classToken)
+        AC.uiFrame.charNameText:SetText(ov.meta.name or "艾泽拉斯旅人")
         AC.uiFrame.charNameText:SetTextColor(cr, cg, cb)
-        local lv = (db.summary and db.summary.currentLevel) or 1
-        local played = (db.summary and db.summary.totalPlayedSec) or 0
-        if isLive then
-            lv = AC.SafeNumber(AC.SafeCall(UnitLevel, "player"), lv)
-            if AC.GetLivePlayedSeconds then
-                played = select(1, AC.GetLivePlayedSeconds())
-            end
-        end
-        AC.uiFrame.charMetaText:SetText(string.format("Lv.%d %s · %.1fh", lv, db.meta.className or "", played / 3600))
+        AC.uiFrame.charMetaText:SetText(string.format("Lv.%d %s · %.1fh",
+            ov.level or 1, ov.meta.className or "", (ov.totalPlayedSec or 0) / 3600))
+        AC.uiFrame.rankSubText:SetText(string.format("ForeverTale · v%s", AC.VERSION))
+        AC.uiFrame.statPlayed:SetText(string.format("★ Lv.%d · %.1fh", ov.level or 1, (ov.totalPlayedSec or 0) / 3600))
+        AC.uiFrame.statFootprint:SetText(string.format("◎ %d 图 · %d 航次", ov.zonesVisited or 0, ov.totalFlights or 0))
     end
 
     local leg = AC.Analytics.GetAccountLegacyProgress("all")
     if leg and leg.summary then
         local s = leg.summary
-        AC.uiFrame.rankSubText:SetText(string.format("%s · v%s", s.heritageRank, AC.VERSION))
-        local legStr = s.total > 0 and string.format("★ 传承 %d/%d", s.completed, s.total) or string.format("★ 传承 %d", s.completed)
-        local expStr = s.exploreTotal > 0 and string.format("◎ 探索 %d/%d", s.exploreCompleted, s.exploreTotal) or "◎ 探索 --"
+        local legStr = s.total > 0 and string.format("◆ 传承 %d/%d", s.completed, s.total) or string.format("◆ 传承 %d", s.completed)
         AC.uiFrame.statLegacy:SetText(legStr)
-        AC.uiFrame.statExplore:SetText(expStr)
-        AC.uiFrame.statSprint:SetText(string.format("▲ 快完成 %d 项", s.sprintCount or 0))
     end
 
-    for _, key in ipairs({ "catalog", "footprint", "family" }) do
+    for _, key in ipairs(PRIMARY_NAV_KEYS) do
         local nb = navButtons[key]
         if nb then
             if key == activeTab then
@@ -1378,9 +1773,6 @@ local function UpdateShellVisuals()
                 nb.label:SetTextColor(0.78, 0.72, 0.62)
             end
         end
-    end
-    if navButtons.more and navButtons.more.SetActive then
-        navButtons.more:SetActive(activeTab == "more")
     end
 end
 
@@ -1405,16 +1797,16 @@ function AC.RefreshUI()
 end
 
 function AC.OpenTab(tabKey)
-    if tabKey == "overview" or tabKey == "heritage_home" or tabKey == "heritage" or tabKey == "legacy" then
+    if tabKey == "footprint" or tabKey == "zones" or tabKey == "chronicle" then
+        tabKey = "journey"
+    elseif tabKey == "heritage" or tabKey == "legacy" or tabKey == "heritage_home" then
         tabKey = "catalog"
-    elseif tabKey == "zones" then
-        tabKey = "footprint"
-    elseif tabKey == "chronicle" or tabKey == "gold" or tabKey == "notes" or tabKey == "wealth_notes" then
-        moreSubTab = (tabKey == "chronicle" and "chronicle") or (tabKey == "gold" and "gold") or "notes"
-        tabKey = "more"
+    elseif tabKey == "notes" or tabKey == "more" then
+        tabKey = "overview"
     end
-    if tabKey ~= "catalog" and tabKey ~= "footprint" and tabKey ~= "family" and tabKey ~= "more" then
-        tabKey = "catalog"
+    if not views[tabKey] and tabKey ~= "overview" and tabKey ~= "journey" and tabKey ~= "nemesis"
+        and tabKey ~= "gold" and tabKey ~= "catalog" and tabKey ~= "family" then
+        tabKey = "overview"
     end
     activeTab = tabKey
     local f = CreateMainPanel()

@@ -9,7 +9,7 @@ local _, AC = ...
 local Alerts = {}
 AC.Alerts = Alerts
 
-local MEDIA = "Interface\\AddOns\\AzerothChronicle\\Media\\"
+local MEDIA = "Interface\\AddOns\\ForeverTale\\Media\\"
 
 local ceremonyQueue = {}
 local bannerQueue = {}
@@ -126,7 +126,7 @@ function Alerts.NotifyPill(key, iconPath, text, cooldownSec)
     local anchor = (AC.hudCard and AC.hudCard:IsShown()) and AC.hudCard or UIParent
 
     if not Alerts.pillFrame then
-        local p = CreateFrame("Frame", "AzerothChronicleCompanionPill", UIParent,
+        local p = CreateFrame("Frame", "ForeverTaleCompanionPill", UIParent,
             BackdropTemplateMixin and "BackdropTemplate" or nil)
         p:SetHeight(28)
         p:SetFrameStrata("MEDIUM")
@@ -180,7 +180,7 @@ local function DrainBannerQueue()
     activeBanner = payload
 
     if not Alerts.bannerFrame then
-        local b = CreateFrame("Frame", "AzerothChronicleMilestoneBanner", UIParent,
+        local b = CreateFrame("Frame", "ForeverTaleMilestoneBanner", UIParent,
             BackdropTemplateMixin and "BackdropTemplate" or nil)
         b:SetSize(468, 76)
         b:SetPoint("TOP", UIParent, "TOP", 0, -112)
@@ -330,7 +330,7 @@ local function BuildCeremonyModal()
         return Alerts.ceremonyFrame
     end
 
-    local f = CreateFrame("Frame", "AzerothChronicleCeremonyModal", UIParent,
+    local f = CreateFrame("Frame", "ForeverTaleCeremonyModal", UIParent,
         BackdropTemplateMixin and "BackdropTemplate" or nil)
     f:SetSize(486, 376)
     f:SetPoint("CENTER", UIParent, "CENTER", 0, 52)
@@ -588,7 +588,7 @@ function Alerts.RunTest(kind)
             level = lv + 1,
             isEpic = ((lv + 1) % 10 == 0),
             title = string.format("恭喜晋升 Lv.%d！（预览）", lv + 1),
-            subtitle = string.format("%s · 临门一脚：完成任务《艾泽拉斯行纪测试》", zone),
+            subtitle = string.format("%s · 临门一脚：完成任务《无限物语测试》", zone),
             badgeText = tostring(lv + 1),
             stat1Label = string.format("Lv.%d 耗时", lv),
             stat1Val = "2h 18m",
@@ -618,6 +618,6 @@ function Alerts.RunTest(kind)
         Alerts.NotifyPill("test_pill", "Interface\\Icons\\Spell_Holy_BlessedRecovery",
             string.format("冲刺时刻！距离 Lv.%d 仅剩 10%% · 约 12m", lv + 1))
     else
-        AC.Print("预览命令：|cFFFFD100/ac test levelup|r | |cFFFFD100boss|r | |cFFFFD100banner|r | |cFFFFD100pill|r")
+        AC.Print("预览命令：|cFFFFD100/ft test levelup|r | |cFFFFD100boss|r | |cFFFFD100banner|r | |cFFFFD100pill|r")
     end
 end

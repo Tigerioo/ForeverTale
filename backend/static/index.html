@@ -3,17 +3,17 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Azeroth Chronicle · 艾泽拉斯行纪</title>
+  <title>ForeverTale · 无限物语</title>
   <link rel="stylesheet" href="/static/styles.css" />
 </head>
 <body>
   <div class="app-shell">
     <aside class="sidebar">
       <div class="brand">
-        <div class="brand-icon">✦</div>
+        <div class="brand-icon">★</div>
         <div>
-          <div class="brand-title">Azeroth Chronicle</div>
-          <div class="brand-sub">艾泽拉斯行纪 · 无限服伴侣</div>
+          <div class="brand-title">ForeverTale</div>
+          <div class="brand-sub">无限物语 · 艾泽拉斯旅行日志</div>
         </div>
       </div>
 
@@ -42,9 +42,12 @@
     <main class="main">
       <div id="emptyState" class="empty-state hidden">
         <div class="empty-card">
-          <h2>欢迎来到艾泽拉斯行纪</h2>
-          <p>本地数据库里还没有冒险记录。你可以先同步 <code>AzerothChronicle.lua</code>，或一键加载一段 Lv.1–60 无限服圣骑士演示旅程立即体验。</p>
-          <button id="seedDemoBtn" class="btn-gold">一键加载 Lv.1–60 演示数据</button>
+          <h2>欢迎来到无限物语（ForeverTale）</h2>
+          <p>本地数据库里还没有冒险记录。你可以点击下方一键同步本机 <code>ForeverTale.lua</code> 游戏存档，或加载一段 Lv.1–60 演示旅程立即体验。</p>
+          <div style="display:flex;gap:12px;justify-content:center;flex-wrap:wrap;">
+            <button id="syncEmptyBtn" class="btn-gold">一键同步本机游戏存档</button>
+            <button id="seedDemoBtn" class="btn-gold-sm">加载 Lv.1–60 演示数据</button>
+          </div>
         </div>
       </div>
 
@@ -56,7 +59,11 @@
             <div class="archetype-title" id="archetypeTitle">加载中…</div>
             <div class="archetype-traits" id="archetypeTraits"></div>
           </div>
-          <button id="exportPosterBtn" class="btn-gold-sm">导出行纪纪念海报 (PNG)</button>
+          <div style="display:flex;gap:8px;flex-wrap:wrap;">
+            <button id="syncLocalBtn" class="btn-gold-sm">同步游戏存档</button>
+            <button id="exportMarkdownBtn" class="btn-gold-sm">导出旅行游记 (MD)</button>
+            <button id="exportPosterBtn" class="btn-gold-sm">导出纪念海报 (PNG)</button>
+          </div>
         </div>
 
         <div class="kpi-grid" id="kpiGrid"></div>

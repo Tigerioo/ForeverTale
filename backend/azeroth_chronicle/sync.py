@@ -20,6 +20,7 @@ _SCREENSHOT_RE = re.compile(r"WoWScrnShot_(\d{2})(\d{2})(\d{2})_(\d{2})(\d{2})(\
 
 DEFAULT_MAC_WOW_ROOT = Path("/Applications/World of Warcraft")
 FLAVOR_DIRS = ("_forever_", "_classic_era_", "_classic_", "_retail_")
+SAVED_VARS_FILENAMES = ("ForeverTale.lua", "AzerothChronicle.lua")
 
 
 def _candidate_wow_roots() -> list[Path]:
@@ -37,7 +38,7 @@ def _candidate_wow_roots() -> list[Path]:
 
 
 def discover_saved_variables(wow_root: Path | None = None) -> list[Path]:
-    """Find AzerothChronicle.lua files across installed WoW flavors (including external drives)."""
+    """Find ForeverTale.lua (and legacy AzerothChronicle.lua) files across installed WoW flavors."""
     roots = [wow_root] if wow_root is not None else _candidate_wow_roots()
     found: list[Path] = []
     for root in roots:
@@ -47,8 +48,16 @@ def discover_saved_variables(wow_root: Path | None = None) -> list[Path]:
             wtf_account = root / flavor / "WTF" / "Account"
             if not wtf_account.exists():
                 continue
-            for lua_path in wtf_account.glob("*/SavedVariables/AzerothChronicle.lua"):
-                found.append(lua_path)
+            for acc_dir in wtf_account.iterdir():
+                sv_dir = acc_dir / "SavedVariables"
+                if not sv_dir.is_dir():
+                    continue
+                ft_path = sv_dir / "ForeverTale.lua"
+                ac_path = sv_dir / "AzerothChronicle.lua"
+                if ft_path.exists():
+                    found.append(ft_path)
+                elif ac_path.exists():
+                    found.append(ac_path)
     return sorted(set(found))
 
 
@@ -95,7 +104,7 @@ def sync_lua_file(
     init_db(db_path)
     raw = path.read_text(encoding="utf-8")
     parsed = parse_saved_variables(raw)
-    root = parsed.get("AzerothChronicleDB")
+    root = parsed.get("ForeverTaleDB") or parsed.get("AzerothChronicleDB")
     if not isinstance(root, dict):
         return {}
 
@@ -140,7 +149,7 @@ class _SavedVarsHandler(FileSystemEventHandler):
 
     def _handle(self, path: Path) -> None:
         resolved = path.resolve()
-        if resolved.name != "AzerothChronicle.lua":
+        if resolved.name not in SAVED_VARS_FILENAMES:
             return
         if self._targets and resolved not in self._targets:
             return

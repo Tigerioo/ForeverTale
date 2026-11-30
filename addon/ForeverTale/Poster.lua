@@ -1,10 +1,10 @@
--- Azeroth Chronicle: In-Game Hero Chronicle Poster Card (v0.5.0)
--- Native replacement for Web PNG poster export: museum-grade double-gold-bordered showcase card
--- with one-click Clean Screenshot mode (hides buttons for 0.35s and calls native Screenshot()).
+-- ForeverTale (无限物语): In-Game Travel Journal Postcard (v0.8.0)
+-- Museum-grade double-gold-bordered showcase card with one-click Clean Screenshot mode
+-- (temporarily hides buttons & main window for 0.35s and invokes native Screenshot()).
 
 local _, AC = ...
 
-local CARD_W, CARD_H = 548, 582
+local CARD_W, CARD_H = 548, 586
 local posterFrame = nil
 
 local function BuildPosterFrame()
@@ -13,7 +13,7 @@ local function BuildPosterFrame()
     end
     local C = AC.Charts
 
-    local f = CreateFrame("Frame", "AzerothChroniclePosterFrame", UIParent,
+    local f = CreateFrame("Frame", "ForeverTalePosterFrame", UIParent,
         BackdropTemplateMixin and "BackdropTemplate" or nil)
     f:SetSize(CARD_W, CARD_H)
     f:SetPoint("CENTER", UIParent, "CENTER", 0, 26)
@@ -36,7 +36,7 @@ local function BuildPosterFrame()
     -- Top Banner
     local emblem = inner:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
     emblem:SetPoint("TOP", 0, -14)
-    emblem:SetText("★  无限服传承战报 · 艾泽拉斯行纪  ★")
+    emblem:SetText("★  无限物语 · 艾泽拉斯旅行手账  ★")
     emblem:SetTextColor(0.78, 0.65, 0.40)
 
     f.heroName = inner:CreateFontString(nil, "OVERLAY", "GameFontNormalHuge")
@@ -52,7 +52,7 @@ local function BuildPosterFrame()
     div1:SetHeight(1)
     div1:SetColorTexture(0.54, 0.42, 0.22, 0.65)
 
-    -- Middle Showcase: Left Glowing Ring + Right 6 Stat Tiles
+    -- Middle Showcase: Left Glowing Ring + Right 6 Travel Stat Tiles
     f.ring = C.CreateCircularProgressRing(inner, 118)
     f.ring:SetPoint("TOPLEFT", 28, -104)
 
@@ -61,12 +61,12 @@ local function BuildPosterFrame()
     f.ringSub:SetTextColor(0.68, 0.62, 0.52)
 
     local statDefs = {
-        { key = "legacy",  title = "★ 传承总进度", color = C.COLORS.textGold, border = C.COLORS.borderGold },
-        { key = "explore", title = "区域探索制霸", color = C.COLORS.textTeal },
-        { key = "sprint",  title = "冲刺 >=75%",  color = C.COLORS.textGreen },
-        { key = "played",  title = "总冒险时长",   color = C.COLORS.textWarm },
-        { key = "flights", title = "飞行航次",     color = C.COLORS.textBlue },
+        { key = "played",  title = "总冒险时长",   color = C.COLORS.textGold, border = C.COLORS.borderGold },
+        { key = "zones",   title = "踏足地图",     color = C.COLORS.textTeal },
+        { key = "flights", title = "鸟点航旅",     color = C.COLORS.textBlue },
+        { key = "quests",  title = "任务与征战",   color = C.COLORS.textWarm },
         { key = "gold",    title = "当前财富",     color = C.COLORS.textGold },
+        { key = "legacy",  title = "★ 传承印记",   color = C.COLORS.textGreen },
     }
     f.tiles = {}
     for i, def in ipairs(statDefs) do
@@ -90,37 +90,37 @@ local function BuildPosterFrame()
         f.zoneBars[i] = bar
     end
 
-    -- Career Highlight & Quote Box
-    local quoteBox = C.CreateCard(inner, 482, 88, C.COLORS.borderGold)
+    -- Career Highlight & Note Box
+    local quoteBox = C.CreateCard(inner, 482, 92, C.COLORS.borderGold)
     quoteBox:SetPoint("TOPLEFT", 24, -404)
     f.hlLine1 = quoteBox:CreateFontString(nil, "OVERLAY", "GameFontNormal")
     f.hlLine1:SetPoint("TOPLEFT", 14, -12)
-    f.hlLine1:SetWidth(446)
+    f.hlLine1:SetWidth(454)
     f.hlLine1:SetJustifyH("LEFT")
     f.hlLine1:SetWordWrap(false)
     f.hlLine1:SetTextColor(0.96, 0.84, 0.50)
 
     f.hlLine2 = quoteBox:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
     f.hlLine2:SetPoint("TOPLEFT", 14, -36)
-    f.hlLine2:SetWidth(446)
+    f.hlLine2:SetWidth(454)
     f.hlLine2:SetJustifyH("LEFT")
-    f.hlLine2:SetTextColor(0.84, 0.80, 0.72)
+    f.hlLine2:SetTextColor(0.86, 0.82, 0.74)
 
     f.hlLine3 = quoteBox:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
     f.hlLine3:SetPoint("BOTTOMLEFT", 14, 10)
-    f.hlLine3:SetTextColor(0.56, 0.50, 0.42)
+    f.hlLine3:SetTextColor(0.58, 0.52, 0.44)
 
     -- Footer Stamp
     f.footer = inner:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
     f.footer:SetPoint("BOTTOM", 0, 14)
     f.footer:SetTextColor(0.60, 0.54, 0.44)
 
-    -- Floating Action Bar BELOW the Poster Card (automatically hidden during clean screenshot!)
+    -- Floating Action Bar BELOW the Poster Card (automatically hidden during clean screenshot)
     local bar = CreateFrame("Frame", nil, f)
     bar:SetSize(320, 38)
     bar:SetPoint("TOP", f, "BOTTOM", 0, -10)
 
-    local shotBtn = C.CreatePillButton(bar, "纯净截图分享", 174, 34, function()
+    local shotBtn = C.CreatePillButton(bar, "纯净截图留念", 174, 34, function()
         if type(Screenshot) ~= "function" then
             AC.Print("当前客户端未开放 Screenshot 接口，请使用系统快捷键截屏。")
             return
@@ -139,7 +139,7 @@ local function BuildPosterFrame()
                 if mainWasShown and AC.uiFrame then
                     AC.uiFrame:Show()
                 end
-                AC.Print("|cFF4ADE80传承战报已纯净截图！|r 请在魔兽目录的 Screenshots 文件夹查看分享。")
+                AC.Print("|cFF4ADE80旅行手账已纯净截图！|r 请在魔兽目录的 Screenshots 文件夹查看分享。")
             end)
         end)
     end, true)
@@ -163,29 +163,34 @@ function AC.ShowPoster(charKey)
     local f = BuildPosterFrame()
     local ov = AC.Analytics.GetOverview(charKey)
     local leg = AC.Analytics.GetAccountLegacyProgress("all")
+    local nc = AC.Analytics.GetNemesisAndCompanions(charKey)
     if not ov or not leg then
         return
     end
     local ls = leg.summary
 
     local cr, cg, cb = AC.GetClassColorRGB(ov.meta.classToken)
-    f.heroName:SetText(ov.meta.name or "艾泽拉斯冒险者")
+    f.heroName:SetText(ov.meta.name or "艾泽拉斯旅人")
     f.heroName:SetTextColor(cr, cg, cb)
     f.heroSub:SetText(string.format("Lv.%d %s %s · %s",
-        ov.level, ov.meta.race or "", ov.meta.className or "", ls.heritageRank))
+        ov.level, ov.meta.race or "", ov.meta.className or "", ov.archetypeTitle or "艾泽拉斯旅人"))
 
-    local ringCenter = ls.total > 0 and string.format("%d/%d", ls.completed, ls.total) or string.format("%d项", ls.completed)
-    f.ring:SetProgress(ov.level, ls.pct, ringCenter, string.format("传承 %d%%", ls.pct))
-    f.ringSub:SetText(string.format("Lv.%d · %s", ov.level, ov.meta.realm or "无限服"))
+    local lvPct = math.min(100, math.floor(((ov.level or 1) / 60) * 100 + 0.5))
+    f.ring:SetProgress(ov.level, lvPct, string.format("Lv.%d", ov.level), string.format("旅途 %d%%", lvPct))
+    f.ringSub:SetText(string.format("%s · %s", ov.meta.realm or "无限服", ls.heritageRank or ""))
 
+    f.tiles.played:SetData(string.format("%.1f h", (ov.totalPlayedSec or 0) / 3600),
+        "本级 " .. AC.FormatShortDuration(ov.levelPlayedSec or 0))
+    f.tiles.zones:SetData(string.format("%d 张", ov.zonesVisited or 0),
+        ls.exploreTotal > 0 and string.format("制霸 %d/%d", ls.exploreCompleted, ls.exploreTotal) or "艾泽拉斯足迹")
+    f.tiles.flights:SetData(string.format("%d 次", ov.totalFlights or 0),
+        "空中 " .. AC.FormatShortDuration(ov.totalFlightSeconds or 0))
+    f.tiles.quests:SetData(string.format("%d 任务", ov.totalQuests or 0),
+        string.format("击败 %d · 阵亡 %d", ov.totalKills or 0, ov.totalDeaths or 0))
+    f.tiles.gold:SetData(AC.FormatMoney(ov.moneyCopper or 0),
+        ov.nemesisDeaths > 0 and ("宿敌：" .. ov.nemesisName) or "无伤旅途")
     local legText = ls.total > 0 and string.format("%d / %d", ls.completed, ls.total) or string.format("%d 项", ls.completed)
-    f.tiles.legacy:SetData(legText, string.format("总完成率 %d%%", ls.pct))
-    local expText = ls.exploreTotal > 0 and string.format("%d / %d", ls.exploreCompleted, ls.exploreTotal) or "--"
-    f.tiles.explore:SetData(expText, "艾泽拉斯大地图")
-    f.tiles.sprint:SetData(string.format("%d 项", ls.sprintCount or 0), "顺路即可点亮")
-    f.tiles.played:SetData(string.format("%.1f h", (ov.totalPlayedSec or 0) / 3600), string.format("%d 张地图", ov.zonesVisited))
-    f.tiles.flights:SetData(string.format("%d 次", ov.totalFlights), AC.FormatShortDuration(ov.totalFlightSeconds))
-    f.tiles.gold:SetData(AC.FormatMoney(ov.moneyCopper), string.format("任务 %d", ov.totalQuests))
+    f.tiles.legacy:SetData(legText, string.format("完成率 %d%%", ls.pct or 0))
 
     local maxZ = (ov.topZones[1] and ov.topZones[1].activeSec) or 1
     local accents = { "gold", "teal", "blue" }
@@ -195,7 +200,7 @@ function AC.ShowPoster(charKey)
         if z then
             bar:SetRow(
                 string.format("%d. %s", i, z.zone),
-                string.format("%s · %d 任务", AC.FormatDuration(z.activeSec), z.quests),
+                string.format("%s · %d 任务", AC.FormatDuration(z.activeSec), z.quests or 0),
                 z.activeSec / math.max(1, maxZ),
                 accents[i]
             )
@@ -205,33 +210,45 @@ function AC.ShowPoster(charKey)
         end
     end
 
-    -- Highlight: find latest Heritage unlock + latest custom note
-    local latestHeritage, latestNote = nil, nil
+    -- Highlight: travel memory (top companion / top nemesis / latest milestone) + latest custom note
+    local latestNote, latestMilestone = nil, nil
     local db = select(1, AC.Analytics.GetCharacterDB(charKey))
     if db then
         for i = #(db.milestones or {}), 1, -1 do
             local m = db.milestones[i]
             if not latestNote and m.type == "custom_note" then
                 latestNote = m
+            elseif not latestMilestone and m.type ~= "custom_note" then
+                latestMilestone = m
             end
-            if not latestHeritage and (m.type == "heritage_explore" or m.type == "heritage_challenge" or m.type == "achievement") then
-                latestHeritage = m
-            end
-            if latestNote and latestHeritage then break end
+            if latestNote and latestMilestone then break end
         end
     end
 
-    local hl1 = "★ 代表传承：" .. (latestHeritage and (latestHeritage.title or "") or "正在书写无限服传承篇章")
+    local topComp = nc and nc.companions and nc.companions[1] or nil
+    local topNem = nc and nc.nemeses and nc.nemeses[1] or nil
+    local hl1
+    if topComp then
+        hl1 = string.format("★ 黄金同行：%s（并肩 %s）", topComp.name, AC.FormatDuration(topComp.seconds))
+    elseif topNem then
+        hl1 = string.format("◆ 头号宿敌：%s（阵亡 %d 次 · %s）",
+            topNem.name, topNem.deaths, topNem.avenged and ("已反杀" .. topNem.kills .. "次") or "待复仇")
+    elseif latestMilestone then
+        hl1 = "★ 最近高光：" .. (latestMilestone.title or "")
+    else
+        hl1 = "★ 正在书写属于自己的无限服旅途物语"
+    end
     f.hlLine1:SetText(hl1)
+
     if latestNote then
         f.hlLine2:SetText("“" .. (latestNote.title or "") .. "”")
-        f.hlLine3:SetText(string.format("—— 随笔留念于 Lv.%d · %s", latestNote.level or 1, latestNote.zone or ""))
+        f.hlLine3:SetText(string.format("—— 旅途随笔留念于 Lv.%d · %s", latestNote.level or 1, latestNote.zone or ""))
     else
-        f.hlLine2:SetText("“每一步踏过的地图与点亮的传承，都是只属于自己的艾泽拉斯编年史。”")
-        f.hlLine3:SetText("提示：在「随笔与设置」页写入你的心情，将自动展示于战报卡片")
+        f.hlLine2:SetText("“每一张踏足的地图、每一次起落与随笔，都是只属于自己的艾泽拉斯物语。”")
+        f.hlLine3:SetText("提示：输入 /ft note 写一句此刻的心情，将自动印在旅行手账卡片上")
     end
 
-    f.footer:SetText(string.format("艾泽拉斯行纪 v%s · 生成于 %s · 魔兽世界无限服", AC.VERSION, date("%Y-%m-%d %H:%M")))
+    f.footer:SetText(string.format("无限物语 ForeverTale v%s · 生成于 %s · 魔兽世界无限服", AC.VERSION, date("%Y-%m-%d %H:%M")))
     f.actionBar:Show()
     f:Show()
 end

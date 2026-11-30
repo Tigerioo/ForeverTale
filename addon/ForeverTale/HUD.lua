@@ -3,7 +3,7 @@
 
 local _, AC = ...
 
-local MEDIA = "Interface\\AddOns\\AzerothChronicle\\Media\\"
+local MEDIA = "Interface\\AddOns\\ForeverTale\\Media\\"
 
 local function ApplyBox(frame, bg, border, edgeSize)
     if frame.SetBackdrop then
@@ -52,7 +52,7 @@ local function ShowHUDTooltip(owner)
     local totalPlayed, levelPlayed = AC.GetLivePlayedSeconds()
 
     GameTooltip:SetOwner(owner, "ANCHOR_LEFT")
-    GameTooltip:AddLine(string.format("|cFFF0CB7E艾泽拉斯行纪 · Lv.%d %s|r", lv, AC.db.meta.className or ""))
+    GameTooltip:AddLine(string.format("|cFFF0CB7E无限物语 · Lv.%d %s|r", lv, AC.db.meta.className or ""))
     GameTooltip:AddDoubleLine("当前经验：", string.format("%d / %d (%d%%)", xp, xpMax, pct), 0.78, 0.75, 0.70, 0.96, 0.92, 0.82)
     if rested > 0 then
         GameTooltip:AddDoubleLine("双倍休息经验：", string.format("+%d (%d%%)", rested, restedPct), 0.78, 0.75, 0.70, 0.45, 0.76, 1.0)
@@ -103,7 +103,7 @@ local function ShowHUDTooltip(owner)
         0.78, 0.75, 0.70, 0.45, 0.92, 0.58)
     GameTooltip:AddLine(" ")
     local lockTxt = AC.GetSetting("hudLocked") and "已锁定" or "可拖动"
-    GameTooltip:AddLine("|cFF9CA3AF左键：打开传承图鉴  |  右键：锁定位置(" .. lockTxt .. ")  |  拖动：移动|r")
+    GameTooltip:AddLine("|cFF9CA3AF左键：打开无限物语日志  |  右键：锁定位置(" .. lockTxt .. ")  |  拖动：移动|r")
     GameTooltip:Show()
 end
 
@@ -170,7 +170,7 @@ local function BuildCardHUD()
     if AC.hudCard then
         return AC.hudCard
     end
-    local f = CreateFrame("Frame", "AzerothChronicleCardHUD", UIParent,
+    local f = CreateFrame("Frame", "ForeverTaleCardHUD", UIParent,
         BackdropTemplateMixin and "BackdropTemplate" or nil)
     f:SetSize(262, 92)
     if AC.charDB and AC.charDB.hudCardPos then

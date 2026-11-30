@@ -511,7 +511,7 @@ function Heritage.GetLoginRecommendation()
     end
 
     if cache.total > 0 then
-        return string.format("当前传承进度 %d/%d，点开小卡片或 /ac 查看图鉴。", cache.completed, cache.total), nil
+        return string.format("当前传承进度 %d/%d，点开小卡片或 /ft 查看旅行日志。", cache.completed, cache.total), nil
     end
     return nil
 end

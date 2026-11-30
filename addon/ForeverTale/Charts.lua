@@ -6,7 +6,7 @@ local _, AC = ...
 local Charts = {}
 AC.Charts = Charts
 
-local MEDIA = "Interface\\AddOns\\AzerothChronicle\\Media\\"
+local MEDIA = "Interface\\AddOns\\ForeverTale\\Media\\"
 
 Charts.COLORS = {
     panelBg      = { 0.065, 0.058, 0.052, 0.97 },

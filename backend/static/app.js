@@ -117,7 +117,7 @@ async function loadOverview() {
         </div>`
         )
         .join("")
-    : `<div class="muted">在游戏里使用 /ac note 记录你的第一条冒险随笔吧！</div>`;
+    : `<div class="muted">在游戏里使用 /ft note 记录你的第一条旅途随笔吧！</div>`;
 
   const maxZoneSec = Math.max(...data.top_zones.map((z) => z.seconds), 1);
   document.getElementById("topZonesBars").innerHTML = data.top_zones
@@ -489,7 +489,7 @@ function exportChroniclePoster() {
   // Header
   ctx.fillStyle = "#f2cf7e";
   ctx.font = "700 28px 'PingFang SC', sans-serif";
-  ctx.fillText("AZEROTH CHRONICLE · 艾泽拉斯行纪", 84, 118);
+  ctx.fillText("FOREVERTALE · 无限物语旅行手账", 84, 118);
 
   ctx.fillStyle = "#ffffff";
   ctx.font = "800 58px 'PingFang SC', sans-serif";
@@ -601,14 +601,55 @@ function exportChroniclePoster() {
   // Footer
   ctx.fillStyle = "#64748b";
   ctx.font = "500 18px 'PingFang SC', sans-serif";
-  ctx.fillText("Generated locally by Azeroth Chronicle · 100% Local-First WoW Forever Companion", 84, H - 64);
+  ctx.fillText("Generated locally by ForeverTale (无限物语) · 100% Local-First WoW Forever Travel Journal", 84, H - 64);
 
   const link = document.createElement("a");
-  link.download = `azeroth-chronicle-${c.name}-lv${c.current_level}.png`;
+  link.download = `ForeverTale-${c.name}-Lv${c.current_level}.png`;
   link.href = canvas.toDataURL("image/png");
   link.click();
 }
 
+async function exportTravelJournalMarkdown() {
+  if (!state.activeGuid) return;
+  const q = encodeURIComponent(state.activeGuid);
+  const res = await apiGet(`/api/travel-report?character=${q}`);
+  const blob = new Blob([res.markdown || ""], { type: "text/markdown;charset=utf-8" });
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement("a");
+  link.download = res.filename || "ForeverTale-Journal.md";
+  link.href = url;
+  link.click();
+  URL.revokeObjectURL(url);
+}
+
+async function syncLocalSavedVariables(btn) {
+  const prev = btn ? btn.textContent : "";
+  if (btn) {
+    btn.disabled = true;
+    btn.textContent = "同步中…";
+  }
+  try {
+    const res = await fetch("/api/sync-local", { method: "POST" });
+    const data = await res.json();
+    await bootstrap();
+    if (btn) {
+      btn.textContent = data.files_found > 0 ? `已同步 (${data.characters} 角色)` : "未找到游戏存档";
+      setTimeout(() => { btn.textContent = prev; btn.disabled = false; }, 2200);
+    }
+  } catch (e) {
+    if (btn) {
+      btn.textContent = "同步失败";
+      setTimeout(() => { btn.textContent = prev; btn.disabled = false; }, 2200);
+    }
+  }
+}
+
 document.getElementById("exportPosterBtn").addEventListener("click", exportChroniclePoster);
+const mdBtn = document.getElementById("exportMarkdownBtn");
+if (mdBtn) mdBtn.addEventListener("click", exportTravelJournalMarkdown);
+const syncBtn = document.getElementById("syncLocalBtn");
+if (syncBtn) syncBtn.addEventListener("click", () => syncLocalSavedVariables(syncBtn));
+const syncEmptyBtn = document.getElementById("syncEmptyBtn");
+if (syncEmptyBtn) syncEmptyBtn.addEventListener("click", () => syncLocalSavedVariables(syncEmptyBtn));
 
 bootstrap().catch((err) => console.error("Bootstrap error:", err));

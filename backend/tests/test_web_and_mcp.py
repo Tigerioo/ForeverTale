@@ -58,6 +58,41 @@ def test_web_app_endpoints(tmp_path: Path) -> None:
     assert legacy["near_complete"][0]["name"] == "探索暮色森林"
     assert "乌鸦岭墓地" in legacy["near_complete"][0]["missing"]
 
+    report = client.get("/api/travel-report").json()
+    assert report["filename"].startswith("ForeverTale-")
+    assert "无限物语 · 艾泽拉斯旅行手账" in report["markdown"]
+    assert "最深足迹 TOP 6" in report["markdown"]
+
+
+def test_sync_forevertale_saved_variables(tmp_path: Path) -> None:
+    from azeroth_chronicle.sync import sync_lua_file
+
+    lua_file = tmp_path / "ForeverTale.lua"
+    lua_file.write_text(
+        """
+ForeverTaleDB = {
+    ["schemaVersion"] = 4,
+    ["characters"] = {
+        ["Player-FT-1"] = {
+            ["meta"] = { ["name"] = "风行旅人", ["realm"] = "无限服", ["className"] = "猎人" },
+            ["summary"] = { ["currentLevel"] = 18, ["totalPlayedSec"] = 7200, ["totalQuests"] = 25 },
+            ["milestones"] = {
+                { ["id"] = 1, ["type"] = "custom_note", ["title"] = "暮色森林夜色真美", ["level"] = 18, ["zone"] = "暮色森林", ["recordedAt"] = 1795000000 }
+            }
+        }
+    }
+}
+""",
+        encoding="utf-8",
+    )
+    db_file = tmp_path / "ft.db"
+    res = sync_lua_file(lua_file, db_file)
+    assert "Player-FT-1" in res
+
+    client = TestClient(create_app(db_file))
+    report = client.get("/api/travel-report").json()
+    assert "暮色森林夜色真美" in report["markdown"]
+
 
 def test_mcp_server_tools(tmp_path: Path, monkeypatch) -> None:
     db_file = tmp_path / "mcp.db"

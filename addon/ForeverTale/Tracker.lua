@@ -768,7 +768,7 @@ AC.RegisterEvent("PLAYER_LOGIN", function()
     StartHeartbeat()
     AC.RequestPlayedTimeSafe()
 
-    AC.Print(string.format("v%s 已就绪（零CLEU高性能版）。输入 |cFFFFD100/ac|r 打开主面板，|cFFFFD100/ac help|r 查看命令。", AC.VERSION))
+    AC.Print(string.format("v%s 已就绪，正在静默记录你的艾泽拉斯旅程。输入 |cFFFFD100/ft|r 打开旅行日志，|cFFFFD100/ft help|r 查看命令。", AC.VERSION))
 end)
 
 AC.RegisterEvent("PLAYER_ENTERING_WORLD", function()

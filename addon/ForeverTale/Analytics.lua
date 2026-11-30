@@ -1,5 +1,5 @@
--- Azeroth Chronicle: Native In-Game Analytics Engine (v0.5.0)
--- Pure on-demand computation over SavedVariables (AzerothChronicleDB).
+-- ForeverTale (无限物语): Native In-Game Analytics Engine (v0.8.0)
+-- Pure on-demand computation over ForeverTaleDB.
 -- Zero OnUpdate loops, zero combat overhead, full Battle.net multi-character aggregation.
 
 local _, AC = ...
@@ -10,10 +10,13 @@ AC.Analytics = Analytics
 local GOLD_CAT_LABELS = {
     quest   = "任务赏金",
     loot    = "拾取与掉落",
-    vendor  = "商人售卖",
+    vendor  = "商人买卖",
     repair  = "装备修理",
     flight  = "鸟点飞行",
+    taxi    = "鸟点飞行",
+    mount   = "坐骑骑术",
     trainer = "技能训练",
+    ah      = "拍卖行",
     auction = "拍卖行",
     mail    = "邮件往来",
     trade   = "玩家交易",
@@ -39,11 +42,11 @@ function Analytics.GetGoldCategoryLabel(cat)
 end
 
 function Analytics.GetCharacterDB(charKey)
-    if not AzerothChronicleDB or not AzerothChronicleDB.characters then
+    if not ForeverTaleDB or not ForeverTaleDB.characters then
         return AC.db, true
     end
     local key = charKey or AC.charKey
-    local db = AzerothChronicleDB.characters[key]
+    local db = ForeverTaleDB.characters[key]
     if not db then
         return AC.db, true
     end
@@ -52,10 +55,10 @@ end
 
 function Analytics.ListCharacters()
     local list = {}
-    if not AzerothChronicleDB or not AzerothChronicleDB.characters then
+    if not ForeverTaleDB or not ForeverTaleDB.characters then
         return list
     end
-    for guid, db in pairs(AzerothChronicleDB.characters) do
+    for guid, db in pairs(ForeverTaleDB.characters) do
         local isLive = (guid == AC.charKey)
         local meta = db.meta or {}
         local s = db.summary or {}
@@ -744,8 +747,8 @@ function Analytics.GetAccountLegacyProgress(filterMode, searchText, currentZone,
         end
     end
 
-    -- 2. Aggregate across ALL characters in AzerothChronicleDB.characters
-    local chars = (AzerothChronicleDB and AzerothChronicleDB.characters) or {}
+    -- 2. Aggregate across ALL characters in ForeverTaleDB.characters
+    local chars = (ForeverTaleDB and ForeverTaleDB.characters) or {}
     for guid, cdb in pairs(chars) do
         local meta = cdb.meta or {}
         local charName = meta.name or "未知角色"
@@ -981,44 +984,64 @@ function Analytics.BuildMarkdownRecap(charKey)
     end
     local leg = Analytics.GetAccountLegacyProgress("all")
     local zf = Analytics.GetZonesAndFlights(charKey)
+    local nc = Analytics.GetNemesisAndCompanions(charKey)
     local ga = Analytics.GetGoldAnalytics(charKey)
+    local db = select(1, Analytics.GetCharacterDB(charKey))
 
     local lines = {
-        string.format("# 艾泽拉斯行纪 · 传承档案 — %s (%s)", ov.meta.name or "冒险者", ov.meta.realm or "无限服"),
-        string.format("- 角色信息：Lv.%d %s %s | 传承阶位：**%s**", ov.level, ov.meta.race or "", ov.meta.className or "", leg.summary.heritageRank),
-        string.format("- 传承总进度：**%d / %d (%d%%)** | 探索制霸：%d / %d | 顺路可冲刺：%d 项",
-            leg.summary.completed, leg.summary.total, leg.summary.pct,
-            leg.summary.exploreCompleted, leg.summary.exploreTotal, leg.summary.sprintCount
+        string.format("# 无限物语 · 艾泽拉斯旅行日志 — %s (%s)", ov.meta.name or "冒险者", ov.meta.realm or "无限服"),
+        string.format("- 角色档案：Lv.%d %s %s | 冒险画像：**%s**",
+            ov.level, ov.meta.race or "", ov.meta.className or "", ov.archetypeTitle or "艾泽拉斯旅人"),
+        string.format("- 旅途总览：累计游玩 **%s** | 踏足 **%d** 张地图 | 完成 **%d** 任务 | 击败 **%d** 敌手 | 阵亡 **%d** 次",
+            AC.FormatDuration(ov.totalPlayedSec), ov.zonesVisited or 0, ov.totalQuests or 0, ov.totalKills or 0, ov.totalDeaths or 0
         ),
-        string.format("- 总冒险时长：%s | 累计任务：%d | 飞行航次：%d 次 | 当前财富：%s",
-            AC.FormatDuration(ov.totalPlayedSec), ov.totalQuests, zf.flights.totalFlights, AC.FormatMoney(ga.currentCopper)
+        string.format("- 航旅与财富：乘坐狮鹫/飞龙 **%d** 次（空中 %s） | 当前资产 **%s**（净收支 %s）",
+            zf.flights.totalFlights or 0, AC.FormatShortDuration(zf.flights.totalSeconds or 0),
+            AC.FormatMoney(ga.currentCopper), AC.FormatSignedMoney(ga.netCopper or 0)
+        ),
+        string.format("- 传承印记：**%d / %d (%d%%)** | 探索制霸 %d / %d",
+            leg.summary.completed, leg.summary.total, leg.summary.pct,
+            leg.summary.exploreCompleted, leg.summary.exploreTotal
         ),
         "",
-        "## 最接近达成的传承挑战（顺路冲刺）",
+        "## 最深足迹 TOP 5",
     }
-    local shownSprint = 0
-    for _, ch in ipairs(leg.challenges or {}) do
-        if not ch.completed and shownSprint < 5 then
-            shownSprint = shownSprint + 1
-            local miss = (#(ch.missing or {}) > 0) and (" · 尚缺：" .. table.concat(ch.missing, "、", 1, math.min(3, #ch.missing))) or ""
-            table.insert(lines, string.format("%d. **%s** (%d/%d · %d%%)%s", shownSprint, ch.name, ch.cur, ch.max, ch.pct, miss))
-        end
-    end
 
-    if #(leg.unlockHistory or {}) > 0 then
-        table.insert(lines, "")
-        table.insert(lines, "## 已点亮传承印记")
-        for i = 1, math.min(8, #leg.unlockHistory) do
-            local u = leg.unlockHistory[i]
-            table.insert(lines, string.format("- ★ **%s**（%s Lv.%d · %s）", u.name, u.charName, u.level or 1, u.zone or ""))
-        end
-    end
-
-    table.insert(lines, "")
-    table.insert(lines, "## 停留最久地图 TOP 5")
     for i = 1, math.min(5, #zf.zones) do
         local z = zf.zones[i]
-        table.insert(lines, string.format("%d. **%s** — %s（%d 任务）", i, z.zone, AC.FormatDuration(z.activeSec), z.quests))
+        table.insert(lines, string.format("%d. **%s** — 停留 %s（%d 任务 · %d 次阵亡）",
+            i, z.zone, AC.FormatDuration(z.activeSec), z.quests or 0, z.deaths or 0))
+    end
+
+    local topNem = nc and nc.nemeses and nc.nemeses[1] or nil
+    local topComp = nc and nc.companions and nc.companions[1] or nil
+    if topNem or topComp then
+        table.insert(lines, "")
+        table.insert(lines, "## 宿敌与同行战友")
+        if topNem then
+            local revenge = (topNem.kills or 0) > 0
+                and string.format("，已反杀 %d 次成功复仇", topNem.kills)
+                or "，尚未成功复仇"
+            table.insert(lines, string.format("- 头号宿敌：**%s**（曾让你阵亡 %d 次%s）", topNem.name, topNem.deaths or 0, revenge))
+        end
+        if topComp then
+            table.insert(lines, string.format("- 黄金搭档：**%s**（并肩同行 %s）", topComp.name, AC.FormatDuration(topComp.seconds or 0)))
+        end
+    end
+
+    if db and #(db.milestones or {}) > 0 then
+        table.insert(lines, "")
+        table.insert(lines, "## 近期旅途高光与随笔")
+        local added = 0
+        for i = #db.milestones, 1, -1 do
+            local m = db.milestones[i]
+            if m and m.title and added < 8 then
+                added = added + 1
+                local prefix = (m.type == "custom_note") and "[随笔]" or "[里程碑]"
+                table.insert(lines, string.format("- %s [Lv.%d · %s] %s",
+                    prefix, m.level or 1, m.zone or "艾泽拉斯", m.title))
+            end
+        end
     end
 
     return table.concat(lines, "\n")

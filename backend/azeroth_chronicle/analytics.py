@@ -998,3 +998,108 @@ class ChronicleAnalytics:
             }
         finally:
             conn.close()
+
+    def build_travel_journal_markdown(self, char_guid: str) -> dict[str, Any]:
+        """Generate a shareable ForeverTale Markdown travel journal report for a character."""
+        ov = self.get_character_overview(char_guid)
+        zones = self.get_zone_footprint(char_guid)
+        nem = self.get_nemesis_and_kills(char_guid, top_n=5)
+        gold = self.get_gold_analytics(char_guid)
+        flights = self.get_flight_analytics(char_guid, top_n=5)
+        legacy = self.get_legacy_progress(char_guid=char_guid)
+        milestones = self.get_milestones(char_guid)
+
+        c = ov["character"]
+        k = ov["kpis"]
+        prof = ov.get("adventurer_profile") or {"title": "艾泽拉斯旅人", "traits": []}
+        fl_sum = flights.get("summary") or {}
+        leg_sum = legacy.get("summary") or {}
+
+        lines = [
+            f"# 无限物语 · 艾泽拉斯旅行手账 — {c['name']}（{c['realm']}）",
+            "",
+            f"> **Lv.{c['current_level']} {c.get('race') or ''} {c.get('class_name') or ''}** · 冒险画像：**{prof.get('title', '艾泽拉斯旅人')}**",
+            "",
+            "## 一、旅途数据总览",
+            f"- **累计游玩时长**：{k['total_played_hours']} 小时",
+            f"- **足迹与航旅**：踏足 **{k['unique_zones']}** 张地图，乘坐狮鹫/飞龙 **{fl_sum.get('total_flights', 0)}** 次（空中 {fl_sum.get('total_flight_minutes', 0)} 分钟）",
+            f"- **任务与征战**：完成 **{k['quest_count']}** 个任务，击败 **{k['total_kills']}** 名敌手，阵亡 **{k['total_deaths']}** 次",
+            f"- **当前金币资产**：**{k['gold_balance']}g**",
+            f"- **传承印记进度**：已点亮 **{leg_sum.get('completed_challenges', 0)}** 项"
+            + (f" / {leg_sum['total_challenges']}" if leg_sum.get("total_challenges") else ""),
+        ]
+
+        traits = prof.get("traits") or []
+        if traits:
+            lines.append("")
+            lines.append("### 专属冒险标签")
+            for t in traits:
+                lines.append(f"- **{t.get('tag', '')}**：{t.get('desc', '')}")
+
+        top_zones = zones.get("zones") or []
+        if top_zones:
+            lines.append("")
+            lines.append("## 二、最深足迹 TOP 6")
+            lines.append("| 排名 | 地图区域 | 停留时长 | 活跃等级段 | 完成任务 | 阵亡次数 |")
+            lines.append("| :---: | :--- | :---: | :---: | :---: | :---: |")
+            for idx, z in enumerate(top_zones[:6], start=1):
+                lines.append(
+                    f"| {idx} | **{z['zone_name']}** | {z['hours']} h | {z['level_band']} | {z['quests']} | {z['deaths']} |"
+                )
+
+        top_routes = flights.get("top_routes") or []
+        if top_routes:
+            lines.append("")
+            lines.append("## 三、常飞航线")
+            for r in top_routes[:5]:
+                lines.append(f"- **{r['route']}**：{r['trips']} 次 · 累计 {r['total_minutes']} 分钟（车费 {r['total_cost_gold']}g）")
+
+        nem_list = nem.get("nemesis") or []
+        comp_list = nem.get("companions") or []
+        if nem_list or comp_list:
+            lines.append("")
+            lines.append("## 四、宿敌与同行战友")
+            if nem_list:
+                n0 = nem_list[0]
+                status = f"已反杀 {n0['revenge_kills']} 次成功复仇" if n0.get("avenged") else "尚未复仇，来日方长"
+                lines.append(f"- **头号宿敌**：{n0['killer_name']}（让你阵亡 {n0['deaths_caused']} 次，{status}）")
+            if comp_list:
+                for cp in comp_list[:3]:
+                    lines.append(f"- **同行战友**：{cp['name']}（{cp.get('class_name') or '旅伴'} · 并肩 {cp['hours']} 小时）")
+
+        by_cat = gold.get("by_category") or []
+        if by_cat:
+            lines.append("")
+            lines.append("## 五、财富账本摘要")
+            if gold.get("richest_day"):
+                rd = gold["richest_day"]
+                lines.append(f"- **最丰收的一天**：{rd['day']}（净入 +{rd['net_gold']}g）")
+            for row in by_cat[:5]:
+                lines.append(f"- {row['category']}：收入 +{row['income_gold']}g / 支出 -{row['expense_gold']}g（{row['tx_count']} 笔）")
+
+        notes = [m for m in milestones if m.get("milestone_type") == "custom_note"]
+        highlights = [m for m in milestones if m.get("milestone_type") != "custom_note"]
+        if notes:
+            lines.append("")
+            lines.append("## 六、旅途随笔摘录")
+            for m in notes[:12]:
+                day = (m.get("occurred_at") or "")[:10]
+                lines.append(f"- `{day}` [Lv.{m.get('level', 1)} · {m.get('zone_name') or '艾泽拉斯'}] {m.get('title', '')}")
+
+        if highlights:
+            lines.append("")
+            lines.append("## 七、高光里程碑")
+            for m in highlights[:12]:
+                day = (m.get("occurred_at") or "")[:10]
+                lines.append(f"- `{day}` [Lv.{m.get('level', 1)} · {m.get('zone_name') or '艾泽拉斯'}] {m.get('title', '')}")
+
+        lines.append("")
+        lines.append("---")
+        lines.append("*由「无限物语 ForeverTale」本地静默记录并导出*")
+
+        markdown = "\n".join(lines)
+        return {
+            "character": c,
+            "filename": f"ForeverTale-{c['name']}-Lv{c['current_level']}.md",
+            "markdown": markdown,
+        }

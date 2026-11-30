@@ -1,0 +1,116 @@
+-- ForeverTale (无限物语): Slash Commands (/ft, /forevertale, /ac) — v0.8.0
+
+local _, AC = ...
+
+SLASH_FOREVERTALE1 = "/ft"
+SLASH_FOREVERTALE2 = "/forevertale"
+SLASH_FOREVERTALE3 = "/ac"
+SLASH_FOREVERTALE4 = "/chronicle"
+
+SlashCmdList["FOREVERTALE"] = function(msg)
+    msg = (msg or ""):match("^%s*(.-)%s*$")
+    local cmd, rest = msg:match("^(%S+)%s*(.-)$")
+    cmd = cmd and cmd:lower() or ""
+
+    if cmd == "" or cmd == "show" or cmd == "ui" then
+        if AC.ToggleUI then AC.ToggleUI() end
+    elseif cmd == "overview" or cmd == "home" then
+        if AC.OpenTab then AC.OpenTab("overview") end
+    elseif cmd == "journey" or cmd == "zones" or cmd == "flights" then
+        if AC.OpenTab then AC.OpenTab("journey") end
+    elseif cmd == "nemesis" or cmd == "friends" then
+        if AC.OpenTab then AC.OpenTab("nemesis") end
+    elseif cmd == "gold" or cmd == "wealth" then
+        if AC.OpenTab then AC.OpenTab("gold") end
+    elseif cmd == "legacy" or cmd == "heritage" or cmd == "catalog" then
+        if AC.OpenTab then AC.OpenTab("catalog") end
+    elseif cmd == "family" or cmd == "alts" then
+        if AC.OpenTab then AC.OpenTab("family") end
+    elseif cmd == "poster" or cmd == "card" then
+        if AC.ShowPoster then AC.ShowPoster() end
+    elseif cmd == "export" or cmd == "recap" then
+        if AC.OpenExportDialog then AC.OpenExportDialog() end
+    elseif cmd == "config" or cmd == "settings" or cmd == "opt" then
+        if AC.OpenSettings then AC.OpenSettings() end
+    elseif cmd == "note" then
+        if rest == "" then
+            if AC.OpenQuickNoteDialog then AC.OpenQuickNoteDialog() end
+            return
+        end
+        AC.AddMilestone("custom_note", rest, { author = "player" }, false)
+        AC.Print("已写入旅途随笔：|cFFFFE8A3" .. rest .. "|r")
+    elseif cmd == "hud" then
+        local sub = rest:lower()
+        if sub == "" then
+            if AC.ToggleHUD then AC.ToggleHUD() end
+        elseif sub == "on" or sub == "card" or sub == "off" then
+            if AC.SetHUDMode then AC.SetHUDMode(sub) end
+        elseif sub == "lock" then
+            if AC.ToggleHUDLock then AC.ToggleHUDLock() end
+        elseif sub == "fade" then
+            if AC.ToggleHUDCombatFade then AC.ToggleHUDCombatFade() end
+        else
+            AC.Print("用法：|cFFFFD100/ft hud [on|off|lock|fade]|r")
+        end
+    elseif cmd == "alert" then
+        local map = {
+            ceremony = { key = "alertCeremony",     label = "升级/首杀纪念弹窗" },
+            banner   = { key = "alertBanner",       label = "旅途高光与传承横幅" },
+            pill     = { key = "alertPill",         label = "上线导览与顺路提示气泡" },
+            explore  = { key = "alertExploreRadar", label = "顺路探索提醒" },
+            sound    = { key = "alertSound",        label = "轻柔提示音" },
+        }
+        local target = map[rest:lower()]
+        if not target then
+            AC.Print("用法：|cFFFFD100/ft alert [ceremony|banner|pill|explore|sound]|r")
+            return
+        end
+        local nextVal = not AC.GetSetting(target.key)
+        AC.SetSetting(target.key, nextVal)
+        AC.Print(target.label .. "已" .. (nextVal and "|cFF4ADE80开启|r" or "|cFFF87171关闭|r"))
+    elseif cmd == "test" then
+        if AC.Alerts then
+            AC.Alerts.RunTest(rest)
+        end
+    elseif cmd == "perf" then
+        local st = AC.GetPerformanceStats()
+        AC.Print(string.format(
+            "运行状态：占用 %.1f KB | 记录 %d 条 | 面板刷新 %d 次（轻量静默模式）",
+            st.memKB, st.storedRows, st.hudRefreshes
+        ))
+    elseif cmd == "prune" then
+        local n = AC.PruneSavedVariables(120)
+        AC.Print(string.format("日志瘦身完成：清理了 %d 条旧流水（汇总统计、升级史、里程碑与随笔均完整保留）。", n))
+    elseif cmd == "stats" then
+        local s = AC.db and AC.db.summary
+        if not s then
+            AC.Print("旅途数据尚未初始化。")
+            return
+        end
+        local totalPlayed, levelPlayed = AC.GetLivePlayedSeconds()
+        AC.Print(string.format(
+            "Lv.%d | 累计 %s | 本级 %s | 击败 %d | 阵亡 %d | 任务 %d | 本次净收支 %s",
+            AC.SafeNumber(AC.SafeCall(UnitLevel, "player"), s.currentLevel or 1),
+            AC.FormatDuration(totalPlayed),
+            AC.FormatDuration(levelPlayed),
+            s.totalKills or 0,
+            s.totalDeaths or 0,
+            s.totalQuests or 0,
+            AC.FormatSignedMoney(AC.state.sessionGoldDelta)
+        ))
+    elseif cmd == "screenshot" then
+        local cur = AC.GetSetting("autoScreenshotOnLevelUp")
+        AC.SetSetting("autoScreenshotOnLevelUp", not cur)
+        AC.Print("升级/首杀自动截屏留念已" .. (not cur and "|cFF4ADE80开启|r" or "|cFFF87171关闭|r"))
+    elseif cmd == "help" then
+        AC.Print("无限物语可用命令（v" .. AC.VERSION .. "，兼容 /ac）：")
+        AC.Print("  |cFFFFD100/ft|r — 打开 / 关闭旅行日志主面板")
+        AC.Print("  |cFFFFD100/ft poster|r / |cFFFFD100/ft export|r — 生成旅行手账卡片 / 导出文字日志")
+        AC.Print("  |cFFFFD100/ft note [文字]|r — 随手写一句旅途随笔（不带文字弹窗输入）")
+        AC.Print("  |cFFFFD100/ft journey|r / |cFFFFD100/ft nemesis|r / |cFFFFD100/ft gold|r / |cFFFFD100/ft legacy|r — 直达对应篇章")
+        AC.Print("  |cFFFFD100/ft hud [on|off|lock|fade]|r — 屏幕小卡片开关 / 锁定 / 战斗淡出")
+        AC.Print("  |cFFFFD100/ft config|r / |cFFFFD100/ft stats|r / |cFFFFD100/ft prune|r — 设置 / 快捷统计 / 日志瘦身")
+    else
+        AC.Print("未知命令，输入 |cFFFFD100/ft help|r 查看全部用法。")
+    end
+end

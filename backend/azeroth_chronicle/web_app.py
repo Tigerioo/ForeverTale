@@ -14,7 +14,7 @@ from fastapi.staticfiles import StaticFiles
 
 from .analytics import ChronicleAnalytics
 from .db import DEFAULT_DB_PATH
-from .sync import seed_demo_data
+from .sync import discover_saved_variables, seed_demo_data, sync_lua_file
 
 STATIC_DIR = Path(__file__).resolve().parent.parent / "static"
 
@@ -23,7 +23,7 @@ def create_app(db_path: Path | str | None = None) -> FastAPI:
     resolved_db = Path(db_path or os.environ.get("AZEROTH_CHRONICLE_DB", str(DEFAULT_DB_PATH)))
     analytics = ChronicleAnalytics(resolved_db)
 
-    app = FastAPI(title="Azeroth Chronicle · 艾泽拉斯行纪", version="0.4.0")
+    app = FastAPI(title="ForeverTale · 无限物语", version="0.8.0")
 
     def _guid(character: str | None) -> str:
         g = analytics.resolve_char_guid(character)
@@ -87,6 +87,19 @@ def create_app(db_path: Path | str | None = None) -> FastAPI:
         milestone_type: str | None = None,
     ) -> list[dict[str, Any]]:
         return analytics.get_milestones(_guid(character), milestone_type=milestone_type)
+
+    @app.get("/api/travel-report")
+    def api_travel_report(character: str | None = None) -> dict[str, Any]:
+        return analytics.build_travel_journal_markdown(_guid(character))
+
+    @app.post("/api/sync-local")
+    def api_sync_local() -> dict[str, Any]:
+        files = discover_saved_variables()
+        synced: list[dict[str, Any]] = []
+        for p in files:
+            res = sync_lua_file(p, resolved_db)
+            synced.append({"file": p.name, "characters": len(res)})
+        return {"files_found": len(files), "synced": synced, "characters": len(analytics.list_characters())}
 
     @app.post("/api/seed-demo")
     def api_seed_demo() -> dict[str, Any]:
