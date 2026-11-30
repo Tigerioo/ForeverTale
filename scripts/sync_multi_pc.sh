@@ -10,25 +10,21 @@ set -euo pipefail
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 PROJECT_ROOT="$(cd "${SCRIPT_DIR}/.." && pwd)"
 REPO_DIR="${1:-${HOME}/.forevertale-sync}"
-EXTRA_ARGS=("${@:2}")
+shift || true
 
 USE_GIT_FLAG="--git"
-for arg in "${EXTRA_ARGS[@]:-}"; do
+FILTERED_ARGS=()
+for arg in "$@"; do
   if [[ "${arg}" == "--no-git" ]]; then
     USE_GIT_FLAG=""
-  fi
-done
-
-FILTERED_ARGS=()
-for arg in "${EXTRA_ARGS[@]:-}"; do
-  if [[ -n "${arg}" && "${arg}" != "--no-git" ]]; then
+  else
     FILTERED_ARGS+=("${arg}")
   fi
 done
 
 cd "${PROJECT_ROOT}/backend"
 if [[ -n "${USE_GIT_FLAG}" ]]; then
-  uv run --no-sync python -m azeroth_chronicle.merger --repo "${REPO_DIR}" --git "${FILTERED_ARGS[@]}"
+  uv run --no-sync python -m azeroth_chronicle.merger --repo "${REPO_DIR}" --git ${FILTERED_ARGS[@]+"${FILTERED_ARGS[@]}"}
 else
-  uv run --no-sync python -m azeroth_chronicle.merger --repo "${REPO_DIR}" "${FILTERED_ARGS[@]}"
+  uv run --no-sync python -m azeroth_chronicle.merger --repo "${REPO_DIR}" ${FILTERED_ARGS[@]+"${FILTERED_ARGS[@]}"}
 fi
