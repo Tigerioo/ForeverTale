@@ -22,45 +22,53 @@
 <table>
   <tr>
     <td align="center" width="50%">
-      <img src="docs/assets/screenshots/overview.jpg" alt="Chronicle / 行者小传" /><br />
-      <sub><b>Chronicle · 行者小传</b>（冒险画像、最深足迹与旅途高光随笔）</sub>
+      <img src="docs/assets/screenshots/en/01_chronicle.jpg" alt="Chronicle (EN)" /><br />
+      <sub><b>Chronicle (English)</b> — Archetype, top zones & journal timeline</sub>
     </td>
     <td align="center" width="50%">
-      <img src="docs/assets/screenshots/life-chronicle.jpg" alt="Azeroth Life Chronicle / 艾泽浮生录·生活志" /><br />
-      <sub><b>Life Saga · 艾泽浮生录</b>（1级至今财富结构、露营补给与今日增量）</sub>
+      <img src="docs/assets/screenshots/en/06_life_saga_rivals.jpg" alt="PvP Rivals Ledger (EN)" /><br />
+      <sub><b>PvP Rivals Ledger (English)</b> — Full-screen crimson proximity alert</sub>
     </td>
   </tr>
   <tr>
     <td align="center">
-      <img src="docs/assets/screenshots/boss-wall.jpg" alt="30-Boss Dungeon & Raid Wall / 副本首领打卡墙" /><br />
-      <sub><b>30-Boss Wall · 副本首领墙</b>（22 经典老本 + 8 无限服原创尾王）</sub>
+      <img src="docs/assets/screenshots/en/04_armory.jpg" alt="Armory & Wardrobe (EN)" /><br />
+      <sub><b>Armory (English)</b> — Live Wardrobe appearances & gear longevity</sub>
     </td>
     <td align="center">
-      <img src="docs/assets/screenshots/heritage.jpg" alt="Heritage Radar / 薪火传承" /><br />
-      <sub><b>Heritage · 薪火传承</b>（顺路探索雷达、缺失地名与一键钉选）</sub>
-    </td>
-  </tr>
-  <tr>
-    <td align="center">
-      <img src="docs/assets/screenshots/gold-ledger.jpg" alt="Treasury / 行囊金簿" /><br />
-      <sub><b>Treasury · 行囊金簿</b>（收支来源分类、各等级走势与大额开销）</sub>
-    </td>
-    <td align="center">
-      <img src="docs/assets/screenshots/stats-delta.jpg" alt="Official Career Stats with Daily Deltas" /><br />
-      <sub><b>Official Stats · 官方生涯统计</b>（绿字实时标出今日 / 本级新增）</sub>
+      <img src="docs/assets/screenshots/en/09_postcard.jpg" alt="Travel Postcard (EN)" /><br />
+      <sub><b>Travel Postcard (English)</b> — One-click Clean Screenshot keepsake</sub>
     </td>
   </tr>
   <tr>
     <td align="center">
-      <img src="docs/assets/screenshots/postcard.jpg" alt="Travel Postcard / 旅行手账卡片" /><br />
-      <sub><b>Travel Postcard · ★ 旅行手账</b>（一键隐藏按钮纯净截图分享）</sub>
+      <img src="docs/assets/screenshots/zh/08_life_saga_log.jpg" alt="艾泽浮生录 · 生活志 (ZH)" /><br />
+      <sub><b>艾泽浮生录 · 生活志（中文）</b>— 1 级至今财富结构、露营补给与今日增量</sub>
     </td>
     <td align="center">
-      <img src="docs/assets/screenshots/hud-tooltip.jpg" alt="Companion HUD & Goal Tooltip" /><br />
-      <sub><b>Companion HUD · 屏幕旅伴小卡片</b>（经验环、个人小目标与悬停总览）</sub>
+      <img src="docs/assets/screenshots/zh/09_life_saga_bosses.jpg" alt="30 首领打卡墙 (ZH)" /><br />
+      <sub><b>30 首领打卡墙（中文）</b>— 22 经典老本 + 8 无限服原创尾王</sub>
+    </td>
+  </tr>
+  <tr>
+    <td align="center">
+      <img src="docs/assets/screenshots/zh/12_heritage.jpg" alt="薪火传承 (ZH)" /><br />
+      <sub><b>薪火传承（中文）</b>— 顺路探索雷达、缺失地名与一键钉选</sub>
+    </td>
+    <td align="center">
+      <img src="docs/assets/screenshots/zh/01_hud_tooltip.jpg" alt="屏幕旅伴小卡片 (ZH)" /><br />
+      <sub><b>屏幕旅伴 HUD（中文）</b>— 经验环、个人小目标与悬停总览</sub>
     </td>
   </tr>
 </table>
+
+<details>
+<summary>More Screenshots / 查看全部中英文实机截图（14 张中文 + 10 张英文）</summary>
+
+- **English (`docs/assets/screenshots/en/`)**: `01_chronicle.jpg` · `02_wanderings.jpg` · `03_treasury.jpg` · `04_armory.jpg` · `05_life_saga_log.jpg` · `06_life_saga_rivals.jpg` · `07_life_saga_reprof.jpg` · `08_heritage.jpg` · `09_postcard.jpg` · `10_settings.jpg`
+- **简体中文 (`docs/assets/screenshots/zh/`)**: `01_hud_tooltip.jpg` · `02_chronicle.jpg` · `03_wanderings.jpg` · `04_treasury.jpg` · `05_armory_wardrobe.jpg` · `06_armory_heirlooms.jpg` · `07_armory_collections.jpg` · `08_life_saga_log.jpg` · `09_life_saga_bosses.jpg` · `10_life_saga_reprof.jpg` · `11_life_saga_stats.jpg` · `12_heritage.jpg` · `13_postcard.jpg` · `14_settings.jpg`
+
+</details>
 
 ---
 
