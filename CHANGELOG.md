@@ -2,6 +2,18 @@
 
 All notable changes to **ForeverTale** will be documented in this file.
 
+## [1.2.3] - 2026-12-01
+
+### Changed
+- **Unified Global Brand (`ForeverTale`)**: Standardized the addon name strictly to `ForeverTale` across all in-game panels, guild announcements (`[ForeverTale]`), Settings, Postcard, and companion tools for consistent discoverability worldwide.
+- **UI & Visual Polish**: Eliminated text truncation across Overview, Life Chronicle, Armory, Travel Postcard, and Settings; added 1-click `×` deletion for custom journal notes; upgraded Heritage criteria prefixes to clean `○` / `★` bullets; improved Heirloom row spacing and Settings layout alignment.
+
+### Fixed
+- **Leveling Split Bar Chart**: Fixed off-by-one X-axis labeling so completed levels display their actual level (`26 | 27 | 28*`) without duplicating the current level.
+- **Armory Memory & Armor Display**: Switched Wardrobe summary scan to O(1) `GetCategoryTotal` / `GetCategoryCollectedCount` (eliminating multi-MB eager appearance table allocations), added lazy item-name loading via `C_Item.RequestLoadItemDataByID`, and added a worn-armor catalog fallback when server armor transmog totals are unavailable.
+- **Boss Wall Dual-Source Sync**: Merged Blizzard `[消灭首领]` statistics with ForeverTale's `bossFirstKills` (including localized alias matching such as `巴吉尔·特雷德` ↔ `巴基尔·斯瑞德`) so cleared final bosses always light up.
+- **Legacy Mob Revenge & PvP Rank**: Removed legacy NPC-mob `nemesis_revenge` milestones (reserving revenge strictly for enemy-faction players in PvP Rivals) and normalized `"Unranked"` cleanly in Chinese locale.
+
 ## [1.2.2] - 2026-12-01
 
 ### Added

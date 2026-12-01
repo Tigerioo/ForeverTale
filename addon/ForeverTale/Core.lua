@@ -8,7 +8,7 @@ _G.AzerothChronicle = AC
 AC.ADDON_NAME = ADDON_NAME
 AC.BRAND_ZH = "ForeverTale"
 AC.BRAND_EN = "ForeverTale"
-AC.VERSION = "1.2.2"
+AC.VERSION = "1.2.3"
 AC.SCHEMA_VERSION = 6
 AC.LOGO_TEXTURE = "Interface\\AddOns\\ForeverTale\\Media\\Logo.tga"
 
