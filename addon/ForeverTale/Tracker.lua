@@ -792,6 +792,9 @@ AC.RegisterEvent("PLAYER_LOGIN", function()
     AC.RequestPlayedTimeSafe()
 
     AC.Print(string.format(L["v%s 已就绪，正在静默记录你的艾泽拉斯旅程。输入 |cFFFFD100/ft|r 打开旅行日志，|cFFFFD100/ft help|r 查看命令。"], AC.VERSION))
+    if AC.GetSetting("guildAnnounce") then
+        AC.Print(L["公会高光通告已开启（升级/传承/首杀/目标/雪耻自动报喜），如需关闭可输入 |cFFFFD100/ft announce off|r 或在「设置」中取消勾选。"])
+    end
 end)
 
 AC.RegisterEvent("PLAYER_ENTERING_WORLD", function()

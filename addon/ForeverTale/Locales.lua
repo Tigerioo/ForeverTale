@@ -955,6 +955,9 @@ local EN = {
     ["◆ 点击进入艾泽浮生录查看生活志与首领墙"] = "◆ Click to open Life Saga & Boss Wall",
     ["无限物语会在后台零卡顿记录你的山河行纪、行囊金簿、兵器谱、\n艾泽浮生录、江湖恩怨录与薪火传承，完全不打扰你专心冒险。"] = "ForeverTale passively records your wanderings, treasury, armory,\nlife saga, PvP rivals, and Heritage progress with zero combat lag.",
     ["随时点击左下角「★ 旅行手账」，把你的游玩时长、最深足迹、首领打卡\n与生活彩蛋浓缩成一张暗金手账卡片，一键纯净截图留念或发到公会！"] = "Click '★ Postcard' anytime to turn your playtime, top zones, boss kills,\nand Azeroth life moments into a dark-gold keepsake card to capture or share!",
+    ["公会高光通告已开启（升级/传承/首杀/目标/雪耻自动报喜），如需关闭可输入 |cFFFFD100/ft announce off|r 或在「设置」中取消勾选。"] = "Guild milestone announcements are ON (level-up, Heritage, boss first-kills, goals & revenge). Type |cFFFFD100/ft announce off|r or uncheck in Settings to disable.",
+    ["已自动向公会报喜（如需关闭可输入 |cFFFFD100/ft announce off|r，或在「设置」中取消勾选）。"] = "Shared milestone to Guild chat (type |cFFFFD100/ft announce off|r or uncheck in Settings to disable).",
+    ["高光时刻自动向公会发送一句轻量报喜（20秒冷却，默认开启；可随时取消勾选或输入 /ft announce off 关闭）"] = "Automatically share one tasteful guild line on milestones (20s cooldown, on by default; uncheck or run /ft announce off to disable)",
 }
 
 local function DetectClientIsEnglish()

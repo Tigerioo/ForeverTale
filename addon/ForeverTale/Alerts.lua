@@ -800,6 +800,7 @@ end
 -- ============================================================================
 
 local lastAutoBroadcastAt = 0
+local sessionAnnounceHintShown = false
 
 local function SendChatSafe(msg, channel)
     if not msg or msg == "" then return false end
@@ -824,7 +825,12 @@ function Alerts.BroadcastToGuild(msg, isManual, preferredChannel)
             return false
         end
         lastAutoBroadcastAt = now
-        return SendChatSafe(msg, "GUILD")
+        local sent = SendChatSafe(msg, "GUILD")
+        if sent and not sessionAnnounceHintShown then
+            sessionAnnounceHintShown = true
+            AC.Print(L["已自动向公会报喜（如需关闭可输入 |cFFFFD100/ft announce off|r，或在「设置」中取消勾选）。"])
+        end
+        return sent
     end
 
     local ch = (preferredChannel or ""):upper()

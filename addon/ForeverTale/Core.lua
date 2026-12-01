@@ -346,8 +346,8 @@ local DEFAULT_SETTINGS = {
     alertExploreRadar = true, -- Tier 3: Nearby Exploration Radar when current zone >= 75%
     alertRivalRadar = true,   -- Full-screen crimson highlight when an enemy-faction PvP Rival appears nearby
     alertSound = true,        -- Subtle Blizzard native sound on milestone
-    guildAnnounce = false,  -- Optional guild chat celebration on level-up / heritage / boss first-kill / goal
-    onboardingDone = false, -- 3-step first-open guide
+    guildAnnounce = true,     -- Guild chat celebration on level-up / heritage / boss first-kill / goal / rival revenge (20s cooldown)
+    onboardingDone = false,   -- 3-step first-open guide
     locale = "auto",        -- "auto" | "zh" | "en"
 }
 
@@ -409,6 +409,11 @@ function AC.InitDB()
     -- Migrate deprecated "ribbon" mode cleanly to "card"
     if ForeverTaleDB.settings.hudMode == "ribbon" then
         ForeverTaleDB.settings.hudMode = "card"
+    end
+    -- One-time migration: enable guildAnnounce by default for upgrades from v1.1.0/v1.2.0
+    if not ForeverTaleDB.settings.guildAnnounceDefaultMigrated then
+        ForeverTaleDB.settings.guildAnnounce = true
+        ForeverTaleDB.settings.guildAnnounceDefaultMigrated = true
     end
     ForeverTaleDB.characters = ForeverTaleDB.characters or {}
 

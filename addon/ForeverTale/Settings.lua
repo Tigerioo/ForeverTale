@@ -86,7 +86,7 @@ local function BuildSettingsPanel()
         L["达成里程碑、传承或宿敌现身时播放暴雪原生提示音"], "alertSound", -354)
 
     CreateCheckbox(panel, L["向公会播报升级 / 传承 / 首杀 / 达成目标（防刷屏）"],
-        L["自动向公会发送一句轻量报喜（20秒冷却，默认关闭按需开启；也可用 /ft share 手动分享）"], "guildAnnounce", -392)
+        L["高光时刻自动向公会发送一句轻量报喜（20秒冷却，默认开启；可随时取消勾选或输入 /ft announce off 关闭）"], "guildAnnounce", -392)
 
     local advLabel = panel:CreateFontString(nil, "OVERLAY", "GameFontNormal")
     advLabel:SetPoint("TOPLEFT", 20, -440)
