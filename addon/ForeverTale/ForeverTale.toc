@@ -11,7 +11,7 @@
 ## Category-zhCN: 藏品与日志
 ## IconTexture: Interface\AddOns\ForeverTale\Media\Logo.tga
 ## X-License: MIT
-## X-Website: https://github.com/Tigerioo/azeroth-chronicle
+## X-Website: https://github.com/Tigerioo/ForeverTale
 ## X-Curse-Project-ID: 1844755
 ## SavedVariables: ForeverTaleDB
 ## SavedVariablesPerCharacter: ForeverTaleCharDB
