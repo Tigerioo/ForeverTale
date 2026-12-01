@@ -943,6 +943,18 @@ local EN = {
     ["预览命令：|cFFFFD100/ft test levelup|r | |cFFFFD100boss|r | |cFFFFD100banner|r | |cFFFFD100pill|r | |cFFFFD100rival|r"] = "Preview commands: |cFFFFD100/ft test levelup|r | |cFFFFD100boss|r | |cFFFFD100banner|r | |cFFFFD100pill|r | |cFFFFD100rival|r",
     ["预览宿敌预警"] = "Test Rival Alert",
     ["预览预警"] = "Preview",
+
+    -- Sidebar Chronicle / Scroll-Style Navigation (典籍手卷风)
+    ["行者小传"] = "Chronicle",
+    ["山河行纪"] = "Wanderings",
+    ["行囊金簿"] = "Treasury",
+    ["艾泽浮生录"] = "Life Saga",
+    ["薪火传承"] = "Heritage",
+    ["群英族谱"] = "Lineage",
+    ["浮生录 >"] = "Life Saga >",
+    ["◆ 点击进入艾泽浮生录查看生活志与首领墙"] = "◆ Click to open Life Saga & Boss Wall",
+    ["无限物语会在后台零卡顿记录你的山河行纪、行囊金簿、兵器谱、\n艾泽浮生录、江湖恩怨录与薪火传承，完全不打扰你专心冒险。"] = "ForeverTale passively records your wanderings, treasury, armory,\nlife saga, PvP rivals, and Heritage progress with zero combat lag.",
+    ["随时点击左下角「★ 旅行手账」，把你的游玩时长、最深足迹、首领打卡\n与生活彩蛋浓缩成一张暗金手账卡片，一键纯净截图留念或发到公会！"] = "Click '★ Postcard' anytime to turn your playtime, top zones, boss kills,\nand Azeroth life moments into a dark-gold keepsake card to capture or share!",
 }
 
 local function DetectClientIsEnglish()

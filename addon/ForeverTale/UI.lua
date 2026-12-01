@@ -533,7 +533,7 @@ end
 local onboardingSteps = {
     {
         title = "1 / 3 · 静默记录你的艾泽拉斯物语",
-        body = "无限物语会在后台零卡顿记录你的每级耗时、地图足迹、鸟点航旅、\n宿敌与战友、财富收支以及传承进度，完全不打扰你专心冒险。",
+        body = "无限物语会在后台零卡顿记录你的山河行纪、行囊金簿、兵器谱、\n艾泽浮生录、江湖恩怨录与薪火传承，完全不打扰你专心冒险。",
     },
     {
         title = "2 / 3 · 随手写一句旅途随笔",
@@ -541,7 +541,7 @@ local onboardingSteps = {
     },
     {
         title = "3 / 3 · 一键生成旅行手账卡片",
-        body = "随时点击左下角「★ 旅行手账」，把你的游玩时长、最深足迹、宿敌战友\n与最新随笔浓缩成一张暗金手账卡片，一键纯净截图留念或分享！",
+        body = "随时点击左下角「★ 旅行手账」，把你的游玩时长、最深足迹、首领打卡\n与生活彩蛋浓缩成一张暗金手账卡片，一键纯净截图留念或发到公会！",
     },
 }
 
@@ -1044,7 +1044,7 @@ local function BuildOverviewView(parent)
 
     local memCard = C.CreateCard(v, 314, 90, C.COLORS.borderGold)
     memCard:SetPoint("TOPLEFT", 0, -398)
-    AddCardHeader(memCard, L["艾泽拉斯生活彩蛋"], L["查看生涯 >"], C.COLORS.textGold)
+    AddCardHeader(memCard, L["艾泽拉斯生活彩蛋"], L["浮生录 >"], C.COLORS.textGold)
     memCard:EnableMouse(true)
     memCard:SetScript("OnMouseUp", function() AC.OpenTab("profile") end)
     v.memLine1 = memCard:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
@@ -1138,7 +1138,7 @@ local function BuildOverviewView(parent)
                 ins.mobsKilled or 0, ins.bandages or 0, ins.drownDeaths or 0, ins.deathsTotal or 0))
         else
             self.memLine1:SetText(L["★ 正在同步战网生涯统计数据..."])
-            self.memLine2:SetText(L["◆ 点击进入生涯档案查看生活志与首领墙"])
+            self.memLine2:SetText(L["◆ 点击进入艾泽浮生录查看生活志与首领墙"])
         end
 
         -- Highlights & Notes Timeline
@@ -3251,15 +3251,15 @@ local function CreateMainPanel()
 
     charBtn:SetScript("OnClick", function(s) ToggleCharacterDropdown(s) end)
 
-    -- Primary Navigation (6 core chapters; 战网家族 auto-hides when < 2 chars)
+    -- Primary Navigation (典籍手卷风: 6 core chapters; 群英族谱 auto-hides when < 2 chars)
     local navDefs = {
-        { key = "overview", labelKey = "总览",       icon = "Interface\\Icons\\INV_Misc_Book_09" },
-        { key = "journey",  labelKey = "足迹与航旅", icon = "Interface\\Icons\\INV_Misc_Map_01" },
-        { key = "gold",     labelKey = "财富账本",   icon = "Interface\\Icons\\INV_Misc_Coin_02" },
+        { key = "overview", labelKey = "行者小传",   icon = "Interface\\Icons\\INV_Misc_Book_09" },
+        { key = "journey",  labelKey = "山河行纪",   icon = "Interface\\Icons\\INV_Misc_Map_01" },
+        { key = "gold",     labelKey = "行囊金簿",   icon = "Interface\\Icons\\INV_Misc_Coin_02" },
         { key = "armory",   labelKey = "兵器谱",     icon = "Interface\\Icons\\INV_Chest_Plate06" },
-        { key = "profile",  labelKey = "生涯档案",   icon = "Interface\\Icons\\INV_Misc_Note_01" },
-        { key = "catalog",  labelKey = "传承档案",   icon = "Interface\\Icons\\Achievement_General" },
-        { key = "family",   labelKey = "战网家族",   icon = "Interface\\Icons\\INV_Banner_03" },
+        { key = "profile",  labelKey = "艾泽浮生录", icon = "Interface\\Icons\\INV_Misc_Note_01" },
+        { key = "catalog",  labelKey = "薪火传承",   icon = "Interface\\Icons\\Achievement_General" },
+        { key = "family",   labelKey = "群英族谱",   icon = "Interface\\Icons\\INV_Banner_03" },
     }
     for i, nd in ipairs(navDefs) do
         local nb = CreateFrame("Button", nil, sidebar, BackdropTemplateMixin and "BackdropTemplate" or nil)
