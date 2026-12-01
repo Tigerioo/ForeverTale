@@ -102,14 +102,11 @@ local function BuildSettingsPanel()
     end
 
     AddBtn(L["打开旅行日志"], 20, -466, 108, function() if AC.ToggleUI then AC.ToggleUI() end end)
-    AddBtn(L["生成手账卡片"], 136, -466, 108, function() if AC.ShowPoster then AC.ShowPoster() end end)
-    AddBtn(L["晒数据到公会"], 252, -466, 108, function()
+    AddBtn(L["生成手账卡片"], 136, -466, 118, function() if AC.ShowPoster then AC.ShowPoster() end end)
+    AddBtn(L["晒数据到公会"], 262, -466, 108, function()
         if AC.Alerts and AC.Alerts.ShareSummaryToChat then
             AC.Alerts.ShareSummaryToChat("GUILD")
         end
-    end)
-    AddBtn(L["预览宿敌预警"], 368, -466, 108, function()
-        if AC.Alerts then AC.Alerts.RunTest("rival") end
     end)
 
     AddBtn(L["导出文字日志"], 20, -498, 108, function() if AC.OpenExportDialog then AC.OpenExportDialog() end end)
