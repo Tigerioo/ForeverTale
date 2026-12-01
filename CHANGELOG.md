@@ -2,6 +2,13 @@
 
 All notable changes to **ForeverTale (无限物语)** will be documented in this file.
 
+## [1.2.1] - 2026-12-01
+
+### Changed
+- **Classic Scroll Navigation Theme (`典籍手卷风`)**:
+  - Unified all sidebar chapters into evocative scroll-chronicle titles in both Chinese (`行者小传` / `山河行纪` / `行囊金簿` / `兵器谱` / `艾泽浮生录` / `薪火传承` / `群英族谱`) and English (`Chronicle` / `Wanderings` / `Treasury` / `Armory` / `Life Saga` / `Heritage` / `Lineage`).
+  - Updated onboarding copy and overview links to match the unified chronicle theme.
+
 ## [1.2.0] - 2026-12-01
 
 ### Added
