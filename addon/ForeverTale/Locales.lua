@@ -958,6 +958,10 @@ local EN = {
     ["公会高光通告已开启（升级/传承/首杀/目标/雪耻自动报喜），如需关闭可输入 |cFFFFD100/ft announce off|r 或在「设置」中取消勾选。"] = "Guild milestone announcements are ON (level-up, Heritage, boss first-kills, goals & revenge). Type |cFFFFD100/ft announce off|r or uncheck in Settings to disable.",
     ["已自动向公会报喜（如需关闭可输入 |cFFFFD100/ft announce off|r，或在「设置」中取消勾选）。"] = "Shared milestone to Guild chat (type |cFFFFD100/ft announce off|r or uncheck in Settings to disable).",
     ["高光时刻自动向公会发送一句轻量报喜（20秒冷却，默认开启；可随时取消勾选或输入 /ft announce off 关闭）"] = "Automatically share one tasteful guild line on milestones (20s cooldown, on by default; uncheck or run /ft announce off to disable)",
+    ["尾王首杀纪念："] = "Final Boss First Kill: ",
+    ["[无限物语] 通关首杀尾王「%s」（%s · %d人小队%s）！"] = "[ForeverTale] Final Boss First Kill: %s (%s · %d-player party%s)!",
+    ["开启升级与尾王首杀纪念弹窗（默认关闭，按需勾选）"] = "Enable Level-Up & Final Boss Ceremony Popup (opt-in)",
+    ["升级或击杀副本尾王脱战后弹出纪念卡片，小首领不打扰"] = "Show a keepsake popup after level-ups or dungeon/raid final bosses (skips mini-bosses)",
 }
 
 local function DetectClientIsEnglish()

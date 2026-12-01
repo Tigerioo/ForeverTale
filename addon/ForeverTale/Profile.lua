@@ -577,6 +577,70 @@ local function IsBossCategory(cLabel)
         or cLabel:lower():find("dungeon", 1, true) ~= nil
 end
 
+-- Classic 5-man & Raid Final Bosses (zhCN + enUS fallback; plus live matching against all 30 Blizzard [消灭首领] bosses incl. WoW Forever originals!)
+local FINAL_BOSS_KEYWORDS = {
+    -- 5-Man Dungeons (Classic)
+    "塔拉加曼", "巴扎兰", "Taragaman", "Bazzalan",
+    "范克里夫", "VanCleef",
+    "穆坦努斯", "Mutanus",
+    "阿鲁高", "Arugal",
+    "阿库麦尔", "Aku'mai",
+    "巴吉尔", "特雷德", "Bazil Thredd",
+    "瑟玛普拉格", "Thermaplugg",
+    "卡尔加", "刺肋", "Charlga",
+    "萨尔诺斯", "杜安", "赫洛德", "怀特迈恩", "莫格莱尼",
+    "Thalnos", "Doan", "Herod", "Whitemane", "Mograine",
+    "亚门纳尔", "Amnennar",
+    "阿扎达斯", "Archaedas",
+    "乌克兹", "沙顶", "Ukorz",
+    "瑟莱德丝", "Theradras",
+    "伊兰尼库斯", "Eranikus",
+    "索瑞森", "Thaurissan",
+    "维姆萨拉克", "Wyrmthalak",
+    "达基萨斯", "Drakkisath",
+    "奥兹恩", "戈多克", "托塞德林", "Alzzin", "Gordok", "Tortheldrin",
+    "加丁", "Gandling",
+    "瑞文戴尔", "巴纳扎尔", "Rivendare", "Balnazzar",
+    -- Classic Raids
+    "奥妮克希亚", "Onyxia",
+    "拉格纳罗斯", "Ragnaros",
+    "奈法利安", "Nefarian",
+    "哈卡", "Hakkar",
+    "奥斯里安", "Ossirian",
+    "克苏恩", "C'Thun",
+    "克尔苏加德", "Kel'Thuzad",
+}
+
+function Profile.IsFinalBoss(encounterName)
+    if type(encounterName) ~= "string" or encounterName == "" then
+        return false
+    end
+    local lowerEnc = encounterName:lower()
+
+    -- 1. Live match against Blizzard's native [消灭首领] final-boss list (includes all 8 WoW Forever original final bosses!)
+    local sp = AC.db and AC.db.serverProfile
+    if sp and type(sp.bosses) == "table" then
+        for _, b in ipairs(sp.bosses) do
+            local bn = b.bossName or ""
+            if bn ~= "" then
+                local lbn = bn:lower()
+                if lowerEnc == lbn or lowerEnc:find(lbn, 1, true) or lbn:find(lowerEnc, 1, true) then
+                    return true
+                end
+            end
+        end
+    end
+
+    -- 2. Classic 5-man & Raid final boss fallback table (zhCN + enUS)
+    for i = 1, #FINAL_BOSS_KEYWORDS do
+        local kw = FINAL_BOSS_KEYWORDS[i]:lower()
+        if lowerEnc:find(kw, 1, true) then
+            return true
+        end
+    end
+    return false
+end
+
 local function SyncOfficialRecipeCounts(sp)
     if not sp or not sp.statMap then return end
     for _, pr in ipairs(sp.professions or {}) do

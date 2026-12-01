@@ -582,18 +582,21 @@ AC.RegisterEvent("ENCOUNTER_END", function(encounterID, encounterName, _, groupS
         local firstKills = AC.db.summary.bossFirstKills
         local isFirst = not firstKills[name]
         firstKills[name] = (firstKills[name] or 0) + 1
+        local isFinalBoss = (AC.Profile and AC.Profile.IsFinalBoss and AC.Profile.IsFinalBoss(name)) == true
 
         local ms = AC.AddMilestone("boss_kill", (isFirst and L["首领首杀："] or L["击败首领："]) .. name, {
             encounterId = eid,
             groupSize = gSize,
             durationSec = duration,
             firstKill = isFirst,
-        }, isFirst)
+            finalBoss = isFinalBoss,
+        }, isFirst and isFinalBoss)
 
-        if isFirst and AC.Alerts then
+        -- Only trigger celebration ceremony modal & guild broadcast on Dungeon/Raid Final Boss (尾王)!
+        if isFirst and isFinalBoss and AC.Alerts then
             AC.Alerts.NotifyCeremony({
                 kind = "boss",
-                title = L["首领首杀纪念："] .. name .. "！",
+                title = L["尾王首杀纪念："] .. name .. "！",
                 subtitle = string.format(L["%s · %d 人小队%s"], zone, gSize,
                     duration > 0 and (L["历时 "] .. AC.FormatDuration(duration) .. L[" 击败"]) or L["成功击败"]),
                 badgeText = "BOSS",
@@ -602,7 +605,7 @@ AC.RegisterEvent("ENCOUNTER_END", function(encounterID, encounterName, _, groupS
             if AC.Alerts.BroadcastToGuild then
                 local durPart = duration > 0 and (L["历时 "] .. AC.FormatDuration(duration)) or L["成功击败"]
                 AC.Alerts.BroadcastToGuild(string.format(
-                    L["[无限物语] 首杀首领「%s」（%s · %d人小队%s）！"],
+                    L["[无限物语] 通关首杀尾王「%s」（%s · %d人小队%s）！"],
                     name, zone, gSize, durPart
                 ), false)
             end

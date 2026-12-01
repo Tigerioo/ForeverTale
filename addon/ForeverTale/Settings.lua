@@ -79,8 +79,8 @@ local function BuildSettingsPanel()
     CreateCheckbox(panel, L["上线导览与顺路提示气泡"],
         L["上线后轻声播报旅途摘要与附近可顺路探索的地图"], "alertPill", -278)
 
-    CreateCheckbox(panel, L["开启升级与首杀纪念弹窗（默认关闭，按需勾选）"],
-        L["升级或首杀脱战后弹出纪念卡片，方便立刻写一句心情随笔"], "alertCeremony", -316)
+    CreateCheckbox(panel, L["开启升级与尾王首杀纪念弹窗（默认关闭，按需勾选）"],
+        L["升级或击杀副本尾王脱战后弹出纪念卡片，小首领不打扰"], "alertCeremony", -316)
 
     CreateCheckbox(panel, L["轻柔提示音"],
         L["达成里程碑、传承或宿敌现身时播放暴雪原生提示音"], "alertSound", -354)
