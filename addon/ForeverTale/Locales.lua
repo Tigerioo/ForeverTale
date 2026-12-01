@@ -984,6 +984,7 @@ local EN = {
     ["车%s / 邮%s"] = "Fly %s / Mail %s",
     ["随身护甲建档统计"] = "Tracked Equipped Armor",
     ["高光时刻向公会发送轻量报喜（20秒冷却，默认开启；可输入 /ft announce off 关闭）"] = "Share one tasteful guild line on milestones (20s cooldown, on by default; /ft announce off to disable)",
+    ["江湖交手已记入恩怨录：击败敌对玩家 |cFF4ADE80%s|r（当前 %d胜 %d负）"] = "Logged PvP victory in Rivals: defeated |cFF4ADE80%s|r (%dW %dL)",
 }
 
 local function DetectClientIsEnglish()

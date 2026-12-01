@@ -27,10 +27,7 @@ SlashCmdList["FOREVERTALE"] = function(msg)
         if AC.OpenTab then AC.OpenTab("bosses") end
     elseif cmd == "rival" or cmd == "rivals" then
         if rest == "" then
-            local hasHostilePlayer = (type(UnitExists) == "function")
-                and (AC.SafeBool(AC.SafeCall(UnitExists, "target")) == true)
-                and (AC.SafeBool(AC.SafeCall(UnitIsPlayer, "target")) == true)
-                and (AC.SafeBool(AC.SafeCall(UnitIsEnemy, "player", "target")) == true)
+            local hasHostilePlayer = (AC.Rivals and AC.Rivals.IsEnemyPlayerUnit and AC.Rivals.IsEnemyPlayerUnit("target")) == true
             if hasHostilePlayer and AC.Rivals then
                 AC.Rivals.AddManual()
             elseif AC.OpenTab then
@@ -41,6 +38,8 @@ SlashCmdList["FOREVERTALE"] = function(msg)
             local sub = firstTok and firstTok:lower() or ""
             if sub == "test" or sub == "preview" then
                 if AC.Alerts then AC.Alerts.RunTest("rival") end
+            elseif sub == "status" or sub == "debug" then
+                if AC.Rivals and AC.Rivals.PrintDebugStatus then AC.Rivals.PrintDebugStatus() end
             elseif sub == "remove" or sub == "del" then
                 if AC.Rivals and tail ~= "" then
                     if not AC.Rivals.Remove(tail) then

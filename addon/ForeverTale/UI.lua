@@ -255,9 +255,7 @@ local function ShowAddRivalDialog()
     end
 
     local prefill = ""
-    if type(UnitExists) == "function" and AC.SafeBool(AC.SafeCall(UnitExists, "target")) == true
-        and AC.SafeBool(AC.SafeCall(UnitIsPlayer, "target")) == true
-        and AC.SafeBool(AC.SafeCall(UnitIsEnemy, "player", "target")) == true then
+    if AC.Rivals and AC.Rivals.IsEnemyPlayerUnit and AC.Rivals.IsEnemyPlayerUnit("target") then
         prefill = AC.SafeString(AC.SafeCall(UnitName, "target"), "")
     end
     AC.addRivalDialog.nameBox:SetText(prefill)

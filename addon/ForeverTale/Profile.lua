@@ -1582,26 +1582,41 @@ function Goals.CheckCompletion()
 end
 
 -- ============================================================================
--- 8. Enemy-Faction PvP Rivals Ledger & Proximity Radar (AC.Rivals — v1.2.0)
+-- 8. Enemy-Faction PvP Rivals Ledger & Proximity Radar (AC.Rivals — v1.2.4)
 -- Tracks real enemy-faction players (zero CLEU, zero taint) + Full-Screen Alert!
 -- ============================================================================
 
 local Rivals = {}
 AC.Rivals = Rivals
 
-local lastEnemyPlayer = nil -- { name, classToken, className, race, level, guild, seenAt }
+local lastEnemyPlayer = nil    -- { name, classToken, className, race, level, guild, seenAt }
+local lastEnemyAttacker = nil  -- specifically targeting player or attacking in combat (60s window)
 
+-- Note: NEVER place multi-byte UTF-8 chars inside Lua [...] character classes! Use non-greedy (.-).
 local HONOR_KILL_PATTERNS = {
-    "^(.+)死亡了，荣誉击杀",
-    "^(.+)死亡，荣誉击杀",
+    "^(.-)死亡了，荣誉击杀",
+    "^(.-)死亡，荣誉击杀",
+    "^(.-)死亡.-荣誉击杀",
+    "^(.-)阵亡.-荣誉击杀",
     "^(.+) dies, honorable kill",
 }
-if type(COMBATLOG_HONORGAIN) == "string" then
-    local pat = COMBATLOG_HONORGAIN
+
+local function CompileGlobalHonorPattern(gStr)
+    if type(gStr) ~= "string" or gStr == "" then return nil end
+    local pat = gStr
         :gsub("([%(%)%.%%%+%-%*%?%[%]%^%$])", "%%%1")
-        :gsub("%%%%s", "(.+)")
+        :gsub("%%%%%d+%%%$s", "(.-)")
+        :gsub("%%%%%d+%%%$d", "%%d+")
+        :gsub("%%%%s", "(.-)")
         :gsub("%%%%d", "%%d+")
-    table.insert(HONOR_KILL_PATTERNS, 1, "^" .. pat)
+    return "^" .. pat
+end
+
+for _, gName in ipairs({ "COMBATLOG_HONORGAIN", "COMBATLOG_HONORGAIN_NO_RANK", "COMBATLOG_HONORGAIN_EXHAUSTION1" }) do
+    local compiled = CompileGlobalHonorPattern(_G[gName])
+    if compiled then
+        table.insert(HONOR_KILL_PATTERNS, 1, compiled)
+    end
 end
 
 local function EnsureRivalsDB()
@@ -1619,18 +1634,42 @@ local function NormalizeRivalKey(name)
     return base:lower(), base
 end
 
+function Rivals.IsEnemyPlayerUnit(unit)
+    if not unit or type(UnitExists) ~= "function" then return false end
+    if AC.SafeBool(AC.SafeCall(UnitExists, unit)) ~= true then return false end
+    if AC.SafeBool(AC.SafeCall(UnitIsPlayer, unit)) ~= true then return false end
+    if type(UnitIsUnit) == "function" and AC.SafeBool(AC.SafeCall(UnitIsUnit, "player", unit)) == true then
+        return false
+    end
+
+    if AC.SafeBool(AC.SafeCall(UnitIsEnemy, "player", unit)) == true then
+        return true
+    end
+    if type(UnitCanAttack) == "function" and AC.SafeBool(AC.SafeCall(UnitCanAttack, "player", unit)) == true then
+        return true
+    end
+    -- Catch unflagged opposite-faction players (e.g. PvE realms, sanctuaries, or pre-flag world encounters!)
+    if type(UnitFactionGroup) == "function" then
+        local myFac = AC.SafeString(AC.SafeCall(UnitFactionGroup, "player"), "")
+        local uFac = AC.SafeString(AC.SafeCall(UnitFactionGroup, unit), "")
+        if myFac ~= "" and uFac ~= "" and myFac ~= "Neutral" and uFac ~= "Neutral" and myFac ~= uFac then
+            return true
+        end
+    end
+    return false
+end
+
 local function ReadEnemyPlayerUnit(unit)
-    if not unit or type(UnitExists) ~= "function" then return nil end
-    if AC.SafeBool(AC.SafeCall(UnitExists, unit)) ~= true then return nil end
-    if AC.SafeBool(AC.SafeCall(UnitIsPlayer, unit)) ~= true then return nil end
-    if AC.SafeBool(AC.SafeCall(UnitIsEnemy, "player", unit)) ~= true then return nil end
+    if not Rivals.IsEnemyPlayerUnit(unit) then return nil end
 
     local name = AC.SafeString(AC.SafeCall(UnitName, unit), "")
-    if name == "" or name == "Unknown" then return nil end
+    if name == "" or name == "Unknown" or name == "未知目标" then return nil end
     local clsLoc, clsTok = AC.SafeCall(UnitClass, unit)
     local raceLoc = AC.SafeCall(UnitRace, unit)
     local lv = AC.SafeNumber(AC.SafeCall(UnitLevel, unit), 0)
     local guild = type(GetGuildInfo) == "function" and AC.SafeString(AC.SafeCall(GetGuildInfo, unit), "") or ""
+    local targetingMe = (type(UnitIsUnit) == "function") and (AC.SafeBool(AC.SafeCall(UnitIsUnit, unit .. "target", "player")) == true)
+    local inCombat = (type(UnitAffectingCombat) == "function") and (AC.SafeBool(AC.SafeCall(UnitAffectingCombat, unit)) == true)
     return {
         name = name,
         classToken = AC.SafeString(clsTok, ""),
@@ -1638,8 +1677,56 @@ local function ReadEnemyPlayerUnit(unit)
         race = AC.SafeString(raceLoc, ""),
         level = lv,
         guild = guild,
+        targetingMe = targetingMe,
+        inCombat = inCombat,
         seenAt = AC.Now(),
     }
+end
+
+local function ScanNearbyEnemyPlayers()
+    local units = { "target", "targettarget", "focus", "mouseover", "party1target", "party2target", "party3target", "party4target" }
+    local seenUnit = {}
+    if C_NamePlate and type(C_NamePlate.GetNamePlates) == "function" then
+        local ok, plates = pcall(C_NamePlate.GetNamePlates)
+        if ok and type(plates) == "table" then
+            for i = 1, #plates do
+                local tok = plates[i] and plates[i].namePlateUnitToken
+                if type(tok) == "string" and tok ~= "" and not seenUnit[tok] then
+                    seenUnit[tok] = true
+                    table.insert(units, tok)
+                end
+            end
+        end
+    end
+    -- Also probe standard nameplate tokens up to 20 in case C_NamePlate returns wrapped frames
+    for i = 1, 20 do
+        local tok = "nameplate" .. tostring(i)
+        if not seenUnit[tok] and type(UnitExists) == "function" and AC.SafeBool(AC.SafeCall(UnitExists, tok)) == true then
+            seenUnit[tok] = true
+            table.insert(units, tok)
+        end
+    end
+
+    local targetingBest, targetSlotBest, combatBest, anyBest = nil, nil, nil, nil
+    for i = 1, #units do
+        local u = units[i]
+        local info = ReadEnemyPlayerUnit(u)
+        if info then
+            if info.targetingMe and not targetingBest then
+                targetingBest = info
+            end
+            if (u == "target" or u == "targettarget") and not targetSlotBest then
+                targetSlotBest = info
+            end
+            if info.inCombat and not combatBest then
+                combatBest = info
+            end
+            if not anyBest then
+                anyBest = info
+            end
+        end
+    end
+    return targetingBest, targetSlotBest, combatBest, anyBest
 end
 
 function Rivals.InspectUnit(unit)
@@ -1647,12 +1734,20 @@ function Rivals.InspectUnit(unit)
     if not info then return nil end
 
     lastEnemyPlayer = info
+    local playerInCombat = (type(UnitAffectingCombat) == "function") and (AC.SafeBool(AC.SafeCall(UnitAffectingCombat, "player")) == true)
+    if info.targetingMe or (playerInCombat and info.inCombat) then
+        lastEnemyAttacker = info
+        if AC.state then
+            AC.state.lastHostileName = info.name
+        end
+    end
+
     local rdb = EnsureRivalsDB()
     if not rdb then return info end
 
     local key = NormalizeRivalKey(info.name)
     local rec = key and rdb[key] or nil
-    if rec and ((rec.deaths or 0) > 0 or rec.manual == true) then
+    if rec and ((rec.deaths or 0) > 0 or (rec.kills or 0) > 0 or rec.manual == true) then
         -- Refresh latest known metadata for our rival
         if info.classToken ~= "" then rec.classToken = info.classToken end
         if info.className ~= "" then rec.className = info.className end
@@ -1670,21 +1765,38 @@ function Rivals.InspectUnit(unit)
     return info
 end
 
+function Rivals.OnCombatEnter()
+    local targetingBest, targetSlotBest, combatBest, anyBest = ScanNearbyEnemyPlayers()
+    local picked = targetingBest or combatBest or targetSlotBest or anyBest
+    if picked then
+        lastEnemyPlayer = picked
+        if picked.targetingMe or picked.inCombat then
+            lastEnemyAttacker = picked
+            if AC.state then
+                AC.state.lastHostileName = picked.name
+            end
+        end
+    end
+end
+
 function Rivals.OnPlayerDead()
     local rdb = EnsureRivalsDB()
     if not rdb then return false end
 
-    local enemy = ReadEnemyPlayerUnit("target") or ReadEnemyPlayerUnit("targettarget")
-    if not enemy and lastEnemyPlayer and (AC.Now() - (lastEnemyPlayer.seenAt or 0)) <= 18 then
-        enemy = lastEnemyPlayer
-    end
+    local now = AC.Now()
+    local targetingBest, targetSlotBest, combatBest, anyBest = ScanNearbyEnemyPlayers()
+    local enemy = targetingBest
+        or targetSlotBest
+        or (lastEnemyAttacker and (now - (lastEnemyAttacker.seenAt or 0)) <= 60 and lastEnemyAttacker or nil)
+        or combatBest
+        or (lastEnemyPlayer and (now - (lastEnemyPlayer.seenAt or 0)) <= 45 and lastEnemyPlayer or nil)
+        or anyBest
     if not enemy then return false end
 
     local key, cleanName = NormalizeRivalKey(enemy.name)
     if not key then return false end
 
     local _, zone = AC.GetPlayerMapInfo()
-    local now = AC.Now()
     local rec = rdb[key]
     if not rec then
         rec = {
@@ -1732,18 +1844,50 @@ function Rivals.OnHonorGain(msg)
     local key, cleanName = NormalizeRivalKey(victimName)
     if not key then return false end
 
-    local rec = rdb[key]
-    if not rec then
-        -- Only auto-create rival entries for tracked nemeses or known recent target
-        return false
+    local _, zone = AC.GetPlayerMapInfo()
+    local now = AC.Now()
+    local matchInfo = ReadEnemyPlayerUnit("target")
+    if not matchInfo or NormalizeRivalKey(matchInfo.name) ~= key then
+        if lastEnemyAttacker and NormalizeRivalKey(lastEnemyAttacker.name) == key then
+            matchInfo = lastEnemyAttacker
+        elseif lastEnemyPlayer and NormalizeRivalKey(lastEnemyPlayer.name) == key then
+            matchInfo = lastEnemyPlayer
+        else
+            matchInfo = nil
+        end
     end
 
-    local _, zone = AC.GetPlayerMapInfo()
+    local rec = rdb[key]
+    local wasExistingNemesis = (rec ~= nil) and ((rec.deaths or 0) > 0 or rec.manual == true)
+    if not rec then
+        rec = {
+            name = cleanName,
+            classToken = (matchInfo and matchInfo.classToken) or "",
+            className = (matchInfo and matchInfo.className) or "",
+            race = (matchInfo and matchInfo.race) or "",
+            level = (matchInfo and matchInfo.level) or 0,
+            guild = (matchInfo and matchInfo.guild) or "",
+            kills = 0,
+            deaths = 0,
+            firstSeenAt = now,
+            lastSeenAt = now,
+            lastZone = zone or L["艾泽拉斯"],
+            note = "",
+            manual = false,
+        }
+        rdb[key] = rec
+    elseif matchInfo then
+        if matchInfo.classToken ~= "" then rec.classToken = matchInfo.classToken end
+        if matchInfo.className ~= "" then rec.className = matchInfo.className end
+        if matchInfo.level > 0 then rec.level = matchInfo.level end
+        if matchInfo.guild ~= "" then rec.guild = matchInfo.guild end
+    end
+
     rec.kills = (rec.kills or 0) + 1
-    rec.lastSeenAt = AC.Now()
+    rec.lastSeenAt = now
     rec.lastZone = zone or rec.lastZone
 
-    if (rec.deaths or 0) > 0 or rec.manual == true then
+    if wasExistingNemesis then
         AC.AddMilestone("nemesis_revenge", string.format(L["狭路雪耻：反杀宿敌 %s"], cleanName), {
             rival = cleanName,
             kills = rec.kills,
@@ -1765,9 +1909,24 @@ function Rivals.OnHonorGain(msg)
                 ), false)
             end
         end
+    else
+        AC.Print(string.format(L["江湖交手已记入恩怨录：击败敌对玩家 |cFF4ADE80%s|r（当前 %d胜 %d负）"],
+            rec.name, rec.kills, rec.deaths or 0))
     end
     if AC.RefreshUI then AC.RefreshUI() end
     return true
+end
+
+function Rivals.PrintDebugStatus()
+    local tName = type(UnitName) == "function" and AC.SafeString(AC.SafeCall(UnitName, "target"), "--") or "--"
+    local tIsPlr = type(UnitIsPlayer) == "function" and tostring(AC.SafeBool(AC.SafeCall(UnitIsPlayer, "target"))) or "nil"
+    local tIsEn = type(UnitIsEnemy) == "function" and tostring(AC.SafeBool(AC.SafeCall(UnitIsEnemy, "player", "target"))) or "nil"
+    local tFac = type(UnitFactionGroup) == "function" and AC.SafeString(AC.SafeCall(UnitFactionGroup, "target"), "--") or "--"
+    local myFac = type(UnitFactionGroup) == "function" and AC.SafeString(AC.SafeCall(UnitFactionGroup, "player"), "--") or "--"
+    local atk = lastEnemyAttacker and (lastEnemyAttacker.name .. " (" .. tostring(AC.Now() - (lastEnemyAttacker.seenAt or 0)) .. "s)") or "none"
+    local seen = lastEnemyPlayer and (lastEnemyPlayer.name .. " (" .. tostring(AC.Now() - (lastEnemyPlayer.seenAt or 0)) .. "s)") or "none"
+    AC.Print(string.format("Rivals status | target=%s isPlayer=%s isEnemy=%s fac=%s/%s | lastAtk=%s | lastSeen=%s",
+        tName, tIsPlr, tIsEn, tFac, myFac, atk, seen))
 end
 
 function Rivals.AddManual(nameArg, noteArg)
@@ -1864,6 +2023,15 @@ AC.RegisterEvent("UPDATE_MOUSEOVER_UNIT", function()
 end)
 AC.RegisterEvent("PLAYER_TARGET_CHANGED", function()
     Rivals.InspectUnit("target")
+end)
+AC.RegisterEvent("UNIT_TARGET", function(unit)
+    if type(unit) ~= "string" or unit == "player" then return end
+    if unit == "target" or unit == "mouseover" or unit == "focus" or unit:sub(1, 9) == "nameplate" or unit:sub(1, 5) == "party" then
+        Rivals.InspectUnit(unit)
+    end
+end)
+AC.RegisterEvent("PLAYER_REGEN_DISABLED", function()
+    Rivals.OnCombatEnter()
 end)
 AC.RegisterEvent("PLAYER_DEAD", function()
     Rivals.OnPlayerDead()
