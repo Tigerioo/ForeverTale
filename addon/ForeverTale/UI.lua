@@ -183,6 +183,94 @@ local function ShowExportDialog()
     AC.exportDialog.editBox:HighlightText()
 end
 
+local function ShowAddRivalDialog()
+    local C = GetC()
+    if not AC.addRivalDialog then
+        local d = CreateFrame("Frame", "ForeverTaleAddRivalDialog", UIParent,
+            BackdropTemplateMixin and "BackdropTemplate" or nil)
+        d:SetSize(420, 186)
+        d:SetPoint("CENTER", UIParent, "CENTER", 0, 70)
+        d:SetFrameStrata("DIALOG")
+        d:EnableMouse(true)
+        d:SetMovable(true)
+        d:RegisterForDrag("LeftButton")
+        d:SetScript("OnDragStart", d.StartMoving)
+        d:SetScript("OnDragStop", d.StopMovingOrSizing)
+        C.ApplyBox(d, C.COLORS.panelBg, { 0.86, 0.28, 0.24, 0.96 }, 2)
+        C.AddGoldCorners(d, 10, 2)
+
+        local title = d:CreateFontString(nil, "OVERLAY", "GameFontNormal")
+        title:SetPoint("TOPLEFT", 16, -12)
+        title:SetText(L["记入江湖恩怨录（敌对阵营宿敌）"])
+        title:SetTextColor(0.98, 0.44, 0.38)
+
+        local lbl1 = d:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+        lbl1:SetPoint("TOPLEFT", 16, -38)
+        lbl1:SetText(L["敌对玩家名称："])
+        lbl1:SetTextColor(0.86, 0.80, 0.68)
+
+        local nameBox = CreateFrame("EditBox", nil, d, "InputBoxTemplate")
+        nameBox:SetSize(384, 24)
+        nameBox:SetPoint("TOPLEFT", 20, -54)
+        nameBox:SetAutoFocus(false)
+        nameBox:SetMaxLetters(48)
+
+        local lbl2 = d:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+        lbl2:SetPoint("TOPLEFT", 16, -86)
+        lbl2:SetText(L["恩怨备注（选填，例如：荆棘谷守尸偷袭）："])
+        lbl2:SetTextColor(0.75, 0.70, 0.60)
+
+        local noteBox = CreateFrame("EditBox", nil, d, "InputBoxTemplate")
+        noteBox:SetSize(384, 24)
+        noteBox:SetPoint("TOPLEFT", 20, -102)
+        noteBox:SetAutoFocus(false)
+        noteBox:SetMaxLetters(90)
+
+        local function Submit()
+            local rName = (nameBox:GetText() or ""):match("^%s*(.-)%s*$")
+            local rNote = (noteBox:GetText() or ""):match("^%s*(.-)%s*$")
+            if rName ~= "" and AC.Rivals and AC.Rivals.AddManual then
+                AC.Rivals.AddManual(rName, rNote)
+            end
+            nameBox:SetText("")
+            noteBox:SetText("")
+            d:Hide()
+        end
+
+        nameBox:SetScript("OnEnterPressed", function() noteBox:SetFocus() end)
+        nameBox:SetScript("OnEscapePressed", function() d:Hide() end)
+        noteBox:SetScript("OnEnterPressed", Submit)
+        noteBox:SetScript("OnEscapePressed", function() d:Hide() end)
+
+        local saveBtn = C.CreatePillButton(d, L["记入宿敌"], 92, 26, Submit)
+        saveBtn:SetPoint("BOTTOMRIGHT", -16, 14)
+        saveBtn:SetActive(true)
+
+        local cancelBtn = C.CreatePillButton(d, L["取消"], 72, 26, function() d:Hide() end)
+        cancelBtn:SetPoint("RIGHT", saveBtn, "LEFT", -8, 0)
+
+        d.nameBox = nameBox
+        d.noteBox = noteBox
+        AC.addRivalDialog = d
+    end
+
+    local prefill = ""
+    if type(UnitExists) == "function" and AC.SafeBool(AC.SafeCall(UnitExists, "target")) == true
+        and AC.SafeBool(AC.SafeCall(UnitIsPlayer, "target")) == true
+        and AC.SafeBool(AC.SafeCall(UnitIsEnemy, "player", "target")) == true then
+        prefill = AC.SafeString(AC.SafeCall(UnitName, "target"), "")
+    end
+    AC.addRivalDialog.nameBox:SetText(prefill)
+    AC.addRivalDialog.noteBox:SetText("")
+    AC.addRivalDialog:Show()
+    if prefill ~= "" then
+        AC.addRivalDialog.noteBox:SetFocus()
+    else
+        AC.addRivalDialog.nameBox:SetFocus()
+    end
+end
+AC.OpenAddRivalDialog = ShowAddRivalDialog
+
 local function ShowGoalDialog()
     local C = GetC()
     if not AC.goalDialog then
@@ -2056,13 +2144,14 @@ local function BuildProfileView(parent)
     AttachKPIBadge(v.kpis.k3)
     AttachKPIBadge(v.kpis.k4)
 
-    -- Primary Sub-Tabs (generous breathing room for WoW CJK font widths)
+    -- Primary Sub-Tabs (5 tabs cleanly fitted with breathing room for CJK & EN)
     v.subBtns = {}
     local subDefs = {
-        { key = "life",     label = L["生活志"],   w = 78 },
-        { key = "bosses",   label = L["首领墙"],   w = 104 },
-        { key = "reprof",   label = L["声望专业"], w = 86 },
-        { key = "allstats", label = L["全部"],     w = 92 },
+        { key = "life",     label = L["生活志"],   w = 68 },
+        { key = "bosses",   label = L["首领墙"],   w = 90 },
+        { key = "rivals",   label = L["江湖恩怨"], w = 78 },
+        { key = "reprof",   label = L["声望专业"], w = 74 },
+        { key = "allstats", label = L["全部"],     w = 82 },
     }
     local sx = 0
     for _, sd in ipairs(subDefs) do
@@ -2072,7 +2161,7 @@ local function BuildProfileView(parent)
         end)
         b:SetPoint("TOPLEFT", sx, -72)
         v.subBtns[sd.key] = b
-        sx = sx + sd.w + 8
+        sx = sx + sd.w + 4
     end
 
     -- Right Bar A: Delta Mode + Refresh (for Life & AllStats)
@@ -2144,6 +2233,23 @@ local function BuildProfileView(parent)
         v:Refresh()
     end)
     refBtn2:SetPoint("RIGHT", 0, 0)
+
+    -- Right Bar D: Rivals Actions (+ Target, + Manual, Preview Alert)
+    v.rivalActionBar = CreateFrame("Frame", nil, v)
+    v.rivalActionBar:SetSize(246, 24)
+    v.rivalActionBar:SetPoint("TOPRIGHT", 0, -72)
+    local rTargetBtn = C.CreatePillButton(v.rivalActionBar, L["+ 记目标"], 74, 24, function()
+        if AC.Rivals then AC.Rivals.AddManual() end
+    end)
+    rTargetBtn:SetPoint("LEFT", 0, 0)
+    local rManualBtn = C.CreatePillButton(v.rivalActionBar, L["+ 手动记仇"], 84, 24, function()
+        ShowAddRivalDialog()
+    end)
+    rManualBtn:SetPoint("LEFT", 80, 0)
+    local rTestBtn = C.CreatePillButton(v.rivalActionBar, L["预览预警"], 76, 24, function()
+        if AC.Alerts then AC.Alerts.RunTest("rival") end
+    end)
+    rTestBtn:SetPoint("RIGHT", 0, 0)
 
     -- SUB 1: 生活志 (Left 288px: Wealth Breakdown, Right 386px: Life Details Wall)
     local pLife = CreateFrame("Frame", nil, v)
@@ -2284,7 +2390,19 @@ local function BuildProfileView(parent)
     v.statScroll:SetPoint("TOPLEFT", 10, -38)
     v.statPool = {}
 
-    v.subPanels = { life = pLife, bosses = pBosses, reprof = pReprof, allstats = pAll }
+    -- SUB 5: 江湖恩怨录 (Enemy-Faction PvP Rivals Ledger + Full-Screen Proximity Radar)
+    local pRivals = CreateFrame("Frame", nil, v)
+    pRivals:SetPoint("TOPLEFT", 0, -104)
+    pRivals:SetSize(CONTENT_W, 386)
+
+    local rivalsCard = C.CreateCard(pRivals, CONTENT_W, 386, { 0.72, 0.24, 0.22, 0.88 })
+    rivalsCard:SetPoint("TOPLEFT", 0, 0)
+    _, v.rivalsHint = AddCardHeader(rivalsCard, L["江湖恩怨录 · 敌对阵营宿敌"], L["现身附近时全屏猩红高亮预警"], { 0.98, 0.48, 0.42 })
+    v.rivalsScroll = C.CreateScrollArea(rivalsCard, CONTENT_W - 20, 342)
+    v.rivalsScroll:SetPoint("TOPLEFT", 10, -34)
+    v.rivalsPool = {}
+
+    v.subPanels = { life = pLife, bosses = pBosses, rivals = pRivals, reprof = pReprof, allstats = pAll }
 
     function v:Refresh()
         if not AC.Profile then return end
@@ -2297,11 +2415,20 @@ local function BuildProfileView(parent)
             local bTag = (ins.bossTotal or 0) > 0 and string.format(" %d/%d", ins.bossCleared or 0, ins.bossTotal) or ""
             self.subBtns.bosses.label:SetText(L["首领墙"] .. bTag)
         end
+        local rivalList, rivalAvenged = {}, 0
+        if AC.Rivals and AC.Rivals.GetList then
+            rivalList, rivalAvenged = AC.Rivals.GetList(selectedCharKey)
+        end
+        if self.subBtns.rivals and self.subBtns.rivals.label then
+            self.subBtns.rivals.label:SetText(#rivalList > 0
+                and string.format("%s %d", L["江湖恩怨"], #rivalList)
+                or L["江湖恩怨"])
+        end
         if self.subBtns.allstats and self.subBtns.allstats.label then
             self.subBtns.allstats.label:SetText(string.format("%s (%d)", L["全部"], #(ins.statistics or {})))
         end
 
-        -- Contextual Top 4 KPIs (Boss Wall mode vs Career Life mode)
+        -- Contextual Top 4 KPIs (Boss Wall vs PvP Rivals vs Career Life)
         if profileSubTab == "bosses" then
             local pct = (ins.bossTotal or 0) > 0 and math.floor(((ins.bossCleared or 0) / ins.bossTotal) * 100 + 0.5) or 0
             self.kpis.k1.title:SetText(L["副本首领通关"])
@@ -2321,6 +2448,35 @@ local function BuildProfileView(parent)
             self.kpis.k4.title:SetText(L["无限服新首领"])
             self.kpis.k4:SetData(string.format("%d / %d", ins.foreverCleared or 0, ins.foreverTotal or 0),
                 L["达拉然 / 海加尔等"])
+            self.kpis.k4:SetBadge(nil)
+        elseif profileSubTab == "rivals" then
+            local pendingCnt, totalRevKills = 0, 0
+            for _, rv in ipairs(rivalList) do
+                totalRevKills = totalRevKills + (rv.kills or 0)
+                if (rv.deaths or 0) > 0 and (rv.kills or 0) == 0 then
+                    pendingCnt = pendingCnt + 1
+                end
+            end
+            local pvp = data.pvp or {}
+            local pvpRankDisp = (pvp.rankName and pvp.rankName ~= "" and pvp.rankName ~= "无军衔") and pvp.rankName or L["无军衔"]
+
+            self.kpis.k1.title:SetText(L["江湖宿敌"])
+            self.kpis.k1:SetData(string.format(L["%d 人"], #rivalList),
+                pendingCnt > 0 and string.format(L["待雪耻 %d 人"], pendingCnt) or L["全屏预警已就绪"])
+            self.kpis.k1:SetBadge(AC.GetSetting("alertRivalRadar") and L["雷达开启"] or L["雷达关闭"], not AC.GetSetting("alertRivalRadar"))
+
+            self.kpis.k2.title:SetText(L["狭路雪耻"])
+            self.kpis.k2:SetData(string.format(L["%d 次"], totalRevKills),
+                string.format(L["已反杀 %d 名宿敌"], rivalAvenged or 0))
+            self.kpis.k2:SetBadge(nil)
+
+            self.kpis.k3.title:SetText(L["终身荣誉击杀"])
+            self.kpis.k3:SetData(tostring(pvp.lifetimeHK or 0),
+                string.format(L["今日 %d · 昨日 %d"], pvp.todayHK or 0, pvp.yesterdayHK or 0))
+            self.kpis.k3:SetBadge(nil)
+
+            self.kpis.k4.title:SetText(L["PvP 军衔"])
+            self.kpis.k4:SetData(pvpRankDisp, L["现身附近 30秒冷却提醒"])
             self.kpis.k4:SetBadge(nil)
         else
             self.kpis.k1.title:SetText(L["累计斩怪"])
@@ -2351,6 +2507,7 @@ local function BuildProfileView(parent)
         self.deltaBar:SetShown(profileSubTab == "life" or profileSubTab == "allstats")
         self.bossFilterBar:SetShown(profileSubTab == "bosses")
         self.repFilterBar:SetShown(profileSubTab == "reprof")
+        self.rivalActionBar:SetShown(profileSubTab == "rivals")
         for k, db in pairs(self.deltaBtns) do db:SetActive(k == profileDeltaMode) end
 
         if profileSubTab == "life" then
@@ -2687,6 +2844,132 @@ local function BuildProfileView(parent)
                 sy = 40
             end
             self.statScroll:SetContentHeight(math.max(10, sy))
+
+        elseif profileSubTab == "rivals" then
+            self.rivalsHint:SetText(#rivalList > 0
+                and string.format(L["已记录 %d 名宿敌 · 现身附近即全屏猩红预警"], #rivalList)
+                or L["现身附近时全屏猩红高亮预警"])
+            ClearPool(self.rivalsPool)
+            local ry = 0
+            local isSelfChar = (selectedCharKey == AC.charKey)
+            for idx, rv in ipairs(rivalList) do
+                local row = self.rivalsPool[idx]
+                if not row then
+                    row = CreateFrame("Frame", nil, self.rivalsScroll.content, BackdropTemplateMixin and "BackdropTemplate" or nil)
+                    row:SetSize(CONTENT_W - 36, 54)
+                    row.bar = row:CreateTexture(nil, "OVERLAY")
+                    row.bar:SetPoint("TOPLEFT", 1, -1)
+                    row.bar:SetPoint("BOTTOMLEFT", 1, 1)
+                    row.bar:SetWidth(3)
+                    row.name = row:CreateFontString(nil, "OVERLAY", "GameFontNormal")
+                    row.name:SetPoint("TOPLEFT", 12, -8)
+                    row.name:SetWidth(360)
+                    row.name:SetJustifyH("LEFT")
+                    row.name:SetWordWrap(false)
+                    row.meta = row:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+                    row.meta:SetPoint("TOPLEFT", 12, -30)
+                    row.meta:SetWidth(420)
+                    row.meta:SetJustifyH("LEFT")
+                    row.meta:SetWordWrap(false)
+                    row.meta:SetTextColor(0.66, 0.62, 0.54)
+                    row.score = row:CreateFontString(nil, "OVERLAY", "GameFontNormal")
+                    row.score:SetPoint("TOPRIGHT", -42, -8)
+                    row.status = row:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+                    row.status:SetPoint("BOTTOMRIGHT", -42, 9)
+                    row.delBtn = CreateFrame("Button", nil, row, BackdropTemplateMixin and "BackdropTemplate" or nil)
+                    row.delBtn:SetSize(22, 22)
+                    row.delBtn:SetPoint("RIGHT", -10, 0)
+                    C.ApplyBox(row.delBtn, { 0.14, 0.10, 0.09, 0.90 }, { 0.44, 0.24, 0.22, 0.80 }, 1)
+                    row.delBtn.txt = row.delBtn:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+                    row.delBtn.txt:SetPoint("CENTER", 0, 0)
+                    row.delBtn.txt:SetText("×")
+                    row.delBtn.txt:SetTextColor(0.88, 0.52, 0.46)
+                    self.rivalsPool[idx] = row
+                end
+                row:ClearAllPoints()
+                row:SetPoint("TOPLEFT", 0, -ry)
+                local kills, deaths = rv.kills or 0, rv.deaths or 0
+                local isPending = (deaths > 0 and kills == 0)
+                local isAvenged = (kills > 0)
+                if isPending then
+                    C.ApplyBox(row, { 0.13, 0.072, 0.070, 0.95 }, { 0.72, 0.24, 0.22, 0.88 }, 1)
+                    row.bar:SetColorTexture(0.96, 0.28, 0.24, 1)
+                elseif isAvenged then
+                    C.ApplyBox(row, { 0.09, 0.115, 0.088, 0.94 }, { 0.34, 0.68, 0.46, 0.80 }, 1)
+                    row.bar:SetColorTexture(0.36, 0.86, 0.56, 1)
+                else
+                    C.ApplyBox(row, { 0.11, 0.092, 0.072, 0.94 }, { 0.56, 0.42, 0.22, 0.78 }, 1)
+                    row.bar:SetColorTexture(0.92, 0.72, 0.32, 1)
+                end
+
+                local cr, cg, cb = AC.GetClassColorRGB(rv.classToken)
+                local lvStr = (rv.level and rv.level > 0) and ("Lv." .. tostring(rv.level)) or "Lv.??"
+                local clsStr = (rv.className and rv.className ~= "") and (" " .. rv.className) or ""
+                local guildStr = (rv.guild and rv.guild ~= "") and ("  <" .. rv.guild .. ">") or ""
+                row.name:SetText(string.format("%s  |cFF9E9484%s%s%s|r", rv.name or "?", lvStr, clsStr, guildStr))
+                row.name:SetTextColor(cr, cg, cb)
+
+                local noteStr = (rv.note and rv.note ~= "") and ("  ·  " .. rv.note) or ""
+                row.meta:SetText(string.format(L["最后目击：%s · %s%s"], rv.lastZone or L["艾泽拉斯"], FormatShortDate(rv.lastSeenAt), noteStr))
+
+                row.score:SetText(string.format(L["%d胜 %d负"], kills, deaths))
+                if isPending then
+                    row.score:SetTextColor(0.98, 0.42, 0.36)
+                    row.status:SetText(L["▲ 待雪耻 · 雷达盯防"])
+                    row.status:SetTextColor(0.98, 0.48, 0.40)
+                elseif isAvenged then
+                    row.score:SetTextColor(0.46, 0.92, 0.64)
+                    row.status:SetText(L["★ 已雪耻 · 持续预警"])
+                    row.status:SetTextColor(0.46, 0.92, 0.64)
+                else
+                    row.score:SetTextColor(0.96, 0.82, 0.46)
+                    row.status:SetText(L["◆ 重点盯防"])
+                    row.status:SetTextColor(0.92, 0.76, 0.44)
+                end
+
+                row.delBtn:SetShown(isSelfChar)
+                local targetRivalName = rv.name
+                row.delBtn:SetScript("OnClick", function()
+                    if AC.Rivals and targetRivalName then
+                        AC.Rivals.Remove(targetRivalName)
+                    end
+                end)
+                row:Show()
+                ry = ry + 60
+            end
+
+            if #rivalList == 0 then
+                local empty = self.rivalsPool[1]
+                if not empty then
+                    empty = CreateFrame("Frame", nil, self.rivalsScroll.content, BackdropTemplateMixin and "BackdropTemplate" or nil)
+                    empty:SetSize(CONTENT_W - 36, 92)
+                    empty.name = empty:CreateFontString(nil, "OVERLAY", "GameFontNormal")
+                    empty.name:SetPoint("TOPLEFT", 14, -14)
+                    empty.name:SetWidth(CONTENT_W - 64)
+                    empty.name:SetJustifyH("LEFT")
+                    empty.meta = empty:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+                    empty.meta:SetPoint("TOPLEFT", 14, -38)
+                    empty.meta:SetWidth(CONTENT_W - 64)
+                    empty.meta:SetJustifyH("LEFT")
+                    empty.meta:SetTextColor(0.68, 0.64, 0.56)
+                    self.rivalsPool[1] = empty
+                end
+                empty:ClearAllPoints()
+                empty:SetPoint("TOPLEFT", 0, 0)
+                C.ApplyBox(empty, { 0.095, 0.082, 0.072, 0.92 }, { 0.42, 0.26, 0.22, 0.72 }, 1)
+                empty.name:SetText(L["江湖暂无宿敌 — 野外被敌对阵营玩家击杀后将自动收入此录"])
+                empty.name:SetTextColor(0.96, 0.80, 0.48)
+                empty.meta:SetText(L["也可选中敌对玩家点击右上角「+ 记目标」或输入 /ft rival <玩家名> [备注] 手动记仇。\n下次该宿敌出现在附近视野时，将触发全屏猩红高亮脉冲 + 警报横幅 + 提示音！点右上角「预览预警」可立即体验。"])
+                if empty.bar then empty.bar:Hide() end
+                if empty.score then empty.score:SetText("") end
+                if empty.status then empty.status:SetText("") end
+                if empty.delBtn then empty.delBtn:Hide() end
+                empty:Show()
+                ry = 98
+            else
+                if self.rivalsPool[1] and self.rivalsPool[1].bar then self.rivalsPool[1].bar:Show() end
+            end
+            self.rivalsScroll:SetContentHeight(math.max(10, ry))
         end
     end
 
@@ -3185,7 +3468,10 @@ function AC.OpenTab(tabKey)
     elseif tabKey == "bosses" or tabKey == "boss" then
         profileSubTab = "bosses"
         tabKey = "profile"
-    elseif tabKey == "career" or tabKey == "rep" or tabKey == "pvp" or tabKey == "nemesis" or tabKey == "friends" then
+    elseif tabKey == "rivals" or tabKey == "rival" or tabKey == "nemesis" or tabKey == "pvp" then
+        profileSubTab = "rivals"
+        tabKey = "profile"
+    elseif tabKey == "career" or tabKey == "rep" or tabKey == "friends" then
         tabKey = "profile"
     elseif tabKey == "notes" or tabKey == "more" then
         tabKey = "overview"

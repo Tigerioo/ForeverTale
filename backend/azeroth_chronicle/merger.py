@@ -476,6 +476,37 @@ def _merge_character(bundles: list[dict[str, Any]]) -> dict[str, Any]:
         "history": sorted(goals_history_map.values(), key=lambda x: int(x.get("completedAt") or 0)),
     }
 
+    # 7D. PvP Rivals Ledger (enemy-faction players — union by lowercase key, monotonic W/L)
+    merged_rivals: dict[str, dict[str, Any]] = {}
+    for b in ordered:
+        rb = b.get("rivals")
+        if not isinstance(rb, dict):
+            continue
+        for rkey_raw, rec in rb.items():
+            if not isinstance(rec, dict) or not rec.get("name"):
+                continue
+            rkey = str(rkey_raw).lower()
+            cur = merged_rivals.get(rkey)
+            if not cur:
+                merged_rivals[rkey] = copy.deepcopy(rec)
+            else:
+                cur["kills"] = max(int(cur.get("kills") or 0), int(rec.get("kills") or 0))
+                cur["deaths"] = max(int(cur.get("deaths") or 0), int(rec.get("deaths") or 0))
+                cur["firstSeenAt"] = min(
+                    int(cur.get("firstSeenAt") or 10**12),
+                    int(rec.get("firstSeenAt") or 10**12),
+                )
+                if int(rec.get("lastSeenAt") or 0) >= int(cur.get("lastSeenAt") or 0):
+                    cur["lastSeenAt"] = int(rec.get("lastSeenAt") or 0)
+                    if rec.get("lastZone"):
+                        cur["lastZone"] = rec["lastZone"]
+                if int(rec.get("level") or 0) > int(cur.get("level") or 0):
+                    cur["level"] = int(rec["level"])
+                for fld in ("classToken", "className", "race", "guild", "note"):
+                    if rec.get(fld):
+                        cur[fld] = rec[fld]
+                cur["manual"] = bool(cur.get("manual")) or bool(rec.get("manual"))
+
     # 8. Summary reconciliation (monotonic maxima + latest balance)
     newest_sum = copy.deepcopy(newest.get("summary") or {})
     boss_first_kills: dict[str, int] = {}
@@ -573,6 +604,7 @@ def _merge_character(bundles: list[dict[str, Any]]) -> dict[str, Any]:
         "armorySnapshot": armory_snapshot,
         "serverProfile": server_profile,
         "goals": merged_goals,
+        "rivals": merged_rivals,
     }
 
 

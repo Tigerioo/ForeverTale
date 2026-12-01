@@ -618,9 +618,181 @@ function Alerts.RunTest(kind)
     elseif kind == "pill" then
         Alerts.NotifyPill("test_pill", "Interface\\Icons\\Spell_Holy_BlessedRecovery",
             string.format(L["冲刺时刻！距离 Lv.%d 仅剩 10%% · 约 12m"], lv + 1))
+    elseif kind == "rival" then
+        Alerts.TriggerRivalAlert({
+            name = L["暗影无痕"],
+            classToken = "ROGUE",
+            className = L["潜行者"],
+            level = math.min(60, lv + 4),
+            guild = L["血色十字军"],
+            kills = 0,
+            deaths = 2,
+            note = L["荆棘谷守尸偷袭"],
+        }, true)
     else
-        AC.Print(L["预览命令：|cFFFFD100/ft test levelup|r | |cFFFFD100boss|r | |cFFFFD100banner|r | |cFFFFD100pill|r"])
+        AC.Print(L["预览命令：|cFFFFD100/ft test levelup|r | |cFFFFD100boss|r | |cFFFFD100banner|r | |cFFFFD100pill|r | |cFFFFD100rival|r"])
     end
+end
+
+-- ============================================================================
+-- Full-Screen Crimson Rival Proximity Alert (Zero Taint, Zero Idle OnUpdate)
+-- ============================================================================
+
+local rivalAlertCooldowns = {}
+
+local function BuildRivalAlertFrames()
+    if Alerts.rivalVignette and Alerts.rivalBanner then
+        return Alerts.rivalVignette, Alerts.rivalBanner
+    end
+
+    -- 1. Full-screen pulsing crimson screen-edge glow (click-through, combat-safe!)
+    local vig = CreateFrame("Frame", "ForeverTaleRivalVignette", UIParent)
+    vig:SetAllPoints(UIParent)
+    vig:SetFrameStrata("FULLSCREEN_DIALOG")
+    vig:EnableMouse(false)
+
+    local function MakeEdge(pt1, pt2, isHoriz, thick)
+        local t = vig:CreateTexture(nil, "OVERLAY")
+        t:SetPoint(pt1, vig, pt1, 0, 0)
+        t:SetPoint(pt2, vig, pt2, 0, 0)
+        if isHoriz then
+            t:SetHeight(thick)
+        else
+            t:SetWidth(thick)
+        end
+        t:SetTexture("Interface\\Buttons\\WHITE8x8")
+        if t.SetBlendMode then t:SetBlendMode("ADD") end
+        return t
+    end
+
+    -- 3-layer crimson screen-edge vignette (soft outer wash + mid glow + crisp pulse rim)
+    local edges = {
+        { MakeEdge("TOPLEFT", "TOPRIGHT", true, 92),      0.78, 0.05, 0.06, 0.22 },
+        { MakeEdge("BOTTOMLEFT", "BOTTOMRIGHT", true, 92),0.78, 0.05, 0.06, 0.22 },
+        { MakeEdge("TOPLEFT", "BOTTOMLEFT", false, 92),   0.78, 0.05, 0.06, 0.22 },
+        { MakeEdge("TOPRIGHT", "BOTTOMRIGHT", false, 92), 0.78, 0.05, 0.06, 0.22 },
+        { MakeEdge("TOPLEFT", "TOPRIGHT", true, 42),      0.90, 0.09, 0.09, 0.36 },
+        { MakeEdge("BOTTOMLEFT", "BOTTOMRIGHT", true, 42),0.90, 0.09, 0.09, 0.36 },
+        { MakeEdge("TOPLEFT", "BOTTOMLEFT", false, 42),   0.90, 0.09, 0.09, 0.36 },
+        { MakeEdge("TOPRIGHT", "BOTTOMRIGHT", false, 42), 0.90, 0.09, 0.09, 0.36 },
+        { MakeEdge("TOPLEFT", "TOPRIGHT", true, 6),       1.00, 0.18, 0.14, 0.96 },
+        { MakeEdge("BOTTOMLEFT", "BOTTOMRIGHT", true, 6), 1.00, 0.18, 0.14, 0.96 },
+        { MakeEdge("TOPLEFT", "BOTTOMLEFT", false, 6),    1.00, 0.18, 0.14, 0.96 },
+        { MakeEdge("TOPRIGHT", "BOTTOMRIGHT", false, 6),  1.00, 0.18, 0.14, 0.96 },
+    }
+    for _, e in ipairs(edges) do
+        e[1]:SetVertexColor(e[2], e[3], e[4], e[5])
+    end
+    vig.edges = edges
+    vig:Hide()
+    Alerts.rivalVignette = vig
+
+    -- 2. Top-Center Crimson Dramatic Alert Banner (click-through in combat so it never blocks)
+    local b = CreateFrame("Frame", "ForeverTaleRivalBanner", UIParent,
+        BackdropTemplateMixin and "BackdropTemplate" or nil)
+    b:SetSize(536, 86)
+    b:SetPoint("TOP", UIParent, "TOP", 0, -104)
+    b:SetFrameStrata("FULLSCREEN_DIALOG")
+    b:EnableMouse(false)
+    ApplyBox(b, { 0.14, 0.035, 0.035, 0.96 }, { 0.96, 0.22, 0.18, 0.98 }, 2)
+    AddGoldCorners(b, 14, { 1.0, 0.32, 0.24, 1.0 })
+
+    local iconBox = CreateFrame("Frame", nil, b, BackdropTemplateMixin and "BackdropTemplate" or nil)
+    iconBox:SetSize(48, 48)
+    iconBox:SetPoint("LEFT", 16, 0)
+    ApplyBox(iconBox, { 0.22, 0.05, 0.05, 1 }, { 0.96, 0.26, 0.20, 0.95 }, 1)
+    local ico = iconBox:CreateTexture(nil, "ARTWORK")
+    ico:SetPoint("TOPLEFT", 2, -2)
+    ico:SetPoint("BOTTOMRIGHT", -2, 2)
+    ico:SetTexture("Interface\\Icons\\INV_Sword_04")
+    ico:SetTexCoord(0.08, 0.92, 0.08, 0.92)
+
+    b.header = b:CreateFontString(nil, "OVERLAY", "GameFontNormalLarge")
+    b.header:SetPoint("TOPLEFT", iconBox, "TOPRIGHT", 14, 2)
+    b.header:SetPoint("RIGHT", -16, 0)
+    b.header:SetJustifyH("LEFT")
+    b.header:SetWordWrap(false)
+    b.header:SetTextColor(1.0, 0.34, 0.26)
+
+    b.who = b:CreateFontString(nil, "OVERLAY", "GameFontNormal")
+    b.who:SetPoint("TOPLEFT", b.header, "BOTTOMLEFT", 0, -5)
+    b.who:SetPoint("RIGHT", -16, 0)
+    b.who:SetJustifyH("LEFT")
+    b.who:SetWordWrap(false)
+
+    b.meta = b:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+    b.meta:SetPoint("TOPLEFT", b.who, "BOTTOMLEFT", 0, -4)
+    b.meta:SetPoint("RIGHT", -16, 0)
+    b.meta:SetJustifyH("LEFT")
+    b.meta:SetWordWrap(false)
+    b.meta:SetTextColor(0.94, 0.84, 0.72)
+
+    b:Hide()
+    Alerts.rivalBanner = b
+    return vig, b
+end
+
+function Alerts.TriggerRivalAlert(rival, isTest)
+    if not rival or not rival.name or rival.name == "" then return false end
+    if not isTest and not AC.GetSetting("alertRivalRadar") then
+        return false
+    end
+
+    local key = rival.name:lower()
+    local now = AC.Now()
+    if not isTest then
+        local last = rivalAlertCooldowns[key] or 0
+        if (now - last) < 30 then
+            return false
+        end
+        rivalAlertCooldowns[key] = now
+    end
+
+    local vig, b = BuildRivalAlertFrames()
+    b.header:SetText(isTest and L["◆ 狭路相逢 · 宿敌现身附近！（预览）"] or L["◆ 狭路相逢 · 宿敌现身附近！"])
+
+    local cr, cg, cb = AC.GetClassColorRGB(rival.classToken)
+    local lvTxt = (rival.level and rival.level > 0) and ("Lv." .. tostring(rival.level)) or "Lv.??"
+    local clsTxt = (rival.className and rival.className ~= "") and (" " .. rival.className) or ""
+    local guildTxt = (rival.guild and rival.guild ~= "") and (" · <" .. rival.guild .. ">") or ""
+    b.who:SetText(string.format(L["%s（%s%s%s）"], rival.name, lvTxt, clsTxt, guildTxt))
+    b.who:SetTextColor(cr, cg, cb)
+
+    local notePart = (rival.note and rival.note ~= "") and (L[" · 备注："] .. rival.note) or ""
+    b.meta:SetText(string.format(L["交手战绩：%d胜 %d负%s"], rival.kills or 0, rival.deaths or 0, notePart))
+
+    if AC.GetSetting("alertSound") and type(PlaySound) == "function" and SOUNDKIT then
+        local sid = SOUNDKIT.RAID_WARNING or SOUNDKIT.ALARM_CLOCK_WARNING_3 or SOUNDKIT.UI_EPICLOOT_TOAST
+        if sid then pcall(PlaySound, sid, "Master") end
+    end
+
+    local duration = 4.6
+    local elapsedTotal = 0
+    local accum = 0
+    vig:SetAlpha(1)
+    b:SetAlpha(1)
+    vig:Show()
+    b:Show()
+
+    -- Throttled 20Hz crimson pulse; immediately detached when alert finishes (0 idle CPU!)
+    vig:SetScript("OnUpdate", function(self, elapsed)
+        accum = accum + elapsed
+        if accum < 0.05 then return end
+        elapsedTotal = elapsedTotal + accum
+        accum = 0
+        if elapsedTotal >= duration then
+            self:SetScript("OnUpdate", nil)
+            self:Hide()
+            b:Hide()
+            return
+        end
+        local pulse = 0.38 + 0.62 * math.abs(math.sin(elapsedTotal * 4.8))
+        local fade = (elapsedTotal > (duration - 0.9)) and math.max(0, (duration - elapsedTotal) / 0.9) or 1.0
+        self:SetAlpha(pulse * fade)
+        b:SetAlpha(fade)
+    end)
+
+    return true
 end
 
 -- ============================================================================

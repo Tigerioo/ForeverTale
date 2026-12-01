@@ -25,7 +25,46 @@ SlashCmdList["FOREVERTALE"] = function(msg)
         if AC.OpenTab then AC.OpenTab("armory") end
     elseif cmd == "bosses" or cmd == "boss" then
         if AC.OpenTab then AC.OpenTab("bosses") end
-    elseif cmd == "profile" or cmd == "career" or cmd == "rep" or cmd == "pvp" or cmd == "nemesis" then
+    elseif cmd == "rival" or cmd == "rivals" then
+        if rest == "" then
+            local hasHostilePlayer = (type(UnitExists) == "function")
+                and (AC.SafeBool(AC.SafeCall(UnitExists, "target")) == true)
+                and (AC.SafeBool(AC.SafeCall(UnitIsPlayer, "target")) == true)
+                and (AC.SafeBool(AC.SafeCall(UnitIsEnemy, "player", "target")) == true)
+            if hasHostilePlayer and AC.Rivals then
+                AC.Rivals.AddManual()
+            elseif AC.OpenTab then
+                AC.OpenTab("rivals")
+            end
+        else
+            local firstTok, tail = rest:match("^(%S+)%s*(.-)$")
+            local sub = firstTok and firstTok:lower() or ""
+            if sub == "test" or sub == "preview" then
+                if AC.Alerts then AC.Alerts.RunTest("rival") end
+            elseif sub == "remove" or sub == "del" then
+                if AC.Rivals and tail ~= "" then
+                    if not AC.Rivals.Remove(tail) then
+                        AC.Print(string.format(L["未在江湖恩怨录中找到：%s"], tail))
+                    end
+                else
+                    AC.Print(L["用法：|cFFFFD100/ft rival remove <玩家名>|r"])
+                end
+            elseif sub == "add" then
+                if tail == "" then
+                    if AC.OpenAddRivalDialog then AC.OpenAddRivalDialog() end
+                else
+                    local rName, rNote = tail:match("^(%S+)%s*(.-)$")
+                    if AC.Rivals then AC.Rivals.AddManual(rName, rNote) end
+                end
+            elseif sub == "open" or sub == "list" then
+                if AC.OpenTab then AC.OpenTab("rivals") end
+            else
+                if AC.Rivals then AC.Rivals.AddManual(firstTok, tail) end
+            end
+        end
+    elseif cmd == "pvp" or cmd == "nemesis" then
+        if AC.OpenTab then AC.OpenTab("rivals") end
+    elseif cmd == "profile" or cmd == "career" or cmd == "rep" then
         if AC.OpenTab then AC.OpenTab("profile") end
     elseif cmd == "legacy" or cmd == "heritage" or cmd == "catalog" then
         if AC.OpenTab then AC.OpenTab("catalog") end
@@ -79,11 +118,12 @@ SlashCmdList["FOREVERTALE"] = function(msg)
             banner   = { key = "alertBanner",       label = L["旅途高光与传承横幅"] },
             pill     = { key = "alertPill",         label = L["上线导览与顺路提示气泡"] },
             explore  = { key = "alertExploreRadar", label = L["顺路探索提醒"] },
+            rival    = { key = "alertRivalRadar",   label = L["宿敌现身全屏高亮预警"] },
             sound    = { key = "alertSound",        label = L["轻柔提示音"] },
         }
         local target = map[rest:lower()]
         if not target then
-            AC.Print(L["用法：|cFFFFD100/ft alert [ceremony|banner|pill|explore|sound]|r"])
+            AC.Print(L["用法：|cFFFFD100/ft alert [ceremony|banner|pill|explore|rival|sound]|r"])
             return
         end
         local nextVal = not AC.GetSetting(target.key)
@@ -161,6 +201,7 @@ SlashCmdList["FOREVERTALE"] = function(msg)
         AC.Print(L["  |cFFFFD100/ft share [guild|party]|r / |cFFFFD100/ft announce|r — 一键晒数据到公会 / 开关自动播报"])
         AC.Print(L["  |cFFFFD100/ft note [文字]|r — 随手写一句旅途随笔（不带文字弹窗输入）"])
         AC.Print(L["  |cFFFFD100/ft goal [gold 100 买小马|toggle|clear]|r — 设定个人小目标并钉到 HUD"])
+        AC.Print(L["  |cFFFFD100/ft rival [<玩家名> [备注]|test]|r — 江湖恩怨录（敌对玩家宿敌 + 现身全屏预警）"])
         AC.Print("  |cFFFFD100/ft journey|r / |cFFFFD100/ft gold|r / |cFFFFD100/ft armory|r / |cFFFFD100/ft profile|r / |cFFFFD100/ft bosses|r / |cFFFFD100/ft legacy|r")
         AC.Print(L["  |cFFFFD100/ft hud [on|off|lock|fade]|r — 屏幕小卡片开关 / 锁定 / 战斗淡出"])
         AC.Print(L["  |cFFFFD100/ft lang [auto|zh|en]|r — 切换界面语言（自动 / 中文 / English）"])

@@ -1468,3 +1468,294 @@ function Goals.CheckCompletion()
     if AC.RefreshUI then AC.RefreshUI() end
     return true
 end
+
+-- ============================================================================
+-- 8. Enemy-Faction PvP Rivals Ledger & Proximity Radar (AC.Rivals — v1.2.0)
+-- Tracks real enemy-faction players (zero CLEU, zero taint) + Full-Screen Alert!
+-- ============================================================================
+
+local Rivals = {}
+AC.Rivals = Rivals
+
+local lastEnemyPlayer = nil -- { name, classToken, className, race, level, guild, seenAt }
+
+local HONOR_KILL_PATTERNS = {
+    "^(.+)死亡了，荣誉击杀",
+    "^(.+)死亡，荣誉击杀",
+    "^(.+) dies, honorable kill",
+}
+if type(COMBATLOG_HONORGAIN) == "string" then
+    local pat = COMBATLOG_HONORGAIN
+        :gsub("([%(%)%.%%%+%-%*%?%[%]%^%$])", "%%%1")
+        :gsub("%%%%s", "(.+)")
+        :gsub("%%%%d", "%%d+")
+    table.insert(HONOR_KILL_PATTERNS, 1, "^" .. pat)
+end
+
+local function EnsureRivalsDB()
+    if not AC.db then return nil end
+    AC.db.rivals = AC.db.rivals or {}
+    return AC.db.rivals
+end
+
+local function NormalizeRivalKey(name)
+    if type(name) ~= "string" then return nil end
+    local clean = name:match("^%s*(.-)%s*$")
+    if not clean or clean == "" then return nil end
+    -- Strip realm suffix if present for consistent lookup
+    local base = clean:match("^([^%-]+)") or clean
+    return base:lower(), base
+end
+
+local function ReadEnemyPlayerUnit(unit)
+    if not unit or type(UnitExists) ~= "function" then return nil end
+    if AC.SafeBool(AC.SafeCall(UnitExists, unit)) ~= true then return nil end
+    if AC.SafeBool(AC.SafeCall(UnitIsPlayer, unit)) ~= true then return nil end
+    if AC.SafeBool(AC.SafeCall(UnitIsEnemy, "player", unit)) ~= true then return nil end
+
+    local name = AC.SafeString(AC.SafeCall(UnitName, unit), "")
+    if name == "" or name == "Unknown" then return nil end
+    local clsLoc, clsTok = AC.SafeCall(UnitClass, unit)
+    local raceLoc = AC.SafeCall(UnitRace, unit)
+    local lv = AC.SafeNumber(AC.SafeCall(UnitLevel, unit), 0)
+    local guild = type(GetGuildInfo) == "function" and AC.SafeString(AC.SafeCall(GetGuildInfo, unit), "") or ""
+    return {
+        name = name,
+        classToken = AC.SafeString(clsTok, ""),
+        className = AC.SafeString(clsLoc, ""),
+        race = AC.SafeString(raceLoc, ""),
+        level = lv,
+        guild = guild,
+        seenAt = AC.Now(),
+    }
+end
+
+function Rivals.InspectUnit(unit)
+    local info = ReadEnemyPlayerUnit(unit)
+    if not info then return nil end
+
+    lastEnemyPlayer = info
+    local rdb = EnsureRivalsDB()
+    if not rdb then return info end
+
+    local key = NormalizeRivalKey(info.name)
+    local rec = key and rdb[key] or nil
+    if rec and ((rec.deaths or 0) > 0 or rec.manual == true) then
+        -- Refresh latest known metadata for our rival
+        if info.classToken ~= "" then rec.classToken = info.classToken end
+        if info.className ~= "" then rec.className = info.className end
+        if info.race ~= "" then rec.race = info.race end
+        if info.level > 0 then rec.level = info.level end
+        if info.guild ~= "" then rec.guild = info.guild end
+        local _, zone = AC.GetPlayerMapInfo()
+        rec.lastSeenAt = AC.Now()
+        rec.lastZone = zone or rec.lastZone or L["艾泽拉斯"]
+
+        if AC.Alerts and AC.Alerts.TriggerRivalAlert then
+            AC.Alerts.TriggerRivalAlert(rec, false)
+        end
+    end
+    return info
+end
+
+function Rivals.OnPlayerDead()
+    local rdb = EnsureRivalsDB()
+    if not rdb then return false end
+
+    local enemy = ReadEnemyPlayerUnit("target") or ReadEnemyPlayerUnit("targettarget")
+    if not enemy and lastEnemyPlayer and (AC.Now() - (lastEnemyPlayer.seenAt or 0)) <= 18 then
+        enemy = lastEnemyPlayer
+    end
+    if not enemy then return false end
+
+    local key, cleanName = NormalizeRivalKey(enemy.name)
+    if not key then return false end
+
+    local _, zone = AC.GetPlayerMapInfo()
+    local now = AC.Now()
+    local rec = rdb[key]
+    if not rec then
+        rec = {
+            name = cleanName,
+            classToken = enemy.classToken or "",
+            className = enemy.className or "",
+            race = enemy.race or "",
+            level = enemy.level or 0,
+            guild = enemy.guild or "",
+            kills = 0,
+            deaths = 0,
+            firstSeenAt = now,
+            lastSeenAt = now,
+            lastZone = zone or L["艾泽拉斯"],
+            note = "",
+            manual = false,
+        }
+        rdb[key] = rec
+    end
+    rec.deaths = (rec.deaths or 0) + 1
+    rec.lastSeenAt = now
+    rec.lastZone = zone or rec.lastZone
+    if enemy.level and enemy.level > 0 then rec.level = enemy.level end
+    if enemy.classToken and enemy.classToken ~= "" then rec.classToken = enemy.classToken end
+    if enemy.className and enemy.className ~= "" then rec.className = enemy.className end
+    if enemy.guild and enemy.guild ~= "" then rec.guild = enemy.guild end
+
+    AC.Print(string.format(L["已将敌对玩家 |cFFF87171%s|r 记入江湖恩怨录（当前 %d胜 %d负），下次狭路相逢将全屏高亮预警！"],
+        rec.name, rec.kills or 0, rec.deaths or 0))
+    if AC.RefreshUI then AC.RefreshUI() end
+    return true
+end
+
+function Rivals.OnHonorGain(msg)
+    if not AC.IsSafeValue(msg) or type(msg) ~= "string" then return false end
+    local victimName = nil
+    for i = 1, #HONOR_KILL_PATTERNS do
+        victimName = msg:match(HONOR_KILL_PATTERNS[i])
+        if victimName and victimName ~= "" then break end
+    end
+    if not victimName or victimName == "" then return false end
+
+    local rdb = EnsureRivalsDB()
+    if not rdb then return false end
+    local key, cleanName = NormalizeRivalKey(victimName)
+    if not key then return false end
+
+    local rec = rdb[key]
+    if not rec then
+        -- Only auto-create rival entries for tracked nemeses or known recent target
+        return false
+    end
+
+    local _, zone = AC.GetPlayerMapInfo()
+    rec.kills = (rec.kills or 0) + 1
+    rec.lastSeenAt = AC.Now()
+    rec.lastZone = zone or rec.lastZone
+
+    if (rec.deaths or 0) > 0 or rec.manual == true then
+        AC.AddMilestone("nemesis_revenge", string.format(L["狭路雪耻：反杀宿敌 %s"], cleanName), {
+            rival = cleanName,
+            kills = rec.kills,
+            deaths = rec.deaths,
+        }, false)
+        if AC.Alerts then
+            AC.Alerts.NotifyBanner({
+                icon = "Interface\\Icons\\INV_Sword_04",
+                title = L["★ 狭路相逢终雪耻！"],
+                subtitle = string.format(L["在%s反杀宿敌「%s」 · 当前战绩 %d胜 %d负"], zone or L["艾泽拉斯"], cleanName, rec.kills, rec.deaths),
+                accent = "gold",
+                allowNote = true,
+                allowPoster = true,
+            })
+            if AC.Alerts.BroadcastToGuild then
+                AC.Alerts.BroadcastToGuild(string.format(
+                    L["[无限物语] 狭路相逢终雪耻！在%s反杀宿敌「%s」（战绩 %d胜 %d负）！"],
+                    zone or L["艾泽拉斯"], cleanName, rec.kills, rec.deaths
+                ), false)
+            end
+        end
+    end
+    if AC.RefreshUI then AC.RefreshUI() end
+    return true
+end
+
+function Rivals.AddManual(nameArg, noteArg)
+    local rdb = EnsureRivalsDB()
+    if not rdb then return false end
+
+    local targetInfo = ReadEnemyPlayerUnit("target")
+    local rawName = (nameArg and nameArg ~= "") and nameArg or (targetInfo and targetInfo.name) or nil
+    if not rawName or rawName == "" then
+        AC.Print(L["请先选中一名敌对阵营玩家，或输入 |cFFFFD100/ft rival <玩家名> [备注]|r"])
+        return false
+    end
+
+    local key, cleanName = NormalizeRivalKey(rawName)
+    if not key then return false end
+    local _, zone = AC.GetPlayerMapInfo()
+    local now = AC.Now()
+
+    local rec = rdb[key]
+    if not rec then
+        rec = {
+            name = cleanName,
+            classToken = (targetInfo and targetInfo.name == cleanName and targetInfo.classToken) or "",
+            className = (targetInfo and targetInfo.name == cleanName and targetInfo.className) or "",
+            race = (targetInfo and targetInfo.name == cleanName and targetInfo.race) or "",
+            level = (targetInfo and targetInfo.name == cleanName and targetInfo.level) or 0,
+            guild = (targetInfo and targetInfo.name == cleanName and targetInfo.guild) or "",
+            kills = 0,
+            deaths = 0,
+            firstSeenAt = now,
+            lastSeenAt = now,
+            lastZone = zone or L["艾泽拉斯"],
+            note = noteArg or "",
+            manual = true,
+        }
+        rdb[key] = rec
+    else
+        rec.manual = true
+        rec.lastSeenAt = now
+        if noteArg and noteArg ~= "" then rec.note = noteArg end
+        if targetInfo and targetInfo.name == cleanName then
+            if targetInfo.classToken ~= "" then rec.classToken = targetInfo.classToken end
+            if targetInfo.className ~= "" then rec.className = targetInfo.className end
+            if targetInfo.level > 0 then rec.level = targetInfo.level end
+            if targetInfo.guild ~= "" then rec.guild = targetInfo.guild end
+        end
+    end
+
+    AC.Print(string.format(L["已将 |cFFF87171%s|r 收入江湖恩怨录，下次出现在附近将全屏高亮预警！"], rec.name))
+    if AC.RefreshUI then AC.RefreshUI() end
+    return true
+end
+
+function Rivals.Remove(nameArg)
+    local rdb = EnsureRivalsDB()
+    if not rdb then return false end
+    local key, cleanName = NormalizeRivalKey(nameArg)
+    if key and rdb[key] then
+        rdb[key] = nil
+        AC.Print(string.format(L["已从江湖恩怨录移除：%s"], cleanName))
+        if AC.RefreshUI then AC.RefreshUI() end
+        return true
+    end
+    return false
+end
+
+function Rivals.GetList(charKey)
+    local db = select(1, AC.Analytics.GetCharacterDB(charKey))
+    local rdb = (db and db.rivals) or {}
+    local list = {}
+    local avengedCount = 0
+    for _, rec in pairs(rdb) do
+        table.insert(list, rec)
+        if (rec.kills or 0) > 0 then
+            avengedCount = avengedCount + 1
+        end
+    end
+    table.sort(list, function(a, b)
+        local aPend = ((a.deaths or 0) > 0 and (a.kills or 0) == 0)
+        local bPend = ((b.deaths or 0) > 0 and (b.kills or 0) == 0)
+        if aPend ~= bPend then return aPend end
+        if (a.deaths or 0) ~= (b.deaths or 0) then return (a.deaths or 0) > (b.deaths or 0) end
+        return (a.lastSeenAt or 0) > (b.lastSeenAt or 0)
+    end)
+    return list, avengedCount
+end
+
+-- Zero-CLEU PvP Rival Proximity & Combat Hooks
+AC.RegisterEvent("NAME_PLATE_UNIT_ADDED", function(unit)
+    Rivals.InspectUnit(unit)
+end)
+AC.RegisterEvent("UPDATE_MOUSEOVER_UNIT", function()
+    Rivals.InspectUnit("mouseover")
+end)
+AC.RegisterEvent("PLAYER_TARGET_CHANGED", function()
+    Rivals.InspectUnit("target")
+end)
+AC.RegisterEvent("PLAYER_DEAD", function()
+    Rivals.OnPlayerDead()
+end)
+AC.RegisterEvent("CHAT_MSG_COMBAT_HONOR_GAIN", function(msg)
+    Rivals.OnHonorGain(msg)
+end)

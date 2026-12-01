@@ -2,6 +2,15 @@
 
 All notable changes to **ForeverTale (无限物语)** will be documented in this file.
 
+## [1.2.0] - 2026-12-01
+
+### Added
+- **PvP Rivals Ledger (`江湖恩怨录` / `/ft rival`)**:
+  - Tracks real **enemy-faction players** (zero `COMBAT_LOG_EVENT_UNFILTERED`, zero taint, zero combat overhead) — automatically logs enemy players who kill you in the world, supports 1-click `+ Target` (`+ 记目标`) or manual `/ft rival <name> [note]` watchlist entries with custom notes, records head-to-head `W / L` scores, and celebrates revenge kills (`CHAT_MSG_COMBAT_HONOR_GAIN`) with milestone logging, golden banner, and optional guild announcement.
+- **Full-Screen Crimson Proximity Alert (`宿敌现身全屏高亮预警`)**:
+  - Whenever a recorded enemy-faction rival enters your nearby view (`NAME_PLATE_UNIT_ADDED`, `UPDATE_MOUSEOVER_UNIT`, or `PLAYER_TARGET_CHANGED`), fires a combat-safe, click-through **3-layer full-screen crimson edge pulse** + **top-center crimson alert banner** (class-colored name, level/class/guild, head-to-head record & your note) + **Blizzard raid warning sound** (with 30s per-rival anti-spam cooldown, Settings toggle `alertRivalRadar`, and instant `/ft test rival` preview).
+- **Multi-PC Lossless Sync for Rivals**: Extended `forevertale-sync` CRDT merger to losslessly merge `rivals` entries across machines.
+
 ## [1.1.0] - 2026-12-01
 
 ### Added
