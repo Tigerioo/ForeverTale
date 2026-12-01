@@ -985,10 +985,10 @@ local function BuildOverviewView(parent)
     heroCard:SetPoint("TOPLEFT", 0, 0)
 
     local heroIcon = heroCard:CreateTexture(nil, "ARTWORK")
-    heroIcon:SetSize(34, 34)
-    heroIcon:SetPoint("TOPLEFT", 14, -17)
-    heroIcon:SetTexture("Interface\\Icons\\INV_Misc_Book_09")
-    heroIcon:SetTexCoord(0.08, 0.92, 0.08, 0.92)
+    heroIcon:SetSize(38, 38)
+    heroIcon:SetPoint("TOPLEFT", 12, -15)
+    heroIcon:SetTexture(AC.LOGO_TEXTURE)
+    heroIcon:SetTexCoord(0.03, 0.97, 0.03, 0.97)
 
     v.archTitle = heroCard:CreateFontString(nil, "OVERLAY", "GameFontNormalLarge")
     v.archTitle:SetPoint("TOPLEFT", 58, -13)
@@ -3207,10 +3207,10 @@ local function CreateMainPanel()
     C.ApplyBox(sidebar, C.COLORS.sidebarBg, { 0.30, 0.24, 0.16, 0.70 }, 1)
 
     local brandIcon = sidebar:CreateTexture(nil, "ARTWORK")
-    brandIcon:SetSize(18, 18)
-    brandIcon:SetPoint("TOPLEFT", 12, -14)
-    brandIcon:SetTexture("Interface\\Icons\\INV_Misc_Book_09")
-    brandIcon:SetTexCoord(0.08, 0.92, 0.08, 0.92)
+    brandIcon:SetSize(22, 22)
+    brandIcon:SetPoint("TOPLEFT", 11, -12)
+    brandIcon:SetTexture(AC.LOGO_TEXTURE)
+    brandIcon:SetTexCoord(0.03, 0.97, 0.03, 0.97)
 
     local brand = sidebar:CreateFontString(nil, "OVERLAY", "GameFontNormalLarge")
     brand:SetPoint("LEFT", brandIcon, "RIGHT", 6, 0)
@@ -3253,7 +3253,7 @@ local function CreateMainPanel()
 
     -- Primary Navigation (典籍手卷风: 6 core chapters; 群英族谱 auto-hides when < 2 chars)
     local navDefs = {
-        { key = "overview", labelKey = "行者小传",   icon = "Interface\\Icons\\INV_Misc_Book_09" },
+        { key = "overview", labelKey = "行者小传",   icon = AC.LOGO_TEXTURE },
         { key = "journey",  labelKey = "山河行纪",   icon = "Interface\\Icons\\INV_Misc_Map_01" },
         { key = "gold",     labelKey = "行囊金簿",   icon = "Interface\\Icons\\INV_Misc_Coin_02" },
         { key = "armory",   labelKey = "兵器谱",     icon = "Interface\\Icons\\INV_Chest_Plate06" },

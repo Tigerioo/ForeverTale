@@ -2,6 +2,18 @@
 
 All notable changes to **ForeverTale (无限物语)** will be documented in this file.
 
+## [1.2.2] - 2026-12-01
+
+### Added
+- **Bespoke ForeverTale Brand Emblem (`Media/Logo.tga`)**:
+  - Replaced the generic WoW book icon with a custom hand-painted obsidian-and-gold traveler's chronicle emblem featuring a glowing infinity compass & golden quill across the Blizzard AddOn list (`## IconTexture`), sidebar header, Overview hero bar, Travel Postcard seal, and milestone banners.
+
+### Changed
+- **Final-Boss-Only Celebration Popups & Broadcasts**:
+  - Boss first-kill ceremony modals, auto-screenshots, and guild announcements now trigger strictly on **dungeon & raid final bosses (尾王)** — dynamically matched against all 30 Blizzard `[消灭首领]` bosses (including all 8 WoW Forever original final bosses) plus a Classic 5-man/raid fallback table. Intermediate bosses are still logged silently without interrupting gameplay.
+- **Guild Milestone Announcements Default-ON with Polite Chat Tips**:
+  - Enabled `guildAnnounce` by default (with 20s anti-spam cooldown) and added clear local-only chat tips on login and first session broadcast showing how to disable anytime (`/ft announce off` or Settings).
+
 ## [1.2.1] - 2026-12-01
 
 ### Changed

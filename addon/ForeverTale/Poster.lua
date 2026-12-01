@@ -34,7 +34,17 @@ local function BuildPosterFrame()
     inner:SetPoint("BOTTOMRIGHT", -9, 9)
     C.ApplyBox(inner, { 0.068, 0.058, 0.050, 0.96 }, { 0.48, 0.38, 0.21, 0.78 }, 1)
 
-    -- Top Banner
+    -- Top Banner with Custom Brand Seal
+    local logoSeal = CreateFrame("Frame", nil, inner, BackdropTemplateMixin and "BackdropTemplate" or nil)
+    logoSeal:SetSize(42, 42)
+    logoSeal:SetPoint("TOPLEFT", 24, -22)
+    C.ApplyBox(logoSeal, { 0.08, 0.07, 0.06, 1 }, { 0.84, 0.66, 0.28, 0.92 }, 1)
+    local logoTex = logoSeal:CreateTexture(nil, "ARTWORK")
+    logoTex:SetPoint("TOPLEFT", 2, -2)
+    logoTex:SetPoint("BOTTOMRIGHT", -2, 2)
+    logoTex:SetTexture(AC.LOGO_TEXTURE)
+    logoTex:SetTexCoord(0.03, 0.97, 0.03, 0.97)
+
     local emblem = inner:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
     emblem:SetPoint("TOP", 0, -14)
     emblem:SetText(L["★  无限物语 · 艾泽拉斯旅行手账  ★"])

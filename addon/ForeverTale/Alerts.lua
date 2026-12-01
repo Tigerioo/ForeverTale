@@ -146,7 +146,7 @@ function Alerts.NotifyPill(key, iconPath, text, cooldownSec)
     end
 
     local p = Alerts.pillFrame
-    p.icon:SetTexture(iconPath or "Interface\\Icons\\INV_Misc_Book_09")
+    p.icon:SetTexture(iconPath or AC.LOGO_TEXTURE)
     p.text:SetText(text)
     local w = math.max(180, math.min(360, (p.text:GetStringWidth() or 160) + 42))
     p:SetWidth(w)
@@ -262,7 +262,7 @@ local function DrainBannerQueue()
     local titleCol = isTeal and { 0.56, 0.92, 0.88 } or { 0.96, 0.82, 0.48 }
 
     b:SetBackdropBorderColor(borderCol[1], borderCol[2], borderCol[3], borderCol[4])
-    b.icon:SetTexture(payload.icon or "Interface\\Icons\\INV_Misc_Book_09")
+    b.icon:SetTexture(payload.icon or AC.LOGO_TEXTURE)
     b.title:SetText(payload.title or L["重要里程碑"])
     b.title:SetTextColor(titleCol[1], titleCol[2], titleCol[3])
     b.subtitle:SetText(payload.subtitle or "")
@@ -551,7 +551,7 @@ function Alerts.NotifyCeremony(payload)
         -- Never obstruct combat! Flash subtle Tier 3 receipt and defer until combat ends.
         local label = payload.level and (L["已记下 Lv."] .. tostring(payload.level) .. L[" 纪念，脱战后为你展开"])
             or L["已记下荣耀纪念，脱战后为你展开"]
-        Alerts.NotifyPill("combat_defer", "Interface\\Icons\\INV_Misc_Book_09", label)
+        Alerts.NotifyPill("combat_defer", AC.LOGO_TEXTURE, label)
         return
     end
 
