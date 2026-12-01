@@ -17,15 +17,62 @@
 
 ---
 
+## Screenshots / 实机截图预览
+
+<table>
+  <tr>
+    <td align="center" width="50%">
+      <img src="docs/assets/screenshots/overview.jpg" alt="Chronicle / 行者小传" /><br />
+      <sub><b>Chronicle · 行者小传</b>（冒险画像、最深足迹与旅途高光随笔）</sub>
+    </td>
+    <td align="center" width="50%">
+      <img src="docs/assets/screenshots/life-chronicle.jpg" alt="Azeroth Life Chronicle / 艾泽浮生录·生活志" /><br />
+      <sub><b>Life Saga · 艾泽浮生录</b>（1级至今财富结构、露营补给与今日增量）</sub>
+    </td>
+  </tr>
+  <tr>
+    <td align="center">
+      <img src="docs/assets/screenshots/boss-wall.jpg" alt="30-Boss Dungeon & Raid Wall / 副本首领打卡墙" /><br />
+      <sub><b>30-Boss Wall · 副本首领墙</b>（22 经典老本 + 8 无限服原创尾王）</sub>
+    </td>
+    <td align="center">
+      <img src="docs/assets/screenshots/heritage.jpg" alt="Heritage Radar / 薪火传承" /><br />
+      <sub><b>Heritage · 薪火传承</b>（顺路探索雷达、缺失地名与一键钉选）</sub>
+    </td>
+  </tr>
+  <tr>
+    <td align="center">
+      <img src="docs/assets/screenshots/gold-ledger.jpg" alt="Treasury / 行囊金簿" /><br />
+      <sub><b>Treasury · 行囊金簿</b>（收支来源分类、各等级走势与大额开销）</sub>
+    </td>
+    <td align="center">
+      <img src="docs/assets/screenshots/stats-delta.jpg" alt="Official Career Stats with Daily Deltas" /><br />
+      <sub><b>Official Stats · 官方生涯统计</b>（绿字实时标出今日 / 本级新增）</sub>
+    </td>
+  </tr>
+  <tr>
+    <td align="center">
+      <img src="docs/assets/screenshots/postcard.jpg" alt="Travel Postcard / 旅行手账卡片" /><br />
+      <sub><b>Travel Postcard · ★ 旅行手账</b>（一键隐藏按钮纯净截图分享）</sub>
+    </td>
+    <td align="center">
+      <img src="docs/assets/screenshots/hud-tooltip.jpg" alt="Companion HUD & Goal Tooltip" /><br />
+      <sub><b>Companion HUD · 屏幕旅伴小卡片</b>（经验环、个人小目标与悬停总览）</sub>
+    </td>
+  </tr>
+</table>
+
+---
+
 ## English Overview
 
 ### Key Features
-- **Overview (`总览`)**: Personal adventurer archetype, total playtime (AFK excluded), wilderness footprints, flights, lifetime quests, gold, Azeroth Life highlights, and your timeline of milestones & personal journal notes.
-- **Zones & Flights (`足迹与航旅`)**: Per-level time bar chart & split breakdown, capital-excluded wilderness zone rankings (indoor subzones auto-merged), and Flight Master route archive.
-- **Gold Ledger (`财富账本`)**: Income/expense category breakdown, gold trend by level, and top 8 largest single expenses.
-- **Armory & Collections (`兵器谱`)**: Live native Wardrobe appearance progress (`C_TransmogCollection`), Mounts / Battle Pets / Toys collections, **Heirloom Longevity** (hours worn, level span, kills accompanied), and Lv.1–60 Gear Upgrade Timeline.
-- **Career Profile (`生涯档案`)**: Turns all 197 Battle.net server-persisted statistics into an interactive **Azeroth Life Chronicle** (with daily/level `+delta` tracking, Lv.1-to-Now lifetime gold breakdown, wilderness camping, field supplies & memorable deaths), a **30-Boss Dungeon & Raid Wall** (22 Classic + 8 WoW Forever original bosses), **PvP Rivals Ledger (`江湖恩怨录`)** with **Full-Screen Crimson Proximity Alert** when enemy-faction rivals appear nearby, merged **Reputations & Professions** with direct server recipe counts, and searchable full stats.
-- **Heritage & Roster (`传承档案` / `战网家族`)**: Smart nearby exploration radar, one-click pin to Companion HUD, and cross-character account career totals & superlatives.
+- **Chronicle (`行者小传`)**: Personal adventurer archetype, total playtime (AFK excluded), wilderness footprints, flights, lifetime quests, gold, Azeroth Life highlights, and your timeline of milestones & personal journal notes.
+- **Wanderings (`山河行纪`)**: Per-level time bar chart & split breakdown, capital-excluded wilderness zone rankings (indoor subzones auto-merged), and Flight Master route archive.
+- **Treasury (`行囊金簿`)**: Income/expense category breakdown, gold trend by level, and top 8 largest single expenses.
+- **Armory (`兵器谱`)**: Live native Wardrobe appearance progress (`C_TransmogCollection`), Mounts / Battle Pets / Toys collections, **Heirloom Longevity** (hours worn, level span, kills accompanied), and Lv.1–60 Gear Upgrade Timeline.
+- **Life Saga (`艾泽浮生录`)**: Turns all 197 Battle.net server-persisted statistics into an interactive **Azeroth Life Chronicle** (with daily/level `+delta` tracking, Lv.1-to-Now lifetime gold breakdown, wilderness camping, field supplies & memorable deaths), a **30-Boss Dungeon & Raid Wall** (22 Classic + 8 WoW Forever original bosses), **PvP Rivals Ledger (`江湖恩怨录`)** with **Full-Screen Crimson Proximity Alert** when enemy-faction rivals appear nearby, merged **Reputations & Professions** with direct server recipe counts, and searchable full stats.
+- **Heritage & Lineage (`薪火传承` / `群英族谱`)**: Smart nearby exploration radar, one-click pin to Companion HUD, and cross-character account career totals & superlatives.
 - **Travel Postcard (`★ Postcard`)**: One-click Clean Screenshot mode that hides action bars/windows briefly and captures a double-gold-bordered keepsake card straight to `Screenshots/`.
 
 ### Quick Install
