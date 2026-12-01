@@ -188,6 +188,22 @@ function AC.AddMilestone(milestoneType, title, detail, takeScreenshot, explicitL
     return entry
 end
 
+function AC.DeleteCustomNote(noteId, occurredAt, title)
+    if not AC.db or not AC.db.milestones then return false end
+    local ms = AC.db.milestones
+    for i = #ms, 1, -1 do
+        local m = ms[i]
+        if m.type == "custom_note" then
+            if (noteId and m.id == noteId) or (occurredAt and m.occurredAt == occurredAt and m.title == title) then
+                table.remove(ms, i)
+                if AC.RefreshUI then AC.RefreshUI() end
+                return true
+            end
+        end
+    end
+    return false
+end
+
 local function BuildLoginCaches()
     AC.state.killerCounts = {}
     for _, dr in ipairs(AC.db.deathRecords or {}) do
@@ -499,25 +515,6 @@ local function RecordMobKill(npcId, npcName, rank)
     AC.db.summary.levelKills = (AC.db.summary.levelKills or 0) + 1
     AC.state.sessionKills = AC.state.sessionKills + 1
     AC.state.lastTriggerSource = { kind = "kill", label = L["击杀 "] .. npcName }
-
-    -- O(1) Nemesis Revenge check!
-    local deathCount = AC.state.killerCounts[npcName] or 0
-    if deathCount > 0 and not AC.state.avengedInSession[npcName] then
-        AC.state.avengedInSession[npcName] = true
-        AC.AddMilestone("nemesis_revenge", L["宿敌复仇：成功反杀 "] .. npcName, {
-            killer = npcName,
-            previousDeaths = deathCount,
-        }, false)
-        if AC.Alerts then
-            AC.Alerts.NotifyBanner({
-                icon = "Interface\\Icons\\INV_Sword_04",
-                title = L["宿敌复仇成功！"],
-                subtitle = string.format(L["反杀 %s · 曾在他手下阵亡 %d 次，今日一雪前耻"], npcName, deathCount),
-                accent = "gold",
-                allowNote = true,
-            })
-        end
-    end
 
     if AC.Armory and AC.Armory.OnKill then
         AC.Armory.OnKill()

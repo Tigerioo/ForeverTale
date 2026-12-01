@@ -963,6 +963,27 @@ local EN = {
     ["开启升级与尾王首杀纪念弹窗（默认关闭，按需勾选）"] = "Enable Level-Up & Final Boss Ceremony Popup (opt-in)",
     ["升级或击杀副本尾王脱战后弹出纪念卡片，小首领不打扰"] = "Show a keepsake popup after level-ups or dungeon/raid final bosses (skips mini-bosses)",
     ["旅行手卷 · v%s"] = "Travel Chronicle · v%s",
+
+    -- QA Polish & Precision Fixes
+    ["%d 件实穿"] = "%d Worn",
+    ["%d次阵亡"] = "%d deaths",
+    ["%s %d"] = "%s %d",
+    ["%s · 斩 %d"] = "%s · %d kills",
+    ["%s · 食物 %d · 药 %d"] = "%s · Food %d · Pots %d",
+    ["Lv.%d -> Lv.%d"] = "Lv.%d -> Lv.%d",
+    ["Lv.%d 停留耗时："] = "Time at Lv.%d: ",
+    ["◆ 斩怪 %d · 绷带 %d · 溺水 %d · 阵亡 %d"] = "◆ %d Mobs · %d Bandages · %d Drowned · %d Deaths",
+    ["★ 生活彩蛋："] = "★ Life Highlights: ",
+    ["★ 露营 %d · 炉石 %d · 首领 %d/%d"] = "★ %d Camps · %d Hearths · Boss %d/%d",
+    ["加载中 #"] = "Loading #",
+    ["向公会播报升级 / 传承 / 尾王首杀 / 目标达成（防刷屏）"] = "Announce Level-Up / Heritage / Final Boss / Goal to Guild",
+    ["放弃任务 %d"] = "Abandoned %d",
+    ["江湖恩怨录中的敌对阵营玩家进入视野时，全屏猩红脉冲 + 警报横幅提醒"] = "Flashes a full-screen crimson pulse & top alert banner when a tracked rival enters view",
+    ["炉石 %d · 鸟 %d"] = "Hearth %d · Fly %d",
+    ["绷带 %d"] = "Bandages %d",
+    ["车%s / 邮%s"] = "Fly %s / Mail %s",
+    ["随身护甲建档统计"] = "Tracked Equipped Armor",
+    ["高光时刻向公会发送轻量报喜（20秒冷却，默认开启；可输入 /ft announce off 关闭）"] = "Share one tasteful guild line on milestones (20s cooldown, on by default; /ft announce off to disable)",
 }
 
 local function DetectClientIsEnglish()

@@ -15,7 +15,10 @@ local function CreateCheckbox(parent, label, desc, settingKey, yOffset, onChange
     end
     if desc then
         local sub = parent:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
-        sub:SetPoint("TOPLEFT", cb, "BOTTOMLEFT", 28, -2)
+        sub:SetPoint("TOPLEFT", cb, "BOTTOMLEFT", 28, -1)
+        sub:SetWidth(520)
+        sub:SetJustifyH("LEFT")
+        sub:SetWordWrap(false)
         sub:SetTextColor(0.65, 0.62, 0.56)
         sub:SetText(desc)
     end
@@ -59,37 +62,37 @@ local function BuildSettingsPanel()
     sub:SetText(L["你的艾泽拉斯旅行日志与冒险统计，勾选即时生效 · 输入 /ft 打开面板"])
 
     CreateCheckbox(panel, L["显示屏幕旅伴小卡片（HUD）"],
-        L["实时展示当前等级进度、地图足迹与已钉选的传承目标"], "hudMode", -50)
+        L["实时展示当前等级进度、地图足迹与已钉选的传承目标"], "hudMode", -58)
 
     CreateCheckbox(panel, L["锁定屏幕小卡片位置"],
-        L["防止误拖移动位置（也可直接右键小卡片快速锁定）"], "hudLocked", -88)
+        L["防止误拖移动位置（也可直接右键小卡片快速锁定）"], "hudLocked", -96)
 
     CreateCheckbox(panel, L["战斗中小卡片自动淡出"],
-        L["进入战斗时自动变半透明，脱战恢复"], "hudCombatFade", -126)
+        L["进入战斗时自动变半透明，脱战恢复"], "hudCombatFade", -134)
 
     CreateCheckbox(panel, L["顺路探索提醒（进度 ≥ 75% 且仅剩 1–3 处时）"],
-        L["经过快探索完的地图时轻声提示尚缺地点"], "alertExploreRadar", -164)
+        L["经过快探索完的地图时轻声提示尚缺地点"], "alertExploreRadar", -172)
 
     CreateCheckbox(panel, L["宿敌现身全屏高亮预警（狭路相逢雷达）"],
-        L["江湖恩怨录中的敌对阵营玩家进入视野时，全屏猩红脉冲 + 醒目横幅提醒"], "alertRivalRadar", -202)
+        L["江湖恩怨录中的敌对阵营玩家进入视野时，全屏猩红脉冲 + 警报横幅提醒"], "alertRivalRadar", -210)
 
     CreateCheckbox(panel, L["高光里程碑与达成传承时弹出荣耀横幅"],
-        L["屏幕上方 8 秒横幅，支持一键写随笔或生成旅行手账卡片"], "alertBanner", -240)
+        L["屏幕上方 8 秒横幅，支持一键写随笔或生成旅行手账卡片"], "alertBanner", -248)
 
     CreateCheckbox(panel, L["上线导览与顺路提示气泡"],
-        L["上线后轻声播报旅途摘要与附近可顺路探索的地图"], "alertPill", -278)
+        L["上线后轻声播报旅途摘要与附近可顺路探索的地图"], "alertPill", -286)
 
     CreateCheckbox(panel, L["开启升级与尾王首杀纪念弹窗（默认关闭，按需勾选）"],
-        L["升级或击杀副本尾王脱战后弹出纪念卡片，小首领不打扰"], "alertCeremony", -316)
+        L["升级或击杀副本尾王脱战后弹出纪念卡片，小首领不打扰"], "alertCeremony", -324)
 
     CreateCheckbox(panel, L["轻柔提示音"],
-        L["达成里程碑、传承或宿敌现身时播放暴雪原生提示音"], "alertSound", -354)
+        L["达成里程碑、传承或宿敌现身时播放暴雪原生提示音"], "alertSound", -362)
 
-    CreateCheckbox(panel, L["向公会播报升级 / 传承 / 首杀 / 达成目标（防刷屏）"],
-        L["高光时刻自动向公会发送一句轻量报喜（20秒冷却，默认开启；可随时取消勾选或输入 /ft announce off 关闭）"], "guildAnnounce", -392)
+    CreateCheckbox(panel, L["向公会播报升级 / 传承 / 尾王首杀 / 目标达成（防刷屏）"],
+        L["高光时刻向公会发送轻量报喜（20秒冷却，默认开启；可输入 /ft announce off 关闭）"], "guildAnnounce", -400)
 
     local advLabel = panel:CreateFontString(nil, "OVERLAY", "GameFontNormal")
-    advLabel:SetPoint("TOPLEFT", 20, -440)
+    advLabel:SetPoint("TOPLEFT", 20, -448)
     advLabel:SetText(L["|cFFF0CB7E旅行日志快捷工具|r"])
 
     local function AddBtn(label, x, y, w, fn)
@@ -101,28 +104,28 @@ local function BuildSettingsPanel()
         return b
     end
 
-    AddBtn(L["打开旅行日志"], 20, -466, 108, function() if AC.ToggleUI then AC.ToggleUI() end end)
-    AddBtn(L["生成手账卡片"], 136, -466, 118, function() if AC.ShowPoster then AC.ShowPoster() end end)
-    AddBtn(L["晒数据到公会"], 262, -466, 108, function()
+    AddBtn(L["打开旅行日志"], 20, -474, 108, function() if AC.ToggleUI then AC.ToggleUI() end end)
+    AddBtn(L["生成手账卡片"], 136, -474, 118, function() if AC.ShowPoster then AC.ShowPoster() end end)
+    AddBtn(L["晒数据到公会"], 262, -474, 108, function()
         if AC.Alerts and AC.Alerts.ShareSummaryToChat then
             AC.Alerts.ShareSummaryToChat("GUILD")
         end
     end)
 
-    AddBtn(L["导出文字日志"], 20, -498, 108, function() if AC.OpenExportDialog then AC.OpenExportDialog() end end)
-    AddBtn(L["清理旧流水瘦身"], 136, -498, 118, function()
+    AddBtn(L["导出文字日志"], 20, -506, 108, function() if AC.OpenExportDialog then AC.OpenExportDialog() end end)
+    AddBtn(L["清理旧流水瘦身"], 136, -506, 118, function()
         if AC.PruneSavedVariables then
             local n = AC.PruneSavedVariables(120)
             AC.Print(string.format(L["已清理 %d 条历史流水，汇总统计、里程碑与随笔完整保留。"], n))
         end
     end)
-    AddBtn(L["重看新手导览"], 262, -498, 108, function()
+    AddBtn(L["重看新手导览"], 262, -506, 108, function()
         AC.SetSetting("onboardingDone", false)
         if AC.OpenTab then AC.OpenTab("overview") end
     end)
 
     local langLabel = panel:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
-    langLabel:SetPoint("TOPLEFT", 20, -538)
+    langLabel:SetPoint("TOPLEFT", 20, -546)
     langLabel:SetTextColor(0.85, 0.78, 0.62)
     langLabel:SetText(L["界面语言："])
 
@@ -132,12 +135,12 @@ local function BuildSettingsPanel()
             AC.Print(string.format(L["语言已切换为 %s（部分静态标签 /reload 后完全刷新）。"], labelText))
         end
     end
-    AddBtn(L["自动"], 96, -532, 68, function() SwitchLang("auto", L["自动"]) end)
-    AddBtn("简体中文", 170, -532, 78, function() SwitchLang("zh", "简体中文") end)
-    AddBtn("English", 254, -532, 78, function() SwitchLang("en", "English") end)
+    AddBtn(L["自动"], 96, -540, 68, function() SwitchLang("auto", L["自动"]) end)
+    AddBtn("简体中文", 170, -540, 78, function() SwitchLang("zh", "简体中文") end)
+    AddBtn("English", 254, -540, 78, function() SwitchLang("en", "English") end)
 
     panel.perfText = panel:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
-    panel.perfText:SetPoint("TOPLEFT", 380, -504)
+    panel.perfText:SetPoint("TOPLEFT", 380, -512)
     panel.perfText:SetTextColor(0.62, 0.72, 0.62)
 
     panel:SetScript("OnShow", function(self)

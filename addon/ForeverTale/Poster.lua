@@ -224,7 +224,7 @@ function AC.ShowPoster(charKey)
         (ins and (ins.critters or 0) > 0) and string.format(L["小动物 %d 只"], ins.critters) or string.format(L["踏足 %d 图"], ov.zonesVisited or 0))
     if ins and ((ins.camps or 0) > 0 or (ins.hearth or 0) > 0) then
         f.tiles.camps:SetData(string.format(L["%d 次"], ins.camps or 0),
-            string.format(L["炉石 %d · 坐鸟 %d"], ins.hearth or 0, math.max(ins.flights or 0, ov.totalFlights or 0)))
+            string.format(L["炉石 %d · 鸟 %d"], ins.hearth or 0, math.max(ins.flights or 0, ov.totalFlights or 0)))
     else
         f.tiles.camps:SetData(string.format(L["%d 次"], ov.totalFlights or 0),
             L["空中 "] .. AC.FormatShortDuration(ov.totalFlightSeconds or 0))
@@ -233,7 +233,7 @@ function AC.ShowPoster(charKey)
     local dCnt = math.max((ins and ins.deathsTotal) or 0, ov.totalDeaths or 0)
     if ins and (ins.bossTotal or 0) > 0 then
         f.tiles.bosses:SetData(string.format("%d / %d", ins.bossCleared or 0, ins.bossTotal),
-            string.format(L["%d 任务 · 阵亡 %d"], qCnt, dCnt))
+            string.format(L["%d 任务"], qCnt))
     else
         f.tiles.bosses:SetData(string.format(L["%d 任务"], qCnt),
             string.format(L["击败 %d · 阵亡 %d"], ov.totalKills or 0, dCnt))

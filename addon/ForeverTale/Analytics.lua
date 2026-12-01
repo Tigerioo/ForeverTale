@@ -282,10 +282,10 @@ local function ComputeArchetype(db, isLive, level, totalPlayedSec, zones, legacy
     if deaths == 0 and level >= 10 then
         table.insert(traits, L["零阵亡纪录"])
     elseif deaths > 0 then
-        table.insert(traits, string.format(L["百折不挠 (%d次阵亡)"], deaths))
+        table.insert(traits, string.format(L["%d次阵亡"], deaths))
     end
     if legacyDone > 0 then
-        table.insert(traits, string.format(L["传承点亮 %d 项"], legacyDone))
+        table.insert(traits, string.format(L["传承 %d 项"], legacyDone))
     end
     if zones[1] and zones[1].activeSec >= 3600 then
         table.insert(traits, L["最爱"] .. zones[1].zone)
@@ -426,13 +426,27 @@ function Analytics.GetLevelJourney(charKey, fromLv, toLv)
     local totalSec = 0
     local fastest, slowest = nil, nil
 
+    local curLv = (db.summary and db.summary.currentLevel) or 1
+    local curSec = (db.summary and db.summary.levelPlayedSec) or 0
+    if isLive then
+        curLv = AC.SafeNumber(AC.SafeCall(UnitLevel, "player"), curLv)
+        if AC.GetLivePlayedSeconds then
+            curSec = select(2, AC.GetLivePlayedSeconds())
+        end
+    end
+
+    local seenBarLv = {}
     for _, lv in ipairs(db.levelHistory or {}) do
-        local num = lv.level or 1
-        if num >= fromLv and num <= toLv then
+        local reachedLv = lv.level or 1
+        -- levelPlayedSec is the time spent at the PREVIOUS level (e.g. Lv.27 -> reached Lv.28)
+        local completedLv = math.max(1, reachedLv - 1)
+        if completedLv >= fromLv and completedLv <= toLv and not seenBarLv[completedLv] then
+            seenBarLv[completedLv] = true
             local sec = lv.levelPlayedSec or 0
             totalSec = totalSec + sec
             local item = {
-                level = num,
+                level = reachedLv,
+                completedLevel = completedLv,
                 durationSec = sec,
                 totalPlayedSec = lv.totalPlayedSec or 0,
                 zone = lv.zone or L["未知区域"],
@@ -442,13 +456,13 @@ function Analytics.GetLevelJourney(charKey, fromLv, toLv)
             }
             table.insert(rows, item)
             table.insert(bars, {
-                label = tostring(num),
+                label = tostring(completedLv),
                 value = sec / 3600,
                 displayValue = AC.FormatDuration(sec),
                 accent = "gold",
-                tooltipTitle = string.format(L["晋升至 Lv.%d"], num),
+                tooltipTitle = string.format(L["Lv.%d -> Lv.%d"], completedLv, reachedLv),
                 tooltipLines = {
-                    L["上一级耗时："] .. AC.FormatDuration(sec),
+                    string.format(L["Lv.%d 停留耗时："], completedLv) .. AC.FormatDuration(sec),
                     L["达成地点："] .. item.zone,
                     L["升级来源："] .. item.triggerSource,
                     L["记录时间："] .. FormatDateShort(item.reachedAt),
@@ -462,14 +476,6 @@ function Analytics.GetLevelJourney(charKey, fromLv, toLv)
     end
 
     -- Include current in-progress level bar so even players with 0-1 recorded level-ups see a crisp visual!
-    local curLv = (db.summary and db.summary.currentLevel) or 1
-    local curSec = (db.summary and db.summary.levelPlayedSec) or 0
-    if isLive then
-        curLv = AC.SafeNumber(AC.SafeCall(UnitLevel, "player"), curLv)
-        if AC.GetLivePlayedSeconds then
-            curSec = select(2, AC.GetLivePlayedSeconds())
-        end
-    end
     if curLv >= fromLv and curLv <= toLv and curSec > 0 then
         table.insert(bars, {
             label = tostring(curLv) .. "*",

@@ -851,10 +851,10 @@ local function BuildCatalogView(parent)
             row:ClearAllPoints()
             row:SetPoint("TOPLEFT", 0, -cy)
             if it.done then
-                row.txt:SetText(L["|cFF6EE39B[已完成]|r "] .. it.text)
-                row.txt:SetTextColor(0.60, 0.70, 0.60)
+                row.txt:SetText("|cFF6EE39B★|r " .. it.text)
+                row.txt:SetTextColor(0.60, 0.72, 0.60)
             else
-                row.txt:SetText(L["|cFFF2CC73[还差]|r "] .. it.text)
+                row.txt:SetText("|cFFF2CC73○|r " .. it.text)
                 row.txt:SetTextColor(0.96, 0.90, 0.76)
             end
             row:Show()
@@ -1132,9 +1132,9 @@ local function BuildOverviewView(parent)
         -- Azeroth Life Easter Eggs (from Battle.net server-persisted career statistics)
         local ins = AC.Profile and AC.Profile.GetCareerInsights and AC.Profile.GetCareerInsights(selectedCharKey, "daily") or nil
         if ins and ((ins.mobsKilled or 0) > 0 or (ins.camps or 0) > 0 or (ins.bossTotal or 0) > 0) then
-            self.memLine1:SetText(string.format(L["★ 露营 %d 次 · 炉石 %d · 副本首领 %d/%d"],
+            self.memLine1:SetText(string.format(L["★ 露营 %d · 炉石 %d · 首领 %d/%d"],
                 ins.camps or 0, ins.hearth or 0, ins.bossCleared or 0, ins.bossTotal or 0))
-            self.memLine2:SetText(string.format(L["◆ 斩怪 %d · 绷带 %d · 溺水 %d / 阵亡 %d"],
+            self.memLine2:SetText(string.format(L["◆ 斩怪 %d · 绷带 %d · 溺水 %d · 阵亡 %d"],
                 ins.mobsKilled or 0, ins.bandages or 0, ins.drownDeaths or 0, ins.deathsTotal or 0))
         else
             self.memLine1:SetText(L["★ 正在同步战网生涯统计数据..."])
@@ -1144,6 +1144,7 @@ local function BuildOverviewView(parent)
         -- Highlights & Notes Timeline
         local db = select(1, AC.Analytics.GetCharacterDB(selectedCharKey))
         local allMs = (db and db.milestones) or {}
+        local isSelfChar = (selectedCharKey == AC.charKey)
         self.tlHint:SetText(string.format(L["共 %d 条记录"], #allMs))
         ClearPool(self.tlPool)
         local ty = 0
@@ -1162,15 +1163,24 @@ local function BuildOverviewView(parent)
                 row.icon:SetTexCoord(0.08, 0.92, 0.08, 0.92)
                 row.title = row:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
                 row.title:SetPoint("TOPLEFT", 32, -5)
-                row.title:SetWidth(284)
+                row.title:SetWidth(262)
                 row.title:SetJustifyH("LEFT")
                 row.title:SetWordWrap(false)
                 row.meta = row:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
                 row.meta:SetPoint("TOPLEFT", 32, -21)
-                row.meta:SetWidth(284)
+                row.meta:SetWidth(262)
                 row.meta:SetJustifyH("LEFT")
                 row.meta:SetWordWrap(false)
                 row.meta:SetTextColor(0.58, 0.52, 0.44)
+                row.delBtn = CreateFrame("Button", nil, row)
+                row.delBtn:SetSize(18, 18)
+                row.delBtn:SetPoint("TOPRIGHT", -5, -4)
+                row.delBtn.txt = row.delBtn:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+                row.delBtn.txt:SetPoint("CENTER", 0, 0)
+                row.delBtn.txt:SetText("×")
+                row.delBtn.txt:SetTextColor(0.68, 0.52, 0.46)
+                row.delBtn:SetScript("OnEnter", function(s) s.txt:SetTextColor(0.98, 0.42, 0.36) end)
+                row.delBtn:SetScript("OnLeave", function(s) s.txt:SetTextColor(0.68, 0.52, 0.46) end)
                 self.tlPool[idx] = row
             end
             row:ClearAllPoints()
@@ -1184,6 +1194,19 @@ local function BuildOverviewView(parent)
                 row.title:SetTextColor(0.92, 0.88, 0.78)
             end
             row.meta:SetText(string.format("Lv.%d · %s · %s", m.level or 1, m.zone or L["艾泽拉斯"], FormatShortDate(m.occurredAt or m.recordedAt)))
+            if row.delBtn then
+                if isNote and isSelfChar then
+                    local nid, nts, ntit = m.id, m.occurredAt, m.title
+                    row.delBtn:SetScript("OnClick", function()
+                        if AC.DeleteCustomNote then
+                            AC.DeleteCustomNote(nid, nts, ntit)
+                        end
+                    end)
+                    row.delBtn:Show()
+                else
+                    row.delBtn:Hide()
+                end
+            end
             row:Show()
             ty = ty + 42
         end
@@ -1787,10 +1810,21 @@ local function BuildArmoryView(parent)
             data.weaponTotal > 0 and string.format("%d / %d", data.weaponCollected, data.weaponTotal) or "--",
             string.format(L["武器收集率 %d%%"], wPct)
         )
-        self.kpis.armor:SetData(
-            data.armorTotal > 0 and string.format("%d / %d", data.armorCollected, data.armorTotal) or "--",
-            string.format(L["护甲收集率 %d%%"], aPct)
-        )
+        if data.armorTotal > 0 then
+            self.kpis.armor:SetData(
+                string.format("%d / %d", data.armorCollected, data.armorTotal),
+                string.format(L["护甲收集率 %d%%"], aPct)
+            )
+        else
+            local armorOwned = 0
+            for _, rec in ipairs(data.lifetimeList or {}) do
+                if not rec.isWeapon then armorOwned = armorOwned + 1 end
+            end
+            self.kpis.armor:SetData(
+                string.format(L["%d 件实穿"], armorOwned),
+                L["随身护甲建档统计"]
+            )
+        end
         local qc = data.qualityCounts or {}
         self.kpis.owned:SetData(
             string.format(L["%d 件"], data.totalOwned or 0),
@@ -1799,7 +1833,7 @@ local function BuildArmoryView(parent)
         if data.topWeapon then
             self.kpis.bestWep:SetData(
                 data.topWeapon.name or L["武器"],
-                string.format(L["陪伴 %s · 斩%d"], AC.FormatShortDuration(data.topWeapon.equippedSec or 0), data.topWeapon.killsWith or 0)
+                string.format(L["%s · 斩 %d"], AC.FormatShortDuration(data.topWeapon.equippedSec or 0), data.topWeapon.killsWith or 0)
             )
         else
             self.kpis.bestWep:SetData(L["记录中"], L["装备武器后自动累计"])
@@ -1867,19 +1901,19 @@ local function BuildArmoryView(parent)
                 local row = self.lifePool[idx]
                 if not row then
                     row = CreateFrame("Button", nil, self.lifeScroll.content, BackdropTemplateMixin and "BackdropTemplate" or nil)
-                    row:SetSize(CONTENT_W - 36, 40)
+                    row:SetSize(CONTENT_W - 36, 44)
                     C.ApplyBox(row, { 0.10, 0.088, 0.075, 0.88 }, { 0.30, 0.24, 0.16, 0.62 }, 1)
                     row.icon = row:CreateTexture(nil, "ARTWORK")
                     row.icon:SetSize(26, 26)
                     row.icon:SetPoint("LEFT", 8, 0)
                     row.icon:SetTexCoord(0.08, 0.92, 0.08, 0.92)
                     row.name = row:CreateFontString(nil, "OVERLAY", "GameFontNormal")
-                    row.name:SetPoint("TOPLEFT", 42, -5)
+                    row.name:SetPoint("TOPLEFT", 42, -6)
                     row.name:SetWidth(340)
                     row.name:SetJustifyH("LEFT")
                     row.name:SetWordWrap(false)
                     row.sub = row:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
-                    row.sub:SetPoint("TOPLEFT", 42, -23)
+                    row.sub:SetPoint("TOPLEFT", 42, -25)
                     row.sub:SetWidth(360)
                     row.sub:SetJustifyH("LEFT")
                     row.sub:SetWordWrap(false)
@@ -1888,7 +1922,7 @@ local function BuildArmoryView(parent)
                     row.right:SetPoint("TOPRIGHT", -10, -7)
                     row.right:SetTextColor(0.95, 0.80, 0.42)
                     row.right2 = row:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
-                    row.right2:SetPoint("BOTTOMRIGHT", -10, 6)
+                    row.right2:SetPoint("BOTTOMRIGHT", -10, 7)
                     row.right2:SetTextColor(0.50, 0.88, 0.82)
                     self.lifePool[idx] = row
                 end
@@ -1915,7 +1949,7 @@ local function BuildArmoryView(parent)
                     if GameTooltip then GameTooltip:Hide() end
                 end)
                 row:Show()
-                ly = ly + 44
+                ly = ly + 48
             end
             self.lifeScroll:SetContentHeight(math.max(10, ly))
 
@@ -2458,7 +2492,7 @@ local function BuildProfileView(parent)
                 end
             end
             local pvp = data.pvp or {}
-            local pvpRankDisp = (pvp.rankName and pvp.rankName ~= "" and pvp.rankName ~= "无军衔") and pvp.rankName or L["无军衔"]
+            local pvpRankDisp = (pvp.rankName and pvp.rankName ~= "" and pvp.rankName ~= "无军衔" and pvp.rankName ~= "Unranked") and pvp.rankName or L["无军衔"]
 
             self.kpis.k1.title:SetText(L["江湖宿敌"])
             self.kpis.k1:SetData(string.format(L["%d 人"], #rivalList),
@@ -2537,7 +2571,7 @@ local function BuildProfileView(parent)
                 { L["最高随身金币"], AC.FormatMoney(ins.goldMaxHeld or 0), true },
                 { L["平均每日赚金"], AC.FormatMoney(ins.goldAvgDay or 0) .. L[" / 天"], true },
                 { L["拍卖行交易"],   string.format(L["卖 %d · 买 %d"], ins.ahSold or 0, ins.ahBought or 0), false },
-                { L["旅行与邮费"],   string.format(L["车 %s · 邮 %s"], ShortMoney(ins.goldTravel), ShortMoney(ins.goldMail)), false },
+                { L["旅行与邮费"],   string.format(L["车%s / 邮%s"], ShortMoney(ins.goldTravel), ShortMoney(ins.goldMail)), false },
             }
             for i = 1, 4 do
                 local box = self.wealthKVs[i]
@@ -2745,7 +2779,7 @@ local function BuildProfileView(parent)
             self.profScroll:SetContentHeight(math.max(10, py))
 
             local pvp = data.pvp or {}
-            local pvpRankDisp = (pvp.rankName and pvp.rankName ~= "" and pvp.rankName ~= "无军衔") and pvp.rankName or L["无军衔"]
+            local pvpRankDisp = (pvp.rankName and pvp.rankName ~= "" and pvp.rankName ~= "无军衔" and pvp.rankName ~= "Unranked") and pvp.rankName or L["无军衔"]
             self.pvpMiniLine1:SetText(string.format(L["军衔：%s  ·  荣誉击杀：%d"], pvpRankDisp, pvp.lifetimeHK or 0))
             self.pvpMiniLine2:SetText(string.format(L["附魔分解 %d 件 (%d 材料)  ·  钓鱼 %d 条"],
                 ins.disenchantCount or 0, ins.disenchantMats or 0, ins.fishCaught or 0))

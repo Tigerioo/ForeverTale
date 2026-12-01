@@ -161,9 +161,17 @@ function Armory.ScanTransmogCollection(force)
         local okInfo, name, isWeapon = pcall(C.GetCategoryInfo, catId)
         if okInfo and AC.IsSafeValue(name) and type(name) == "string" and name ~= "" then
             local total, collected = 0, 0
-            local collectedVisuals = {}
 
-            if type(C.GetCategoryAppearances) == "function" then
+            -- Prefer O(1) zero-allocation counts first (saves ~7 MB vs eager GetCategoryAppearances!)
+            if type(C.GetCategoryTotal) == "function" and type(C.GetCategoryCollectedCount) == "function" then
+                local okT, t = pcall(C.GetCategoryTotal, catId)
+                local okC, c = pcall(C.GetCategoryCollectedCount, catId)
+                if okT and AC.IsSafeValue(t) then total = AC.SafeNumber(t, 0) end
+                if okC and AC.IsSafeValue(c) then collected = AC.SafeNumber(c, 0) end
+            end
+
+            -- Fallback only if O(1) API returned 0 (do NOT retain full apps table in memory!)
+            if total == 0 and type(C.GetCategoryAppearances) == "function" then
                 local okApps, apps = pcall(C.GetCategoryAppearances, catId)
                 if okApps and type(apps) == "table" and #apps > 0 then
                     total = #apps
@@ -171,19 +179,9 @@ function Armory.ScanTransmogCollection(force)
                         local app = apps[i]
                         if type(app) == "table" and app.isCollected == true then
                             collected = collected + 1
-                            if app.visualID and #collectedVisuals < 80 then
-                                table.insert(collectedVisuals, app.visualID)
-                            end
                         end
                     end
                 end
-            end
-
-            if total == 0 and type(C.GetCategoryTotal) == "function" and type(C.GetCategoryCollectedCount) == "function" then
-                local okT, t = pcall(C.GetCategoryTotal, catId)
-                local okC, c = pcall(C.GetCategoryCollectedCount, catId)
-                if okT and AC.IsSafeValue(t) then total = AC.SafeNumber(t, 0) end
-                if okC and AC.IsSafeValue(c) then collected = AC.SafeNumber(c, 0) end
             end
 
             if total > 0 then
@@ -196,7 +194,7 @@ function Armory.ScanTransmogCollection(force)
                     collected = collected,
                     total = total,
                     pct = pct,
-                    visualIds = collectedVisuals,
+                    visualIds = nil, -- lazily loaded ONLY when user clicks this category!
                 }
                 table.insert(tmogCache.categories, entry)
                 tmogCache.byId[catId] = entry
@@ -261,6 +259,23 @@ function Armory.GetCategoryCollectedItems(catId)
     end
     local items = {}
     local C = C_TransmogCollection
+    local pendingUncached = false
+
+    -- Lazily collect visual IDs for ONLY this single selected category
+    if not cat.visualIds and type(C) == "table" and type(C.GetCategoryAppearances) == "function" then
+        cat.visualIds = {}
+        local okApps, apps = pcall(C.GetCategoryAppearances, catId)
+        if okApps and type(apps) == "table" then
+            for i = 1, #apps do
+                local app = apps[i]
+                if type(app) == "table" and app.isCollected == true and app.visualID then
+                    table.insert(cat.visualIds, app.visualID)
+                    if #cat.visualIds >= 60 then break end
+                end
+            end
+        end
+    end
+
     if type(C) == "table" and type(C.GetAppearanceSources) == "function" then
         local seenItem = {}
         for _, vid in ipairs(cat.visualIds or {}) do
@@ -270,14 +285,22 @@ function Armory.GetCategoryCollectedItems(catId)
                     if type(src) == "table" and src.isCollected == true and src.itemID and not seenItem[src.itemID] then
                         seenItem[src.itemID] = true
                         local info = SafeGetItemInfo(src.itemID)
-                        local name = (info and info.name ~= "" and info.name) or AC.SafeString(src.name, L["外观 #"] .. tostring(src.itemID))
+                        local rawName = (info and info.name ~= "" and info.name) or AC.SafeString(src.name, "")
+                        local hasName = (rawName ~= "")
+                        if not hasName then
+                            pendingUncached = true
+                            if C_Item and type(C_Item.RequestLoadItemDataByID) == "function" then
+                                pcall(C_Item.RequestLoadItemDataByID, src.itemID)
+                            end
+                        end
                         local quality = (info and info.quality) or AC.SafeNumber(src.quality, 2)
                         local icon = (info and info.icon) or SafeGetItemIcon(src.itemID)
                         local link = (info and info.link ~= "" and info.link) or ("item:" .. tostring(src.itemID))
                         table.insert(items, {
                             itemId = src.itemID,
                             visualId = vid,
-                            name = name,
+                            name = hasName and rawName or (L["加载中 #"] .. tostring(src.itemID)),
+                            hasName = hasName,
                             link = link,
                             icon = icon,
                             quality = quality,
@@ -291,12 +314,23 @@ function Armory.GetCategoryCollectedItems(catId)
     end
 
     table.sort(items, function(a, b)
+        if a.hasName ~= b.hasName then return a.hasName end
         if a.quality ~= b.quality then return a.quality > b.quality end
         if a.itemLevel ~= b.itemLevel then return a.itemLevel > b.itemLevel end
         return a.name < b.name
     end)
 
-    tmogCache.detailsCache[catId] = items
+    -- Only freeze cache once item names finish loading; re-query briefly if server data is arriving
+    if not pendingUncached then
+        tmogCache.detailsCache[catId] = items
+    else
+        C_Timer.After(1.2, function()
+            tmogCache.detailsCache[catId] = nil
+            if AC.uiFrame and AC.uiFrame:IsShown() and AC.RefreshUI then
+                AC.RefreshUI()
+            end
+        end)
+    end
     return items
 end
 

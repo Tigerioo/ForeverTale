@@ -456,13 +456,16 @@ function Profile.ScanPvP()
     end
 
     local rankNum = sp.pvp.rankNumber or 0
-    local rankName = sp.pvp.rankName or L["无军衔"]
+    local rankName = sp.pvp.rankName or ""
+    if rankName == "" or rankName == "Unranked" or rankName == "无军衔" then
+        rankName = ""
+    end
     local rankPct = sp.pvp.rankProgress or 0
     if type(UnitPVPRank) == "function" and type(GetPVPRankInfo) == "function" then
         local okR, r = pcall(UnitPVPRank, "player")
         if okR and AC.SafeNumber(r, 0) > 0 then
             local okI, rName, rNum = pcall(GetPVPRankInfo, r)
-            if okI and AC.IsSafeValue(rName) and type(rName) == "string" and rName ~= "" then
+            if okI and AC.IsSafeValue(rName) and type(rName) == "string" and rName ~= "" and rName ~= "Unranked" then
                 rankName = rName
                 rankNum = AC.SafeNumber(rNum, 0)
             end
@@ -585,7 +588,7 @@ local FINAL_BOSS_KEYWORDS = {
     "穆坦努斯", "Mutanus",
     "阿鲁高", "Arugal",
     "阿库麦尔", "Aku'mai",
-    "巴吉尔", "特雷德", "Bazil Thredd",
+    "巴吉尔", "巴基尔", "特雷德", "斯瑞德", "Bazil Thredd",
     "瑟玛普拉格", "Thermaplugg",
     "卡尔加", "刺肋", "Charlga",
     "萨尔诺斯", "杜安", "赫洛德", "怀特迈恩", "莫格莱尼",
@@ -885,13 +888,52 @@ function Profile.GetCareerInsights(charKey, deltaMode)
     }
     table.sort(wealthRows, function(a, b) return a.copper > b.copper end)
 
-    -- Boss Wall stats
-    local bosses = sp.bosses or {}
-    local bossCleared, bossTotal = 0, #bosses
+    -- Boss Wall stats (dual-source: Blizzard official [消灭首领] + ForeverTale bossFirstKills fallback for translation/counting quirks like 巴吉尔·特雷德 / 巴基尔·斯瑞德)
+    local BOSS_NAME_ALIASES = {
+        ["巴基尔·斯瑞德"] = { "巴吉尔·特雷德", "巴基尔·斯瑞德", "Bazil Thredd" },
+        ["巴吉尔·特雷德"] = { "巴吉尔·特雷德", "巴基尔·斯瑞德", "Bazil Thredd" },
+        ["机械师瑟玛普拉格"] = { "麦克尼尔·瑟玛普拉格", "机械师瑟玛普拉格", "Thermaplugg" },
+        ["莫格莱尼"] = { "雷诺·莫格莱尼", "大检察官怀特迈恩", "莫格莱尼", "Whitemane", "Mograine" },
+    }
+    local localBossKills = (db and db.summary and db.summary.bossFirstKills) or {}
+    local function LookupLocalBossKills(bossName)
+        if not bossName or bossName == "" then return 0 end
+        local best = localBossKills[bossName] or 0
+        local aliases = BOSS_NAME_ALIASES[bossName]
+        if aliases then
+            for _, a in ipairs(aliases) do
+                best = math.max(best, localBossKills[a] or 0)
+            end
+        end
+        if best == 0 then
+            local lbn = bossName:lower()
+            for kn, kv in pairs(localBossKills) do
+                local lkn = tostring(kn):lower()
+                if lkn:find(lbn, 1, true) or lbn:find(lkn, 1, true) then
+                    best = math.max(best, kv or 0)
+                end
+            end
+        end
+        return best
+    end
+
+    local rawBosses = sp.bosses or {}
+    local bosses = {}
+    local bossCleared, bossTotal = 0, #rawBosses
     local classicCleared, classicTotal = 0, 0
     local foreverCleared, foreverTotal = 0, 0
-    for _, b in ipairs(bosses) do
-        local done = (b.kills or 0) > 0
+    for _, b in ipairs(rawBosses) do
+        local mergedKills = math.max(b.kills or 0, LookupLocalBossKills(b.bossName))
+        local entry = {
+            id = b.id,
+            bossName = b.bossName,
+            dungeon = b.dungeon,
+            kills = mergedKills,
+            isForever = b.isForever,
+            order = b.order,
+        }
+        table.insert(bosses, entry)
+        local done = mergedKills > 0
         if done then bossCleared = bossCleared + 1 end
         if b.isForever then
             foreverTotal = foreverTotal + 1
@@ -901,6 +943,12 @@ function Profile.GetCareerInsights(charKey, deltaMode)
             if done then classicCleared = classicCleared + 1 end
         end
     end
+    table.sort(bosses, function(a, b)
+        local aD, bD = (a.kills or 0) > 0, (b.kills or 0) > 0
+        if aD ~= bD then return aD end
+        if (a.order or 999) ~= (b.order or 999) then return (a.order or 999) < (b.order or 999) end
+        return (a.id or 0) < (b.id or 0)
+    end)
 
     -- Build Life Details Wall (grounded, concise, zero truncation in WoW font)
     local lifeWall = {}
@@ -916,11 +964,11 @@ function Profile.GetCareerInsights(charKey, deltaMode)
     })
 
     local favBandageStr = (favBandage ~= "" and favBandageCount > 0)
-        and string.format(L["%s %d 卷"], favBandage, favBandageCount)
-        or string.format(L["绷带 %d 卷"], bandages)
+        and string.format(L["%s %d"], favBandage, favBandageCount)
+        or string.format(L["绷带 %d"], bandages)
     table.insert(lifeWall, {
         title = bandages >= 50 and L["战地急救大户"] or L["战地补给消耗"],
-        desc = string.format(L["%s · 食物 %d / 药水 %d"], favBandageStr, food, healPots + elixirs),
+        desc = string.format(L["%s · 食物 %d · 药 %d"], favBandageStr, food, healPots + elixirs),
         valueText = string.format(L["%d 卷"], bandages),
         delta = D(344),
         tagText = D(344) > 0 and nil or string.format(L["吃喝 %d"], food + drinks),
@@ -1007,12 +1055,12 @@ function Profile.GetCareerInsights(charKey, deltaMode)
         end
     end
 
-    -- One-line summary for Overview & Postcard
+    -- One-line summary for Overview & Postcard (concise so it never clips)
     local parts = {}
     if favBandage ~= "" and favBandageCount > 0 then
-        table.insert(parts, string.format(L["%s %d 卷"], favBandage, favBandageCount))
+        table.insert(parts, string.format(L["%s %d"], favBandage, favBandageCount))
     elseif bandages > 0 then
-        table.insert(parts, string.format(L["绷带 %d 卷"], bandages))
+        table.insert(parts, string.format(L["绷带 %d"], bandages))
     end
     if drownDeaths > 0 then
         table.insert(parts, string.format(L["溺水 %d 次"], drownDeaths))
@@ -1022,12 +1070,12 @@ function Profile.GetCareerInsights(charKey, deltaMode)
         table.insert(parts, string.format(L["小动物 %d 只"], critters))
     end
     if disenchantCount > 0 then
-        table.insert(parts, string.format(L["分解 %d 件换 %d 材料"], disenchantCount, disenchantMats))
+        table.insert(parts, string.format(L["分解 %d 件"], disenchantCount))
     elseif abandonedQuests > 0 then
-        table.insert(parts, string.format(L["放弃任务 %d 个"], abandonedQuests))
+        table.insert(parts, string.format(L["放弃任务 %d"], abandonedQuests))
     end
     local easterEggLine = #parts > 0
-        and (L["★ 艾泽拉斯生活彩蛋："] .. table.concat(parts, " · "))
+        and (L["★ 生活彩蛋："] .. table.concat(parts, " · "))
         or L["★ 正在书写属于自己的无限服旅途物语"]
 
     return {
