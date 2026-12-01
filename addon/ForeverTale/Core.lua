@@ -1,4 +1,4 @@
--- ForeverTale (无限物语): Core Runtime, Secret-Value Safety Layer & SavedVariables Schema (v0.8.0)
+-- ForeverTale: Core Runtime, Secret-Value Safety Layer & SavedVariables Schema (v0.8.0)
 -- Engineered for zero taint, minimal GC pressure, and WoW Forever 1.60.1 compatibility.
 
 local ADDON_NAME, AC = ...
@@ -6,7 +6,7 @@ _G.ForeverTale = AC
 _G.AzerothChronicle = AC
 
 AC.ADDON_NAME = ADDON_NAME
-AC.BRAND_ZH = "无限物语"
+AC.BRAND_ZH = "ForeverTale"
 AC.BRAND_EN = "ForeverTale"
 AC.VERSION = "1.2.2"
 AC.SCHEMA_VERSION = 6
@@ -136,7 +136,7 @@ end
 
 function AC.Print(msg)
     if DEFAULT_CHAT_FRAME then
-        DEFAULT_CHAT_FRAME:AddMessage(AC.L["|cFFC89B3C[无限物语]|r "] .. tostring(msg))
+        DEFAULT_CHAT_FRAME:AddMessage(AC.L["|cFFC89B3C[ForeverTale]|r "] .. tostring(msg))
     end
 end
 

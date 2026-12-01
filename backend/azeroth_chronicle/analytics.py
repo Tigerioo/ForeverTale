@@ -1118,7 +1118,7 @@ class ChronicleAnalytics:
         leg_sum = legacy.get("summary") or {}
 
         lines = [
-            f"# 无限物语 · 艾泽拉斯旅行手账 — {c['name']}（{c['realm']}）",
+            f"# ForeverTale · 艾泽拉斯旅行手账 — {c['name']}（{c['realm']}）",
             "",
             f"> **Lv.{c['current_level']} {c.get('race') or ''} {c.get('class_name') or ''}** · 冒险画像：**{prof.get('title', '艾泽拉斯旅人')}**",
             "",
@@ -1197,7 +1197,7 @@ class ChronicleAnalytics:
 
         lines.append("")
         lines.append("---")
-        lines.append("*由「无限物语 ForeverTale」本地静默记录并导出*")
+        lines.append("*由「ForeverTale」本地静默记录并导出*")
 
         markdown = "\n".join(lines)
         return {

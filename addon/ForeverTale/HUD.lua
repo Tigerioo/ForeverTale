@@ -64,7 +64,7 @@ local function ShowHUDTooltip(owner)
     local totalPlayed, levelPlayed = AC.GetLivePlayedSeconds()
 
     GameTooltip:SetOwner(owner, "ANCHOR_LEFT")
-    GameTooltip:AddLine(string.format(L["|cFFF0CB7E无限物语 · Lv.%d %s|r"], lv, AC.db.meta.className or ""))
+    GameTooltip:AddLine(string.format(L["|cFFF0CB7EForeverTale · Lv.%d %s|r"], lv, AC.db.meta.className or ""))
 
     local goalProg = AC.Goals and AC.Goals.GetActiveProgress and AC.Goals.GetActiveProgress() or nil
     if goalProg then

@@ -2,7 +2,7 @@
   <img src="docs/assets/forevertale-logo.png" width="128" alt="ForeverTale Emblem" />
 </p>
 
-# ForeverTale (无限物语) — Azeroth Travel Journal & Lifetime Stats
+# ForeverTale — Azeroth Travel Journal & Lifetime Stats
 
 [![Release](https://img.shields.io/github/v/release/Tigerioo/azeroth-chronicle?color=C89B3C)](https://github.com/Tigerioo/azeroth-chronicle/releases)
 [![License: MIT](https://img.shields.io/badge/License-MIT-C89B3C.svg)](LICENSE)
@@ -11,7 +11,7 @@
 
 **Author**: **Tigerio**
 
-**ForeverTale (无限物语)** is a lightweight, zero-taint **personal travel journal & lifetime adventure chronicle** crafted for **World of Warcraft Classic: Forever (`1.60.1`)**. It passively records your leveling splits, wilderness zone footprints, gryphon/wind rider flights, nemesis & revenge stories, golden companions, gold ledger, weapon/armor wardrobe & heirloom longevity, Battle.net career profile, and Heritage progress — turning your journey into a museum-grade keepsake journal and shareable **Travel Postcard**.
+**ForeverTale** is a lightweight, zero-taint **personal travel journal & lifetime adventure chronicle** crafted for **World of Warcraft Classic: Forever (`1.60.1`)**. It passively records your leveling splits, wilderness zone footprints, gryphon/wind rider flights, nemesis & revenge stories, golden companions, gold ledger, weapon/armor wardrobe & heirloom longevity, Battle.net career profile, and Heritage progress — turning your journey into a museum-grade keepsake journal and shareable **Travel Postcard**.
 
 > **Zero Combat Overhead**: No `COMBAT_LOG_EVENT_UNFILTERED`, no idle `OnUpdate` loops, no protected API hooks, zero taint. Fully localized in **English (`enUS`)** and **Chinese (`zhCN` / `zhTW`)** with live `/ft lang [auto|zh|en]` switching.
 
@@ -51,7 +51,7 @@
 
 ---
 
-## 中文介绍（无限物语 · 艾泽拉斯旅行日志）
+## 中文介绍（ForeverTale · 艾泽拉斯旅行日志）
 
 **魔兽世界无限服（WoW Classic: Forever `1.60.1`）个人旅行日志与全维度冒险统计插件**——在后台零卡顿、静默记录你在艾泽拉斯走过的每一步，把漫长旅途沉淀成一份只属于自己的编年史手账。
 
@@ -72,7 +72,7 @@
 ### 快速安装（30 秒上手）
 1. 前往 [Releases](https://github.com/Tigerioo/azeroth-chronicle/releases) 下载最新版 **`ForeverTale-v1.2.2.zip`**。
 2. 解压得到 `ForeverTale` 文件夹，放入 `World of Warcraft/_forever_/Interface/AddOns/`。
-3. 重启魔兽世界无限服客户端，在插件列表勾选 **「无限物语 · 艾泽拉斯旅行日志」**。
+3. 重启魔兽世界无限服客户端，在插件列表勾选 **「ForeverTale · 艾泽拉斯旅行日志」**。
 4. 游戏内点击屏幕小卡片，或输入 **`/ft`**（兼容旧命令 `/ac`）打开旅行日志主面板。
 
 > **老用户平滑迁移**：若此前使用过旧版 `AzerothChronicle`，可运行 `scripts/migrate_savedvars.sh "<你的WoW目录>" "_forever_"` 将旧存档无损复制迁移至 `ForeverTale.lua`（原旧存档完整保留不删除）。

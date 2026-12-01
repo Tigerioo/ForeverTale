@@ -1,4 +1,4 @@
--- ForeverTale (无限物语): Armory & Gear Chronicle Engine (v0.9.0)
+-- ForeverTale: Armory & Gear Chronicle Engine (v0.9.0)
 -- 1) Zero-footprint live scan of Blizzard native C_TransmogCollection (weapons & armor appearances)
 -- 2) Passive equipment lifetime tracker (hours worn, level span, kills accompanied — AFK excluded)
 -- 3) 1-60 Weapon & Gear Evolution timeline (PLAYER_EQUIPMENT_CHANGED, zero CLEU, zero OnUpdate)

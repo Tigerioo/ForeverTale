@@ -1,6 +1,6 @@
 # Changelog
 
-All notable changes to **ForeverTale (无限物语)** will be documented in this file.
+All notable changes to **ForeverTale** will be documented in this file.
 
 ## [1.2.2] - 2026-12-01
 
@@ -80,5 +80,5 @@ All notable changes to **ForeverTale (无限物语)** will be documented in this
 ## [0.8.0] - 2026-11-29
 
 ### Changed
-- Rebranded to **ForeverTale (无限物语 · 艾泽拉斯旅行日志)** with `/ft` primary slash command (keeping `/ac` compatibility) and seamless SavedVariables migration.
+- Rebranded to **ForeverTale** with `/ft` primary slash command (keeping `/ac` compatibility) and seamless SavedVariables migration.
 - Redesigned UI around personal travel journaling (`Overview`, `Zones & Flights`, `Nemesis & Allies`, `Gold Ledger`, `Heritage`, `Roster`) and upgraded the museum-grade **Travel Postcard** with one-click Clean Screenshot mode.

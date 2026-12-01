@@ -60,7 +60,7 @@ def test_web_app_endpoints(tmp_path: Path) -> None:
 
     report = client.get("/api/travel-report").json()
     assert report["filename"].startswith("ForeverTale-")
-    assert "无限物语 · 艾泽拉斯旅行手账" in report["markdown"]
+    assert "ForeverTale · 艾泽拉斯旅行手账" in report["markdown"]
     assert "最深足迹 TOP 6" in report["markdown"]
 
     xl_resp = client.get("/api/export-excel")

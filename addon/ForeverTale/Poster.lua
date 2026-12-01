@@ -1,4 +1,4 @@
--- ForeverTale (无限物语): In-Game Travel Journal Postcard (v0.8.0)
+-- ForeverTale: In-Game Travel Journal Postcard (v0.8.0)
 -- Museum-grade double-gold-bordered showcase card with one-click Clean Screenshot mode
 -- (temporarily hides buttons & main window for 0.35s and invokes native Screenshot()).
 
@@ -47,7 +47,7 @@ local function BuildPosterFrame()
 
     local emblem = inner:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
     emblem:SetPoint("TOP", 0, -14)
-    emblem:SetText(L["★  无限物语 · 艾泽拉斯旅行手账  ★"])
+    emblem:SetText(L["★  ForeverTale · 艾泽拉斯旅行手账  ★"])
     emblem:SetTextColor(0.78, 0.65, 0.40)
     f.emblem = emblem
 
@@ -194,7 +194,7 @@ function AC.ShowPoster(charKey)
     local ls = leg.summary
 
     f.activeCharKey = charKey
-    if f.emblem then f.emblem:SetText(L["★  无限物语 · 艾泽拉斯旅行手账  ★"]) end
+    if f.emblem then f.emblem:SetText(L["★  ForeverTale · 艾泽拉斯旅行手账  ★"]) end
     if f.zTitle then f.zTitle:SetText(L["艾泽拉斯最深足迹 TOP 3"]) end
     if f.shotBtn and f.shotBtn.label then f.shotBtn.label:SetText(L["纯净截图留念"]) end
     if f.shareBtn and f.shareBtn.label then f.shareBtn.label:SetText(L["发到公会"]) end
@@ -300,7 +300,7 @@ function AC.ShowPoster(charKey)
         f.hlLine3:SetText(L["提示：输入 /ft note 写一句此刻的心情，将自动印在旅行手账卡片上"])
     end
 
-    f.footer:SetText(string.format(L["无限物语 ForeverTale v%s · 生成于 %s · 魔兽世界无限服"], AC.VERSION, date("%Y-%m-%d %H:%M")))
+    f.footer:SetText(string.format(L["ForeverTale v%s · 生成于 %s · 魔兽世界无限服"], AC.VERSION, date("%Y-%m-%d %H:%M")))
     f.actionBar:Show()
     f:Show()
 end

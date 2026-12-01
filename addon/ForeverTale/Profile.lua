@@ -1,4 +1,4 @@
--- ForeverTale (无限物语): Battle.net Server-Side Career Profile Scanner (v0.10.0)
+-- ForeverTale: Battle.net Server-Side Career Profile Scanner (v0.10.0)
 -- Passively reads 6 server-persisted data treasures (zero loss across PCs, zero CLEU, zero OnUpdate):
 --   1. Lifetime completed quests (C_QuestLog.GetAllCompletedQuestIDs)
 --   2. Mounts / Battle Pets / Toys collections (C_MountJournal / C_PetJournal / C_ToyBox)
@@ -1522,7 +1522,7 @@ function Goals.CheckCompletion()
         })
         if AC.Alerts.BroadcastToGuild then
             AC.Alerts.BroadcastToGuild(string.format(
-                L["[无限物语] 个人目标达成：「%s」（耗时 %s）！"],
+                L["[ForeverTale] 个人目标达成：「%s」（耗时 %s）！"],
                 g.title or "", AC.FormatDuration(dur)
             ), false)
         end
@@ -1712,7 +1712,7 @@ function Rivals.OnHonorGain(msg)
             })
             if AC.Alerts.BroadcastToGuild then
                 AC.Alerts.BroadcastToGuild(string.format(
-                    L["[无限物语] 狭路相逢终雪耻！在%s反杀宿敌「%s」（战绩 %d胜 %d负）！"],
+                    L["[ForeverTale] 狭路相逢终雪耻！在%s反杀宿敌「%s」（战绩 %d胜 %d负）！"],
                     zone or L["艾泽拉斯"], cleanName, rec.kills, rec.deaths
                 ), false)
             end

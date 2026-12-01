@@ -1,4 +1,4 @@
--- ForeverTale (无限物语): Slash Commands (/ft, /forevertale, /ac) — v0.8.0
+-- ForeverTale: Slash Commands (/ft, /forevertale, /ac) — v0.8.0
 
 local _, AC = ...
 local L = AC.L
@@ -195,7 +195,7 @@ SlashCmdList["FOREVERTALE"] = function(msg)
             AC.Print(string.format(L["用法：|cFFFFD100/ft lang [auto|zh|en]|r（当前：%s）"], modeLabels[curMode] or curMode))
         end
     elseif cmd == "help" then
-        AC.Print(L["无限物语可用命令（v"] .. AC.VERSION .. L["，兼容 /ac）："])
+        AC.Print(L["ForeverTale可用命令（v"] .. AC.VERSION .. L["，兼容 /ac）："])
         AC.Print(L["  |cFFFFD100/ft|r — 打开 / 关闭旅行日志主面板"])
         AC.Print(L["  |cFFFFD100/ft poster|r / |cFFFFD100/ft export|r — 生成旅行手账卡片 / 导出文字日志"])
         AC.Print(L["  |cFFFFD100/ft share [guild|party]|r / |cFFFFD100/ft announce|r — 一键晒数据到公会 / 开关自动播报"])

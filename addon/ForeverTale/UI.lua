@@ -1,4 +1,4 @@
--- ForeverTale (无限物语): Personal Travel Journal & Analytics Companion UI (v0.8.0)
+-- ForeverTale: Personal Travel Journal & Analytics Companion UI (v0.8.0)
 -- Travel-journal-first layout (900x570):
 --   * Default Landing: 总览 (Archetype + 4 KPIs + Top Zones + Highlights/Notes Timeline)
 --   * Primary Tabs: 总览 / 足迹与航旅 / 宿敌与战友 / 财富账本 / 兵器谱 / 传承档案 / 战网家族 (>=2 alts)
@@ -154,7 +154,7 @@ local function ShowExportDialog()
 
         local title = d:CreateFontString(nil, "OVERLAY", "GameFontNormalLarge")
         title:SetPoint("TOPLEFT", 18, -14)
-        title:SetText(L["导出无限物语旅行日志（Ctrl+C / Cmd+C 复制）"])
+        title:SetText(L["导出ForeverTale旅行日志（Ctrl+C / Cmd+C 复制）"])
         title:SetTextColor(0.95, 0.80, 0.45)
 
         local sf = CreateFrame("ScrollFrame", "ForeverTaleExportScroll", d, "UIPanelScrollFrameTemplate")
@@ -533,7 +533,7 @@ end
 local onboardingSteps = {
     {
         title = "1 / 3 · 静默记录你的艾泽拉斯物语",
-        body = "无限物语会在后台零卡顿记录你的山河行纪、行囊金簿、兵器谱、\n艾泽浮生录、江湖恩怨录与薪火传承，完全不打扰你专心冒险。",
+        body = "ForeverTale会在后台零卡顿记录你的山河行纪、行囊金簿、兵器谱、\n艾泽浮生录、江湖恩怨录与薪火传承，完全不打扰你专心冒险。",
     },
     {
         title = "2 / 3 · 随手写一句旅途随笔",
@@ -568,7 +568,7 @@ local function ShowOnboarding(stepIdx)
 
         local tag = box:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
         tag:SetPoint("TOPLEFT", 18, -14)
-        tag:SetText(L["欢迎来到无限物语 · 旅行日志导览"])
+        tag:SetText(L["欢迎来到ForeverTale · 旅行日志导览"])
         tag:SetTextColor(0.50, 0.88, 0.82)
         box.tag = tag
 
@@ -607,7 +607,7 @@ local function ShowOnboarding(stepIdx)
     onboardingIndex = stepIdx or 1
     local st = onboardingSteps[onboardingIndex]
     if onboardingOverlay.box.tag then
-        onboardingOverlay.box.tag:SetText(L["欢迎来到无限物语 · 旅行日志导览"])
+        onboardingOverlay.box.tag:SetText(L["欢迎来到ForeverTale · 旅行日志导览"])
     end
     if onboardingOverlay.box.skipBtn and onboardingOverlay.box.skipBtn.label then
         onboardingOverlay.box.skipBtn.label:SetText(L["跳过"])
@@ -1741,7 +1741,7 @@ local function BuildArmoryView(parent)
             row.sub:SetText(subInfo)
             row:SetScript("OnEnter", function(s)
                 s:SetBackdropBorderColor(0.86, 0.68, 0.30, 0.95)
-                ShowGearTooltip(s, it.link, { L["★ 无限物语 · 兵器谱已收录"] })
+                ShowGearTooltip(s, it.link, { L["★ ForeverTale · 兵器谱已收录"] })
             end)
             row:SetScript("OnLeave", function(s)
                 s:SetBackdropBorderColor(0.30, 0.24, 0.16, 0.65)
@@ -2838,7 +2838,7 @@ local function BuildProfileView(parent)
                 end
                 empty:ClearAllPoints()
                 empty:SetPoint("TOPLEFT", 0, 0)
-                empty.left:SetText(L["当前客户端未开放暴雪成就统计子表，其余全部冒险数据均由无限物语静默完整记录。"])
+                empty.left:SetText(L["当前客户端未开放暴雪成就统计子表，其余全部冒险数据均由ForeverTale静默完整记录。"])
                 if empty.right then empty.right:SetText("") end
                 empty:Show()
                 sy = 40
@@ -3214,7 +3214,7 @@ local function CreateMainPanel()
 
     local brand = sidebar:CreateFontString(nil, "OVERLAY", "GameFontNormalLarge")
     brand:SetPoint("LEFT", brandIcon, "RIGHT", 6, 0)
-    brand:SetText(L["无限物语"])
+    brand:SetText(L["ForeverTale"])
     brand:SetTextColor(0.96, 0.80, 0.42)
     f.brandText = brand
 
@@ -3384,7 +3384,7 @@ end
 
 local function UpdateShellVisuals()
     if not AC.uiFrame then return end
-    if AC.uiFrame.brandText then AC.uiFrame.brandText:SetText(L["无限物语"]) end
+    if AC.uiFrame.brandText then AC.uiFrame.brandText:SetText(L["ForeverTale"]) end
     if AC.uiFrame.posterBtn and AC.uiFrame.posterBtn.label then AC.uiFrame.posterBtn.label:SetText(L["★ 旅行手账"]) end
     if AC.uiFrame.noteBtn and AC.uiFrame.noteBtn.label then AC.uiFrame.noteBtn.label:SetText(L["记随笔"]) end
     if AC.uiFrame.cfgBtn and AC.uiFrame.cfgBtn.label then AC.uiFrame.cfgBtn.label:SetText(L["设置"]) end
@@ -3405,7 +3405,7 @@ local function UpdateShellVisuals()
         AC.uiFrame.charNameText:SetTextColor(cr, cg, cb)
         AC.uiFrame.charMetaText:SetText(string.format("Lv.%d %s · %.1fh",
             ov.level or 1, ov.meta.className or "", (ov.totalPlayedSec or 0) / 3600))
-        AC.uiFrame.rankSubText:SetText(string.format("ForeverTale · v%s", AC.VERSION))
+        AC.uiFrame.rankSubText:SetText(string.format(L["旅行手卷 · v%s"], AC.VERSION))
         AC.uiFrame.statPlayed:SetText(string.format("★ Lv.%d · %.1fh", ov.level or 1, (ov.totalPlayedSec or 0) / 3600))
         AC.uiFrame.statFootprint:SetText(string.format(L["◎ %d 图 · %d 航次"], ov.zonesVisited or 0, ov.totalFlights or 0))
     end

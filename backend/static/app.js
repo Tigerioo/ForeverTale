@@ -489,7 +489,7 @@ function exportChroniclePoster() {
   // Header
   ctx.fillStyle = "#f2cf7e";
   ctx.font = "700 28px 'PingFang SC', sans-serif";
-  ctx.fillText("FOREVERTALE · 无限物语旅行手账", 84, 118);
+  ctx.fillText("FOREVERTALE · 艾泽拉斯旅行手账", 84, 118);
 
   ctx.fillStyle = "#ffffff";
   ctx.font = "800 58px 'PingFang SC', sans-serif";
@@ -601,7 +601,7 @@ function exportChroniclePoster() {
   // Footer
   ctx.fillStyle = "#64748b";
   ctx.font = "500 18px 'PingFang SC', sans-serif";
-  ctx.fillText("Generated locally by ForeverTale (无限物语) · 100% Local-First WoW Forever Travel Journal", 84, H - 64);
+  ctx.fillText("Generated locally by ForeverTale · 100% Local-First WoW Forever Travel Journal", 84, H - 64);
 
   const link = document.createElement("a");
   link.download = `ForeverTale-${c.name}-Lv${c.current_level}.png`;

@@ -1,4 +1,4 @@
-"""Export ForeverTale (无限物语) adventure records into a styled multi-sheet Excel (.xlsx) workbook."""
+"""Export ForeverTale adventure records into a styled multi-sheet Excel (.xlsx) workbook."""
 
 from __future__ import annotations
 
@@ -253,7 +253,7 @@ def build_character_workbook(
             "总传承项目数",
             leg_sum.get("total_challenges", 0),
         ],
-        ["导出时间", datetime.now().strftime("%Y-%m-%d %H:%M:%S"), "数据来源", "无限物语 ForeverTale 本地存档"],
+        ["导出时间", datetime.now().strftime("%Y-%m-%d %H:%M:%S"), "数据来源", "ForeverTale 本地存档"],
     ]
     for idx, tr in enumerate(prof.get("traits") or [], start=1):
         ov_rows.append([f"冒险标签 #{idx}", tr.get("tag", ""), "说明", tr.get("desc", "")])

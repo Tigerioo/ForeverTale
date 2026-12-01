@@ -589,7 +589,7 @@ function Alerts.RunTest(kind)
             level = lv + 1,
             isEpic = ((lv + 1) % 10 == 0),
             title = string.format(L["恭喜晋升 Lv.%d！（预览）"], lv + 1),
-            subtitle = string.format(L["%s · 临门一脚：完成任务《无限物语测试》"], zone),
+            subtitle = string.format(L["%s · 临门一脚：完成任务《ForeverTale测试》"], zone),
             badgeText = tostring(lv + 1),
             stat1Label = string.format(L["Lv.%d 耗时"], lv),
             stat1Val = "2h 18m",
@@ -888,7 +888,7 @@ function Alerts.BuildShareSummary(charKey)
     if hTot > 0 then
         table.insert(parts, string.format(L["传承 %d/%d"], hDone, hTot))
     end
-    return string.format(L["[无限物语] %s Lv.%d %s · 冒险 %.1fh | %s"],
+    return string.format(L["[ForeverTale] %s Lv.%d %s · 冒险 %.1fh | %s"],
         name, ov.level or 1, cls, hrs, table.concat(parts, " · "))
 end
 

@@ -605,7 +605,7 @@ AC.RegisterEvent("ENCOUNTER_END", function(encounterID, encounterName, _, groupS
             if AC.Alerts.BroadcastToGuild then
                 local durPart = duration > 0 and (L["历时 "] .. AC.FormatDuration(duration)) or L["成功击败"]
                 AC.Alerts.BroadcastToGuild(string.format(
-                    L["[无限物语] 通关首杀尾王「%s」（%s · %d人小队%s）！"],
+                    L["[ForeverTale] 通关首杀尾王「%s」（%s · %d人小队%s）！"],
                     name, zone, gSize, durPart
                 ), false)
             end
@@ -953,7 +953,7 @@ AC.RegisterEvent("PLAYER_LEVEL_UP", function(newLevel)
         })
         if AC.Alerts.BroadcastToGuild then
             AC.Alerts.BroadcastToGuild(string.format(
-                L["[无限物语] 升到 Lv.%d 啦！上一级在%s冒险 %s（完成 %d 任务 · 斩怪 %d）"],
+                L["[ForeverTale] 升到 Lv.%d 啦！上一级在%s冒险 %s（完成 %d 任务 · 斩怪 %d）"],
                 newLevel, topZone, AC.FormatDuration(prevLevelDuration), prevQuests, prevKills
             ), false)
         end

@@ -25,5 +25,5 @@ fi
 ln -s "${ADDON_SRC}" "${TARGET_LINK}"
 echo "[ForeverTale] 已创建软链接："
 echo "  ${TARGET_LINK} -> ${ADDON_SRC}"
-echo "进入魔兽世界无限服后，在插件列表勾选「无限物语 · 艾泽拉斯旅行日志 (ForeverTale)」即可生效！"
+echo "进入魔兽世界无限服后，在插件列表勾选「ForeverTale · 艾泽拉斯旅行日志」即可生效！"
 echo "提示：如曾使用旧版 AzerothChronicle，可运行 scripts/migrate_savedvars.sh 无损迁移历史记录。"

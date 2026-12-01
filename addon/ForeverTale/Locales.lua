@@ -1,4 +1,4 @@
--- ForeverTale (无限物语): Internationalization Layer (enUS / zhCN / zhTW)
+-- ForeverTale: Internationalization Layer (enUS / zhCN / zhTW)
 -- Auto-detects client locale via GetLocale(); supports live override via /ft lang [auto|zh|en].
 -- Zero taint, zero runtime allocation overhead.
 
@@ -6,8 +6,8 @@ local _, AC = ...
 
 local EN = {
     -- Core & Brand
-    ["|cFFC89B3C[无限物语]|r "] = "|cFFC89B3C[ForeverTale]|r ",
-    ["无限物语"] = "ForeverTale",
+    ["|cFFC89B3C[ForeverTale]|r "] = "|cFFC89B3C[ForeverTale]|r ",
+    ["ForeverTale"] = "ForeverTale",
     ["无限服"] = "WoW Forever",
     ["艾泽拉斯"] = "Azeroth",
     ["未知区域"] = "Unknown Zone",
@@ -33,7 +33,7 @@ local EN = {
 
     -- Alerts.lua
     [" 纪念，脱战后为你展开"] = " milestone saved — opening after combat",
-    ["%s · 临门一脚：完成任务《无限物语测试》"] = "%s · Final Push: Completed \"ForeverTale Test\"",
+    ["%s · 临门一脚：完成任务《ForeverTale测试》"] = "%s · Final Push: Completed \"ForeverTale Test\"",
     ["Lv.%d 耗时"] = "Lv.%d Time",
     ["★ 艾泽拉斯史诗里程碑 · 整十级盛典 ★"] = "★ Azeroth Epic Milestone · Decade Level ★",
     ["上一级耗时"] = "Prev Level Time",
@@ -66,7 +66,7 @@ local EN = {
     ["（预览模式）已体验心情记录："] = "(Preview) Sample mood note: ",
 
     -- Analytics.lua (Markdown Export, Archetypes, Gold Categories, Labels)
-    ["# 无限物语 · 艾泽拉斯旅行日志 — %s (%s)"] = "# ForeverTale · Azeroth Travel Journal — %s (%s)",
+    ["# ForeverTale · 艾泽拉斯旅行日志 — %s (%s)"] = "# ForeverTale · Azeroth Travel Journal — %s (%s)",
     ["## 兵器谱与传家宝"] = "## Armory & Heirlooms",
     ["## 宿敌与同行战友"] = "## Nemesis & Companions",
     ["## 最深足迹 TOP 5"] = "## Top 5 Favorite Zones",
@@ -190,7 +190,7 @@ local EN = {
     ["已写入旅途随笔：|cFFFFE8A3"] = "Saved journal note: |cFFFFE8A3",
     ["旅途数据尚未初始化。"] = "Journal data is not initialized yet.",
     ["旅途高光与传承横幅"] = "Milestone & Heritage Banners",
-    ["无限物语可用命令（v"] = "ForeverTale Commands (v",
+    ["ForeverTale可用命令（v"] = "ForeverTale Commands (v",
     ["，兼容 /ac）："] = ", /ac supported):",
     ["日志瘦身完成：清理了 %d 条旧流水（汇总统计、升级史、里程碑与随笔均完整保留）。"] = "Pruned %d old raw log entries (summaries, level history, milestones & notes kept intact).",
     ["未知命令，输入 |cFFFFD100/ft help|r 查看全部用法。"] = "Unknown command. Type |cFFFFD100/ft help|r for all commands.",
@@ -207,8 +207,8 @@ local EN = {
     ["HUD 命令可选：|cFFFFD100on|r / |cFFFFD100off|r / |cFFFFD100lock|r / |cFFFFD100fade|r"] = "HUD options: |cFFFFD100on|r / |cFFFFD100off|r / |cFFFFD100lock|r / |cFFFFD100fade|r",
     ["|cFF4ADE80显示|r"] = "|cFF4ADE80Shown|r",
     ["|cFF4ADE80解锁（可自由拖动）|r"] = "|cFF4ADE80Unlocked (draggable)|r",
-    ["|cFF9CA3AF左键：打开无限物语日志  |  右键：锁定位置("] = "|cFF9CA3AFLeft-Click: Open ForeverTale  |  Right-Click: Lock (",
-    ["|cFFF0CB7E无限物语 · Lv.%d %s|r"] = "|cFFF0CB7EForeverTale · Lv.%d %s|r",
+    ["|cFF9CA3AF左键：打开ForeverTale日志  |  右键：锁定位置("] = "|cFF9CA3AFLeft-Click: Open ForeverTale  |  Right-Click: Lock (",
+    ["|cFFF0CB7EForeverTale · Lv.%d %s|r"] = "|cFFF0CB7EForeverTale · Lv.%d %s|r",
     ["|cFFF0CB7E锁定|r"] = "|cFFF0CB7ELocked|r",
     ["|cFFF87171隐藏|r"] = "|cFFF87171Hidden|r",
     ["★ 钉选传承焦点："] = "★ Pinned Heritage:",
@@ -289,7 +289,7 @@ local EN = {
     ["—— 旅途随笔留念于 Lv.%d · %s"] = "— Journal Note at Lv.%d · %s",
     ["“每一张踏足的地图、每一次起落与随笔，都是只属于自己的艾泽拉斯物语。”"] = "\"Every zone walked, every triumph, and every note is your own Azeroth story.\"",
     ["◆ 头号宿敌：%s（阵亡 %d 次 · %s）"] = "◆ Top Nemesis: %s (%d deaths · %s)",
-    ["★  无限物语 · 艾泽拉斯旅行手账  ★"] = "★  ForeverTale · Azeroth Travel Postcard  ★",
+    ["★  ForeverTale · 艾泽拉斯旅行手账  ★"] = "★  ForeverTale · Azeroth Travel Postcard  ★",
     ["★ 传承印记"] = "★ Heritage",
     ["★ 最近高光："] = "★ Latest Highlight: ",
     ["★ 正在书写属于自己的无限服旅途物语"] = "★ Writing your own WoW Forever story",
@@ -308,7 +308,7 @@ local EN = {
     ["提示：输入 /ft note 写一句此刻的心情，将自动印在旅行手账卡片上"] = "Tip: Type /ft note to print your personal note onto this Travel Postcard",
     ["旅途 %d%%"] = "Journey %d%%",
     ["无伤旅途"] = "Deathless",
-    ["无限物语 ForeverTale v%s · 生成于 %s · 魔兽世界无限服"] = "ForeverTale v%s · Generated %s · WoW Forever",
+    ["ForeverTale v%s · 生成于 %s · 魔兽世界无限服"] = "ForeverTale v%s · Generated %s · WoW Forever",
     ["本级 "] = "Lv ",
     ["次"] = "x",
     ["空中 "] = "Air ",
@@ -331,7 +331,7 @@ local EN = {
 
     -- Settings.lua
     ["|cFFF0CB7E旅行日志快捷工具|r"] = "|cFFF0CB7EJournal Quick Tools|r",
-    ["|cFFF0CB7E无限物语 · ForeverTale|r  |cFF9CA3AFv%s|r"] = "|cFFF0CB7EForeverTale|r  |cFF9CA3AFv%s|r",
+    ["|cFFF0CB7EForeverTale|r  |cFF9CA3AFv%s|r"] = "|cFFF0CB7EForeverTale|r  |cFF9CA3AFv%s|r",
     ["★ 旅途高光：探索西部荒野达成！"] = "★ Highlight: Explore Westfall Completed!",
     ["上线后轻声播报旅途摘要与附近可顺路探索的地图"] = "Gently show a brief recap & nearby exploration suggestion on login",
     ["你的艾泽拉斯旅行日志与冒险统计，勾选即时生效 · 输入 /ft 打开面板"] = "Personal Azeroth travel journal & lifetime stats · Type /ft to open",
@@ -348,7 +348,7 @@ local EN = {
     ["清理旧流水瘦身"] = "Prune Old Logs",
     ["生成手账卡片"] = "Travel Postcard",
     ["经过快探索完的地图时轻声提示尚缺地点"] = "Subtle nudge listing missing spots when a zone is nearly explored",
-    ["请按 ESC -> 选项 -> 插件 -> 无限物语 打开设置。"] = "Open via ESC -> Options -> AddOns -> ForeverTale.",
+    ["请按 ESC -> 选项 -> 插件 -> ForeverTale 打开设置。"] = "Open via ESC -> Options -> AddOns -> ForeverTale.",
     ["达成里程碑或传承时播放暴雪原生柔和提示音"] = "Play a subtle native Blizzard sound on milestones",
     ["进入战斗时自动变半透明，脱战恢复"] = "Become semi-transparent during combat and restore after",
     ["重看新手导览"] = "Replay Tour",
@@ -444,7 +444,7 @@ local EN = {
     ["★ 战友：%s（同行 %s）"] = "★ Ally: %s (%s together)",
     ["★ 战友：组队冒险后自动记录"] = "★ Allies: Tracked when partying up",
     ["★ 旅行手账"] = "★ Postcard",
-    ["★ 无限物语 · 兵器谱已收录"] = "★ ForeverTale · Armory Logged",
+    ["★ ForeverTale · 兵器谱已收录"] = "★ ForeverTale · Armory Logged",
     ["★ 钉选到屏幕"] = "★ Pin to HUD",
     ["★ 陪伴时长：%s · 并肩击败 %d 敌手"] = "★ Worn: %s · %d kills together",
     ["下一步"] = "Next",
@@ -496,7 +496,7 @@ local EN = {
     ["家族角色档案"] = "Character Roster",
     ["宿敌与战友"] = "Nemesis & Allies",
     ["宿敌复仇录"] = "Nemesis Log",
-    ["导出无限物语旅行日志（Ctrl+C / Cmd+C 复制）"] = "Export ForeverTale Journal (Ctrl+C / Cmd+C to copy)",
+    ["导出ForeverTale旅行日志（Ctrl+C / Cmd+C 复制）"] = "Export ForeverTale Journal (Ctrl+C / Cmd+C to copy)",
     ["导出日志"] = "Export",
     ["尊敬+"] = "Honored+",
     ["小宠物收藏"] = "Battle Pets",
@@ -518,7 +518,7 @@ local EN = {
     ["当前客户端无坐骑盒"] = "Mount Journal unavailable",
     ["当前客户端无宠物盒"] = "Pet Journal unavailable",
     ["当前客户端无玩具盒"] = "Toy Box unavailable",
-    ["当前客户端未开放暴雪成就统计子表，其余全部冒险数据均由无限物语静默完整记录。"] = "Native Blizzard statistics are unavailable on this client; ForeverTale passively tracks all other stats.",
+    ["当前客户端未开放暴雪成就统计子表，其余全部冒险数据均由ForeverTale静默完整记录。"] = "Native Blizzard statistics are unavailable on this client; ForeverTale passively tracks all other stats.",
     ["当前版本未开放内置统计表"] = "Native stats unavailable on this build",
     ["当前进度"] = "Progress",
     ["当前进度：%d / %d"] = "Progress: %d / %d",
@@ -550,7 +550,7 @@ local EN = {
     ["旅途启程中"] = "Journey Begins",
     ["旅途趣味档案"] = "Fun Career Highlights",
     ["旅途高光与随笔"] = "Highlights & Journal Notes",
-    ["无限物语会在后台零卡顿记录你的每级耗时、地图足迹、鸟点航旅、\n宿敌与战友、财富收支以及传承进度，完全不打扰你专心冒险。"] = "ForeverTale quietly logs your leveling splits, zone footprints, flights,\nnemesis, allies, gold ledger, armory & heritage with zero combat lag.",
+    ["ForeverTale会在后台零卡顿记录你的每级耗时、地图足迹、鸟点航旅、\n宿敌与战友、财富收支以及传承进度，完全不打扰你专心冒险。"] = "ForeverTale quietly logs your leveling splits, zone footprints, flights,\nnemesis, allies, gold ledger, armory & heritage with zero combat lag.",
     ["显示 %d / %d 个阵营"] = "Showing %d / %d factions",
     ["暴雪内置生涯统计"] = "Blizzard Native Statistics",
     ["最久陪伴武器"] = "Top Weapon",
@@ -560,7 +560,7 @@ local EN = {
     ["未复仇"] = "Unavenged",
     ["未开放"] = "N/A",
     ["查看详情 >"] = "Details >",
-    ["欢迎来到无限物语 · 旅行日志导览"] = "Welcome to ForeverTale · Quick Tour",
+    ["欢迎来到ForeverTale · 旅行日志导览"] = "Welcome to ForeverTale · Quick Tour",
     ["正在加载传承数据，稍候片刻即可查看推荐目标..."] = "Loading Heritage data — recommendations will appear shortly...",
     ["武器"] = "Weapon",
     ["武器外观收录"] = "Weapon Looks",
@@ -868,11 +868,11 @@ local EN = {
 
     -- Tasteful Guild Broadcast & 1-Click Share
     ["  |cFFFFD100/ft share [guild|party]|r / |cFFFFD100/ft announce|r — 一键晒数据到公会 / 开关自动播报"] = "  |cFFFFD100/ft share [guild|party]|r / |cFFFFD100/ft announce|r — Share stats to guild / toggle auto-announce",
-    ["[无限物语] %s Lv.%d %s · 冒险 %.1fh | %s"] = "[ForeverTale] %s Lv.%d %s · %.1fh | %s",
-    ["[无限物语] 个人目标达成：「%s」（耗时 %s）！"] = "[ForeverTale] Personal Goal Achieved: \"%s\" (in %s)!",
-    ["[无限物语] 升到 Lv.%d 啦！上一级在%s冒险 %s（完成 %d 任务 · 斩怪 %d）"] = "[ForeverTale] Ding Lv.%d! In %s for %s (%d quests · %d kills)",
-    ["[无限物语] 达成传承「%s」！（总进度 %d/%d）"] = "[ForeverTale] Heritage Unlocked: \"%s\"! (%d/%d total)",
-    ["[无限物语] 首杀首领「%s」（%s · %d人小队%s）！"] = "[ForeverTale] Boss First Kill: %s (%s · %d-player party%s)!",
+    ["[ForeverTale] %s Lv.%d %s · 冒险 %.1fh | %s"] = "[ForeverTale] %s Lv.%d %s · %.1fh | %s",
+    ["[ForeverTale] 个人目标达成：「%s」（耗时 %s）！"] = "[ForeverTale] Personal Goal Achieved: \"%s\" (in %s)!",
+    ["[ForeverTale] 升到 Lv.%d 啦！上一级在%s冒险 %s（完成 %d 任务 · 斩怪 %d）"] = "[ForeverTale] Ding Lv.%d! In %s for %s (%d quests · %d kills)",
+    ["[ForeverTale] 达成传承「%s」！（总进度 %d/%d）"] = "[ForeverTale] Heritage Unlocked: \"%s\"! (%d/%d total)",
+    ["[ForeverTale] 首杀首领「%s」（%s · %d人小队%s）！"] = "[ForeverTale] Boss First Kill: %s (%s · %d-player party%s)!",
     ["公会高光自动播报已"] = "Auto Guild Announcements are now ",
     ["副本首领 %d/%d"] = "Boss %d/%d",
     ["发到公会"] = "Share to Guild",
@@ -894,7 +894,7 @@ local EN = {
     ["+ 手动记仇"] = "+ Add Rival",
     ["+ 记目标"] = "+ Target",
     ["PvP 军衔"] = "PvP Rank",
-    ["[无限物语] 狭路相逢终雪耻！在%s反杀宿敌「%s」（战绩 %d胜 %d负）！"] = "[ForeverTale] Revenge claimed in %s! Defeated rival \"%s\" (%dW %dL)!",
+    ["[ForeverTale] 狭路相逢终雪耻！在%s反杀宿敌「%s」（战绩 %d胜 %d负）！"] = "[ForeverTale] Revenge claimed in %s! Defeated rival \"%s\" (%dW %dL)!",
     ["▲ 待雪耻 · 雷达盯防"] = "▲ Unavenged · Radar Active",
     ["◆ 狭路相逢 · 宿敌现身附近！"] = "◆ RIVAL SPOTTED NEARBY!",
     ["◆ 狭路相逢 · 宿敌现身附近！（预览）"] = "◆ RIVAL SPOTTED NEARBY! (Preview)",
@@ -953,15 +953,16 @@ local EN = {
     ["群英族谱"] = "Lineage",
     ["浮生录 >"] = "Life Saga >",
     ["◆ 点击进入艾泽浮生录查看生活志与首领墙"] = "◆ Click to open Life Saga & Boss Wall",
-    ["无限物语会在后台零卡顿记录你的山河行纪、行囊金簿、兵器谱、\n艾泽浮生录、江湖恩怨录与薪火传承，完全不打扰你专心冒险。"] = "ForeverTale passively records your wanderings, treasury, armory,\nlife saga, PvP rivals, and Heritage progress with zero combat lag.",
+    ["ForeverTale会在后台零卡顿记录你的山河行纪、行囊金簿、兵器谱、\n艾泽浮生录、江湖恩怨录与薪火传承，完全不打扰你专心冒险。"] = "ForeverTale passively records your wanderings, treasury, armory,\nlife saga, PvP rivals, and Heritage progress with zero combat lag.",
     ["随时点击左下角「★ 旅行手账」，把你的游玩时长、最深足迹、首领打卡\n与生活彩蛋浓缩成一张暗金手账卡片，一键纯净截图留念或发到公会！"] = "Click '★ Postcard' anytime to turn your playtime, top zones, boss kills,\nand Azeroth life moments into a dark-gold keepsake card to capture or share!",
     ["公会高光通告已开启（升级/传承/首杀/目标/雪耻自动报喜），如需关闭可输入 |cFFFFD100/ft announce off|r 或在「设置」中取消勾选。"] = "Guild milestone announcements are ON (level-up, Heritage, boss first-kills, goals & revenge). Type |cFFFFD100/ft announce off|r or uncheck in Settings to disable.",
     ["已自动向公会报喜（如需关闭可输入 |cFFFFD100/ft announce off|r，或在「设置」中取消勾选）。"] = "Shared milestone to Guild chat (type |cFFFFD100/ft announce off|r or uncheck in Settings to disable).",
     ["高光时刻自动向公会发送一句轻量报喜（20秒冷却，默认开启；可随时取消勾选或输入 /ft announce off 关闭）"] = "Automatically share one tasteful guild line on milestones (20s cooldown, on by default; uncheck or run /ft announce off to disable)",
     ["尾王首杀纪念："] = "Final Boss First Kill: ",
-    ["[无限物语] 通关首杀尾王「%s」（%s · %d人小队%s）！"] = "[ForeverTale] Final Boss First Kill: %s (%s · %d-player party%s)!",
+    ["[ForeverTale] 通关首杀尾王「%s」（%s · %d人小队%s）！"] = "[ForeverTale] Final Boss First Kill: %s (%s · %d-player party%s)!",
     ["开启升级与尾王首杀纪念弹窗（默认关闭，按需勾选）"] = "Enable Level-Up & Final Boss Ceremony Popup (opt-in)",
     ["升级或击杀副本尾王脱战后弹出纪念卡片，小首领不打扰"] = "Show a keepsake popup after level-ups or dungeon/raid final bosses (skips mini-bosses)",
+    ["旅行手卷 · v%s"] = "Travel Chronicle · v%s",
 }
 
 local function DetectClientIsEnglish()

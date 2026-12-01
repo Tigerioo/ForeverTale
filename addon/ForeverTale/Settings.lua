@@ -1,4 +1,4 @@
--- ForeverTale (无限物语): Native Blizzard Settings Panel (ESC -> Options -> AddOns)
+-- ForeverTale: Native Blizzard Settings Panel (ESC -> Options -> AddOns)
 -- Clean player-facing toggles on top; journal utilities neatly separated below.
 
 local _, AC = ...
@@ -47,11 +47,11 @@ local function BuildSettingsPanel()
     end
 
     local panel = CreateFrame("Frame", "ForeverTaleSettingsPanel")
-    panel.name = L["无限物语"]
+    panel.name = L["ForeverTale"]
 
     local title = panel:CreateFontString(nil, "OVERLAY", "GameFontNormalLarge")
     title:SetPoint("TOPLEFT", 18, -18)
-    title:SetText(string.format(L["|cFFF0CB7E无限物语 · ForeverTale|r  |cFF9CA3AFv%s|r"], AC.VERSION))
+    title:SetText(string.format(L["|cFFF0CB7EForeverTale|r  |cFF9CA3AFv%s|r"], AC.VERSION))
 
     local sub = panel:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
     sub:SetPoint("TOPLEFT", title, "BOTTOMLEFT", 0, -6)
@@ -166,7 +166,7 @@ function AC.OpenSettings()
     elseif InterfaceOptionsFrame_OpenToCategory and AC.settingsPanel then
         pcall(InterfaceOptionsFrame_OpenToCategory, AC.settingsPanel)
     else
-        AC.Print(L["请按 ESC -> 选项 -> 插件 -> 无限物语 打开设置。"])
+        AC.Print(L["请按 ESC -> 选项 -> 插件 -> ForeverTale 打开设置。"])
     end
 end
 
