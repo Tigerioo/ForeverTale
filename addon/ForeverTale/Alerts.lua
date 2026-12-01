@@ -622,3 +622,103 @@ function Alerts.RunTest(kind)
         AC.Print(L["预览命令：|cFFFFD100/ft test levelup|r | |cFFFFD100boss|r | |cFFFFD100banner|r | |cFFFFD100pill|r"])
     end
 end
+
+-- ============================================================================
+-- Tasteful Guild / Party Broadcast & 1-Click Share (Zero Spam, Opt-In Auto)
+-- ============================================================================
+
+local lastAutoBroadcastAt = 0
+
+local function SendChatSafe(msg, channel)
+    if not msg or msg == "" then return false end
+    local sendFn = (C_ChatInfo and type(C_ChatInfo.SendChatMessage) == "function" and C_ChatInfo.SendChatMessage)
+        or (type(SendChatMessage) == "function" and SendChatMessage)
+    if not sendFn then return false end
+    local ok = pcall(sendFn, msg, channel)
+    return ok == true
+end
+
+function Alerts.BroadcastToGuild(msg, isManual, preferredChannel)
+    if not msg or msg == "" then return false end
+    local inGuild = (type(IsInGuild) == "function") and (AC.SafeBool(AC.SafeCall(IsInGuild)) == true)
+    local inParty = (type(IsInGroup) == "function") and (AC.SafeBool(AC.SafeCall(IsInGroup)) == true)
+
+    if not isManual then
+        if not AC.GetSetting("guildAnnounce") or not inGuild then
+            return false
+        end
+        local now = AC.Now()
+        if (now - lastAutoBroadcastAt) < 20 then
+            return false
+        end
+        lastAutoBroadcastAt = now
+        return SendChatSafe(msg, "GUILD")
+    end
+
+    local ch = (preferredChannel or ""):upper()
+    if ch == "PARTY" then
+        if inParty then
+            return SendChatSafe(msg, "PARTY")
+        end
+        AC.Print(L["当前未在队伍中，预览内容："] .. msg)
+        return false
+    end
+
+    if inGuild then
+        local sent = SendChatSafe(msg, "GUILD")
+        if sent then
+            AC.Print(L["已发送至公会频道！"])
+        end
+        return sent
+    elseif inParty then
+        local sent = SendChatSafe(msg, "PARTY")
+        if sent then
+            AC.Print(L["当前未加入公会，已改为发送至小队频道！"])
+        end
+        return sent
+    else
+        AC.Print(L["当前未加入公会，预览播报内容："] .. msg)
+        return false
+    end
+end
+
+function Alerts.BuildShareSummary(charKey)
+    local ov = AC.Analytics and AC.Analytics.GetOverview and AC.Analytics.GetOverview(charKey) or nil
+    local leg = AC.Analytics and AC.Analytics.GetAccountLegacyProgress and AC.Analytics.GetAccountLegacyProgress("all") or nil
+    local ins = AC.Profile and AC.Profile.GetCareerInsights and AC.Profile.GetCareerInsights(charKey, "daily") or nil
+    if not ov then return nil end
+
+    local name = (ov.meta and ov.meta.name) or L["艾泽拉斯旅人"]
+    local cls = (ov.meta and ov.meta.className) or ""
+    local hrs = (ov.totalPlayedSec or 0) / 3600
+    local mobs = (ins and (ins.mobsKilled or 0) > 0) and ins.mobsKilled or (ov.totalKills or 0)
+    local camps = (ins and ins.camps) or 0
+    local bClr = (ins and ins.bossCleared) or 0
+    local bTot = (ins and ins.bossTotal) or 0
+    local ls = leg and leg.summary or nil
+    local hDone = (ls and ls.completed) or 0
+    local hTot = (ls and ls.total) or 0
+
+    local parts = {}
+    table.insert(parts, string.format(L["斩怪 %d"], mobs))
+    if camps > 0 then
+        table.insert(parts, string.format(L["露营 %d 次"], camps))
+    end
+    if bTot > 0 then
+        table.insert(parts, string.format(L["副本首领 %d/%d"], bClr, bTot))
+    end
+    if hTot > 0 then
+        table.insert(parts, string.format(L["传承 %d/%d"], hDone, hTot))
+    end
+    return string.format(L["[无限物语] %s Lv.%d %s · 冒险 %.1fh | %s"],
+        name, ov.level or 1, cls, hrs, table.concat(parts, " · "))
+end
+
+function Alerts.ShareSummaryToChat(channel, charKey)
+    local msg = Alerts.BuildShareSummary(charKey)
+    if not msg then
+        AC.Print(L["旅途数据尚未初始化。"])
+        return false
+    end
+    return Alerts.BroadcastToGuild(msg, true, channel)
+end

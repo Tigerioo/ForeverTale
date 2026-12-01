@@ -378,6 +378,9 @@ def _merge_character(bundles: list[dict[str, Any]]) -> dict[str, Any]:
     sp_pvp = {"lifetimeHK": 0, "rankNumber": 0, "rankName": "无军衔", "rankProgress": 0}
     sp_collections: dict[str, dict[str, Any]] = {}
     sp_stats: dict[int, dict[str, Any]] = {}
+    sp_stat_map: dict[int, Any] = {}
+    sp_bosses: dict[int, dict[str, Any]] = {}
+    sp_snapshots: dict[str, Any] = {}
     for b in ordered:
         sp = b.get("serverProfile")
         if not isinstance(sp, dict) or not sp:
@@ -422,8 +425,25 @@ def _merge_character(bundles: list[dict[str, Any]]) -> dict[str, Any]:
             sid = int(st.get("id") or 0)
             if sid > 0:
                 sp_stats[sid] = copy.deepcopy(st)
+        sm = sp.get("statMap")
+        if isinstance(sm, dict):
+            for sk, sv in sm.items():
+                try:
+                    sp_stat_map[int(sk)] = sv
+                except (ValueError, TypeError):
+                    pass
+        for bs in _as_list(sp.get("bosses")):
+            bid = int(bs.get("id") or 0)
+            if bid <= 0:
+                continue
+            cur = sp_bosses.get(bid)
+            if not cur or int(bs.get("kills") or 0) >= int(cur.get("kills") or 0):
+                sp_bosses[bid] = copy.deepcopy(bs)
+        snaps = sp.get("statSnapshots")
+        if isinstance(snaps, dict) and snaps:
+            sp_snapshots = copy.deepcopy(snaps)
 
-    if sp_updated > 0 or sp_quests > 0 or sp_reps or sp_profs:
+    if sp_updated > 0 or sp_quests > 0 or sp_reps or sp_profs or sp_bosses:
         for nm, pr in sp_profs.items():
             pr["recipesKnown"] = max(int(pr.get("recipesKnown") or 0), sp_recipes.get(nm, 0))
         server_profile = {
@@ -435,7 +455,26 @@ def _merge_character(bundles: list[dict[str, Any]]) -> dict[str, Any]:
             "pvp": sp_pvp,
             "collections": sp_collections,
             "statistics": [sp_stats[k] for k in sorted(sp_stats.keys())],
+            "statMap": sp_stat_map,
+            "bosses": sorted(sp_bosses.values(), key=lambda x: (0 if int(x.get("kills") or 0) > 0 else 1, int(x.get("order") or 999), int(x.get("id") or 0))),
+            "statSnapshots": sp_snapshots,
         }
+
+    # 7C. Personal Goals (newest active + union completed history)
+    goals_history_map: dict[tuple[Any, ...], dict[str, Any]] = {}
+    newest_goals = copy.deepcopy(newest.get("goals") or {})
+    for b in ordered:
+        gb = b.get("goals")
+        if not isinstance(gb, dict):
+            continue
+        for h in _as_list(gb.get("history")):
+            key = (int(h.get("completedAt") or 0), str(h.get("kind") or ""), str(h.get("title") or ""))
+            goals_history_map[key] = copy.deepcopy(h)
+    merged_goals = {
+        "active": newest_goals.get("active"),
+        "hudDisplay": newest_goals.get("hudDisplay", True),
+        "history": sorted(goals_history_map.values(), key=lambda x: int(x.get("completedAt") or 0)),
+    }
 
     # 8. Summary reconciliation (monotonic maxima + latest balance)
     newest_sum = copy.deepcopy(newest.get("summary") or {})
@@ -533,6 +572,7 @@ def _merge_character(bundles: list[dict[str, Any]]) -> dict[str, Any]:
         "gearHistory": gear_history,
         "armorySnapshot": armory_snapshot,
         "serverProfile": server_profile,
+        "goals": merged_goals,
     }
 
 

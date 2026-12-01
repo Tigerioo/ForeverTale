@@ -2,6 +2,28 @@
 
 All notable changes to **ForeverTale (无限物语)** will be documented in this file.
 
+## [1.1.0] - 2026-12-01
+
+### Added
+- **Azeroth Life Chronicle (`艾泽拉斯生活志`) with Daily & Level Deltas**:
+  - Unlocks all 197 native WoW Forever `1.60.1` Battle.net statistics (removing the 60-item cap) and captures lightweight daily & per-level snapshots to show green `+Today` / `+Level` growth deltas unavailable in Blizzard's native UI.
+  - Visualizes your **Lv.1-to-Now Lifetime Gold Breakdown** (Quest / Loot / Vendor / Auction House ratio bars, peak gold held, daily avg, AH trades, travel & mail spend) alongside the **Azeroth Life Details Wall** (wilderness camping frequency, favorite bandages & field supplies, memorable deaths like drowning/falls/Hogger, quests kept vs abandoned, critters, disenchanting & social emotes).
+- **30-Boss Dungeon & Raid Wall (`副本首领墙` / `/ft bosses`)**:
+  - 3-column collectible boss wall tracking all 22 Classic dungeon/raid bosses (RFC & Deadmines to Stratholme & Onyxia) plus 8 WoW Forever original bosses (Lordaeron, Dalaran, Hyjal, etc., marked with a teal accent bar), with Cleared / Pending filters and live kill counts.
+- **Account-Wide Career Totals (`战网全角色生涯总账`)**:
+  - Aggregates lifetime mobs slain, wilderness camps, lifetime gold earned, and deaths across all alts in the Roster tab, highlighting family superlatives (Top Slayer / Top Camper / Top Earner).
+- **Personal Goal Mode (`+ 设目标` / `/ft goal`)**:
+  - Set auto-tracked personal goals (Save `100g` / `1000g`, Net Earn `50g`, Boss Wall, Heritage, Wilderness Camps, Mobs Slain, Professions, Reputations) and pin them straight to the Companion HUD ring with live progress, ETA, Shift+Right-Click view toggle, celebration banner, timeline archiving, and completed goals history.
+- **Max-Level Lv.60 Endgame HUD Mode**:
+  - Automatically switches at max level (Lv.60) so dead XP/ETA fields disappear — ring tracks Heritage completion %, line 2 shows `Heritage X/Y · Bosses X/30`, and line 3 tracks live daily official mob/camp deltas & session gold.
+- **Tasteful Guild Announcements & 1-Click Share (`/ft share`, `/ft announce`, Postcard `Share to Guild`)**:
+  - Optional opt-in guild chat celebrations (with 20s anti-spam cooldown) for Level-Ups, Heritage unlocks, Boss first kills, and Personal Goal completions, plus a 1-click `Share to Guild` button on the Travel Postcard and Settings panel.
+- **Direct Official Recipe Counts**: Reads Blizzard's native recipe count statistics directly into the merged `Rep & Profs` (`声望与专业`) dual-column view without needing to manually open profession windows.
+
+### Changed
+- **Focused Navigation & Upgraded Travel Postcard**: Removed the redundant `Nemesis & Allies` (`宿敌与战友`) tab; upgraded Overview's bottom-left card and the shareable **Travel Postcard** to showcase Mobs Slain, Wilderness Camps, Boss Wall progress, Lifetime Gold, and Azeroth Life Highlights.
+- **Companion HUD Ring**: Ring center now displays live **XP percentage** (`64%` / `MAX`) with a crisp `Lv.27` subtitle beneath it.
+
 ## [1.0.0] - 2026-12-01
 
 ### Added

@@ -1116,19 +1116,19 @@ function Analytics.BuildMarkdownRecap(charKey)
             i, z.zone, AC.FormatDuration(z.activeSec), z.quests or 0, z.deaths or 0))
     end
 
-    local topNem = nc and nc.nemeses and nc.nemeses[1] or nil
-    local topComp = nc and nc.companions and nc.companions[1] or nil
-    if topNem or topComp then
-        table.insert(lines, "")
-        table.insert(lines, L["## 宿敌与同行战友"])
-        if topNem then
-            local revenge = (topNem.kills or 0) > 0
-                and string.format(L["，已反杀 %d 次成功复仇"], topNem.kills)
-                or L["，尚未成功复仇"]
-            table.insert(lines, string.format(L["- 头号宿敌：**%s**（曾让你阵亡 %d 次%s）"], topNem.name, topNem.deaths or 0, revenge))
-        end
-        if topComp then
-            table.insert(lines, string.format(L["- 黄金搭档：**%s**（并肩同行 %s）"], topComp.name, AC.FormatDuration(topComp.seconds or 0)))
+    if AC.Profile and AC.Profile.GetCareerInsights then
+        local ins = AC.Profile.GetCareerInsights(charKey, "daily")
+        if ins and ((ins.mobsKilled or 0) > 0 or (ins.camps or 0) > 0 or (ins.bossTotal or 0) > 0) then
+            table.insert(lines, "")
+            table.insert(lines, L["## 艾泽拉斯生活志与副本首领墙"])
+            table.insert(lines, string.format(L["- 野外生存：累计斩怪 **%d** | 露营 **%d** 次 | 炉石 **%d** 次 | 绷带 **%d** 卷 | 阵亡 **%d** 次（溺水 %d）"],
+                ins.mobsKilled or 0, ins.camps or 0, ins.hearth or 0, ins.bandages or 0, ins.deathsTotal or 0, ins.drownDeaths or 0))
+            if (ins.bossTotal or 0) > 0 then
+                table.insert(lines, string.format(L["- 副本首领墙：已通关 **%d / %d**（经典 %d/%d · 无限服新本 %d/%d）"],
+                    ins.bossCleared or 0, ins.bossTotal or 0,
+                    ins.classicCleared or 0, ins.classicTotal or 0,
+                    ins.foreverCleared or 0, ins.foreverTotal or 0))
+            end
         end
     end
 

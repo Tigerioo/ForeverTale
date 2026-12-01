@@ -8,7 +8,7 @@ _G.AzerothChronicle = AC
 AC.ADDON_NAME = ADDON_NAME
 AC.BRAND_ZH = "无限物语"
 AC.BRAND_EN = "ForeverTale"
-AC.VERSION = "1.0.0"
+AC.VERSION = "1.1.0"
 AC.SCHEMA_VERSION = 6
 
 -- Default passthrough locale table (overridden by Locales.lua right after load)
@@ -345,6 +345,7 @@ local DEFAULT_SETTINGS = {
     alertPill = true,       -- Tier 3: Login recommendation / Nearby exploration nudge
     alertExploreRadar = true, -- Tier 3: Nearby Exploration Radar when current zone >= 75%
     alertSound = true,      -- Subtle Blizzard native sound on milestone
+    guildAnnounce = false,  -- Optional guild chat celebration on level-up / heritage / boss first-kill / goal
     onboardingDone = false, -- 3-step first-open guide
     locale = "auto",        -- "auto" | "zh" | "en"
 }
@@ -474,6 +475,7 @@ function AC.InitDB()
             gearHistory = {},
             armorySnapshot = {},
             serverProfile = {},
+            goals = { active = nil, history = {}, hudDisplay = true },
         }
         ForeverTaleDB.characters[guid] = db
     else
@@ -509,6 +511,9 @@ function AC.InitDB()
         db.gearHistory = db.gearHistory or {}
         db.armorySnapshot = db.armorySnapshot or {}
         db.serverProfile = db.serverProfile or {}
+        db.goals = db.goals or { active = nil, history = {}, hudDisplay = true }
+        db.goals.history = db.goals.history or {}
+        if db.goals.hudDisplay == nil then db.goals.hudDisplay = true end
     end
 
     AC.db = db

@@ -38,33 +38,68 @@ local function AddGoldCorners(parent, len)
     end
 end
 
+local function IsPlayerMaxLevel(lv, rawXpMax)
+    local maxLv = (type(GetMaxPlayerLevel) == "function" and AC.SafeNumber(AC.SafeCall(GetMaxPlayerLevel), 60)) or 60
+    if maxLv <= 0 then maxLv = 60 end
+    return (lv >= maxLv) or (rawXpMax <= 0 and lv >= 60)
+end
+
 local function ShowHUDTooltip(owner)
     if not GameTooltip or not AC.db then
         return
     end
     local lv = AC.SafeNumber(AC.SafeCall(UnitLevel, "player"), AC.db.summary.currentLevel or 1)
+    local rawXpMax = AC.SafeNumber(AC.SafeCall(UnitXPMax, "player"), 0)
     local xp = AC.SafeNumber(AC.SafeCall(UnitXP, "player"), 0)
-    local xpMax = math.max(1, AC.SafeNumber(AC.SafeCall(UnitXPMax, "player"), 1))
-    local pct = math.floor((xp / xpMax) * 100)
-    local rested = AC.SafeNumber(AC.SafeCall(GetXPExhaustion), 0)
+    local isMaxLevel = IsPlayerMaxLevel(lv, rawXpMax)
+    local xpMax = math.max(1, rawXpMax)
+    local pct = isMaxLevel and 100 or math.floor((xp / xpMax) * 100)
+    local rested = isMaxLevel and 0 or AC.SafeNumber(AC.SafeCall(GetXPExhaustion), 0)
     local restedPct = math.floor((rested / xpMax) * 100)
-    local etaSec, xpPerHour = AC.EstimateLevelETA()
+    local etaSec, xpPerHour = nil, 0
+    if not isMaxLevel and AC.EstimateLevelETA then
+        etaSec, xpPerHour = AC.EstimateLevelETA()
+    end
     local zoneName, zoneSec = AC.GetCurrentZoneLiveStats()
     local totalPlayed, levelPlayed = AC.GetLivePlayedSeconds()
 
     GameTooltip:SetOwner(owner, "ANCHOR_LEFT")
     GameTooltip:AddLine(string.format(L["|cFFF0CB7E无限物语 · Lv.%d %s|r"], lv, AC.db.meta.className or ""))
-    GameTooltip:AddDoubleLine(L["当前经验："], string.format("%d / %d (%d%%)", xp, xpMax, pct), 0.78, 0.75, 0.70, 0.96, 0.92, 0.82)
-    if rested > 0 then
-        GameTooltip:AddDoubleLine(L["双倍休息经验："], string.format("+%d (%d%%)", rested, restedPct), 0.78, 0.75, 0.70, 0.45, 0.76, 1.0)
+
+    local goalProg = AC.Goals and AC.Goals.GetActiveProgress and AC.Goals.GetActiveProgress() or nil
+    if goalProg then
+        GameTooltip:AddDoubleLine(L["★ 当前目标："],
+            string.format("%s (%d%%)", goalProg.title, goalProg.pct or 0),
+            0.96, 0.82, 0.42, 0.98, 0.90, 0.62)
+        GameTooltip:AddDoubleLine(L["目标进度："], goalProg.line2 or "", 0.78, 0.75, 0.70, 0.46, 0.92, 0.64)
+        GameTooltip:AddLine(" ")
     end
-    if xpPerHour and xpPerHour > 0 then
-        GameTooltip:AddDoubleLine(L["升级速率 / ETA："],
-            string.format(L["%d XP/h · 预计 %s"], math.floor(xpPerHour), etaSec and AC.FormatShortDuration(etaSec) or "--"),
-            0.78, 0.75, 0.70, 1.0, 0.84, 0.42)
+
+    if not isMaxLevel then
+        GameTooltip:AddDoubleLine(L["当前经验："], string.format("%d / %d (%d%%)", xp, xpMax, pct), 0.78, 0.75, 0.70, 0.96, 0.92, 0.82)
+        if rested > 0 then
+            GameTooltip:AddDoubleLine(L["双倍休息经验："], string.format("+%d (%d%%)", rested, restedPct), 0.78, 0.75, 0.70, 0.45, 0.76, 1.0)
+        end
+        if xpPerHour and xpPerHour > 0 then
+            GameTooltip:AddDoubleLine(L["升级速率 / ETA："],
+                string.format(L["%d XP/h · 预计 %s"], math.floor(xpPerHour), etaSec and AC.FormatShortDuration(etaSec) or "--"),
+                0.78, 0.75, 0.70, 1.0, 0.84, 0.42)
+        end
+        GameTooltip:AddDoubleLine(L["当前地图本级停留："], string.format("%s · %s", zoneName, AC.FormatDuration(zoneSec)),
+            0.78, 0.75, 0.70, 0.92, 0.86, 0.74)
+    else
+        local ins = AC.Profile and AC.Profile.GetCareerInsights and AC.Profile.GetCareerInsights(AC.charKey, "daily") or nil
+        if ins then
+            if (ins.bossTotal or 0) > 0 then
+                GameTooltip:AddDoubleLine(L["副本首领墙："], string.format("%d / %d", ins.bossCleared or 0, ins.bossTotal),
+                    0.78, 0.75, 0.70, 0.96, 0.82, 0.44)
+            end
+            GameTooltip:AddDoubleLine(L["今日官方增量："],
+                string.format(L["斩怪 +%d · 露营 +%d"], ins.mobsDelta or 0, ins.campsDelta or 0),
+                0.78, 0.75, 0.70, 0.46, 0.92, 0.64)
+        end
     end
-    GameTooltip:AddDoubleLine(L["当前地图本级停留："], string.format("%s · %s", zoneName, AC.FormatDuration(zoneSec)),
-        0.78, 0.75, 0.70, 0.92, 0.86, 0.74)
+
     if AC.Heritage then
         local pinned = AC.Heritage.GetPinnedChallenge and AC.Heritage.GetPinnedChallenge() or nil
         if pinned then
@@ -98,11 +133,13 @@ local function ShowHUDTooltip(owner)
     GameTooltip:AddDoubleLine(L["本级 / 累计游戏："],
         string.format("%s / %s", AC.FormatDuration(levelPlayed), AC.FormatDuration(totalPlayed)),
         0.78, 0.75, 0.70, 0.92, 0.86, 0.74)
-    GameTooltip:AddDoubleLine(L["本级战绩："],
-        string.format(L["任务 %d · 击杀 %d · 阵亡 %d · %s"],
-            s.levelQuests or 0, s.levelKills or 0, s.levelDeaths or 0,
-            AC.FormatSignedMoney(s.levelGoldDelta or 0)),
-        0.78, 0.75, 0.70, 0.45, 0.92, 0.58)
+    if not isMaxLevel then
+        GameTooltip:AddDoubleLine(L["本级战绩："],
+            string.format(L["任务 %d · 击杀 %d · 阵亡 %d · %s"],
+                s.levelQuests or 0, s.levelKills or 0, s.levelDeaths or 0,
+                AC.FormatSignedMoney(s.levelGoldDelta or 0)),
+            0.78, 0.75, 0.70, 0.45, 0.92, 0.58)
+    end
     GameTooltip:AddDoubleLine(L["本次登录："],
         string.format(L["任务 %d · 击杀 %d · 阵亡 %d · %s"],
             AC.state.sessionQuests or 0, AC.state.sessionKills or 0, AC.state.sessionDeaths or 0,
@@ -110,7 +147,7 @@ local function ShowHUDTooltip(owner)
         0.78, 0.75, 0.70, 0.72, 0.72, 0.68)
     GameTooltip:AddLine(" ")
     local lockTxt = AC.GetSetting("hudLocked") and L["已锁定"] or L["可拖动"]
-    GameTooltip:AddLine(L["|cFF9CA3AF左键：打开无限物语日志  |  右键：锁定位置("] .. lockTxt .. L[")  |  拖动：移动|r"])
+    GameTooltip:AddLine(L["|cFF9CA3AF左键：打开日志 | 右键：锁定("] .. lockTxt .. L[") | Shift+右键：目标模式|r"])
     GameTooltip:Show()
 end
 
@@ -143,18 +180,27 @@ local function CreateMiniRing(parent, size)
     leftArc:SetPoint("CENTER", holder, "CENTER", 0, 0)
     leftArc:SetTexture(MEDIA .. "RingRightHalf.tga")
 
-    local lvText = holder:CreateFontString(nil, "OVERLAY", "GameFontNormalLarge")
-    lvText:SetPoint("CENTER", holder, "CENTER", 0, 0)
-    lvText:SetTextColor(0.97, 0.87, 0.62)
+    local pctText = holder:CreateFontString(nil, "OVERLAY", "GameFontNormal")
+    pctText:SetPoint("CENTER", holder, "CENTER", 0, 5)
+    pctText:SetTextColor(0.98, 0.88, 0.58)
 
-    local lastLv, lastPct = nil, nil
-    function holder:SetProgress(lv, pct)
+    local lvSub = holder:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+    lvSub:SetPoint("CENTER", holder, "CENTER", 0, -8)
+    lvSub:SetTextColor(0.72, 0.66, 0.56)
+    local fontPath, _, fontFlags = lvSub:GetFont()
+    if fontPath then
+        lvSub:SetFont(fontPath, 9.5, fontFlags or "")
+    end
+
+    local lastCenter, lastSub, lastPct = nil, nil, nil
+    function holder:SetRingData(pct, centerText, subText)
         pct = math.max(0, math.min(100, pct or 0))
-        if lv == lastLv and pct == lastPct then
+        if centerText == lastCenter and subText == lastSub and pct == lastPct then
             return
         end
-        lastLv, lastPct = lv, pct
-        lvText:SetText(tostring(lv or 1))
+        lastCenter, lastSub, lastPct = centerText, subText, pct
+        pctText:SetText(centerText or "")
+        lvSub:SetText(subText or "")
         if pct <= 0 then
             rightArc:Hide()
             leftArc:Hide()
@@ -168,6 +214,11 @@ local function CreateMiniRing(parent, size)
             leftArc:Show()
             leftArc:SetRotation(-math.rad(((pct - 50) / 50) * 180))
         end
+    end
+
+    function holder:SetProgress(lv, pct, isMaxLevel)
+        local p = isMaxLevel and 100 or math.max(0, math.min(100, pct or 0))
+        holder:SetRingData(p, isMaxLevel and "MAX" or string.format("%d%%", p), "Lv." .. tostring(lv or 1))
     end
 
     return holder
@@ -213,7 +264,15 @@ local function BuildCardHUD()
         if button == "LeftButton" then
             if AC.ToggleUI then AC.ToggleUI() end
         elseif button == "RightButton" then
-            AC.ToggleHUDLock()
+            if type(IsShiftKeyDown) == "function" and IsShiftKeyDown() then
+                if AC.Goals and AC.Goals.GetActiveProgress and AC.Goals.GetActiveProgress() then
+                    AC.Goals.ToggleHUDDisplay()
+                elseif AC.OpenGoalDialog then
+                    AC.OpenGoalDialog()
+                end
+            else
+                AC.ToggleHUDLock()
+            end
         end
     end)
 
@@ -268,32 +327,84 @@ function AC.RefreshHUD()
 
     AC.metrics.hudRefreshes = AC.metrics.hudRefreshes + 1
     local lv = AC.SafeNumber(AC.SafeCall(UnitLevel, "player"), AC.db.summary.currentLevel or 1)
+    local rawXpMax = AC.SafeNumber(AC.SafeCall(UnitXPMax, "player"), 0)
     local xp = AC.SafeNumber(AC.SafeCall(UnitXP, "player"), 0)
-    local xpMax = math.max(1, AC.SafeNumber(AC.SafeCall(UnitXPMax, "player"), 1))
-    local pct = math.floor((xp / xpMax) * 100)
+    local isMaxLevel = IsPlayerMaxLevel(lv, rawXpMax)
+    local xpMax = math.max(1, rawXpMax)
+    local pct = isMaxLevel and 100 or math.floor((xp / xpMax) * 100)
 
     local zoneName, zoneSec = AC.GetCurrentZoneLiveStats()
-    local _, levelPlayed = AC.GetLivePlayedSeconds()
-    local etaSec = AC.EstimateLevelETA()
+    local totalPlayed, levelPlayed = AC.GetLivePlayedSeconds()
 
     local c = BuildCardHUD()
     c:Show()
-    c.ring:SetProgress(lv, pct)
-    local pinned = AC.Heritage and AC.Heritage.GetPinnedChallenge and AC.Heritage.GetPinnedChallenge() or nil
-    local ze = AC.Heritage and AC.Heritage.GetCurrentZoneExplore() or nil
-    if pinned and not pinned.completed then
-        c.line1:SetText(string.format("★ %s %d/%d", pinned.name, pinned.cur, pinned.max))
-    elseif ze and not ze.completed and ze.max > 0 then
-        c.line1:SetText(string.format(L["%s · 探索 %d/%d"], zoneName, ze.cur, ze.max))
+
+    -- Mode 1: Personal Goal Mode (takes priority when an active goal is pinned to HUD)
+    local goalProg = (AC.Goals and AC.Goals.ShouldShowOnHUD and AC.Goals.ShouldShowOnHUD())
+        and AC.Goals.GetActiveProgress() or nil
+    if goalProg then
+        c.ring:SetRingData(goalProg.pct or 0, string.format("%d%%", goalProg.pct or 0), L["目标"])
+        c.line1:SetText(goalProg.line1 or "")
+        c.line2:SetText(goalProg.line2 or "")
+        c.line3:SetText(goalProg.line3 or "")
+    elseif isMaxLevel then
+        -- Mode 2: Max-Level Lv.60 Endgame / Collection Mode (zero dead XP/ETA fields!)
+        local hs = AC.Heritage and AC.Heritage.GetSummary and AC.Heritage.GetSummary() or nil
+        local hTotal = (hs and hs.total) or (AC.db.summary and AC.db.summary.legacyTotal) or 0
+        local hDone = (hs and hs.completed) or (AC.db.summary and AC.db.summary.legacyCompleted) or 0
+        local hPct = hTotal > 0 and math.floor((hDone / hTotal) * 100 + 0.5) or 100
+        c.ring:SetRingData(hPct, hTotal > 0 and string.format("%d%%", hPct) or "MAX", "Lv." .. tostring(lv))
+
+        local pinned = AC.Heritage and AC.Heritage.GetPinnedChallenge and AC.Heritage.GetPinnedChallenge() or nil
+        local ze = AC.Heritage and AC.Heritage.GetCurrentZoneExplore() or nil
+        if pinned and not pinned.completed then
+            c.line1:SetText(string.format("★ %s %d/%d", pinned.name, pinned.cur, pinned.max))
+        elseif ze and not ze.completed and ze.max > 0 then
+            c.line1:SetText(string.format(L["%s · 探索 %d/%d"], zoneName, ze.cur, ze.max))
+        else
+            c.line1:SetText(string.format(L["%s · 累计 %.0fh"], zoneName, (totalPlayed or 0) / 3600))
+        end
+
+        local ins = AC.Profile and AC.Profile.GetCareerInsights and AC.Profile.GetCareerInsights(AC.charKey, "daily") or nil
+        local bCleared = (ins and ins.bossCleared) or 0
+        local bTotal = (ins and ins.bossTotal) or 0
+        if bTotal > 0 then
+            c.line2:SetText(string.format(L["传承 %d/%d · 首领 %d/%d"], hDone, hTotal, bCleared, bTotal))
+        else
+            c.line2:SetText(string.format(L["传承 %d/%d · 累计 %.0fh"], hDone, hTotal, (totalPlayed or 0) / 3600))
+        end
+
+        local mDelta = (ins and ins.mobsDelta) or 0
+        local cDelta = (ins and ins.campsDelta) or 0
+        local sessG = (AC.state and AC.state.sessionGoldDelta) or 0
+        if mDelta > 0 or cDelta > 0 then
+            c.line3:SetText(string.format(L["今日斩怪 +%d · 露营 +%d · %s"], mDelta, cDelta, AC.FormatSignedMoney(sessG)))
+        else
+            c.line3:SetText(string.format(L["斩怪 %d · 露营 %d · %s"],
+                (ins and ins.mobsKilled) or (AC.db.summary and AC.db.summary.totalKills) or 0,
+                (ins and ins.camps) or 0,
+                AC.FormatSignedMoney(sessG)))
+        end
     else
-        c.line1:SetText(string.format("%s · %s", zoneName, AC.FormatShortDuration(zoneSec)))
+        -- Mode 3: Leveling Mode (Lv.1-59)
+        local etaSec = AC.EstimateLevelETA()
+        c.ring:SetProgress(lv, pct, false)
+        local pinned = AC.Heritage and AC.Heritage.GetPinnedChallenge and AC.Heritage.GetPinnedChallenge() or nil
+        local ze = AC.Heritage and AC.Heritage.GetCurrentZoneExplore() or nil
+        if pinned and not pinned.completed then
+            c.line1:SetText(string.format("★ %s %d/%d", pinned.name, pinned.cur, pinned.max))
+        elseif ze and not ze.completed and ze.max > 0 then
+            c.line1:SetText(string.format(L["%s · 探索 %d/%d"], zoneName, ze.cur, ze.max))
+        else
+            c.line1:SetText(string.format("%s · %s", zoneName, AC.FormatShortDuration(zoneSec)))
+        end
+        local etaPart = etaSec and (L["约剩 "] .. AC.FormatShortDuration(etaSec)) or L["估算中"]
+        c.line2:SetText(string.format(L["本级 %s · %s"], AC.FormatShortDuration(levelPlayed), etaPart))
+        local sum = AC.db.summary or {}
+        c.line3:SetText(string.format(L["任务 %d · 击杀 %d · %s"],
+            sum.levelQuests or 0, sum.levelKills or 0,
+            AC.FormatSignedMoney(sum.levelGoldDelta or 0)))
     end
-    local etaPart = etaSec and (L["约剩 "] .. AC.FormatShortDuration(etaSec)) or L["估算中"]
-    c.line2:SetText(string.format(L["本级 %s · %s"], AC.FormatShortDuration(levelPlayed), etaPart))
-    local sum = AC.db.summary or {}
-    c.line3:SetText(string.format(L["任务 %d · 击杀 %d · %s"],
-        sum.levelQuests or 0, sum.levelKills or 0,
-        AC.FormatSignedMoney(sum.levelGoldDelta or 0)))
 
     -- Auto-fit card width cleanly so long zone names or durations never truncate
     local w1 = (c.line1.GetUnboundedStringWidth and c.line1:GetUnboundedStringWidth()) or c.line1:GetStringWidth() or 0

@@ -63,12 +63,12 @@ local function BuildPosterFrame()
     f.ringSub:SetTextColor(0.68, 0.62, 0.52)
 
     local statDefs = {
-        { key = "played",  titleKey = "总冒险时长",   color = C.COLORS.textGold, border = C.COLORS.borderGold },
-        { key = "zones",   titleKey = "踏足地图",     color = C.COLORS.textTeal },
-        { key = "flights", titleKey = "鸟点航旅",     color = C.COLORS.textBlue },
-        { key = "quests",  titleKey = "任务与征战",   color = C.COLORS.textWarm },
-        { key = "gold",    titleKey = "当前财富",     color = C.COLORS.textGold },
-        { key = "legacy",  titleKey = "★ 传承印记",   color = C.COLORS.textGreen },
+        { key = "played", titleKey = "总冒险时长",   color = C.COLORS.textGold, border = C.COLORS.borderGold },
+        { key = "mobs",   titleKey = "累计斩怪",     color = C.COLORS.textTeal },
+        { key = "camps",  titleKey = "野外露营",     color = C.COLORS.textBlue },
+        { key = "bosses", titleKey = "副本首领墙",   color = C.COLORS.textWarm },
+        { key = "gold",   titleKey = "生涯总赚金",   color = C.COLORS.textGold },
+        { key = "legacy", titleKey = "★ 传承印记",   color = C.COLORS.textGreen },
     }
     f.tiles = {}
     for i, def in ipairs(statDefs) do
@@ -121,10 +121,10 @@ local function BuildPosterFrame()
 
     -- Floating Action Bar BELOW the Poster Card (automatically hidden during clean screenshot)
     local bar = CreateFrame("Frame", nil, f)
-    bar:SetSize(320, 38)
+    bar:SetSize(440, 38)
     bar:SetPoint("TOP", f, "BOTTOM", 0, -10)
 
-    local shotBtn = C.CreatePillButton(bar, L["纯净截图留念"], 174, 34, function()
+    local shotBtn = C.CreatePillButton(bar, L["纯净截图留念"], 156, 34, function()
         if type(Screenshot) ~= "function" then
             AC.Print(L["当前客户端未开放 Screenshot 接口，请使用系统快捷键截屏。"])
             return
@@ -150,10 +150,18 @@ local function BuildPosterFrame()
     shotBtn:SetPoint("LEFT", 12, 0)
     f.shotBtn = shotBtn
 
+    local shareBtn = C.CreatePillButton(bar, L["发到公会"], 124, 34, function()
+        if AC.Alerts and AC.Alerts.ShareSummaryToChat then
+            AC.Alerts.ShareSummaryToChat("GUILD", f.activeCharKey)
+        end
+    end)
+    shareBtn:SetPoint("LEFT", shotBtn, "RIGHT", 12, 0)
+    f.shareBtn = shareBtn
+
     local closeBtn = C.CreatePillButton(bar, L["关闭卡片"], 104, 34, function()
         f:Hide()
     end)
-    closeBtn:SetPoint("LEFT", shotBtn, "RIGHT", 14, 0)
+    closeBtn:SetPoint("LEFT", shareBtn, "RIGHT", 12, 0)
     f.closeBtn = closeBtn
 
     f.actionBar = bar
@@ -175,9 +183,11 @@ function AC.ShowPoster(charKey)
     end
     local ls = leg.summary
 
+    f.activeCharKey = charKey
     if f.emblem then f.emblem:SetText(L["★  无限物语 · 艾泽拉斯旅行手账  ★"]) end
     if f.zTitle then f.zTitle:SetText(L["艾泽拉斯最深足迹 TOP 3"]) end
     if f.shotBtn and f.shotBtn.label then f.shotBtn.label:SetText(L["纯净截图留念"]) end
+    if f.shareBtn and f.shareBtn.label then f.shareBtn.label:SetText(L["发到公会"]) end
     if f.closeBtn and f.closeBtn.label then f.closeBtn.label:SetText(L["关闭卡片"]) end
     for _, tile in pairs(f.tiles) do
         if tile.titleKey and tile.title then
@@ -195,18 +205,39 @@ function AC.ShowPoster(charKey)
     f.ring:SetProgress(ov.level, lvPct, string.format("Lv.%d", ov.level), string.format(L["旅途 %d%%"], lvPct))
     f.ringSub:SetText(string.format("%s · %s", ov.meta.realm or L["无限服"], ls.heritageRank or ""))
 
+    local ins = AC.Profile and AC.Profile.GetCareerInsights and AC.Profile.GetCareerInsights(charKey, "daily") or nil
+
     f.tiles.played:SetData(string.format("%.1f h", (ov.totalPlayedSec or 0) / 3600),
         L["本级 "] .. AC.FormatShortDuration(ov.levelPlayedSec or 0))
-    f.tiles.zones:SetData(string.format(L["%d 张"], ov.zonesVisited or 0),
-        ls.exploreTotal > 0 and string.format(L["制霸 %d/%d"], ls.exploreCompleted, ls.exploreTotal) or L["艾泽拉斯足迹"])
-    f.tiles.flights:SetData(string.format(L["%d 次"], ov.totalFlights or 0),
-        L["空中 "] .. AC.FormatShortDuration(ov.totalFlightSeconds or 0))
-    f.tiles.quests:SetData(string.format(L["%d 任务"], ov.totalQuests or 0),
-        string.format(L["击败 %d · 阵亡 %d"], ov.totalKills or 0, ov.totalDeaths or 0))
-    f.tiles.gold:SetData(AC.FormatMoney(ov.moneyCopper or 0),
-        ov.nemesisDeaths > 0 and (L["宿敌："] .. ov.nemesisName) or L["无伤旅途"])
+    local mobCnt = (ins and (ins.mobsKilled or 0) > 0) and ins.mobsKilled or (ov.totalKills or 0)
+    f.tiles.mobs:SetData(tostring(mobCnt),
+        (ins and (ins.critters or 0) > 0) and string.format(L["小动物 %d 只"], ins.critters) or string.format(L["踏足 %d 图"], ov.zonesVisited or 0))
+    if ins and ((ins.camps or 0) > 0 or (ins.hearth or 0) > 0) then
+        f.tiles.camps:SetData(string.format(L["%d 次"], ins.camps or 0),
+            string.format(L["炉石 %d · 坐鸟 %d"], ins.hearth or 0, math.max(ins.flights or 0, ov.totalFlights or 0)))
+    else
+        f.tiles.camps:SetData(string.format(L["%d 次"], ov.totalFlights or 0),
+            L["空中 "] .. AC.FormatShortDuration(ov.totalFlightSeconds or 0))
+    end
+    local qCnt = math.max((ins and ins.officialQuests) or 0, ov.totalQuests or 0)
+    local dCnt = math.max((ins and ins.deathsTotal) or 0, ov.totalDeaths or 0)
+    if ins and (ins.bossTotal or 0) > 0 then
+        f.tiles.bosses:SetData(string.format("%d / %d", ins.bossCleared or 0, ins.bossTotal),
+            string.format(L["%d 任务 · 阵亡 %d"], qCnt, dCnt))
+    else
+        f.tiles.bosses:SetData(string.format(L["%d 任务"], qCnt),
+            string.format(L["击败 %d · 阵亡 %d"], ov.totalKills or 0, dCnt))
+    end
+    if ins and (ins.goldTotal or 0) > 0 then
+        f.tiles.gold:SetData(AC.FormatMoney(ins.goldTotal),
+            L["当前 "] .. AC.FormatMoney(ov.moneyCopper or 0))
+    else
+        f.tiles.gold:SetData(AC.FormatMoney(ov.moneyCopper or 0),
+            L["踏足地图 "] .. tostring(ov.zonesVisited or 0))
+    end
     local legText = ls.total > 0 and string.format("%d / %d", ls.completed, ls.total) or string.format(L["%d 项"], ls.completed)
-    f.tiles.legacy:SetData(legText, string.format(L["完成率 %d%%"], ls.pct or 0))
+    f.tiles.legacy:SetData(legText,
+        ls.exploreTotal > 0 and string.format(L["制霸 %d/%d"], ls.exploreCompleted, ls.exploreTotal) or string.format(L["完成率 %d%%"], ls.pct or 0))
 
     local maxZ = (ov.topZones[1] and ov.topZones[1].activeSec) or 1
     local accents = { "gold", "teal", "blue" }
@@ -241,14 +272,9 @@ function AC.ShowPoster(charKey)
         end
     end
 
-    local topComp = nc and nc.companions and nc.companions[1] or nil
-    local topNem = nc and nc.nemeses and nc.nemeses[1] or nil
     local hl1
-    if topComp then
-        hl1 = string.format(L["★ 黄金同行：%s（并肩 %s）"], topComp.name, AC.FormatDuration(topComp.seconds))
-    elseif topNem then
-        hl1 = string.format(L["◆ 头号宿敌：%s（阵亡 %d 次 · %s）"],
-            topNem.name, topNem.deaths, topNem.avenged and (L["已反杀"] .. topNem.kills .. L["次"]) or L["待复仇"])
+    if ins and ins.easterEggLine and ins.easterEggLine ~= "" then
+        hl1 = ins.easterEggLine
     elseif latestMilestone then
         hl1 = L["★ 最近高光："] .. (latestMilestone.title or "")
     else

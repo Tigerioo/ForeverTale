@@ -429,6 +429,9 @@ local function RecordMoneyChange()
         CheckWealthMilestones(prevHigh, current)
         AC.db.summary.highestGoldSeen = current
     end
+    if AC.Goals and AC.Goals.CheckCompletion then
+        AC.Goals.CheckCompletion()
+    end
 
     -- Exact repair detection: only tag "repair" if merchant had repair cost > 0 and deduction matches!
     local category = AC.state.moneyContext or "other"
@@ -596,6 +599,13 @@ AC.RegisterEvent("ENCOUNTER_END", function(encounterID, encounterName, _, groupS
                 badgeText = "BOSS",
                 milestone = ms,
             })
+            if AC.Alerts.BroadcastToGuild then
+                local durPart = duration > 0 and (L["历时 "] .. AC.FormatDuration(duration)) or L["成功击败"]
+                AC.Alerts.BroadcastToGuild(string.format(
+                    L["[无限物语] 首杀首领「%s」（%s · %d人小队%s）！"],
+                    name, zone, gSize, durPart
+                ), false)
+            end
         end
     end
 end)
@@ -935,6 +945,12 @@ AC.RegisterEvent("PLAYER_LEVEL_UP", function(newLevel)
             insight = insight,
             milestone = ms,
         })
+        if AC.Alerts.BroadcastToGuild then
+            AC.Alerts.BroadcastToGuild(string.format(
+                L["[无限物语] 升到 Lv.%d 啦！上一级在%s冒险 %s（完成 %d 任务 · 斩怪 %d）"],
+                newLevel, topZone, AC.FormatDuration(prevLevelDuration), prevQuests, prevKills
+            ), false)
+        end
     end
 
     C_Timer.After(1.0, function()

@@ -662,6 +662,12 @@ function Heritage.OnAchievementEarned(achievementID)
             allowNote = true,
             allowPoster = true,
         })
+        if AC.Alerts.BroadcastToGuild then
+            AC.Alerts.BroadcastToGuild(string.format(
+                L["[无限物语] 达成传承「%s」！（总进度 %d/%d）"],
+                entry.name, cache.completed, cache.total
+            ), false)
+        end
     end
 
     SyncSnapshotToDB()

@@ -19,13 +19,13 @@ SlashCmdList["FOREVERTALE"] = function(msg)
         if AC.OpenTab then AC.OpenTab("overview") end
     elseif cmd == "journey" or cmd == "zones" or cmd == "flights" then
         if AC.OpenTab then AC.OpenTab("journey") end
-    elseif cmd == "nemesis" or cmd == "friends" then
-        if AC.OpenTab then AC.OpenTab("nemesis") end
     elseif cmd == "gold" or cmd == "wealth" then
         if AC.OpenTab then AC.OpenTab("gold") end
     elseif cmd == "armory" or cmd == "gear" or cmd == "weapons" then
         if AC.OpenTab then AC.OpenTab("armory") end
-    elseif cmd == "profile" or cmd == "career" or cmd == "rep" or cmd == "pvp" then
+    elseif cmd == "bosses" or cmd == "boss" then
+        if AC.OpenTab then AC.OpenTab("bosses") end
+    elseif cmd == "profile" or cmd == "career" or cmd == "rep" or cmd == "pvp" or cmd == "nemesis" then
         if AC.OpenTab then AC.OpenTab("profile") end
     elseif cmd == "legacy" or cmd == "heritage" or cmd == "catalog" then
         if AC.OpenTab then AC.OpenTab("catalog") end
@@ -37,6 +37,22 @@ SlashCmdList["FOREVERTALE"] = function(msg)
         if AC.OpenExportDialog then AC.OpenExportDialog() end
     elseif cmd == "config" or cmd == "settings" or cmd == "opt" then
         if AC.OpenSettings then AC.OpenSettings() end
+    elseif cmd == "goal" or cmd == "goals" then
+        if rest == "" then
+            if AC.OpenGoalDialog then AC.OpenGoalDialog() end
+            return
+        end
+        local sub, arg2, arg3 = rest:match("^(%S+)%s*(%S*)%s*(.-)$")
+        sub = sub and sub:lower() or ""
+        if sub == "clear" or sub == "off" or sub == "cancel" then
+            if AC.Goals then AC.Goals.ClearActive() end
+        elseif sub == "toggle" or sub == "switch" then
+            if AC.Goals then AC.Goals.ToggleHUDDisplay() end
+        elseif AC.Goals and AC.Goals.SetGoal(sub, tonumber(arg2) or 0, arg3) then
+            -- handled inside SetGoal
+        else
+            AC.Print(L["用法：|cFFFFD100/ft goal [gold|earn|boss|heritage|camp|mobs] <数值> [名称]|r 或 |cFFFFD100/ft goal [toggle|clear]|r"])
+        end
     elseif cmd == "note" then
         if rest == "" then
             if AC.OpenQuickNoteDialog then AC.OpenQuickNoteDialog() end
@@ -103,12 +119,31 @@ SlashCmdList["FOREVERTALE"] = function(msg)
             s.totalQuests or 0,
             AC.FormatSignedMoney(AC.state.sessionGoldDelta)
         ))
+    elseif cmd == "share" then
+        local ch = (rest ~= "" and rest:lower() == "party") and "PARTY" or "GUILD"
+        if AC.Alerts and AC.Alerts.ShareSummaryToChat then
+            AC.Alerts.ShareSummaryToChat(ch)
+        end
+    elseif cmd == "announce" or cmd == "guild" then
+        local sub = rest:lower()
+        local nextVal
+        if sub == "on" then nextVal = true
+        elseif sub == "off" then nextVal = false
+        else nextVal = not AC.GetSetting("guildAnnounce")
+        end
+        AC.SetSetting("guildAnnounce", nextVal)
+        AC.Print(L["公会高光自动播报已"] .. (nextVal and L["|cFF4ADE80开启|r"] or L["|cFFF87171关闭|r"]))
     elseif cmd == "screenshot" then
         local cur = AC.GetSetting("autoScreenshotOnLevelUp")
         AC.SetSetting("autoScreenshotOnLevelUp", not cur)
         AC.Print(L["升级/首杀自动截屏留念已"] .. (not cur and L["|cFF4ADE80开启|r"] or L["|cFFF87171关闭|r"]))
     elseif cmd == "lang" or cmd == "language" then
         local sub = rest:lower()
+        if sub == "cn" or sub == "zhcn" or sub == "zh_cn" or sub == "zhtw" or sub == "中文" then
+            sub = "zh"
+        elseif sub == "enus" or sub == "en_us" or sub == "eng" or sub == "english" then
+            sub = "en"
+        end
         local modeLabels = { auto = L["自动"], zh = L["简体中文"], en = L["English"] }
         if sub == "auto" or sub == "zh" or sub == "en" then
             if AC.SetLocaleOverride then
@@ -123,8 +158,10 @@ SlashCmdList["FOREVERTALE"] = function(msg)
         AC.Print(L["无限物语可用命令（v"] .. AC.VERSION .. L["，兼容 /ac）："])
         AC.Print(L["  |cFFFFD100/ft|r — 打开 / 关闭旅行日志主面板"])
         AC.Print(L["  |cFFFFD100/ft poster|r / |cFFFFD100/ft export|r — 生成旅行手账卡片 / 导出文字日志"])
+        AC.Print(L["  |cFFFFD100/ft share [guild|party]|r / |cFFFFD100/ft announce|r — 一键晒数据到公会 / 开关自动播报"])
         AC.Print(L["  |cFFFFD100/ft note [文字]|r — 随手写一句旅途随笔（不带文字弹窗输入）"])
-        AC.Print("  |cFFFFD100/ft journey|r / |cFFFFD100/ft nemesis|r / |cFFFFD100/ft gold|r / |cFFFFD100/ft armory|r / |cFFFFD100/ft profile|r / |cFFFFD100/ft legacy|r")
+        AC.Print(L["  |cFFFFD100/ft goal [gold 100 买小马|toggle|clear]|r — 设定个人小目标并钉到 HUD"])
+        AC.Print("  |cFFFFD100/ft journey|r / |cFFFFD100/ft gold|r / |cFFFFD100/ft armory|r / |cFFFFD100/ft profile|r / |cFFFFD100/ft bosses|r / |cFFFFD100/ft legacy|r")
         AC.Print(L["  |cFFFFD100/ft hud [on|off|lock|fade]|r — 屏幕小卡片开关 / 锁定 / 战斗淡出"])
         AC.Print(L["  |cFFFFD100/ft lang [auto|zh|en]|r — 切换界面语言（自动 / 中文 / English）"])
         AC.Print(L["  |cFFFFD100/ft config|r / |cFFFFD100/ft stats|r / |cFFFFD100/ft prune|r — 设置 / 快捷统计 / 日志瘦身"])
