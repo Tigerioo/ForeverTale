@@ -66,7 +66,7 @@ local EN = {
     ["（预览模式）已体验心情记录："] = "(Preview) Sample mood note: ",
 
     -- Analytics.lua (Markdown Export, Archetypes, Gold Categories, Labels)
-    ["# ForeverTale · 艾泽拉斯旅行日志 — %s (%s)"] = "# ForeverTale · Azeroth Travel Journal — %s (%s)",
+    ["# ForeverTale · 艾泽拉斯旅行手账 — %s (%s)"] = "# ForeverTale · Azeroth Travel Journal — %s (%s)",
     ["## 兵器谱与传家宝"] = "## Armory & Heirlooms",
     ["## 宿敌与同行战友"] = "## Nemesis & Companions",
     ["## 最深足迹 TOP 5"] = "## Top 5 Favorite Zones",
@@ -174,7 +174,7 @@ local EN = {
     ["暂无足够记录，冒险升级后将自动绘制曲线"] = "Not enough data yet — curve draws automatically as you level up",
 
     -- Commands.lua
-    ["  |cFFFFD100/ft|r — 打开 / 关闭旅行日志主面板"] = "  |cFFFFD100/ft|r — Toggle ForeverTale Travel Journal",
+    ["  |cFFFFD100/ft|r — 打开 / 关闭旅行手账主面板"] = "  |cFFFFD100/ft|r — Toggle ForeverTale Travel Journal",
     ["  |cFFFFD100/ft poster|r / |cFFFFD100/ft export|r — 生成旅行手账卡片 / 导出文字日志"] = "  |cFFFFD100/ft poster|r / |cFFFFD100/ft export|r — Travel Postcard / Markdown Export",
     ["  |cFFFFD100/ft note [文字]|r — 随手写一句旅途随笔（不带文字弹窗输入）"] = "  |cFFFFD100/ft note [text]|r — Save a journal note (opens dialog if blank)",
     ["  |cFFFFD100/ft hud [on|off|lock|fade]|r — 屏幕小卡片开关 / 锁定 / 战斗淡出"] = "  |cFFFFD100/ft hud [on|off|lock|fade]|r — Mini HUD toggle / lock / combat fade",
@@ -248,7 +248,7 @@ local EN = {
     ["在%s冒险 %s 后完成探索传承"] = "Explored %s after %s of adventuring",
     ["已取消钉选的传承追踪目标。"] = "Unpinned Heritage tracking target.",
     ["已将 |cFFFFD100%s (%d/%d)|r 钉选至伴侣块 HUD 实时追踪！"] = "Pinned |cFFFFD100%s (%d/%d)|r to Companion HUD!",
-    ["当前传承进度 %d/%d，点开小卡片或 /ft 查看旅行日志。"] = "Heritage progress %d/%d — click HUD or type /ft to open journal.",
+    ["当前传承进度 %d/%d，点开小卡片或 /ft 查看旅行手账。"] = "Heritage progress %d/%d — click HUD or type /ft to open journal.",
     ["当前地图"] = "Current Zone",
     ["相邻地图"] = "Adjacent",
     ["达成传承挑战："] = "Heritage Unlocked: ",
@@ -330,11 +330,11 @@ local EN = {
     ["生涯统计"] = "Career Stats",
 
     -- Settings.lua
-    ["|cFFF0CB7E旅行日志快捷工具|r"] = "|cFFF0CB7EJournal Quick Tools|r",
+    ["|cFFF0CB7E旅行手账快捷工具|r"] = "|cFFF0CB7EJournal Quick Tools|r",
     ["|cFFF0CB7EForeverTale|r  |cFF9CA3AFv%s|r"] = "|cFFF0CB7EForeverTale|r  |cFF9CA3AFv%s|r",
     ["★ 旅途高光：探索西部荒野达成！"] = "★ Highlight: Explore Westfall Completed!",
     ["上线后轻声播报旅途摘要与附近可顺路探索的地图"] = "Gently show a brief recap & nearby exploration suggestion on login",
-    ["你的艾泽拉斯旅行日志与冒险统计，勾选即时生效 · 输入 /ft 打开面板"] = "Personal Azeroth travel journal & lifetime stats · Type /ft to open",
+    ["你的艾泽拉斯旅行手账与冒险统计，勾选即时生效 · 输入 /ft 打开面板"] = "Personal Azeroth travel journal & lifetime stats · Type /ft to open",
     ["升级或首杀脱战后弹出纪念卡片，方便立刻写一句心情随笔"] = "Show a keepsake modal after combat on level-up or boss first kill",
     ["占用 %.1f KB · 已记录 %d 条"] = "Memory %.1f KB · %d records",
     ["实时展示当前等级进度、地图足迹与已钉选的传承目标"] = "Live display of level progress, zone exploration, and pinned Heritage",
@@ -343,7 +343,7 @@ local EN = {
     ["已清理 %d 条历史流水，汇总统计、里程碑与随笔完整保留。"] = "Pruned %d old raw entries — summaries, milestones & notes preserved.",
     ["开启升级与首杀纪念弹窗（默认关闭，按需勾选）"] = "Enable Level-Up & Boss Ceremony Modal (opt-in)",
     ["战斗中小卡片自动淡出"] = "Auto-fade Companion HUD in combat",
-    ["打开旅行日志"] = "Open Journal",
+    ["打开旅行手账"] = "Open Journal",
     ["显示屏幕旅伴小卡片（HUD）"] = "Show Companion HUD Card",
     ["清理旧流水瘦身"] = "Prune Old Logs",
     ["生成手账卡片"] = "Travel Postcard",
@@ -367,7 +367,7 @@ local EN = {
     ["%s · 临门一脚：%s"] = "%s · Final Push: %s",
     ["任务 %d · 击杀 %d"] = "%d Quests · %d Kills",
     ["你的艾泽拉斯任务史又翻开崭新一页"] = "Another chapter added to your quest chronicle",
-    ["v%s 已就绪，正在静默记录你的艾泽拉斯旅程。输入 |cFFFFD100/ft|r 打开旅行日志，|cFFFFD100/ft help|r 查看命令。"] = "v%s ready — passively chronicling your Azeroth journey. Type |cFFFFD100/ft|r to open or |cFFFFD100/ft help|r for commands.",
+    ["v%s 已就绪，正在静默记录你的艾泽拉斯旅程。输入 |cFFFFD100/ft|r 打开旅行手账，|cFFFFD100/ft help|r 查看命令。"] = "v%s ready — passively chronicling your Azeroth journey. Type |cFFFFD100/ft|r to open or |cFFFFD100/ft help|r for commands.",
     ["冲刺时刻！距离 Lv.%d 仅剩 %d%%%s"] = "Final stretch! Lv.%d is only %d%% away%s",
     ["击杀 "] = "Slaying ",
     ["击败首领："] = "Boss Defeated: ",
@@ -496,7 +496,7 @@ local EN = {
     ["家族角色档案"] = "Character Roster",
     ["宿敌与战友"] = "Nemesis & Allies",
     ["宿敌复仇录"] = "Nemesis Log",
-    ["导出ForeverTale旅行日志（Ctrl+C / Cmd+C 复制）"] = "Export ForeverTale Journal (Ctrl+C / Cmd+C to copy)",
+    ["导出ForeverTale旅行手账（Ctrl+C / Cmd+C 复制）"] = "Export ForeverTale Journal (Ctrl+C / Cmd+C to copy)",
     ["导出日志"] = "Export",
     ["尊敬+"] = "Honored+",
     ["小宠物收藏"] = "Battle Pets",
@@ -560,7 +560,7 @@ local EN = {
     ["未复仇"] = "Unavenged",
     ["未开放"] = "N/A",
     ["查看详情 >"] = "Details >",
-    ["欢迎来到ForeverTale · 旅行日志导览"] = "Welcome to ForeverTale · Quick Tour",
+    ["欢迎来到ForeverTale · 旅行手账导览"] = "Welcome to ForeverTale · Quick Tour",
     ["正在加载传承数据，稍候片刻即可查看推荐目标..."] = "Loading Heritage data — recommendations will appear shortly...",
     ["武器"] = "Weapon",
     ["武器外观收录"] = "Weapon Looks",
@@ -1028,6 +1028,16 @@ local EN = {
     ["新版本发布后首次上线提醒新功能（每版全战网仅弹一次，也可随时手动查看）"] = "Automatically displays release notes once per new version across your account",
     ["查看更新日志"] = "Changelog",
     ["  |cFFFFD100/ft changelog|r — 查看插件内历代版本更新日志"] = "  |cFFFFD100/ft changelog|r — Open the in-game version changelog",
+
+    -- v1.2.6 Armory Honest Origin Labels & Sidebar Polish
+    ["佩戴中"] = "Equipped",
+    ["自 Lv.%d 起建档追踪"] = "Tracked from Lv.%d",
+    ["Lv.%d 披挂于 %s"] = "Equipped Lv.%d in %s",
+    ["建档时已在身（自 Lv.%d 起追踪） · 伴随 Lv.%d–%d"] = "Worn at setup (tracked from Lv.%d) · Lv.%d–%d",
+    ["建档追踪起点：Lv.%d（安装插件前已佩戴）"] = "Tracking started at Lv.%d (already worn before install)",
+    ["入手地点：Lv.%d · %s"] = "Looted: Lv.%d · %s",
+    ["Lv.%d 披挂于 %s · 伴随等级 Lv.%d–%d"] = "Equipped Lv.%d in %s · Lv.%d–%d",
+    ["更新日志 >"] = "Changelog >",
 }
 
 local function DetectClientIsEnglish()

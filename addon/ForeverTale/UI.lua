@@ -154,7 +154,7 @@ local function ShowExportDialog()
 
         local title = d:CreateFontString(nil, "OVERLAY", "GameFontNormalLarge")
         title:SetPoint("TOPLEFT", 18, -14)
-        title:SetText(L["导出ForeverTale旅行日志（Ctrl+C / Cmd+C 复制）"])
+        title:SetText(L["导出ForeverTale旅行手账（Ctrl+C / Cmd+C 复制）"])
         title:SetTextColor(0.95, 0.80, 0.45)
 
         local sf = CreateFrame("ScrollFrame", "ForeverTaleExportScroll", d, "UIPanelScrollFrameTemplate")
@@ -566,7 +566,7 @@ local function ShowOnboarding(stepIdx)
 
         local tag = box:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
         tag:SetPoint("TOPLEFT", 18, -14)
-        tag:SetText(L["欢迎来到ForeverTale · 旅行日志导览"])
+        tag:SetText(L["欢迎来到ForeverTale · 旅行手账导览"])
         tag:SetTextColor(0.50, 0.88, 0.82)
         box.tag = tag
 
@@ -605,7 +605,7 @@ local function ShowOnboarding(stepIdx)
     onboardingIndex = stepIdx or 1
     local st = onboardingSteps[onboardingIndex]
     if onboardingOverlay.box.tag then
-        onboardingOverlay.box.tag:SetText(L["欢迎来到ForeverTale · 旅行日志导览"])
+        onboardingOverlay.box.tag:SetText(L["欢迎来到ForeverTale · 旅行手账导览"])
     end
     if onboardingOverlay.box.skipBtn and onboardingOverlay.box.skipBtn.label then
         onboardingOverlay.box.skipBtn.label:SetText(L["跳过"])
@@ -1712,13 +1712,21 @@ local function BuildArmoryView(parent)
         if #list == 0 then
             for _, rec in ipairs(data.lifetimeList or {}) do
                 if rec.equipType == catObj.name or rec.slotName == catObj.name then
+                    local codexSub
+                    if rec.originType == "baseline" then
+                        codexSub = string.format(L["自 Lv.%d 起建档追踪"], rec.firstLevel or 1)
+                    elseif rec.originType == "loot" then
+                        codexSub = string.format(L["Lv.%d 入手于 %s"], rec.firstLevel or 1, rec.firstZone or L["艾泽拉斯"])
+                    else
+                        codexSub = string.format(L["Lv.%d 披挂于 %s"], rec.firstLevel or 1, rec.firstZone or L["艾泽拉斯"])
+                    end
                     table.insert(list, {
                         itemId = rec.itemId,
                         name = rec.name,
                         link = rec.link,
                         icon = rec.icon,
                         quality = rec.quality,
-                        subText = string.format(L["Lv.%d 入手于 %s"], rec.firstLevel or 1, rec.firstZone or L["艾泽拉斯"]),
+                        subText = codexSub,
                     })
                 end
             end
@@ -1929,17 +1937,35 @@ local function BuildArmoryView(parent)
                 row.icon:SetTexture(rec.icon or "Interface\\Icons\\INV_Sword_04")
                 local r, g, b = AC.Armory.GetQualityColor(rec.quality)
                 local slotLbl = (rec.equipType and rec.equipType ~= "") and L[rec.equipType] or (AC.Armory.GetSlotLabel and AC.Armory.GetSlotLabel(rec.slotName, rec.slotId) or (rec.slotName or ""))
-                row.name:SetText(string.format("%d. %s  [%s]", idx, rec.name or L["装备"], slotLbl))
+                local isWornNow = data.isLive and AC.Armory.IsItemEquipped and AC.Armory.IsItemEquipped(rec.itemId)
+                local wornTag = isWornNow and ("  |cFF4ADE80" .. L["佩戴中"] .. "|r") or ""
+                row.name:SetText(string.format("%d. %s  [%s]%s", idx, rec.name or L["装备"], slotLbl, wornTag))
                 row.name:SetTextColor(r, g, b)
-                row.sub:SetText(string.format(L["Lv.%d 入手于 %s · 伴随等级 Lv.%d–%d"],
-                    rec.firstLevel or 1, rec.firstZone or L["艾泽拉斯"], rec.minLevel or rec.firstLevel or 1, rec.maxLevel or rec.firstLevel or 1))
+
+                local minLv = rec.minLevel or rec.firstLevel or 1
+                local maxLv = rec.maxLevel or rec.firstLevel or 1
+                local originSub, originTip
+                if rec.originType == "baseline" then
+                    originSub = string.format(L["建档时已在身（自 Lv.%d 起追踪） · 伴随 Lv.%d–%d"],
+                        rec.firstLevel or minLv, minLv, maxLv)
+                    originTip = string.format(L["建档追踪起点：Lv.%d（安装插件前已佩戴）"], rec.firstLevel or minLv)
+                elseif rec.originType == "loot" then
+                    originSub = string.format(L["Lv.%d 入手于 %s · 伴随等级 Lv.%d–%d"],
+                        rec.firstLevel or minLv, rec.firstZone or L["艾泽拉斯"], minLv, maxLv)
+                    originTip = string.format(L["入手地点：Lv.%d · %s"], rec.firstLevel or minLv, rec.firstZone or L["艾泽拉斯"])
+                else
+                    originSub = string.format(L["Lv.%d 披挂于 %s · 伴随等级 Lv.%d–%d"],
+                        rec.firstLevel or minLv, rec.firstZone or L["艾泽拉斯"], minLv, maxLv)
+                    originTip = string.format(L["首次佩戴：Lv.%d · %s"], rec.firstLevel or minLv, rec.firstZone or L["艾泽拉斯"])
+                end
+                row.sub:SetText(originSub)
                 row.right:SetText(L["陪伴 "] .. AC.FormatDuration(rec.equippedSec or 0))
                 row.right2:SetText(string.format(L["并肩击败 %d 敌手"], rec.killsWith or 0))
                 row:SetScript("OnEnter", function(s)
                     s:SetBackdropBorderColor(0.86, 0.68, 0.30, 0.95)
                     ShowGearTooltip(s, rec.link, {
                         string.format(L["★ 陪伴时长：%s · 并肩击败 %d 敌手"], AC.FormatDuration(rec.equippedSec or 0), rec.killsWith or 0),
-                        string.format(L["首次佩戴：Lv.%d · %s"], rec.firstLevel or 1, rec.firstZone or L["艾泽拉斯"]),
+                        originTip,
                     })
                 end)
                 row:SetScript("OnLeave", function(s)
@@ -3256,14 +3282,14 @@ local function CreateMainPanel()
 
     f.rankSubText = verLogBtn:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
     f.rankSubText:SetPoint("LEFT", 0, 0)
-    f.rankSubText:SetWidth(SIDEBAR_W - 74)
+    f.rankSubText:SetWidth(76)
     f.rankSubText:SetJustifyH("LEFT")
     f.rankSubText:SetWordWrap(false)
     f.rankSubText:SetTextColor(0.58, 0.52, 0.44)
 
     f.changelogLink = verLogBtn:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
     f.changelogLink:SetPoint("RIGHT", 0, 0)
-    f.changelogLink:SetText(L["更新日志"])
+    f.changelogLink:SetText(L["更新日志 >"])
     f.changelogLink:SetTextColor(0.84, 0.70, 0.36)
 
     verLogBtn:SetScript("OnEnter", function(self)
@@ -3465,7 +3491,7 @@ local function UpdateShellVisuals()
         AC.uiFrame.charNameText:SetTextColor(cr, cg, cb)
         AC.uiFrame.charMetaText:SetText(string.format("Lv.%d %s · %.1fh",
             ov.level or 1, ov.meta.className or "", (ov.totalPlayedSec or 0) / 3600))
-        AC.uiFrame.rankSubText:SetText(string.format(L["旅行手卷 · v%s"], AC.VERSION))
+        AC.uiFrame.rankSubText:SetText("v" .. AC.VERSION)
         AC.uiFrame.statPlayed:SetText(string.format("★ Lv.%d · %.1fh", ov.level or 1, (ov.totalPlayedSec or 0) / 3600))
         AC.uiFrame.statFootprint:SetText(string.format(L["◎ %d 图 · %d 航次"], ov.zonesVisited or 0, ov.totalFlights or 0))
     end

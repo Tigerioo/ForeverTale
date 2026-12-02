@@ -1,4 +1,4 @@
--- Azeroth Chronicle: Native In-Game Visual Charts & Dark-Gold UI Widgets (v0.5.0)
+-- Shared Native In-Game Visual Charts & Dark-Gold UI Widgets (ForeverTale & AzerothTale)
 -- 100% pure WoW API widgets (BackdropTemplate + Texture + ScrollFrame), zero taint, zero external libs.
 
 local _, AC = ...
@@ -7,7 +7,7 @@ local L = AC.L
 local Charts = {}
 AC.Charts = Charts
 
-local MEDIA = "Interface\\AddOns\\ForeverTale\\Media\\"
+local MEDIA = AC.MEDIA_PATH or ("Interface\\AddOns\\" .. (AC.ADDON_NAME or "ForeverTale") .. "\\Media\\")
 
 Charts.COLORS = {
     panelBg      = { 0.065, 0.058, 0.052, 0.97 },

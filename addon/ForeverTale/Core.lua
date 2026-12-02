@@ -8,9 +8,10 @@ _G.AzerothChronicle = AC
 AC.ADDON_NAME = ADDON_NAME
 AC.BRAND_ZH = "ForeverTale"
 AC.BRAND_EN = "ForeverTale"
-AC.VERSION = "1.2.5"
+AC.VERSION = "1.2.6"
 AC.SCHEMA_VERSION = 6
-AC.LOGO_TEXTURE = "Interface\\AddOns\\ForeverTale\\Media\\Logo.tga"
+AC.MEDIA_PATH = "Interface\\AddOns\\" .. (ADDON_NAME or "ForeverTale") .. "\\Media\\"
+AC.LOGO_TEXTURE = AC.MEDIA_PATH .. "Logo.tga"
 
 -- Default passthrough locale table (overridden by Locales.lua right after load)
 AC.L = setmetatable({}, {

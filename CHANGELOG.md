@@ -2,6 +2,21 @@
 
 All notable changes to **ForeverTale** will be documented in this file.
 
+## [1.2.6] - 2026-12-02
+
+### Fixed
+- **Armory Heirlooms Origin Attribution (`传家宝寿命`)**:
+  - Distinguished pre-existing baseline gear already worn on initial login (`originType = "baseline"`) from newly looted (`"loot"`) and newly equipped (`"equip"`) items so pre-install gear no longer falsely claims it was looted in your initial login dungeon/city.
+  - Added idempotent `Armory.HealLegacyOrigins` to automatically migrate existing saved baseline batches cleanly without losing accumulated worn time or kills.
+  - Added lightweight zero-CLEU `CHAT_MSG_LOOT` self-loot tracking so dungeon/world drops equipped later back in town still accurately credit their true drop zone (ignoring party members' loot).
+  - Added a live green `Equipped` (`佩戴中`) indicator on actively worn items in the Heirloom Ranking list.
+- **Boss Wall Compatibility & Top-Left Sidebar Version Truncation**:
+  - Fixed top-left sidebar version label (`v1.2.6` + `更新日志 >` / `Changelog >`) so it never clips or collides with the Changelog button in Chinese or English.
+  - Harmonized Boss Wall field lookup (`b.boss or b.bossName`) and dynamic `AC.MEDIA_PATH` texture resolution.
+
+### Changed
+- **Refined Chinese Copy (`旅行手账`)**: Standardized player-facing Chinese addon title & references cleanly to `艾泽拉斯旅行手账`.
+
 ## [1.2.5] - 2026-12-02
 
 ### Added

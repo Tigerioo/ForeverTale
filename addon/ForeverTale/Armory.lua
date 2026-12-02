@@ -74,7 +74,60 @@ local tmogCache = {
 
 -- Active equipped itemIDs per slot for lifetime/evolution tracking
 local activeSlots = {} -- [slotId] = itemId
+local activeItemSet = {} -- [itemId] = true (O(1) equipped lookup for UI)
 local tmogRefreshTimer = nil
+local SELF_LOOT_PREFIXES = {}
+
+local function RebuildActiveItemSet()
+    activeItemSet = {}
+    for _, itemId in pairs(activeSlots) do
+        if itemId and itemId > 0 then
+            activeItemSet[itemId] = true
+        end
+    end
+end
+
+function Armory.IsItemEquipped(itemId)
+    return itemId ~= nil and activeItemSet[itemId] == true
+end
+
+local function InitSelfLootPrefixes()
+    SELF_LOOT_PREFIXES = {}
+    local globals = {
+        _G.LOOT_ITEM_SELF,
+        _G.LOOT_ITEM_SELF_MULTIPLE,
+        _G.LOOT_ITEM_PUSHED_SELF,
+        _G.LOOT_ITEM_PUSHED_SELF_MULTIPLE,
+        _G.LOOT_ITEM_CREATED_SELF,
+    }
+    local seen = {}
+    for _, tpl in ipairs(globals) do
+        if type(tpl) == "string" and tpl ~= "" then
+            local prefix = tpl:match("^(.-)%%")
+            if prefix and #prefix >= 4 and not seen[prefix] then
+                seen[prefix] = true
+                table.insert(SELF_LOOT_PREFIXES, prefix)
+            end
+        end
+    end
+    if #SELF_LOOT_PREFIXES == 0 then
+        SELF_LOOT_PREFIXES = { "你获得了", "你制造了", "You receive loot:", "You receive item:", "You create:" }
+    end
+end
+InitSelfLootPrefixes()
+
+local function IsSelfLootMessage(msg)
+    if not AC.IsSafeValue(msg) or type(msg) ~= "string" or msg == "" then
+        return false
+    end
+    for i = 1, #SELF_LOOT_PREFIXES do
+        local p = SELF_LOOT_PREFIXES[i]
+        if msg:sub(1, #p) == p then
+            return true
+        end
+    end
+    return false
+end
 
 local function SafeGetItemInfo(itemOrLink)
     local fn = (C_Item and C_Item.GetItemInfo) or GetItemInfo
@@ -127,7 +180,74 @@ local function EnsureGearDB()
     AC.db.gearCatalog = AC.db.gearCatalog or {}
     AC.db.gearHistory = AC.db.gearHistory or {}
     AC.db.armorySnapshot = AC.db.armorySnapshot or {}
+    AC.db.recentLootOrigins = AC.db.recentLootOrigins or {}
     return AC.db
+end
+
+-- Retroactively distinguish pre-existing baseline gear (scanned together at initial login)
+-- from newly acquired items so legacy saves never show false dungeon/city "looted in" labels.
+function Armory.HealLegacyOrigins(db)
+    if not db or not db.gearCatalog then
+        return 0
+    end
+    local buckets = {}
+    local legacyCount = 0
+    for _, rec in pairs(db.gearCatalog) do
+        if type(rec) == "table" and not rec.originType then
+            legacyCount = legacyCount + 1
+            local bKey = math.floor((rec.firstSeenAt or 0) / 5)
+            buckets[bKey] = buckets[bKey] or {}
+            table.insert(buckets[bKey], rec)
+        end
+    end
+    if legacyCount == 0 then
+        return 0
+    end
+    local healed = 0
+    for _, list in pairs(buckets) do
+        local isBaselineBatch = (#list >= 3)
+        for _, rec in ipairs(list) do
+            rec.originType = isBaselineBatch and "baseline" or "equip"
+            healed = healed + 1
+        end
+    end
+    return healed
+end
+
+function Armory.OnLootMessage(msg)
+    if not IsSelfLootMessage(msg) then
+        return false
+    end
+    local itemId = ParseItemIdFromLink(msg)
+    if itemId <= 0 then
+        return false
+    end
+    local db = EnsureGearDB()
+    if not db then
+        return false
+    end
+    local _, zone = AC.GetPlayerMapInfo()
+    local lv = AC.SafeNumber(AC.SafeCall(UnitLevel, "player"), (db.summary and db.summary.currentLevel) or 1)
+    local now = AC.Now()
+    db.recentLootOrigins[itemId] = {
+        zone = zone or L["艾泽拉斯"],
+        level = lv,
+        at = now,
+    }
+    -- Keep recentLootOrigins bounded to at most 80 recent items
+    local n = 0
+    local oldestId, oldestAt = nil, now + 1
+    for id, entry in pairs(db.recentLootOrigins) do
+        n = n + 1
+        if (entry.at or 0) < oldestAt then
+            oldestAt = entry.at or 0
+            oldestId = id
+        end
+    end
+    if n > 80 and oldestId then
+        db.recentLootOrigins[oldestId] = nil
+    end
+    return true
 end
 
 -- ============================================================================
@@ -359,6 +479,18 @@ local function RecordGearItem(slotId, itemLink, isSwap)
     local rec = db.gearCatalog[itemId]
     local isNewToCatalog = (rec == nil)
     if not rec then
+        local originType = isSwap and "equip" or "baseline"
+        local originZone = zone or L["艾泽拉斯"]
+        local originLevel = lv
+        if isSwap and db.recentLootOrigins and db.recentLootOrigins[itemId] then
+            local loot = db.recentLootOrigins[itemId]
+            -- Match freshly looted gear within 7 days so equipping back in town still credits the real drop zone
+            if (now - (loot.at or 0)) <= 7 * 86400 then
+                originType = "loot"
+                originZone = loot.zone or originZone
+                originLevel = loot.level or originLevel
+            end
+        end
         rec = {
             itemId = itemId,
             name = (info and info.name ~= "" and info.name) or itemLink:match("%[(.-)%]") or (L["物品 #"] .. tostring(itemId)),
@@ -370,12 +502,13 @@ local function RecordGearItem(slotId, itemLink, isSwap)
             slotName = slotName,
             equipType = (info and info.itemSubType ~= "" and info.itemSubType) or slotName,
             isWeapon = isWeapon,
+            originType = originType, -- "baseline" | "loot" | "equip"
             firstSeenAt = now,
             lastSeenAt = now,
-            firstLevel = lv,
+            firstLevel = originLevel,
             minLevel = lv,
             maxLevel = lv,
-            firstZone = zone or L["艾泽拉斯"],
+            firstZone = originZone,
             equippedSec = 0,
             killsWith = 0,
         }
@@ -396,6 +529,7 @@ local function RecordGearItem(slotId, itemLink, isSwap)
 
     local prevId = activeSlots[slotId]
     activeSlots[slotId] = itemId
+    RebuildActiveItemSet()
 
     if isSwap and prevId and prevId ~= itemId then
         local prevRec = db.gearCatalog[prevId]
@@ -432,6 +566,10 @@ function Armory.ScanEquippedSlots(isSwap)
     if type(GetInventoryItemLink) ~= "function" then
         return
     end
+    local db = EnsureGearDB()
+    if db then
+        Armory.HealLegacyOrigins(db)
+    end
     for _, slot in ipairs(TRACKED_SLOTS) do
         local link = AC.SafeString(AC.SafeCall(GetInventoryItemLink, "player", slot.id), "")
         if link ~= "" then
@@ -440,6 +578,7 @@ function Armory.ScanEquippedSlots(isSwap)
             activeSlots[slot.id] = nil
         end
     end
+    RebuildActiveItemSet()
 end
 
 function Armory.TickEquipped(dt)
@@ -486,6 +625,9 @@ end
 
 function Armory.GetSummary(charKey)
     local db, isLive = AC.Analytics.GetCharacterDB(charKey)
+    if db then
+        Armory.HealLegacyOrigins(db)
+    end
     if isLive and not tmogCache.scanned then
         Armory.ScanTransmogCollection(false)
     end
@@ -587,6 +729,7 @@ AC.RegisterEvent("PLAYER_EQUIPMENT_CHANGED", function(slotId, hasCurrent)
     end
     if hasCurrent == false then
         activeSlots[slotId] = nil
+        RebuildActiveItemSet()
         return
     end
     if type(GetInventoryItemLink) == "function" then
@@ -596,6 +739,10 @@ AC.RegisterEvent("PLAYER_EQUIPMENT_CHANGED", function(slotId, hasCurrent)
             if AC.RefreshUI then AC.RefreshUI() end
         end
     end
+end)
+
+AC.RegisterEvent("CHAT_MSG_LOOT", function(msg)
+    Armory.OnLootMessage(msg)
 end)
 
 AC.RegisterEvent("TRANSMOG_COLLECTION_SOURCE_ADDED", function(sourceID)

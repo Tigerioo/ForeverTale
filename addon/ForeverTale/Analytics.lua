@@ -1098,7 +1098,7 @@ function Analytics.BuildMarkdownRecap(charKey)
     local db = select(1, Analytics.GetCharacterDB(charKey))
 
     local lines = {
-        string.format(L["# ForeverTale · 艾泽拉斯旅行日志 — %s (%s)"], ov.meta.name or L["冒险者"], ov.meta.realm or L["无限服"]),
+        string.format(L["# ForeverTale · 艾泽拉斯旅行手账 — %s (%s)"], ov.meta.name or L["冒险者"], ov.meta.realm or L["无限服"]),
         string.format(L["- 角色档案：Lv.%d %s %s | 冒险画像：**%s**"],
             ov.level, ov.meta.race or "", ov.meta.className or "", ov.archetypeTitle or L["艾泽拉斯旅人"]),
         string.format(L["- 旅途总览：累计游玩 **%s** | 踏足 **%d** 张地图 | 完成 **%d** 任务 | 击败 **%d** 敌手 | 阵亡 **%d** 次"],

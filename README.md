@@ -86,7 +86,7 @@
 - **Travel Postcard (`★ Postcard`)**: One-click Clean Screenshot mode that hides action bars/windows briefly and captures a double-gold-bordered keepsake card straight to `Screenshots/`.
 
 ### Quick Install
-1. Download **`ForeverTale-v1.2.5.zip`** from [GitHub Releases](https://github.com/Tigerioo/ForeverTale/releases) (or via [CurseForge](https://wow.curseforge.com/projects/1844755)).
+1. Download **`ForeverTale-v1.2.6.zip`** from [GitHub Releases](https://github.com/Tigerioo/ForeverTale/releases) (or via [CurseForge](https://wow.curseforge.com/projects/1844755)).
 2. Extract the `ForeverTale` folder into `World of Warcraft/_forever_/Interface/AddOns/`.
 3. Restart WoW Forever and enable **ForeverTale**.
 4. Click the mini Companion HUD card or type **`/ft`** in chat (Switch UI language anytime with `/ft lang en` or `/ft lang zh`).
@@ -110,9 +110,9 @@
 
 ---
 
-## 中文介绍（ForeverTale · 艾泽拉斯旅行日志）
+## 中文介绍（ForeverTale · 艾泽拉斯旅行手账）
 
-**魔兽世界无限服（WoW Classic: Forever `1.60.1`）个人旅行日志与全维度冒险统计插件**——在后台零卡顿、静默记录你在艾泽拉斯走过的每一步，把漫长旅途沉淀成一份只属于自己的编年史手账。
+**魔兽世界无限服（WoW Classic: Forever `1.60.1`）与经典怀旧服（`1.15.8`）个人旅行手账与全维度冒险统计插件**——在后台零卡顿、静默记录你在艾泽拉斯走过的每一步，把漫长旅途沉淀成一份只属于自己的编年史手账。
 
 ### 核心功能
 - **总览**：自动提炼你的专属冒险画像，一屏汇总游玩时长、野外足迹、航旅、历史任务与征战、财富、艾泽拉斯生活彩蛋与旅途随笔时间轴
@@ -130,10 +130,10 @@
 - **双语支持（中 / 英）**：自动识别客户端语言，也支持游戏内输入 `/ft lang en` / `/ft lang zh` 一键切换
 
 ### 快速安装（30 秒上手）
-1. 前往 [Releases](https://github.com/Tigerioo/ForeverTale/releases) 下载最新版 **`ForeverTale-v1.2.5.zip`**（或前往 [CurseForge](https://wow.curseforge.com/projects/1844755) 安装）。
-2. 解压得到 `ForeverTale` 文件夹，放入 `World of Warcraft/_forever_/Interface/AddOns/`。
-3. 重启魔兽世界无限服客户端，在插件列表勾选 **「ForeverTale · 艾泽拉斯旅行日志」**。
-4. 游戏内点击屏幕小卡片，或输入 **`/ft`**（兼容旧命令 `/ac`）打开旅行日志主面板。
+1. 前往 [Releases](https://github.com/Tigerioo/ForeverTale/releases) 下载最新版 **`ForeverTale-v1.2.6.zip`**（或前往 [CurseForge](https://wow.curseforge.com/projects/1844755) 安装）。
+2. 解压得到 `ForeverTale` 文件夹，放入 `World of Warcraft/_forever_/Interface/AddOns/`（经典怀旧服放入 `_classic_era_/Interface/AddOns/`）。
+3. 重启魔兽世界客户端，在插件列表勾选 **「ForeverTale · 艾泽拉斯旅行手账」**。
+4. 游戏内点击屏幕小卡片，或输入 **`/ft`**（兼容旧命令 `/ac`）打开旅行手账主面板。
 
 > **老用户平滑迁移**：若此前使用过旧版 `AzerothChronicle`，可运行 `scripts/migrate_savedvars.sh "<你的WoW目录>" "_forever_"` 将旧存档无损复制迁移至 `ForeverTale.lua`（原旧存档完整保留不删除）。
 
@@ -145,6 +145,7 @@
 
 | Version | Date | Highlights / 更新亮点 |
 | :--- | :--- | :--- |
+| **`v1.2.6`** | 2026-12-02 | 修复兵器谱「传家宝寿命」把装插件前老装备误标为首次建档地图的问题（自动无损修复老存档）+ 新增零 CLEU 本人拾取来源追踪与「佩戴中」实时标签；修复左上角版本号截断并统一中文文案为「旅行手账」 |
 | **`v1.2.5`** | 2026-12-02 | 新增可配置「高光时刻自动截图」（升级 / 副本尾王与全部首领 / 野外首次击杀敌对玩家与野外复仇，自动排除战场、10秒冷却）；新增游戏内更新日志面板与每版一次的新版弹窗提醒；设置面板升级为可滚动画布 |
 | **`v1.2.4`** | 2026-12-02 | 优化敌对阵营玩家识别与零 CLEU 偷袭归因（60s 窗口）、修复中文荣誉击杀解析与首胜记录、升级完整保留公会播报偏好、接入 CurseForge (`1844755`) |
 | **`v1.2.3`** | 2026-12-01 | 全局品牌统一为 ForeverTale；升级柱状图修正、兵器谱 O(1) 内存优化与实穿护甲兜底、双源首领墙同步、随笔一键删除与全面排版打磨 |

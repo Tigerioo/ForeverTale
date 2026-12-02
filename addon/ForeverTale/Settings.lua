@@ -93,7 +93,7 @@ local function BuildSettingsPanel()
     local sub = content:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
     sub:SetPoint("TOPLEFT", title, "BOTTOMLEFT", 0, -6)
     sub:SetTextColor(0.75, 0.72, 0.66)
-    sub:SetText(L["你的艾泽拉斯旅行日志与冒险统计，勾选即时生效 · 输入 /ft 打开面板"])
+    sub:SetText(L["你的艾泽拉斯旅行手账与冒险统计，勾选即时生效 · 输入 /ft 打开面板"])
 
     CreateCheckbox(content, L["显示屏幕旅伴小卡片（HUD）"],
         L["实时展示当前等级进度、地图足迹与已钉选的传承目标"], "hudMode", -58)
@@ -176,7 +176,7 @@ local function BuildSettingsPanel()
     -- Quick Tools Section
     local advLabel = content:CreateFontString(nil, "OVERLAY", "GameFontNormal")
     advLabel:SetPoint("TOPLEFT", 20, -666)
-    advLabel:SetText(L["|cFFF0CB7E旅行日志快捷工具|r"])
+    advLabel:SetText(L["|cFFF0CB7E旅行手账快捷工具|r"])
 
     local function AddBtn(label, x, y, w, fn)
         local b = CreateFrame("Button", nil, content, "UIPanelButtonTemplate")
@@ -187,7 +187,7 @@ local function BuildSettingsPanel()
         return b
     end
 
-    AddBtn(L["打开旅行日志"], 20, -692, 108, function() if AC.ToggleUI then AC.ToggleUI() end end)
+    AddBtn(L["打开旅行手账"], 20, -692, 108, function() if AC.ToggleUI then AC.ToggleUI() end end)
     AddBtn(L["生成手账卡片"], 136, -692, 118, function() if AC.ShowPoster then AC.ShowPoster() end end)
     AddBtn(L["晒数据到公会"], 262, -692, 108, function()
         if AC.Alerts and AC.Alerts.ShareSummaryToChat then

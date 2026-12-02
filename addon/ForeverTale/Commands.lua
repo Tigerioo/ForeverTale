@@ -231,7 +231,7 @@ SlashCmdList["FOREVERTALE"] = function(msg)
         end
     elseif cmd == "help" then
         AC.Print(L["ForeverTale可用命令（v"] .. AC.VERSION .. L["，兼容 /ac）："])
-        AC.Print(L["  |cFFFFD100/ft|r — 打开 / 关闭旅行日志主面板"])
+        AC.Print(L["  |cFFFFD100/ft|r — 打开 / 关闭旅行手账主面板"])
         AC.Print(L["  |cFFFFD100/ft poster|r / |cFFFFD100/ft export|r — 生成旅行手账卡片 / 导出文字日志"])
         AC.Print(L["  |cFFFFD100/ft share [guild|party]|r / |cFFFFD100/ft announce|r — 一键晒数据到公会 / 开关自动播报"])
         AC.Print(L["  |cFFFFD100/ft note [文字]|r — 随手写一句旅途随笔（不带文字弹窗输入）"])

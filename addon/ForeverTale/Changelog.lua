@@ -7,6 +7,24 @@ local L = AC.L
 
 AC.CHANGELOG = {
     {
+        version = "1.2.6",
+        date = "2026-12-02",
+        titleZh = "传家宝来源精准修复 & 侧栏版本排版优化",
+        titleEn = "Heirloom Origin Fix & Sidebar Polish",
+        itemsZh = {
+            "修复兵器谱「传家宝寿命」把装插件前已在身的老装备误标为首次建档所在地图（如全显示「入手于暴风城监狱」）的问题；内置老存档自动修正，完整保留已累计陪伴时长与击杀数。",
+            "新增零 CLEU 的本人拾取监听：副本或野外新摸到的装备就算回主城才穿，也能精准记录真实掉落地图（入手于某副本），拍卖行/换装则诚实标注「披挂于某地」。",
+            "传家宝列表新增「佩戴中」实时绿字标签，清晰区分当前同步计时的在身装备与已退役装备。",
+            "修复主面板左上角版本号与「更新日志」挤压截断的问题，并统一中文标题为「艾泽拉斯旅行手账」。",
+        },
+        itemsEn = {
+            "Fixed Armory Heirlooms falsely labeling pre-existing gear worn before addon setup with your initial login zone; automatically heals legacy saves while preserving accumulated worn hours and kills.",
+            "Added lightweight self-loot origin tracking (zero CLEU) so dungeon/world drops equipped later in town still credit their real drop zone, while non-loot swaps honestly display where they were equipped.",
+            "Added a live green 'Equipped' badge on actively worn Heirlooms so active timers vs retired gear are clear at a glance.",
+            "Fixed top-left sidebar version label truncation next to the Changelog button.",
+        },
+    },
+    {
         version = "1.2.5",
         date = "2026-12-02",
         titleZh = "关键时刻自动截图 & 游戏内更新日志",

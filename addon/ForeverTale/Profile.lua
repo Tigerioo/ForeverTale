@@ -624,7 +624,7 @@ function Profile.IsFinalBoss(encounterName)
     local sp = AC.db and AC.db.serverProfile
     if sp and type(sp.bosses) == "table" then
         for _, b in ipairs(sp.bosses) do
-            local bn = b.bossName or ""
+            local bn = b.boss or b.bossName or ""
             if bn ~= "" then
                 local lbn = bn:lower()
                 if lowerEnc == lbn or lowerEnc:find(lbn, 1, true) or lbn:find(lowerEnc, 1, true) then
@@ -923,10 +923,12 @@ function Profile.GetCareerInsights(charKey, deltaMode)
     local classicCleared, classicTotal = 0, 0
     local foreverCleared, foreverTotal = 0, 0
     for _, b in ipairs(rawBosses) do
-        local mergedKills = math.max(b.kills or 0, LookupLocalBossKills(b.bossName))
+        local bn = b.boss or b.bossName or ""
+        local mergedKills = math.max(b.kills or 0, LookupLocalBossKills(bn))
         local entry = {
             id = b.id,
-            bossName = b.bossName,
+            boss = bn,
+            bossName = bn,
             dungeon = b.dungeon,
             kills = mergedKills,
             isForever = b.isForever,
