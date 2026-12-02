@@ -3250,12 +3250,40 @@ local function CreateMainPanel()
     brand:SetTextColor(0.96, 0.80, 0.42)
     f.brandText = brand
 
-    f.rankSubText = sidebar:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
-    f.rankSubText:SetPoint("TOPLEFT", 14, -37)
-    f.rankSubText:SetWidth(SIDEBAR_W - 24)
+    local verLogBtn = CreateFrame("Button", nil, sidebar)
+    verLogBtn:SetSize(SIDEBAR_W - 24, 18)
+    verLogBtn:SetPoint("TOPLEFT", 14, -35)
+
+    f.rankSubText = verLogBtn:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+    f.rankSubText:SetPoint("LEFT", 0, 0)
+    f.rankSubText:SetWidth(SIDEBAR_W - 74)
     f.rankSubText:SetJustifyH("LEFT")
     f.rankSubText:SetWordWrap(false)
     f.rankSubText:SetTextColor(0.58, 0.52, 0.44)
+
+    f.changelogLink = verLogBtn:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+    f.changelogLink:SetPoint("RIGHT", 0, 0)
+    f.changelogLink:SetText(L["更新日志"])
+    f.changelogLink:SetTextColor(0.84, 0.70, 0.36)
+
+    verLogBtn:SetScript("OnEnter", function(self)
+        f.rankSubText:SetTextColor(0.92, 0.84, 0.68)
+        f.changelogLink:SetTextColor(1.0, 0.86, 0.46)
+        if GameTooltip then
+            GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
+            GameTooltip:SetText(L["查看 ForeverTale 更新日志"], 0.96, 0.80, 0.42)
+            GameTooltip:AddLine(L["点击查阅历代版本新增功能与改进记录"], 0.80, 0.76, 0.68, true)
+            GameTooltip:Show()
+        end
+    end)
+    verLogBtn:SetScript("OnLeave", function()
+        f.rankSubText:SetTextColor(0.58, 0.52, 0.44)
+        f.changelogLink:SetTextColor(0.84, 0.70, 0.36)
+        if GameTooltip then GameTooltip:Hide() end
+    end)
+    verLogBtn:SetScript("OnClick", function()
+        if AC.ShowChangelog then AC.ShowChangelog(false) end
+    end)
 
     -- Character Box
     local charBtn = CreateFrame("Button", nil, sidebar, BackdropTemplateMixin and "BackdropTemplate" or nil)

@@ -2,6 +2,27 @@
 
 All notable changes to **ForeverTale** will be documented in this file.
 
+## [1.2.5] - 2026-12-02
+
+### Added
+- **Configurable Auto-Screenshot on Key Moments (`高光时刻自动截图`)**:
+  - Added a unified, zero-CLEU, zero-taint auto-screenshot scheduler (`AC.TryAutoScreenshot`) with an opt-in master toggle (default **OFF** to respect disk space; preserves legacy `/ft screenshot` opt-ins seamlessly) and a **10-second anti-spam cooldown** without hiding the game UI.
+  - Six independently configurable triggers in Blizzard Settings (`ESC -> Options -> AddOns -> ForeverTale`) and via `/ft screenshot [on|off|status|level|boss|allboss|pvp|revenge|heritage]`:
+    1. **Level-Up Moment** (`0.4s` delay to capture the level-up burst)
+    2. **Dungeon/Raid Final Boss First Kill** (`1.0s` delay)
+    3. **All Dungeon/Raid Boss Kills** (`1.0s` delay, opt-in)
+    4. **First Open-World PvP Kill per Enemy Player** (`0.5s` delay; strictly excludes battlegrounds, arenas, and instances, tracking battleground kills separately so an opponent's first open-world defeat always counts once without repeating)
+    5. **Open-World Rival Revenge** (`0.5s` delay; strictly open-world only)
+    6. **Heritage Achievements & Zone Exploration** (`0.8s` delay)
+  - Automatically tags matching milestones with `screenshotTag` (`MMDDYY_HHMMSS`) for easy correlation with WoW's `Screenshots/` directory.
+- **In-Game Changelog & Once-Per-Version Update Popup (`Changelog.lua` / `/ft changelog`)**:
+  - Automatically displays a dark-gold **"What's New"** release-notes popup after login whenever a new version is installed (account-wide once-per-version tracking, combat-deferred so it never interrupts combat, toggleable in Settings via `showUpdatePopup`).
+  - Added a full scrollable multi-version release history viewer accessible anytime from the main UI sidebar version badge (`更新日志` / `Log`), Blizzard Settings (`查看更新日志`), or `/ft changelog` (preview popup via `/ft changelog popup` or `/ft test changelog`).
+
+### Changed
+- **Scrollable Blizzard Settings Panel**: Upgraded `Settings.lua` to a mouse-wheel scrollable canvas so all options remain neatly accessible without clipping at any UI scale.
+- **Cleaner Classic/Forever `.toc` Interface List**: Scoped `## Interface` cleanly to `16001, 16000, 11508` (WoW Forever `1.60.1` & Classic Era `1.15.8`) so addon managers categorize ForeverTale accurately.
+
 ## [1.2.4] - 2026-12-02
 
 ### Fixed

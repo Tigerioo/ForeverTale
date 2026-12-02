@@ -176,12 +176,6 @@ function AC.AddMilestone(milestoneType, title, detail, takeScreenshot, explicitL
     }
     table.insert(AC.db.milestones, entry)
 
-    if takeScreenshot and AC.GetSetting("autoScreenshotOnLevelUp") and type(Screenshot) == "function" then
-        C_Timer.After(0.5, function()
-            pcall(Screenshot)
-        end)
-    end
-
     if AC.RefreshUI and AC.uiFrame and AC.uiFrame:IsShown() then
         AC.RefreshUI()
     end
@@ -587,7 +581,23 @@ AC.RegisterEvent("ENCOUNTER_END", function(encounterID, encounterName, _, groupS
             durationSec = duration,
             firstKill = isFirst,
             finalBoss = isFinalBoss,
-        }, isFirst and isFinalBoss)
+        }, false)
+
+        if AC.TryAutoScreenshot then
+            local shot = false
+            if isFirst and isFinalBoss then
+                shot = AC.TryAutoScreenshot("boss_first", {
+                    label = L["尾王首杀："] .. name,
+                    milestone = ms,
+                })
+            end
+            if not shot then
+                AC.TryAutoScreenshot("boss_all", {
+                    label = L["副本首领："] .. name,
+                    milestone = ms,
+                })
+            end
+        end
 
         -- Only trigger celebration ceremony modal & guild broadcast on Dungeon/Raid Final Boss (尾王)!
         if isFirst and isFinalBoss and AC.Alerts then
@@ -927,7 +937,14 @@ AC.RegisterEvent("PLAYER_LEVEL_UP", function(newLevel)
         kills = prevKills,
         deaths = prevDeaths,
         trigger = trigger,
-    }, true, newLevel)
+    }, false, newLevel)
+
+    if AC.TryAutoScreenshot then
+        AC.TryAutoScreenshot("level_up", {
+            label = string.format(L["晋升至 Lv.%d"], newLevel),
+            milestone = ms,
+        })
+    end
 
     local insight = AC.BuildLevelComparisonInsight(prevLevelDuration, zone)
 

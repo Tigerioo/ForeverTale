@@ -1883,15 +1883,24 @@ function Rivals.OnHonorGain(msg)
         if matchInfo.guild ~= "" then rec.guild = matchInfo.guild end
     end
 
+    local isOpenWorld = (not AC.IsInOpenWorld) or AC.IsInOpenWorld()
+    local priorWorldKills = (rec.kills or 0) - (rec.bgKills or 0)
+
     rec.kills = (rec.kills or 0) + 1
+    if not isOpenWorld then
+        rec.bgKills = (rec.bgKills or 0) + 1
+    end
     rec.lastSeenAt = now
     rec.lastZone = zone or rec.lastZone
 
+    local isFirstWorldKill = isOpenWorld and (priorWorldKills <= 0)
+    local revengeMs = nil
     if wasExistingNemesis then
-        AC.AddMilestone("nemesis_revenge", string.format(L["狭路雪耻：反杀宿敌 %s"], cleanName), {
+        revengeMs = AC.AddMilestone("nemesis_revenge", string.format(L["狭路雪耻：反杀宿敌 %s"], cleanName), {
             rival = cleanName,
             kills = rec.kills,
             deaths = rec.deaths,
+            openWorld = isOpenWorld,
         }, false)
         if AC.Alerts then
             AC.Alerts.NotifyBanner({
@@ -1912,6 +1921,23 @@ function Rivals.OnHonorGain(msg)
     else
         AC.Print(string.format(L["江湖交手已记入恩怨录：击败敌对玩家 |cFF4ADE80%s|r（当前 %d胜 %d负）"],
             rec.name, rec.kills, rec.deaths or 0))
+    end
+
+    -- Open-world PvP auto-screenshot (strictly excludes battlegrounds/arenas/instances)
+    if isOpenWorld and AC.TryAutoScreenshot then
+        local shot = false
+        if wasExistingNemesis then
+            shot = AC.TryAutoScreenshot("pvp_revenge", {
+                label = string.format(L["野外复仇反杀：%s"], cleanName),
+                milestone = revengeMs,
+            })
+        end
+        if (not shot) and isFirstWorldKill then
+            AC.TryAutoScreenshot("pvp_first_kill", {
+                label = string.format(L["野外首次击败：%s"], cleanName),
+                milestone = revengeMs,
+            })
+        end
     end
     if AC.RefreshUI then AC.RefreshUI() end
     return true

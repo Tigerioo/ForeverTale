@@ -644,11 +644,18 @@ function Heritage.OnAchievementEarned(achievementID)
 
     local msType = entry.isExplore and "heritage_explore" or "heritage_challenge"
     local msTitle = (entry.isExplore and L["传承探索制霸："] or L["达成传承挑战："]) .. entry.name
-    AC.AddMilestone(msType, msTitle, {
+    local ms = AC.AddMilestone(msType, msTitle, {
         achievementId = achievementID,
         catName = entry.catName,
         zoneSecondsAtUnlock = zoneSec,
     }, false, lv)
+
+    if AC.TryAutoScreenshot then
+        AC.TryAutoScreenshot("heritage", {
+            label = entry.name,
+            milestone = ms,
+        })
+    end
 
     if AC.Alerts then
         local sub = entry.isExplore and zoneSec > 60

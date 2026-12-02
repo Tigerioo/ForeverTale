@@ -962,7 +962,7 @@ local EN = {
     ["[ForeverTale] 通关首杀尾王「%s」（%s · %d人小队%s）！"] = "[ForeverTale] Final Boss First Kill: %s (%s · %d-player party%s)!",
     ["开启升级与尾王首杀纪念弹窗（默认关闭，按需勾选）"] = "Enable Level-Up & Final Boss Ceremony Popup (opt-in)",
     ["升级或击杀副本尾王脱战后弹出纪念卡片，小首领不打扰"] = "Show a keepsake popup after level-ups or dungeon/raid final bosses (skips mini-bosses)",
-    ["旅行手卷 · v%s"] = "Travel Chronicle · v%s",
+    ["旅行手卷 · v%s"] = "Chronicle · v%s",
 
     -- QA Polish & Precision Fixes
     ["%d 件实穿"] = "%d Worn",
@@ -985,6 +985,49 @@ local EN = {
     ["随身护甲建档统计"] = "Tracked Equipped Armor",
     ["高光时刻向公会发送轻量报喜（20秒冷却，默认开启；可输入 /ft announce off 关闭）"] = "Share one tasteful guild line on milestones (20s cooldown, on by default; /ft announce off to disable)",
     ["江湖交手已记入恩怨录：击败敌对玩家 |cFF4ADE80%s|r（当前 %d胜 %d负）"] = "Logged PvP victory in Rivals: defeated |cFF4ADE80%s|r (%dW %dL)",
+
+    -- Configurable Auto-Screenshot on Key Moments
+    ["|cFF4ADE80[自动留影]|r 已定格「%s」（保存于魔兽 Screenshots 目录）"] = "|cFF4ADE80[Auto-Capture]|r Saved \"%s\" to your WoW Screenshots folder",
+    ["尾王首杀："] = "Final Boss First Kill: ",
+    ["副本首领："] = "Dungeon Boss: ",
+    ["晋升至 Lv.%d"] = "Reached Lv.%d",
+    ["野外复仇反杀：%s"] = "Open-World Revenge: %s",
+    ["野外首次击败：%s"] = "First Open-World Kill: %s",
+    ["|cFFF0CB7E高光时刻自动截图|r"] = "|cFFF0CB7EAuto-Screenshot on Key Moments|r",
+    ["开启关键时刻自动截图（默认关闭，保存至 Screenshots 文件夹）"] = "Enable Auto-Screenshot on Key Moments (opt-in, saves to Screenshots/)",
+    ["按下方勾选自动留影 · 内置 10 秒防连拍冷却，不隐藏游戏界面"] = "Captures checked moments below · 10s anti-spam cooldown, keeps game UI intact",
+    ["关键时刻自动截图已|cFF4ADE80开启|r（照片保存于魔兽 Screenshots 目录，可按需勾选具体事件）。"] = "Auto-Screenshot is now |cFF4ADE80ON|r (saves to WoW Screenshots/; customize triggers below).",
+    ["升级瞬间"] = "Level-Up Moment",
+    ["传承成就与地图制霸"] = "Heritage & Exploration",
+    ["副本尾王首杀"] = "Final Boss 1st Kill",
+    ["副本全部首领击杀"] = "All Dungeon/Raid Bosses",
+    ["野外首次击杀敌对玩家"] = "First Open-World PvP Kill",
+    ["野外复仇反杀宿敌"] = "Open-World Rival Revenge",
+    ["PvP 截图仅限野外并自动排除战场与副本；每名敌对玩家首次击杀仅拍一次，复仇按冷却留影。"] = "PvP captures are open-world only (excludes battlegrounds/instances); first kill per opponent captures once, revenge follows cooldown.",
+    ["自动截图总开关：%s（输入 /ft config 可在设置面板勾选）"] = "Auto-Screenshot master switch: %s (configure triggers in /ft config)",
+    ["  升级:%s · 尾王首杀:%s · 全部首领:%s · 野外首杀PvP:%s · 野外复仇:%s · 传承:%s"] = "  Level:%s · FinalBoss:%s · AllBoss:%s · WorldPvP1st:%s · Revenge:%s · Heritage:%s",
+    ["自动截图项「%s」已%s"] = "Auto-Screenshot trigger \"%s\" is now %s",
+    ["关键时刻自动截图已"] = "Auto-Screenshot is now ",
+    ["（保存于 Screenshots 目录 · 输入 /ft config 可自定义事件）"] = " (saved to Screenshots/ · run /ft config to customize)",
+    ["  |cFFFFD100/ft screenshot [on|off|status]|r — 开关关键时刻自动截图（升级/副本/野外PvP/复仇）"] = "  |cFFFFD100/ft screenshot [on|off|status]|r — Toggle auto-screenshots (level-up/boss/world PvP/revenge)",
+
+    -- In-Game Changelog & What's New Update Popup
+    ["当前版本"] = "Current",
+    ["我知道了"] = "Got It",
+    ["关闭"] = "Close",
+    ["前往设置"] = "Settings",
+    ["查看全部版本"] = "Full History",
+    ["ForeverTale v%s 新版本已更新"] = "What's New in ForeverTale v%s",
+    ["每版全战网仅弹窗提醒一次 · 可随时输入 /ft changelog 回看"] = "Shown once per version across your account · Reopen anytime with /ft changelog",
+    ["ForeverTale 更新日志 · v%s"] = "ForeverTale Changelog · v%s",
+    ["记录每一次版本进化 · 输入 /ft changelog 可随时查阅"] = "Full release history · Type /ft changelog anytime to view",
+    ["更新日志"] = "Log",
+    ["查看 ForeverTale 更新日志"] = "View ForeverTale Changelog",
+    ["点击查阅历代版本新增功能与改进记录"] = "Click to view release notes and version history",
+    ["版本更新后上线自动弹出更新日志"] = "Show What's New Popup After AddOn Updates",
+    ["新版本发布后首次上线提醒新功能（每版全战网仅弹一次，也可随时手动查看）"] = "Automatically displays release notes once per new version across your account",
+    ["查看更新日志"] = "Changelog",
+    ["  |cFFFFD100/ft changelog|r — 查看插件内历代版本更新日志"] = "  |cFFFFD100/ft changelog|r — Open the in-game version changelog",
 }
 
 local function DetectClientIsEnglish()

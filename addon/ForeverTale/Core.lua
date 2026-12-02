@@ -8,7 +8,7 @@ _G.AzerothChronicle = AC
 AC.ADDON_NAME = ADDON_NAME
 AC.BRAND_ZH = "ForeverTale"
 AC.BRAND_EN = "ForeverTale"
-AC.VERSION = "1.2.4"
+AC.VERSION = "1.2.5"
 AC.SCHEMA_VERSION = 6
 AC.LOGO_TEXTURE = "Interface\\AddOns\\ForeverTale\\Media\\Logo.tga"
 
@@ -335,7 +335,14 @@ end
 -- ============================================================================
 
 local DEFAULT_SETTINGS = {
-    autoScreenshotOnLevelUp = false,
+    autoScreenshot = false,          -- Master switch (opt-in, default OFF to respect disk space)
+    autoScreenshotOnLevelUp = false, -- Legacy alias kept in sync for backward compatibility
+    autoShotLevelUp = true,          -- Capture level-up golden burst
+    autoShotBossFirst = true,        -- Capture dungeon/raid final-boss first kill
+    autoShotBossAll = false,         -- Capture every dungeon/raid boss kill
+    autoShotPvpFirstKill = true,     -- Capture first open-world kill per enemy player (excludes BG/arena/instance)
+    autoShotPvpRevenge = true,       -- Capture open-world revenge kill on a tracked rival (excludes BG/arena/instance)
+    autoShotHeritage = true,         -- Capture Heritage / zone exploration achievements
     trackZoneIntervalSec = 15,
     minimapAngle = 220,
     hudMode = "card",       -- "card" | "off"
@@ -348,6 +355,8 @@ local DEFAULT_SETTINGS = {
     alertRivalRadar = true,   -- Full-screen crimson highlight when an enemy-faction PvP Rival appears nearby
     alertSound = true,        -- Subtle Blizzard native sound on milestone
     guildAnnounce = true,     -- Guild chat celebration on level-up / heritage / boss first-kill / goal / rival revenge (20s cooldown)
+    showUpdatePopup = true,   -- Show once-per-version What's New popup after login
+    lastSeenChangelogVersion = "",
     onboardingDone = false,   -- 3-step first-open guide
     locale = "auto",        -- "auto" | "zh" | "en"
 }
@@ -382,7 +391,112 @@ end
 function AC.SetSetting(key, val)
     if ForeverTaleDB and ForeverTaleDB.settings then
         ForeverTaleDB.settings[key] = val
+        if key == "autoScreenshot" then
+            ForeverTaleDB.settings.autoScreenshotOnLevelUp = val == true
+        elseif key == "autoScreenshotOnLevelUp" then
+            ForeverTaleDB.settings.autoScreenshot = val == true
+        end
     end
+end
+
+-- ============================================================================
+-- 3b. Open-World Detection & Unified Auto-Screenshot Scheduler
+-- ============================================================================
+
+local AUTO_SHOT_COOLDOWN_SEC = 10
+local lastAutoShotMono = -999
+
+local AUTO_SHOT_RULES = {
+    level_up       = { setting = "autoShotLevelUp",      delay = 0.4, openWorldOnly = false },
+    boss_first     = { setting = "autoShotBossFirst",    delay = 1.0, openWorldOnly = false },
+    boss_all       = { setting = "autoShotBossAll",      delay = 1.0, openWorldOnly = false },
+    pvp_first_kill = { setting = "autoShotPvpFirstKill", delay = 0.5, openWorldOnly = true  },
+    pvp_revenge    = { setting = "autoShotPvpRevenge",   delay = 0.5, openWorldOnly = true  },
+    heritage       = { setting = "autoShotHeritage",     delay = 0.8, openWorldOnly = false },
+}
+
+local function GetMonoTime()
+    if type(GetTime) == "function" then
+        return AC.SafeNumber(AC.SafeCall(GetTime), AC.Now())
+    end
+    return AC.Now()
+end
+
+function AC.IsInOpenWorld()
+    if type(IsInInstance) == "function" then
+        local inInst, instType = AC.SafeCall(IsInInstance)
+        if inInst == true or (type(instType) == "string" and instType ~= "" and instType ~= "none") then
+            return false
+        end
+    end
+    if type(UnitInBattleground) == "function" then
+        local bg = AC.SafeCall(UnitInBattleground, "player")
+        if bg ~= nil and bg ~= false then
+            return false
+        end
+    end
+    if C_PvP and type(C_PvP.IsBattleground) == "function" then
+        local inBg = AC.SafeBool(AC.SafeCall(C_PvP.IsBattleground))
+        if inBg == true then
+            return false
+        end
+    end
+    return true
+end
+
+function AC.ResetAutoScreenshotCooldown()
+    lastAutoShotMono = -999
+end
+
+function AC.TryAutoScreenshot(kind, opts)
+    local rule = AUTO_SHOT_RULES[kind]
+    if not rule then
+        return false, "unknown_kind"
+    end
+    if not AC.GetSetting("autoScreenshot") then
+        return false, "disabled"
+    end
+    if not AC.GetSetting(rule.setting) then
+        return false, "rule_disabled"
+    end
+    if rule.openWorldOnly and not AC.IsInOpenWorld() then
+        return false, "not_open_world"
+    end
+    if type(Screenshot) ~= "function" then
+        return false, "api_unavailable"
+    end
+
+    local nowMono = GetMonoTime()
+    if (nowMono - lastAutoShotMono) < AUTO_SHOT_COOLDOWN_SEC then
+        return false, "cooldown"
+    end
+    -- Claim cooldown immediately to prevent duplicate captures on simultaneous events
+    lastAutoShotMono = nowMono
+
+    local delay = (opts and opts.delay) or rule.delay or 0.5
+    local label = opts and opts.label or nil
+    local milestone = opts and opts.milestone or nil
+
+    local function DoCapture()
+        local ok = pcall(Screenshot)
+        if ok then
+            local tag = date("%m%d%y_%H%M%S", AC.Now())
+            if milestone and type(milestone) == "table" then
+                milestone.detail = milestone.detail or {}
+                milestone.detail.screenshotTag = tag
+            end
+            if label and label ~= "" then
+                AC.Print(string.format(AC.L["|cFF4ADE80[自动留影]|r 已定格「%s」（保存于魔兽 Screenshots 目录）"], label))
+            end
+        end
+    end
+
+    if C_Timer and type(C_Timer.After) == "function" and delay > 0 then
+        C_Timer.After(delay, DoCapture)
+    else
+        DoCapture()
+    end
+    return true, "scheduled"
 end
 
 function AC.InitDB()
@@ -402,6 +516,10 @@ function AC.InitDB()
     ForeverTaleDB.schemaVersion = AC.SCHEMA_VERSION
     ForeverTaleDB.addonVersion = AC.VERSION
     ForeverTaleDB.settings = ForeverTaleDB.settings or {}
+    -- Preserve legacy /ft screenshot opt-in for upgrading players without overwriting explicit choices
+    if ForeverTaleDB.settings.autoScreenshot == nil and ForeverTaleDB.settings.autoScreenshotOnLevelUp == true then
+        ForeverTaleDB.settings.autoScreenshot = true
+    end
     for k, v in pairs(DEFAULT_SETTINGS) do
         if ForeverTaleDB.settings[k] == nil then
             ForeverTaleDB.settings[k] = v

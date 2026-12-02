@@ -4,7 +4,8 @@
 
 # ForeverTale — Azeroth Travel Journal & Lifetime Stats
 
-[![Release](https://img.shields.io/github/v/release/Tigerioo/azeroth-chronicle?color=C89B3C)](https://github.com/Tigerioo/azeroth-chronicle/releases)
+[![Release](https://img.shields.io/github/v/release/Tigerioo/ForeverTale?color=C89B3C)](https://github.com/Tigerioo/ForeverTale/releases)
+[![CurseForge](https://img.shields.io/badge/CurseForge-1844755-F16436.svg)](https://wow.curseforge.com/projects/1844755)
 [![License: MIT](https://img.shields.io/badge/License-MIT-C89B3C.svg)](LICENSE)
 [![WoW Forever](https://img.shields.io/badge/WoW%20Forever-1.60.1-3B82F6.svg)](#)
 [![Locales](https://img.shields.io/badge/Locales-enUS%20%7C%20zhCN%20%7C%20zhTW-10B981.svg)](#)
@@ -81,10 +82,11 @@
 - **Armory (`兵器谱`)**: Live native Wardrobe appearance progress (`C_TransmogCollection`), Mounts / Battle Pets / Toys collections, **Heirloom Longevity** (hours worn, level span, kills accompanied), and Lv.1–60 Gear Upgrade Timeline.
 - **Life Saga (`艾泽浮生录`)**: Turns all 197 Battle.net server-persisted statistics into an interactive **Azeroth Life Chronicle** (with daily/level `+delta` tracking, Lv.1-to-Now lifetime gold breakdown, wilderness camping, field supplies & memorable deaths), a **30-Boss Dungeon & Raid Wall** (22 Classic + 8 WoW Forever original bosses), **PvP Rivals Ledger (`江湖恩怨录`)** with **Full-Screen Crimson Proximity Alert** when enemy-faction rivals appear nearby, merged **Reputations & Professions** with direct server recipe counts, and searchable full stats.
 - **Heritage & Lineage (`薪火传承` / `群英族谱`)**: Smart nearby exploration radar, one-click pin to Companion HUD, and cross-character account career totals & superlatives.
+- **Auto-Screenshot & In-Game Changelog (`自动留影` & `更新日志`)**: Opt-in key-moment auto-capture (Level-Up, Final Boss / All Bosses, Open-World first PvP kill per opponent & Rival Revenge — battlegrounds excluded, Heritage achievements; 10s anti-spam cooldown) plus an in-game version history viewer & once-per-version What's New popup.
 - **Travel Postcard (`★ Postcard`)**: One-click Clean Screenshot mode that hides action bars/windows briefly and captures a double-gold-bordered keepsake card straight to `Screenshots/`.
 
 ### Quick Install
-1. Download **`ForeverTale-v1.2.4.zip`** from [GitHub Releases](https://github.com/Tigerioo/ForeverTale/releases) (or via CurseForge / Wago / AddOn Managers).
+1. Download **`ForeverTale-v1.2.5.zip`** from [GitHub Releases](https://github.com/Tigerioo/ForeverTale/releases) (or via [CurseForge](https://wow.curseforge.com/projects/1844755)).
 2. Extract the `ForeverTale` folder into `World of Warcraft/_forever_/Interface/AddOns/`.
 3. Restart WoW Forever and enable **ForeverTale**.
 4. Click the mini Companion HUD card or type **`/ft`** in chat (Switch UI language anytime with `/ft lang en` or `/ft lang zh`).
@@ -97,6 +99,8 @@
 | `/ft note [text]` | Jot down a personal journal note |
 | `/ft goal [gold 100 Mount\|toggle\|clear]` | Set an auto-tracked personal goal & pin to Companion HUD |
 | `/ft rival [<name> [note]\|test]` | Log an enemy-faction PvP rival (or preview full-screen crimson proximity alert) |
+| `/ft screenshot [on\|off\|status]` | Toggle configurable key-moment auto-screenshots (level-up, boss, open-world PvP/revenge, heritage) |
+| `/ft changelog` | Open the in-game multi-version Changelog viewer |
 | `/ft share [guild\|party]` / `/ft announce` | Share a 1-line career card to Guild/Party or toggle auto guild celebrations |
 | `/ft export` | Export a copy-ready Markdown travel recap |
 | `/ft lang [auto\|zh\|en]` | Switch UI language (`auto`, `zh`, or `en`) |
@@ -121,16 +125,34 @@
   - **江湖恩怨录 & 宿敌现身全屏高亮预警**：自动记下野外击杀你的敌对阵营玩家（支持 `/ft rival` 手动记仇与备注）；宿敌再次出现在附近视野时，触发**全屏猩红脉冲 + 警报横幅 + 提示音**，反杀雪耻自动记录高光战绩
   - **声望与专业**：全艾泽拉斯声望谱 + 服务器直读精准配方数
 - **传承档案与战网家族**：传承进度查询、顺路探索提醒、一键钉选到屏幕小卡片，以及多角色跨号生涯总账与家族之最
+- **高光时刻自动截图 & 游戏内更新日志**：支持在设置中按需勾选升级瞬间、副本尾王首杀 / 全部首领、野外首次击杀敌对玩家（排除战场、同对手首杀仅拍一次）、野外复仇反杀宿敌、传承成就自动留影（默认关闭、10 秒防连拍冷却）；新版上线全战网仅弹窗提醒一次，随时可点主面板左上角「更新日志」或输入 `/ft changelog` 查阅历代版本记录
 - **旅行手账卡片**：一键隐藏按钮纯净截图，把时长、斩怪、露营、首领墙、最深足迹与生活彩蛋浓缩成暗金手账发群 / NGA / 小红书
 - **双语支持（中 / 英）**：自动识别客户端语言，也支持游戏内输入 `/ft lang en` / `/ft lang zh` 一键切换
 
 ### 快速安装（30 秒上手）
-1. 前往 [Releases](https://github.com/Tigerioo/ForeverTale/releases) 下载最新版 **`ForeverTale-v1.2.4.zip`**。
+1. 前往 [Releases](https://github.com/Tigerioo/ForeverTale/releases) 下载最新版 **`ForeverTale-v1.2.5.zip`**（或前往 [CurseForge](https://wow.curseforge.com/projects/1844755) 安装）。
 2. 解压得到 `ForeverTale` 文件夹，放入 `World of Warcraft/_forever_/Interface/AddOns/`。
 3. 重启魔兽世界无限服客户端，在插件列表勾选 **「ForeverTale · 艾泽拉斯旅行日志」**。
 4. 游戏内点击屏幕小卡片，或输入 **`/ft`**（兼容旧命令 `/ac`）打开旅行日志主面板。
 
 > **老用户平滑迁移**：若此前使用过旧版 `AzerothChronicle`，可运行 `scripts/migrate_savedvars.sh "<你的WoW目录>" "_forever_"` 将旧存档无损复制迁移至 `ForeverTale.lua`（原旧存档完整保留不删除）。
+
+---
+
+## Release History / 更新日志
+
+完整历史记录请参阅 [CHANGELOG.md](CHANGELOG.md)（游戏内也可随时输入 `/ft changelog` 查看）：
+
+| Version | Date | Highlights / 更新亮点 |
+| :--- | :--- | :--- |
+| **`v1.2.5`** | 2026-12-02 | 新增可配置「高光时刻自动截图」（升级 / 副本尾王与全部首领 / 野外首次击杀敌对玩家与野外复仇，自动排除战场、10秒冷却）；新增游戏内更新日志面板与每版一次的新版弹窗提醒；设置面板升级为可滚动画布 |
+| **`v1.2.4`** | 2026-12-02 | 优化敌对阵营玩家识别与零 CLEU 偷袭归因（60s 窗口）、修复中文荣誉击杀解析与首胜记录、升级完整保留公会播报偏好、接入 CurseForge (`1844755`) |
+| **`v1.2.3`** | 2026-12-01 | 全局品牌统一为 ForeverTale；升级柱状图修正、兵器谱 O(1) 内存优化与实穿护甲兜底、双源首领墙同步、随笔一键删除与全面排版打磨 |
+| **`v1.2.2`** | 2026-12-01 | 上线手绘暗金罗盘羽毛笔专属徽标；副本首杀庆典弹窗与公会播报聚焦至副本与团本尾王 |
+| **`v1.2.1`** | 2026-12-01 | 全套侧栏升级为典籍手卷风导航（行者小传 / 山河行纪 / 行囊金簿 / 兵器谱 / 艾泽浮生录 / 薪火传承 / 群英族谱） |
+| **`v1.2.0`** | 2026-12-01 | 新增敌对阵营玩家「江湖恩怨录」与宿敌现身全屏猩红高亮预警（不拦截点击、30 秒冷却） |
+| **`v1.1.0`** | 2026-12-01 | 解锁全部 197 项战网官方生涯统计与每日/本级增量、30 位副本首领打卡墙、个人小目标与满级 60 级 HUD、公会高光播报 |
+| **`v1.0.0`** | 2026-12-01 | 中英双语实时切换、战网生涯档案直读、旅行手账一键纯净截图与多机同步基础设施 |
 
 ---
 

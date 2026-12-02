@@ -75,6 +75,10 @@ SlashCmdList["FOREVERTALE"] = function(msg)
         if AC.OpenExportDialog then AC.OpenExportDialog() end
     elseif cmd == "config" or cmd == "settings" or cmd == "opt" then
         if AC.OpenSettings then AC.OpenSettings() end
+    elseif cmd == "changelog" or cmd == "log" or cmd == "whatsnew" or cmd == "updates" then
+        if AC.ShowChangelog then
+            AC.ShowChangelog(rest:lower() == "popup")
+        end
     elseif cmd == "goal" or cmd == "goals" then
         if rest == "" then
             if AC.OpenGoalDialog then AC.OpenGoalDialog() end
@@ -129,7 +133,9 @@ SlashCmdList["FOREVERTALE"] = function(msg)
         AC.SetSetting(target.key, nextVal)
         AC.Print(target.label .. L["已"] .. (nextVal and L["|cFF4ADE80开启|r"] or L["|cFFF87171关闭|r"]))
     elseif cmd == "test" then
-        if AC.Alerts then
+        if rest:lower() == "changelog" or rest:lower() == "whatsnew" then
+            if AC.ShowChangelog then AC.ShowChangelog(true) end
+        elseif AC.Alerts then
             AC.Alerts.RunTest(rest)
         end
     elseif cmd == "perf" then
@@ -173,9 +179,39 @@ SlashCmdList["FOREVERTALE"] = function(msg)
         AC.SetSetting("guildAnnounce", nextVal)
         AC.Print(L["公会高光自动播报已"] .. (nextVal and L["|cFF4ADE80开启|r"] or L["|cFFF87171关闭|r"]))
     elseif cmd == "screenshot" then
-        local cur = AC.GetSetting("autoScreenshotOnLevelUp")
-        AC.SetSetting("autoScreenshotOnLevelUp", not cur)
-        AC.Print(L["升级/首杀自动截屏留念已"] .. (not cur and L["|cFF4ADE80开启|r"] or L["|cFFF87171关闭|r"]))
+        local sub = rest:lower()
+        local subMap = {
+            level    = { key = "autoShotLevelUp",      label = L["升级瞬间"] },
+            boss     = { key = "autoShotBossFirst",    label = L["副本尾王首杀"] },
+            allboss  = { key = "autoShotBossAll",      label = L["副本全部首领击杀"] },
+            pvp      = { key = "autoShotPvpFirstKill", label = L["野外首次击杀敌对玩家"] },
+            revenge  = { key = "autoShotPvpRevenge",   label = L["野外复仇反杀宿敌"] },
+            heritage = { key = "autoShotHeritage",     label = L["传承成就与地图制霸"] },
+        }
+        if sub == "status" then
+            local master = AC.GetSetting("autoScreenshot") == true
+            local function flag(k) return AC.GetSetting(k) == true and "|cFF4ADE80ON|r" or "|cFF9CA3AFoff|r" end
+            AC.Print(string.format(L["自动截图总开关：%s（输入 /ft config 可在设置面板勾选）"],
+                master and L["|cFF4ADE80开启|r"] or L["|cFFF87171关闭|r"]))
+            AC.Print(string.format(L["  升级:%s · 尾王首杀:%s · 全部首领:%s · 野外首杀PvP:%s · 野外复仇:%s · 传承:%s"],
+                flag("autoShotLevelUp"), flag("autoShotBossFirst"), flag("autoShotBossAll"),
+                flag("autoShotPvpFirstKill"), flag("autoShotPvpRevenge"), flag("autoShotHeritage")))
+        elseif subMap[sub] then
+            local entry = subMap[sub]
+            local nextVal = not (AC.GetSetting(entry.key) == true)
+            AC.SetSetting(entry.key, nextVal)
+            AC.Print(string.format(L["自动截图项「%s」已%s"], entry.label,
+                nextVal and L["|cFF4ADE80开启|r"] or L["|cFFF87171关闭|r"]))
+        else
+            local nextVal
+            if sub == "on" then nextVal = true
+            elseif sub == "off" then nextVal = false
+            else nextVal = not (AC.GetSetting("autoScreenshot") == true)
+            end
+            AC.SetSetting("autoScreenshot", nextVal)
+            AC.Print(L["关键时刻自动截图已"] .. (nextVal and L["|cFF4ADE80开启|r"] or L["|cFFF87171关闭|r"])
+                .. (nextVal and L["（保存于 Screenshots 目录 · 输入 /ft config 可自定义事件）"] or ""))
+        end
     elseif cmd == "lang" or cmd == "language" then
         local sub = rest:lower()
         if sub == "cn" or sub == "zhcn" or sub == "zh_cn" or sub == "zhtw" or sub == "中文" then
@@ -203,6 +239,8 @@ SlashCmdList["FOREVERTALE"] = function(msg)
         AC.Print(L["  |cFFFFD100/ft rival [<玩家名> [备注]|test]|r — 江湖恩怨录（敌对玩家宿敌 + 现身全屏预警）"])
         AC.Print("  |cFFFFD100/ft journey|r / |cFFFFD100/ft gold|r / |cFFFFD100/ft armory|r / |cFFFFD100/ft profile|r / |cFFFFD100/ft bosses|r / |cFFFFD100/ft legacy|r")
         AC.Print(L["  |cFFFFD100/ft hud [on|off|lock|fade]|r — 屏幕小卡片开关 / 锁定 / 战斗淡出"])
+        AC.Print(L["  |cFFFFD100/ft screenshot [on|off|status]|r — 开关关键时刻自动截图（升级/副本/野外PvP/复仇）"])
+        AC.Print(L["  |cFFFFD100/ft changelog|r — 查看插件内历代版本更新日志"])
         AC.Print(L["  |cFFFFD100/ft lang [auto|zh|en]|r — 切换界面语言（自动 / 中文 / English）"])
         AC.Print(L["  |cFFFFD100/ft config|r / |cFFFFD100/ft stats|r / |cFFFFD100/ft prune|r — 设置 / 快捷统计 / 日志瘦身"])
     else

@@ -1,0 +1,475 @@
+-- ForeverTale: In-Game Changelog & "What's New" Update Popup
+-- Displays a once-per-version dark-gold update popup after login (combat-safe, account-wide seen state)
+-- and provides a scrollable multi-version history viewer accessible anytime via UI, Settings, or /ft changelog.
+
+local _, AC = ...
+local L = AC.L
+
+AC.CHANGELOG = {
+    {
+        version = "1.2.5",
+        date = "2026-12-02",
+        titleZh = "关键时刻自动截图 & 游戏内更新日志",
+        titleEn = "Auto-Screenshot on Key Moments & In-Game Changelog",
+        itemsZh = {
+            "新增「高光时刻自动截图」（设置面板默认关闭，内置 10 秒防连拍冷却，截图保存于魔兽 Screenshots 目录）。",
+            "6 大事件独立可配置：升级瞬间、副本尾王首杀、副本全部首领、野外首次击杀敌对玩家、野外复仇反杀宿敌、传承成就与地图制霸。",
+            "PvP 自动截图严格限定野外，自动排除战场、竞技场与副本；同一敌对玩家野外首次击杀仅拍一次，复仇按冷却留影。",
+            "新增游戏内更新日志与新版上线弹窗提醒（每版全战网仅提醒一次），可随时在主面板左上角版本号、设置或 /ft changelog 查阅全部版本记录。",
+            "设置面板升级为可滚动画布，支持鼠标滚轮，任意缩放比例下不裁切。",
+        },
+        itemsEn = {
+            "Added configurable Auto-Screenshot on Key Moments (opt-in default OFF, 10s anti-spam cooldown, saves to WoW Screenshots/).",
+            "Six independently toggleable triggers: Level-Up, Final Boss 1st Kill, All Dungeon/Raid Bosses, First Open-World PvP Kill, Open-World Rival Revenge, and Heritage & Exploration.",
+            "PvP captures strictly require Open World (excluding battlegrounds, arenas, and instances); first kill per opponent captures once, revenge follows cooldown.",
+            "Added this in-game Changelog viewer and once-per-version What's New login popup (reopen anytime via sidebar version badge, Settings, or /ft changelog).",
+            "Upgraded the Blizzard Settings panel to a scrollable canvas so options never clip at any UI scale.",
+        },
+    },
+    {
+        version = "1.2.4",
+        date = "2026-12-02",
+        titleZh = "江湖恩怨录精准捕获 & 升级配置保护",
+        titleEn = "PvP Rivals Capture Overhaul & Settings Preservation",
+        itemsZh = {
+            "统一敌对阵营玩家识别逻辑，未开启 PvP 标记的敌对阵营玩家也能正常记入宿敌与触发全屏预警。",
+            "新增零 CLEU 的多源敌对捕捉与 60 秒袭击者窗口，补齐野外偷袭阵亡归因。",
+            "修复中文客户端荣誉击杀解析，首次野外击败敌对玩家自动记入恩怨录（1胜 0负），新增 /ft rival status 诊断。",
+            "优化版本升级迁移逻辑，完整保留玩家原有的公会播报偏好设置。",
+        },
+        itemsEn = {
+            "Unified opposite-faction player detection so unflagged enemy players work cleanly with + Target, /ft rival, and proximity radar.",
+            "Added zero-CLEU multi-source hostile tracking and a 60s attacker window for reliable world PvP death attribution.",
+            "Fixed zhCN Honor Kill parsing, auto-logged first PvP victories (1W 0L), and added /ft rival status diagnostics.",
+            "Preserved existing players' saved Guild Announcement preference cleanly across upgrades.",
+        },
+    },
+    {
+        version = "1.2.3",
+        date = "2026-12-01",
+        titleZh = "全局品牌统一 & 全面实机体验打磨",
+        titleEn = "Global Brand Unification & Real-Screenshot QA Polish",
+        itemsZh = {
+            "全局名称统一为 ForeverTale，优化总览、生活志、兵器谱、手账卡片与设置的排版细节。",
+            "修复升级柱状图等级偏移、兵器谱衣柜 O(1) 内存优化与实穿护甲兜底统计、双源首领墙同步。",
+            "旅途随笔新增一键删除按钮，传承清单改为清晰的圆点与星标展示。",
+        },
+        itemsEn = {
+            "Unified global branding strictly to ForeverTale and polished spacing across Overview, Life Saga, Armory, Postcard, and Settings.",
+            "Fixed level bar-chart X-axis off-by-one, optimized Wardrobe scan to O(1) memory with worn-armor fallback, and dual-source synced Boss Wall.",
+            "Added 1-click delete for custom journal notes and refreshed Heritage criteria markers.",
+        },
+    },
+    {
+        version = "1.2.2",
+        date = "2026-12-01",
+        titleZh = "专属暗金徽标 & 尾王专属庆典",
+        titleEn = "Custom Brand Emblem & Final-Boss-Only Ceremonies",
+        itemsZh = {
+            "上线手绘黑金罗盘羽毛笔专属徽标（覆盖插件列表、主面板、手账卡片与横幅）。",
+            "副本首杀纪念弹窗与公会播报聚焦至副本与团本尾王，小首领静默记录不打扰推本。",
+        },
+        itemsEn = {
+            "Introduced the custom hand-painted obsidian-and-gold ForeverTale emblem across AddOn list, sidebar, Postcard, and banners.",
+            "Scoped boss celebration popups and guild broadcasts strictly to dungeon and raid final bosses so mini-bosses stay unobtrusive.",
+        },
+    },
+    {
+        version = "1.2.1",
+        date = "2026-12-01",
+        titleZh = "典籍手卷风侧栏导航",
+        titleEn = "Classic Scroll Navigation Theme",
+        itemsZh = {
+            "全套侧栏升级为典籍手卷风：行者小传 / 山河行纪 / 行囊金簿 / 兵器谱 / 艾泽浮生录 / 薪火传承 / 群英族谱。",
+        },
+        itemsEn = {
+            "Unified all sidebar chapters into a classic scroll-chronicle theme: Chronicle, Wanderings, Treasury, Armory, Life Saga, Heritage, and Lineage.",
+        },
+    },
+    {
+        version = "1.2.0",
+        date = "2026-12-01",
+        titleZh = "江湖恩怨录 & 宿敌现身全屏猩红预警",
+        titleEn = "PvP Rivals Ledger & Full-Screen Crimson Proximity Alert",
+        itemsZh = {
+            "新增敌对阵营玩家「江湖恩怨录」，自动记录野外结怨对象与胜负战绩，支持 /ft rival 手动记仇与备注。",
+            "宿敌再次出现在附近视野时触发三层全屏猩红脉冲、警报横幅与提示音（不拦截点击，30 秒防刷屏）。",
+        },
+        itemsEn = {
+            "Added the enemy-faction PvP Rivals ledger with automatic world death logging, /ft rival watchlist notes, and head-to-head W/L records.",
+            "Triggers a combat-safe, click-through full-screen crimson edge pulse, alert banner, and sound cue whenever a rival enters view (30s cooldown).",
+        },
+    },
+    {
+        version = "1.1.0",
+        date = "2026-12-01",
+        titleZh = "艾泽拉斯生活志、30 首领墙与个人小目标",
+        titleEn = "Azeroth Life Chronicle, 30-Boss Wall & Personal Goals",
+        itemsZh = {
+            "解锁全部 197 项战网官方生涯统计，支持今日与本级增量对比、全周期财富结构与野外生活彩蛋。",
+            "新增 30 位经典与无限服原创副本首领打卡墙、战网跨角色生涯总账、HUD 个人小目标与满级 60 级模式。",
+            "新增轻量公会报喜（/ft share / /ft announce）。",
+        },
+        itemsEn = {
+            "Unlocked all 197 native Battle.net career statistics with daily/level deltas, lifetime gold breakdown, and wilderness trivia.",
+            "Added the 30-Boss Dungeon & Raid Wall (22 Classic + 8 WoW Forever), account-wide career totals, HUD Personal Goals, and Lv.60 Endgame HUD.",
+            "Added tasteful guild sharing & milestone announcements (/ft share, /ft announce).",
+        },
+    },
+    {
+        version = "1.0.0",
+        date = "2026-12-01",
+        titleZh = "中英双语 & 战网生涯档案正式发布",
+        titleEn = "Full Bilingual Support & Battle.net Career Profile",
+        itemsZh = {
+            "完整支持简体中文与英文界面，支持 /ft lang 实时切换。",
+            "新增战网服务器直读生涯档案（历史任务、坐骑宠物玩具、全阵营声望、专业配方）与旅行手账一键纯净截图。",
+        },
+        itemsEn = {
+            "Added full Chinese & English localization with live /ft lang switching.",
+            "Added server-persisted Battle.net career profile (quests, collections, reputations, professions) and one-click Clean Screenshot Travel Postcard.",
+        },
+    },
+}
+
+local changelogFrame = nil
+local isPopupMode = false
+local pendingPopupAfterCombat = false
+
+local function ApplyBox(frame, bg, border, edgeSize)
+    if frame.SetBackdrop then
+        frame:SetBackdrop({
+            bgFile = "Interface\\Buttons\\WHITE8x8",
+            edgeFile = "Interface\\Buttons\\WHITE8x8",
+            tile = false,
+            edgeSize = edgeSize or 1,
+            insets = { left = 1, right = 1, top = 1, bottom = 1 },
+        })
+        frame:SetBackdropColor(bg[1], bg[2], bg[3], bg[4] or 0.96)
+        frame:SetBackdropBorderColor(border[1], border[2], border[3], border[4] or 0.90)
+    end
+end
+
+local function AddGoldCorners(parent, len)
+    len = len or 14
+    local thick = 2
+    local specs = {
+        { "TOPLEFT", 0, 0, len, thick }, { "TOPLEFT", 0, 0, thick, len },
+        { "TOPRIGHT", 0, 0, len, thick }, { "TOPRIGHT", 0, 0, thick, len },
+        { "BOTTOMLEFT", 0, 0, len, thick }, { "BOTTOMLEFT", 0, 0, thick, len },
+        { "BOTTOMRIGHT", 0, 0, len, thick }, { "BOTTOMRIGHT", 0, 0, thick, len },
+    }
+    for _, s in ipairs(specs) do
+        local t = parent:CreateTexture(nil, "OVERLAY")
+        t:SetPoint(s[1], parent, s[1], s[2], s[3])
+        t:SetSize(s[4], s[5])
+        t:SetColorTexture(0.94, 0.78, 0.42, 0.98)
+    end
+end
+
+local function CreateBtn(parent, text, w, h, primary, onClick)
+    local btn = CreateFrame("Button", nil, parent, BackdropTemplateMixin and "BackdropTemplate" or nil)
+    btn:SetSize(w, h)
+    if primary then
+        ApplyBox(btn, { 0.85, 0.65, 0.24, 1 }, { 0.98, 0.84, 0.46, 1 }, 1)
+    else
+        ApplyBox(btn, { 0.14, 0.12, 0.10, 0.96 }, { 0.64, 0.50, 0.26, 0.90 }, 1)
+    end
+    btn.label = btn:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+    btn.label:SetPoint("CENTER", 0, 0)
+    btn.label:SetText(text)
+    if primary then
+        btn.label:SetTextColor(0.10, 0.08, 0.04)
+    else
+        btn.label:SetTextColor(0.93, 0.85, 0.66)
+    end
+    btn:SetScript("OnEnter", function(self)
+        if primary then
+            self:SetBackdropColor(0.95, 0.76, 0.34, 1)
+        else
+            self:SetBackdropColor(0.24, 0.19, 0.12, 1)
+            self:SetBackdropBorderColor(0.96, 0.78, 0.36, 1)
+        end
+    end)
+    btn:SetScript("OnLeave", function(self)
+        if primary then
+            self:SetBackdropColor(0.85, 0.65, 0.24, 1)
+        else
+            self:SetBackdropColor(0.14, 0.12, 0.10, 0.96)
+            self:SetBackdropBorderColor(0.64, 0.50, 0.26, 0.90)
+        end
+    end)
+    btn:SetScript("OnClick", onClick)
+    return btn
+end
+
+local function MarkVersionSeen()
+    if AC.SetSetting and AC.VERSION then
+        AC.SetSetting("lastSeenChangelogVersion", AC.VERSION)
+    end
+end
+
+local function EstimateWrappedLines(text, maxCharsPerLine)
+    if not text or text == "" then return 1 end
+    local units = 0
+    local i = 1
+    local len = #text
+    while i <= len do
+        local b = text:byte(i)
+        if b and b >= 224 then
+            units = units + 1.85
+            i = i + 3
+        elseif b and b >= 192 then
+            units = units + 1.4
+            i = i + 2
+        else
+            units = units + 1
+            i = i + 1
+        end
+    end
+    return math.max(1, math.ceil(units / maxCharsPerLine))
+end
+
+local function PopulateEntries(f, latestOnly)
+    local content = f.scrollContent
+    if f.entryFrames then
+        for i = 1, #f.entryFrames do
+            f.entryFrames[i]:Hide()
+            f.entryFrames[i]:SetParent(nil)
+        end
+    end
+    f.entryFrames = {}
+
+    local isEn = AC.IsEnglish and AC.IsEnglish() or false
+    local entries = AC.CHANGELOG or {}
+    local count = latestOnly and math.min(1, #entries) or #entries
+    local y = -4
+    local cardW = 472
+
+    for idx = 1, count do
+        local rel = entries[idx]
+        local items = (isEn and rel.itemsEn) or rel.itemsZh or {}
+        local headline = (isEn and rel.titleEn) or rel.titleZh or ""
+        local isCurrent = (rel.version == AC.VERSION)
+
+        local card = CreateFrame("Frame", nil, content, BackdropTemplateMixin and "BackdropTemplate" or nil)
+        card:SetWidth(cardW)
+        card:SetPoint("TOPLEFT", content, "TOPLEFT", 2, y)
+        if isCurrent then
+            ApplyBox(card, { 0.11, 0.095, 0.075, 0.96 }, { 0.78, 0.62, 0.28, 0.95 }, 1)
+        else
+            ApplyBox(card, { 0.085, 0.078, 0.068, 0.92 }, { 0.34, 0.28, 0.18, 0.72 }, 1)
+        end
+
+        local verText = card:CreateFontString(nil, "OVERLAY", "GameFontNormal")
+        verText:SetPoint("TOPLEFT", 12, -10)
+        if isCurrent then
+            verText:SetText(string.format("|cFFF0CB7Ev%s|r  |cFF4ADE80%s|r", rel.version, L["当前版本"]))
+        else
+            verText:SetText(string.format("|cFFD8C294v%s|r", rel.version))
+        end
+
+        local dateText = card:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+        dateText:SetPoint("TOPRIGHT", -12, -11)
+        dateText:SetTextColor(0.58, 0.54, 0.46)
+        dateText:SetText(rel.date or "")
+
+        local titleText = card:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
+        titleText:SetPoint("TOPLEFT", 12, -30)
+        titleText:SetWidth(cardW - 24)
+        titleText:SetJustifyH("LEFT")
+        titleText:SetWordWrap(true)
+        titleText:SetTextColor(0.97, 0.90, 0.74)
+        titleText:SetText(headline)
+
+        local lineY = -50
+        local charsPerLine = isEn and 62 or 52
+        for j = 1, #items do
+            local bullet = card:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+            bullet:SetPoint("TOPLEFT", 14, lineY)
+            bullet:SetWidth(cardW - 28)
+            bullet:SetJustifyH("LEFT")
+            bullet:SetWordWrap(true)
+            bullet:SetTextColor(0.84, 0.80, 0.72)
+            bullet:SetText("• " .. items[j])
+
+            local estLines = EstimateWrappedLines(items[j], charsPerLine)
+            local measured = bullet.GetStringHeight and bullet:GetStringHeight() or 0
+            local h = math.max(measured, estLines * 15)
+            lineY = lineY - h - 6
+        end
+
+        local cardH = math.max(76, math.abs(lineY) + 8)
+        card:SetHeight(cardH)
+        table.insert(f.entryFrames, card)
+        y = y - cardH - 10
+    end
+
+    content:SetHeight(math.max(260, math.abs(y) + 8))
+    if f.scrollFrame and f.scrollFrame.SetVerticalScroll then
+        f.scrollFrame:SetVerticalScroll(0)
+    end
+end
+
+local function EnsureChangelogFrame()
+    if changelogFrame then
+        return changelogFrame
+    end
+
+    local f = CreateFrame("Frame", "ForeverTaleChangelogFrame", UIParent, BackdropTemplateMixin and "BackdropTemplate" or nil)
+    f:SetSize(534, 446)
+    f:SetPoint("CENTER", UIParent, "CENTER", 0, 24)
+    f:SetFrameStrata("DIALOG")
+    f:SetFrameLevel(92)
+    f:EnableMouse(true)
+    f:SetMovable(true)
+    f:RegisterForDrag("LeftButton")
+    f:SetScript("OnDragStart", f.StartMoving)
+    f:SetScript("OnDragStop", f.StopMovingOrSizing)
+    ApplyBox(f, { 0.06, 0.054, 0.046, 0.98 }, { 0.78, 0.62, 0.28, 0.96 }, 2)
+    AddGoldCorners(f, 14)
+
+    -- Header Bar
+    local icon = f:CreateTexture(nil, "ARTWORK")
+    icon:SetSize(28, 28)
+    icon:SetPoint("TOPLEFT", 16, -14)
+    icon:SetTexture(AC.LOGO_TEXTURE)
+    icon:SetTexCoord(0.03, 0.97, 0.03, 0.97)
+
+    f.titleText = f:CreateFontString(nil, "OVERLAY", "GameFontNormalLarge")
+    f.titleText:SetPoint("TOPLEFT", icon, "TOPRIGHT", 10, -1)
+    f.titleText:SetTextColor(0.96, 0.80, 0.42)
+
+    f.subText = f:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+    f.subText:SetPoint("TOPLEFT", f.titleText, "BOTTOMLEFT", 0, -3)
+    f.subText:SetTextColor(0.68, 0.64, 0.56)
+
+    local closeBtn = CreateBtn(f, "×", 24, 24, false, function()
+        MarkVersionSeen()
+        f:Hide()
+    end)
+    closeBtn:SetPoint("TOPRIGHT", -12, -12)
+
+    local divider = f:CreateTexture(nil, "ARTWORK")
+    divider:SetPoint("TOPLEFT", 14, -52)
+    divider:SetPoint("TOPRIGHT", -14, -52)
+    divider:SetHeight(1)
+    divider:SetColorTexture(0.55, 0.44, 0.22, 0.55)
+
+    -- Scrollable Body
+    local scrollFrame = CreateFrame("ScrollFrame", "ForeverTaleChangelogScroll", f, "UIPanelScrollFrameTemplate")
+    scrollFrame:SetPoint("TOPLEFT", f, "TOPLEFT", 14, -60)
+    scrollFrame:SetPoint("BOTTOMRIGHT", f, "BOTTOMRIGHT", -34, 52)
+    scrollFrame:EnableMouseWheel(true)
+    scrollFrame:SetScript("OnMouseWheel", function(self, delta)
+        local cur = self:GetVerticalScroll() or 0
+        local maxScroll = self:GetVerticalScrollRange() or 0
+        local nextVal = cur - (delta * 36)
+        if nextVal < 0 then nextVal = 0 end
+        if nextVal > maxScroll then nextVal = maxScroll end
+        self:SetVerticalScroll(nextVal)
+    end)
+    f.scrollFrame = scrollFrame
+
+    local content = CreateFrame("Frame", nil, scrollFrame)
+    content:SetSize(478, 300)
+    scrollFrame:SetScrollChild(content)
+    f.scrollContent = content
+
+    -- Bottom Action Bar
+    local bottomLine = f:CreateTexture(nil, "ARTWORK")
+    bottomLine:SetPoint("BOTTOMLEFT", 14, 46)
+    bottomLine:SetPoint("BOTTOMRIGHT", -14, 46)
+    bottomLine:SetHeight(1)
+    bottomLine:SetColorTexture(0.55, 0.44, 0.22, 0.45)
+
+    f.okBtn = CreateBtn(f, L["我知道了"], 104, 28, true, function()
+        MarkVersionSeen()
+        f:Hide()
+    end)
+    f.okBtn:SetPoint("BOTTOMRIGHT", -16, 12)
+
+    f.cfgBtn = CreateBtn(f, L["前往设置"], 96, 28, false, function()
+        MarkVersionSeen()
+        f:Hide()
+        if AC.OpenSettings then AC.OpenSettings() end
+    end)
+    f.cfgBtn:SetPoint("RIGHT", f.okBtn, "LEFT", -8, 0)
+
+    f.historyBtn = CreateBtn(f, L["查看全部版本"], 114, 28, false, function()
+        MarkVersionSeen()
+        AC.ShowChangelog(false)
+    end)
+    f.historyBtn:SetPoint("BOTTOMLEFT", 16, 12)
+
+    f:SetScript("OnHide", function()
+        if isPopupMode then
+            MarkVersionSeen()
+            isPopupMode = false
+        end
+    end)
+
+    f:Hide()
+    changelogFrame = f
+    return f
+end
+
+function AC.ShowChangelog(popupMode)
+    local f = EnsureChangelogFrame()
+    isPopupMode = (popupMode == true)
+
+    if isPopupMode then
+        f.titleText:SetText(string.format(L["ForeverTale v%s 新版本已更新"], AC.VERSION))
+        f.subText:SetText(L["每版全战网仅弹窗提醒一次 · 可随时输入 /ft changelog 回看"])
+        f.historyBtn:Show()
+    else
+        f.titleText:SetText(string.format(L["ForeverTale 更新日志 · v%s"], AC.VERSION))
+        f.subText:SetText(L["记录每一次版本进化 · 输入 /ft changelog 可随时查阅"])
+        f.historyBtn:Hide()
+    end
+
+    f.okBtn.label:SetText(isPopupMode and L["我知道了"] or L["关闭"])
+    f.cfgBtn.label:SetText(L["前往设置"])
+    f.historyBtn.label:SetText(L["查看全部版本"])
+
+    PopulateEntries(f, isPopupMode)
+    f:Show()
+    if f.Raise then f:Raise() end
+end
+
+function AC.CheckAndShowUpdatePopup()
+    if not AC.GetSetting or not AC.GetSetting("showUpdatePopup") then
+        return false, "disabled"
+    end
+    local seen = AC.GetSetting("lastSeenChangelogVersion")
+    if seen == AC.VERSION then
+        return false, "already_seen"
+    end
+    if type(InCombatLockdown) == "function" and AC.SafeBool(AC.SafeCall(InCombatLockdown)) == true then
+        pendingPopupAfterCombat = true
+        return false, "deferred_combat"
+    end
+    AC.ShowChangelog(true)
+    return true, "shown"
+end
+
+AC.RegisterEvent("PLAYER_LOGIN", function()
+    if C_Timer and type(C_Timer.After) == "function" then
+        C_Timer.After(4.0, function()
+            AC.CheckAndShowUpdatePopup()
+        end)
+    end
+end)
+
+AC.RegisterEvent("PLAYER_REGEN_ENABLED", function()
+    if pendingPopupAfterCombat then
+        pendingPopupAfterCombat = false
+        if C_Timer and type(C_Timer.After) == "function" then
+            C_Timer.After(1.2, function()
+                AC.CheckAndShowUpdatePopup()
+            end)
+        else
+            AC.CheckAndShowUpdatePopup()
+        end
+    end
+end)
