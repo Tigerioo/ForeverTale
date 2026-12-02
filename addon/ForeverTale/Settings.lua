@@ -83,7 +83,7 @@ local function BuildSettingsPanel()
     end)
 
     local content = CreateFrame("Frame", nil, scrollFrame)
-    content:SetSize(580, 816)
+    content:SetSize(580, 856)
     scrollFrame:SetScrollChild(content)
 
     local title = content:CreateFontString(nil, "OVERLAY", "GameFontNormalLarge")
@@ -110,27 +110,30 @@ local function BuildSettingsPanel()
     CreateCheckbox(content, L["宿敌现身全屏高亮预警（狭路相逢雷达）"],
         L["江湖恩怨录中的敌对阵营玩家进入视野时，全屏猩红脉冲 + 警报横幅提醒"], "alertRivalRadar", -210)
 
+    CreateCheckbox(content, L["故人重逢提醒（再次与昔日副本/组队战友同行时提示）"],
+        L["隔日或跨月再次遇到老队友时，轻声提醒上次何时与他一起打过哪个副本"], "alertCompanionReunion", -248)
+
     CreateCheckbox(content, L["高光里程碑与达成传承时弹出荣耀横幅"],
-        L["屏幕上方 8 秒横幅，支持一键写随笔或生成旅行手账卡片"], "alertBanner", -248)
+        L["屏幕上方 8 秒横幅，支持一键写随笔或生成旅行手账卡片"], "alertBanner", -286)
 
     CreateCheckbox(content, L["上线导览与顺路提示气泡"],
-        L["上线后轻声播报旅途摘要与附近可顺路探索的地图"], "alertPill", -286)
+        L["上线后轻声播报旅途摘要与附近可顺路探索的地图"], "alertPill", -324)
 
     CreateCheckbox(content, L["开启升级与尾王首杀纪念弹窗（默认关闭，按需勾选）"],
-        L["升级或击杀副本尾王脱战后弹出纪念卡片，小首领不打扰"], "alertCeremony", -324)
+        L["升级或击杀副本尾王脱战后弹出纪念卡片，小首领不打扰"], "alertCeremony", -362)
 
     CreateCheckbox(content, L["轻柔提示音"],
-        L["达成里程碑、传承或宿敌现身时播放暴雪原生提示音"], "alertSound", -362)
+        L["达成里程碑、传承或宿敌现身时播放暴雪原生提示音"], "alertSound", -400)
 
     CreateCheckbox(content, L["向公会播报升级 / 传承 / 尾王首杀 / 目标达成（防刷屏）"],
-        L["高光时刻向公会发送轻量报喜（20秒冷却，默认开启；可输入 /ft announce off 关闭）"], "guildAnnounce", -400)
+        L["高光时刻向公会发送轻量报喜（20秒冷却，默认开启；可输入 /ft announce off 关闭）"], "guildAnnounce", -438)
 
     CreateCheckbox(content, L["版本更新后上线自动弹出更新日志"],
-        L["新版本发布后首次上线提醒新功能（每版全战网仅弹一次，也可随时手动查看）"], "showUpdatePopup", -438)
+        L["新版本发布后首次上线提醒新功能（每版全战网仅弹一次，也可随时手动查看）"], "showUpdatePopup", -476)
 
     -- Auto-Screenshot Section
     local shotHeader = content:CreateFontString(nil, "OVERLAY", "GameFontNormal")
-    shotHeader:SetPoint("TOPLEFT", 20, -482)
+    shotHeader:SetPoint("TOPLEFT", 20, -520)
     shotHeader:SetText(L["|cFFF0CB7E高光时刻自动截图|r"])
 
     local autoShotSubChecks = {}
@@ -151,22 +154,22 @@ local function BuildSettingsPanel()
     local masterShotCb = CreateCheckbox(content,
         L["开启关键时刻自动截图（默认关闭，保存至 Screenshots 文件夹）"],
         L["按下方勾选自动留影 · 内置 10 秒防连拍冷却，不隐藏游戏界面"],
-        "autoScreenshot", -504, function(checked)
+        "autoScreenshot", -542, function(checked)
             SyncAutoShotSubControls()
             if checked then
                 AC.Print(L["关键时刻自动截图已|cFF4ADE80开启|r（照片保存于魔兽 Screenshots 目录，可按需勾选具体事件）。"])
             end
         end)
 
-    table.insert(autoShotSubChecks, CreateCompactCheckbox(content, L["升级瞬间"], "autoShotLevelUp", 42, -546))
-    table.insert(autoShotSubChecks, CreateCompactCheckbox(content, L["传承成就与地图制霸"], "autoShotHeritage", 305, -546))
-    table.insert(autoShotSubChecks, CreateCompactCheckbox(content, L["副本尾王首杀"], "autoShotBossFirst", 42, -572))
-    table.insert(autoShotSubChecks, CreateCompactCheckbox(content, L["副本全部首领击杀"], "autoShotBossAll", 305, -572))
-    table.insert(autoShotSubChecks, CreateCompactCheckbox(content, L["野外首次击杀敌对玩家"], "autoShotPvpFirstKill", 42, -598))
-    table.insert(autoShotSubChecks, CreateCompactCheckbox(content, L["野外复仇反杀宿敌"], "autoShotPvpRevenge", 305, -598))
+    table.insert(autoShotSubChecks, CreateCompactCheckbox(content, L["升级瞬间"], "autoShotLevelUp", 42, -584))
+    table.insert(autoShotSubChecks, CreateCompactCheckbox(content, L["传承成就与地图制霸"], "autoShotHeritage", 305, -584))
+    table.insert(autoShotSubChecks, CreateCompactCheckbox(content, L["副本尾王首杀"], "autoShotBossFirst", 42, -610))
+    table.insert(autoShotSubChecks, CreateCompactCheckbox(content, L["副本全部首领击杀"], "autoShotBossAll", 305, -610))
+    table.insert(autoShotSubChecks, CreateCompactCheckbox(content, L["野外首次击杀敌对玩家"], "autoShotPvpFirstKill", 42, -636))
+    table.insert(autoShotSubChecks, CreateCompactCheckbox(content, L["野外复仇反杀宿敌"], "autoShotPvpRevenge", 305, -636))
 
     local shotHint = content:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
-    shotHint:SetPoint("TOPLEFT", content, "TOPLEFT", 46, -628)
+    shotHint:SetPoint("TOPLEFT", content, "TOPLEFT", 46, -666)
     shotHint:SetWidth(515)
     shotHint:SetJustifyH("LEFT")
     shotHint:SetWordWrap(true)
@@ -175,7 +178,7 @@ local function BuildSettingsPanel()
 
     -- Quick Tools Section
     local advLabel = content:CreateFontString(nil, "OVERLAY", "GameFontNormal")
-    advLabel:SetPoint("TOPLEFT", 20, -666)
+    advLabel:SetPoint("TOPLEFT", 20, -704)
     advLabel:SetText(L["|cFFF0CB7E旅行手账快捷工具|r"])
 
     local function AddBtn(label, x, y, w, fn)
@@ -187,31 +190,31 @@ local function BuildSettingsPanel()
         return b
     end
 
-    AddBtn(L["打开旅行手账"], 20, -692, 108, function() if AC.ToggleUI then AC.ToggleUI() end end)
-    AddBtn(L["生成手账卡片"], 136, -692, 118, function() if AC.ShowPoster then AC.ShowPoster() end end)
-    AddBtn(L["晒数据到公会"], 262, -692, 108, function()
+    AddBtn(L["打开旅行手账"], 20, -730, 108, function() if AC.ToggleUI then AC.ToggleUI() end end)
+    AddBtn(L["生成手账卡片"], 136, -730, 118, function() if AC.ShowPoster then AC.ShowPoster() end end)
+    AddBtn(L["晒数据到公会"], 262, -730, 108, function()
         if AC.Alerts and AC.Alerts.ShareSummaryToChat then
             AC.Alerts.ShareSummaryToChat("GUILD")
         end
     end)
-    AddBtn(L["查看更新日志"], 378, -692, 108, function()
+    AddBtn(L["查看更新日志"], 378, -730, 108, function()
         if AC.ShowChangelog then AC.ShowChangelog(false) end
     end)
 
-    AddBtn(L["导出文字日志"], 20, -724, 108, function() if AC.OpenExportDialog then AC.OpenExportDialog() end end)
-    AddBtn(L["清理旧流水瘦身"], 136, -724, 118, function()
+    AddBtn(L["导出文字日志"], 20, -762, 108, function() if AC.OpenExportDialog then AC.OpenExportDialog() end end)
+    AddBtn(L["清理旧流水瘦身"], 136, -762, 118, function()
         if AC.PruneSavedVariables then
             local n = AC.PruneSavedVariables(120)
             AC.Print(string.format(L["已清理 %d 条历史流水，汇总统计、里程碑与随笔完整保留。"], n))
         end
     end)
-    AddBtn(L["重看新手导览"], 262, -724, 108, function()
+    AddBtn(L["重看新手导览"], 262, -762, 108, function()
         AC.SetSetting("onboardingDone", false)
         if AC.OpenTab then AC.OpenTab("overview") end
     end)
 
     local langLabel = content:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
-    langLabel:SetPoint("TOPLEFT", 20, -764)
+    langLabel:SetPoint("TOPLEFT", 20, -802)
     langLabel:SetTextColor(0.85, 0.78, 0.62)
     langLabel:SetText(L["界面语言："])
 
@@ -221,12 +224,12 @@ local function BuildSettingsPanel()
             AC.Print(string.format(L["语言已切换为 %s（部分静态标签 /reload 后完全刷新）。"], labelText))
         end
     end
-    AddBtn(L["自动"], 96, -758, 68, function() SwitchLang("auto", L["自动"]) end)
-    AddBtn("简体中文", 170, -758, 78, function() SwitchLang("zh", "简体中文") end)
-    AddBtn("English", 254, -758, 78, function() SwitchLang("en", "English") end)
+    AddBtn(L["自动"], 96, -796, 68, function() SwitchLang("auto", L["自动"]) end)
+    AddBtn("简体中文", 170, -796, 78, function() SwitchLang("zh", "简体中文") end)
+    AddBtn("English", 254, -796, 78, function() SwitchLang("en", "English") end)
 
     panel.perfText = content:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
-    panel.perfText:SetPoint("TOPLEFT", 378, -730)
+    panel.perfText:SetPoint("TOPLEFT", 378, -768)
     panel.perfText:SetTextColor(0.62, 0.72, 0.62)
 
     panel:SetScript("OnShow", function(self)

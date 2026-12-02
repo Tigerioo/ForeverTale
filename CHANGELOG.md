@@ -2,6 +2,41 @@
 
 All notable changes to **ForeverTale** will be documented in this file.
 
+## [1.4.0] - 2026-12-02
+
+### Added
+- **Unified 3-Level Drill-Down Architecture & Breadcrumb Navigation (`Drilldown.lua`, `DrilldownViews.lua`, `DeepData.lua`)**:
+  - Upgraded all 7 chapters from flat Level-1 dashboards into interactive **Level 1 -> Level 2 -> Level 3** workflows with clickable gold-hover KPI cards, clickable bar charts, clickable rows, breadcrumb trails (`[ < Back ]`), and lazy on-demand scanning (zero login/combat overhead).
+  - **Armory Deep Views**:
+    - **Mounts Codex**: Breakdown by acquisition source & movement type, filters (`All` / `Collected` / `Uncollected` / `Missing Drops` / `Favorites`), lore/source tooltips (`GetMountInfoExtraByID`), and non-combat 1-click mount summoning (`C_MountJournal.SummonByID`).
+    - **Wardrobe Deep View & Classic Sets Radar**: Browse both collected and missing appearances per category with source-type filters, 1-click Blizzard Dressing Room preview (`DressUpItemLink` / `DressUpVisual`), Shift-Click chat linking, plus a `C_TransmogSets` "1–2 pieces missing" radar (gracefully guarded when unavailable).
+    - **Pet Ecology & Toy Box**: 10-family pet breakdown with tradeable filter & 1-click summon (`SummonPetByGUID`); full searchable/filterable Toy Box with native `SetToyByItemID` tooltips.
+    - **Per-Slot Lv.1–60 Gear Lineage**: Click any Heirloom or swap entry to inspect the full Lv.1–60 weapon/armor upgrade lineage for that slot with Dressing Room preview.
+  - **Journey, Treasury & Chronicle Archive Deep Views**:
+    - **Level Slice Dossier**: Click any level bar in Wanderings to inspect that level's exact zone breakdown, quests completed, gear upgrades, gold net flow (clickable to that level's ledger), deaths, flights, and milestones.
+    - **Zone Dossier & Complete Flight Log**: Click any zone for visit span, quests/deaths/loot/flights here, and missing official exploration subzones with 1-click HUD pinning; click Flight Log for complete route stats & chronological flight records.
+    - **Gold Transaction Ledger**: Click any gold KPI, category bar, or level bar to drill into filterable transactions (`All` / `Income` / `Expense` / Category / Level) plus Top 8 largest single incomes & expenses.
+    - **Complete Chronicle Archive**: Filter milestones & notes across 7 categories + keyword search, edit custom notes inline, and pin any custom note as the featured quote on your Travel Postcard.
+  - **Life Saga Cross-Referenced Dossiers**:
+    - **30-Boss Dossier <-> Companions Bidirectional Link**: Click any boss on the 30-Boss Wall to inspect official kills, local encounter logs, and **teammates who ran that instance/boss with you** (clicking a teammate drills straight into Level 3 Companion Dossier!), plus 1-click Goal creation.
+    - **Companion, Rival, Reputation & Profession Dossiers**: Full shared dungeon frequency & cross-alt history, inline memo editing, exact reputation points remaining to next standing & Exalted (linked to WoW Forever's 4 BG Exalted Heritage points!), and profession sprint linked to Profession Master Heritage challenges.
+  - **Heritage 65-Point Pillars & 43-Zone Atlas**: Click `Pillars >` in Heritage to inspect the 6 official Legacy Point pillars side-by-side with the 43-zone Eastern Kingdoms / Kalimdor / "1–3 Subzones Left" radar and Level-3 criteria detail.
+  - **Offline Alt Inspector (`群英族谱`)**: Passively caches each character's 17 equipped slots (with real Blizzard `SetHyperlink` tooltips!), bag space, professions, and unexpired weekly raid lockouts (`GetSavedInstanceInfo`) so you can inspect any alt's full gear & raid CDs without relogging.
+- **Dungeon & Party Companions Ledger + "Old Friend Reunion" Reminder (`Companions.lua` / `/ft allies`)**:
+  - Passively tracks 5-player party and PvE raid teammates (strictly excluding battlegrounds and arenas, 100% backward-compatible with existing `partyTime` saves), recording exact dungeon/raid names (`GetInstanceInfo`), distinct run counts (auto-coalescing corpse runs within 2 hours), bosses killed together, and online hours together.
+  - **Cross-Character Reunion Reminder**: When you group up again with a past teammate after ≥ 6 hours (next day, next week, or months later — even on an alt on the same realm & faction!), ForeverTale softly notifies you via top pill toast and chat showing when and which dungeon you last ran together plus your custom note. Large raids (`>= 5` reunited allies) automatically batch into a single compact summary line to prevent chat spam.
+  - Added the **`战友` (`Allies`)** sub-tab inside **Life Saga (`艾泽浮生录`)** with All / Dungeons-only filter, hover dungeon-run history tooltips, 1-click personal memos, `/ft allies [note <name> <note>|test]`, `/ft alert reunion`, and a Settings toggle (`alertCompanionReunion`).
+- **Live Client API & Data-Consistency Audit Tool (`/ft audit`)**:
+  - Added read-only `Audit.lua` (`AC.RunClientAudit()` / `AC.ShowAuditDialog()`) to inspect live client build info, complete Blizzard statistics & Legacy category trees, candidate `C_*` namespaces and API availability (incl. `C_TransmogSets`, `GetMountInfoExtraByID`, `DressUpItemLink`, `SummonByID`), and ForeverTale self-consistency reconciliation — displayed in a copyable modal and persisted to `ForeverTaleDB.auditReport`.
+
+### Changed
+- **Heritage 65-Point vs 43-Zone Split (`薪火传承`)**: Split the raw 111-item list into exact **Legacy Points (`X / 65`)** matching WoW Forever's native `Y` panel and **Single-Zone Exploration (`Y / 43`)** (adding `河林 / Riverglades`, `海加尔山 / Mount Hyjal`, `辛德拉 / Shen'dralas`, and `泽风岛 / Zephras Isle`).
+- **Unified Lifetime Data Truth & Online-Consistent Time**: Unified lifetime Kills / Deaths / Quests across Overview, Postcard, Goals, and `/ft stats` directly to Blizzard official server statistics (no longer displaying hidden-flag `GetAllCompletedQuestIDs()` counts); labeled Treasury explicitly as Tracked Income/Expense/Net with hover source tooltips; aligned time tracking with `/played` (removed AFK pause, logged capital sessions while keeping wilderness footprints clean, rolled indoor halls up to parent zones); replaced linear `旅途 X%` on Travel Postcard with honest `Lv.X / 60`.
+
+### Fixed
+- **Open-World PvP Rivals Hardening**: Scoped automatic PvP deaths, Honor Kill entries, and crimson proximity alerts strictly to Open World (excluding battlegrounds, arenas, and innocent bystanders; crimson alerts only fire for rivals who killed you or were manually pinned).
+- **Collections, Boss First-Kill, Gold Ledger & Recipe Accuracy**: Filtered opposite-faction mounts out of `C_MountJournal` totals; guarded Boss 1st-Kill celebrations against pre-install farm bosses via official stats + 2s XP-kill deduplication; upgraded Gold Ledger with `TRADE_SHOW/CLOSED` (`trade`), 2s timed quest-reward window, and zero-taint `GetInboxInvoiceInfo` AH mailbox payout detection (`ah`); matched profession recipes by name first; removed dead legacy NPC-nemesis code.
+
 ## [1.2.6] - 2026-12-02
 
 ### Fixed

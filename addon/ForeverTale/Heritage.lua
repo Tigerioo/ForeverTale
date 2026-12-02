@@ -18,8 +18,12 @@ local cache = {
     categories = {},       -- { { id, name, total, completed }, ... }
     total = 0,
     completed = 0,
+    legacyPointsTotal = 0,
+    legacyPointsCompleted = 0,
     exploreTotal = 0,
     exploreCompleted = 0,
+    zoneExploreTotal = 0,
+    zoneExploreCompleted = 0,
 }
 
 local nudgedZonesThisSession = {}
@@ -55,6 +59,7 @@ Heritage.ZONE_META = {
     ["燃烧平原"]     = { c = "EK", min = 50, max = 58, adj = { "赤脊山", "灼热峡谷" } },
     ["西瘟疫之地"]   = { c = "EK", min = 51, max = 58, adj = { "提瑞斯法林地", "奥特兰克山脉", "东瘟疫之地" } },
     ["东瘟疫之地"]   = { c = "EK", min = 53, max = 60, adj = { "西瘟疫之地" } },
+    ["河林"]         = { c = "EK", min = 25, max = 35, adj = { "艾尔文森林", "赤脊山", "暮色森林" } },
     -- Kalimdor
     ["奥格瑞玛"]     = { c = "KAL", min = 1,  max = 60, adj = { "杜隆塔尔", "贫瘠之地", "艾萨拉" } },
     ["杜隆塔尔"]     = { c = "KAL", min = 1,  max = 12, adj = { "奥格瑞玛", "贫瘠之地" } },
@@ -75,8 +80,11 @@ Heritage.ZONE_META = {
     ["希利苏斯"]     = { c = "KAL", min = 55, max = 60, adj = { "安戈洛环形山" } },
     ["费伍德森林"]   = { c = "KAL", min = 48, max = 55, adj = { "灰谷", "黑海岸", "冬泉谷", "月光林地" } },
     ["艾萨拉"]       = { c = "KAL", min = 45, max = 55, adj = { "灰谷", "奥格瑞玛" } },
-    ["冬泉谷"]       = { c = "KAL", min = 53, max = 60, adj = { "费伍德森林", "月光林地" } },
-    ["月光林地"]     = { c = "KAL", min = 1,  max = 60, adj = { "费伍德森林", "冬泉谷" } },
+    ["冬泉谷"]       = { c = "KAL", min = 53, max = 60, adj = { "费伍德森林", "月光林地", "海加尔山" } },
+    ["月光林地"]     = { c = "KAL", min = 1,  max = 60, adj = { "费伍德森林", "冬泉谷", "海加尔山" } },
+    ["海加尔山"]     = { c = "KAL", min = 55, max = 60, adj = { "冬泉谷", "费伍德森林", "月光林地" } },
+    ["辛德拉"]       = { c = "KAL", min = 45, max = 55, adj = { "菲拉斯", "凄凉之地" } },
+    ["泽风岛"]       = { c = "KAL", min = 1,  max = 12, adj = { "黑海岸", "灰谷" } },
 }
 
 -- English -> Canonical ZONE_META key alias table for enUS / enGB clients
@@ -127,6 +135,10 @@ Heritage.EN_ZONE_ALIAS = {
     ["Azshara"] = "艾萨拉",
     ["Winterspring"] = "冬泉谷",
     ["Moonglade"] = "月光林地",
+    ["Riverglades"] = "河林",
+    ["Mount Hyjal"] = "海加尔山", ["Hyjal"] = "海加尔山",
+    ["Shen'dralas"] = "辛德拉", ["Shendralas"] = "辛德拉",
+    ["Zephras Isle"] = "泽风岛",
 }
 
 local function CanonicalZoneMetaKey(z)
@@ -167,14 +179,44 @@ function Heritage.GetZoneProximity(currentZone, targetZone, playerLevel)
     return 4, nil
 end
 
+local EXPLORE_ZONE_CATS = {
+    ["东部王国"] = true, ["Eastern Kingdoms"] = true,
+    ["卡利姆多"] = true, ["Kalimdor"] = true,
+}
+local EXPLORE_META_CATS = {
+    ["探索者"] = true, ["Explorer"] = true,
+}
+local EXPLORE_META_NAMES = {
+    ["探索艾泽拉斯"] = true, ["探索东部王国"] = true, ["探索卡利姆多"] = true,
+    ["Explore Azeroth"] = true, ["Explore Eastern Kingdoms"] = true, ["Explore Kalimdor"] = true,
+}
+local ADVENTURE_CATS = {
+    ["冒险"] = true, ["Adventures"] = true, ["Adventure"] = true,
+}
+
+-- Classify WoW Forever Legacy achievements into exact official buckets:
+--   isZoneExplore : 43 individual zone exploration sub-achievements (23 EK + 20 Kalimdor)
+--   isExploreMeta : 3 continent/world exploration meta summaries
+--   isLegacyPoint : 65 true Legacy Point challenges (9 classes=27, 6 profs=18, PvP=12, Dungeons=3, Raids=3, Adventures=2)
+function Heritage.ClassifyEntry(name, catName)
+    name = type(name) == "string" and name or ""
+    catName = type(catName) == "string" and catName or ""
+
+    if EXPLORE_META_CATS[catName] or EXPLORE_META_NAMES[name] then
+        return false, true, false
+    end
+    if ADVENTURE_CATS[catName] then
+        return false, false, true
+    end
+    if EXPLORE_ZONE_CATS[catName] or name:find("^探索") or name:find("^Explore ") then
+        return true, false, false
+    end
+    return false, false, true
+end
+
 local function IsExplorationEntry(name, catName)
-    if type(name) == "string" and (name:find("^探索") or name:find("^Explore ")) then
-        return true
-    end
-    if type(catName) == "string" and (catName:find("探索") or catName:lower():find("explor")) then
-        return true
-    end
-    return false
+    local isZone, isMeta = Heritage.ClassifyEntry(name, catName)
+    return isZone or isMeta
 end
 
 local function ExtractZoneFromExploreName(name)
@@ -242,8 +284,9 @@ local function InspectSingleChallenge(id, catId, catName)
     end
 
     local pct = isDone and 100 or (maxVal > 0 and math.floor((curVal / maxVal) * 100 + 0.5) or 0)
-    local isExplore = IsExplorationEntry(nameStr, catName)
-    local zoneKey = isExplore and ExtractZoneFromExploreName(nameStr) or nil
+    local isZoneExplore, isExploreMeta, isLegacyPoint = Heritage.ClassifyEntry(nameStr, catName)
+    local isExplore = isZoneExplore or isExploreMeta
+    local zoneKey = isZoneExplore and ExtractZoneFromExploreName(nameStr) or nil
 
     return {
         id = aid,
@@ -258,6 +301,9 @@ local function InspectSingleChallenge(id, catId, catName)
         max = maxVal,
         pct = pct,
         isExplore = isExplore,
+        isZoneExplore = isZoneExplore,
+        isExploreMeta = isExploreMeta,
+        isLegacyPoint = isLegacyPoint,
         zoneKey = zoneKey,
         missing = missing,
         doneNames = doneNames,
@@ -271,6 +317,10 @@ local function SyncSnapshotToDB()
     end
     AC.db.summary.legacyTotal = cache.total
     AC.db.summary.legacyCompleted = cache.completed
+    AC.db.summary.legacyPointsTotal = cache.legacyPointsTotal
+    AC.db.summary.legacyPointsCompleted = cache.legacyPointsCompleted
+    AC.db.summary.zoneExploreTotal = cache.zoneExploreTotal
+    AC.db.summary.zoneExploreCompleted = cache.zoneExploreCompleted
 
     -- Keep a compact snapshot in SavedVariables for local SQLite / Web Family Tree / AI Historian
     local snap = {}
@@ -281,11 +331,14 @@ local function SyncSnapshotToDB()
             name = entry.name,
             desc = entry.desc or "",
             icon = entry.icon,
+            points = entry.points or 0,
             completed = entry.completed,
             cur = entry.cur,
             max = entry.max,
             pct = entry.pct,
             isExplore = entry.isExplore,
+            isZoneExplore = entry.isZoneExplore,
+            isLegacyPoint = entry.isLegacyPoint,
             zoneKey = entry.zoneKey or "",
             missing = entry.missing,
             doneNames = entry.doneNames,
@@ -310,8 +363,12 @@ function Heritage.ScanAll()
     cache.categories = {}
     cache.total = 0
     cache.completed = 0
+    cache.legacyPointsTotal = 0
+    cache.legacyPointsCompleted = 0
     cache.exploreTotal = 0
     cache.exploreCompleted = 0
+    cache.zoneExploreTotal = 0
+    cache.zoneExploreCompleted = 0
 
     for _, catID in ipairs(cats) do
         local catName = AC.SafeString(AC.SafeCall(GetCategoryInfo, catID), "")
@@ -329,10 +386,22 @@ function Heritage.ScanAll()
                             cache.completed = cache.completed + 1
                             catComp = catComp + 1
                         end
+                        if entry.isLegacyPoint then
+                            cache.legacyPointsTotal = cache.legacyPointsTotal + 1
+                            if entry.completed then
+                                cache.legacyPointsCompleted = cache.legacyPointsCompleted + 1
+                            end
+                        end
                         if entry.isExplore then
                             cache.exploreTotal = cache.exploreTotal + 1
                             if entry.completed then
                                 cache.exploreCompleted = cache.exploreCompleted + 1
+                            end
+                        end
+                        if entry.isZoneExplore then
+                            cache.zoneExploreTotal = cache.zoneExploreTotal + 1
+                            if entry.completed then
+                                cache.zoneExploreCompleted = cache.zoneExploreCompleted + 1
                             end
                             if entry.zoneKey then
                                 cache.exploreByZone[entry.zoneKey] = entry
@@ -537,8 +606,12 @@ function Heritage.GetSummary()
         scanned = cache.scanned,
         total = cache.total,
         completed = cache.completed,
+        legacyPointsTotal = cache.legacyPointsTotal,
+        legacyPointsCompleted = cache.legacyPointsCompleted,
         exploreTotal = cache.exploreTotal,
         exploreCompleted = cache.exploreCompleted,
+        zoneExploreTotal = cache.zoneExploreTotal,
+        zoneExploreCompleted = cache.zoneExploreCompleted,
         categories = cache.categories,
     }
 end
@@ -570,7 +643,10 @@ function Heritage.GetLoginRecommendation()
         return string.format(L["「%s」已完成 %d/%d (%d%%)，顺手就能点亮！"], top.name, top.cur, top.max, top.pct), top
     end
 
-    if cache.total > 0 then
+    if cache.legacyPointsTotal > 0 then
+        return string.format(L["当前传承点 %d/%d（探索 %d/%d 图），点开小卡片或 /ft 查看旅行手账。"],
+            cache.legacyPointsCompleted, cache.legacyPointsTotal, cache.zoneExploreCompleted, cache.zoneExploreTotal), nil
+    elseif cache.total > 0 then
         return string.format(L["当前传承进度 %d/%d，点开小卡片或 /ft 查看旅行手账。"], cache.completed, cache.total), nil
     end
     return nil
@@ -617,11 +693,15 @@ function Heritage.OnAchievementEarned(achievementID)
     end
     if not existing then
         cache.total = cache.total + 1
+        if entry.isLegacyPoint then cache.legacyPointsTotal = cache.legacyPointsTotal + 1 end
         if entry.isExplore then cache.exploreTotal = cache.exploreTotal + 1 end
+        if entry.isZoneExplore then cache.zoneExploreTotal = cache.zoneExploreTotal + 1 end
     end
     if not wasDone then
         cache.completed = cache.completed + 1
+        if entry.isLegacyPoint then cache.legacyPointsCompleted = cache.legacyPointsCompleted + 1 end
         if entry.isExplore then cache.exploreCompleted = cache.exploreCompleted + 1 end
+        if entry.isZoneExplore then cache.zoneExploreCompleted = cache.zoneExploreCompleted + 1 end
     end
 
     local mapID, zone, subzone = AC.GetPlayerMapInfo()

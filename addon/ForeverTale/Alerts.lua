@@ -610,8 +610,8 @@ function Alerts.RunTest(kind)
     elseif kind == "banner" then
         Alerts.NotifyBanner({
             icon = "Interface\\Icons\\INV_Sword_04",
-            title = L["宿敌复仇成功！（预览）"],
-            subtitle = L["反杀 黑石哨兵 · 曾在他手下阵亡 1 次，今日一雪前耻"],
+            title = L["狭路雪耻：野外反杀宿敌！（预览）"],
+            subtitle = L["在荆棘谷反杀敌对宿敌「暗影无痕」 · 当前战绩 1胜 2负"],
             accent = "gold",
             allowNote = true,
         })
@@ -629,8 +629,12 @@ function Alerts.RunTest(kind)
             deaths = 2,
             note = L["荆棘谷守尸偷袭"],
         }, true)
+    elseif kind == "reunion" or kind == "ally" or kind == "companion" then
+        if AC.Companions and AC.Companions.PreviewReunion then
+            AC.Companions.PreviewReunion()
+        end
     else
-        AC.Print(L["预览命令：|cFFFFD100/ft test levelup|r | |cFFFFD100boss|r | |cFFFFD100banner|r | |cFFFFD100pill|r | |cFFFFD100rival|r"])
+        AC.Print(L["预览命令：|cFFFFD100/ft test levelup|r | |cFFFFD100boss|r | |cFFFFD100banner|r | |cFFFFD100pill|r | |cFFFFD100rival|r | |cFFFFD100reunion|r"])
     end
 end
 

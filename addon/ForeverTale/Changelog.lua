@@ -7,6 +7,26 @@ local L = AC.L
 
 AC.CHANGELOG = {
     {
+        version = "1.4.0",
+        date = "2026-12-02",
+        titleZh = "全模块三级下钻深度架构、同行战友故人重逢 & 口径统一",
+        titleEn = "3-Level Drill-Down Architecture, Companions Reunion & Data Integrity",
+        itemsZh = {
+            "【三级下钻 + 面包屑导航】全 7 大模块告别“一级指标墙”：支持「章节总览 -> 专题分析页 -> 单条档案/游戏内联动」，所有可下钻 KPI、柱图与条目自带悬停金边与 > 引导，按需懒加载零登录卡顿。",
+            "【兵器谱全套深钻】坐骑支持按来源/移动形态拆解、筛选未收集掉落与非战斗一键召唤；衣柜支持查看已收集+未收集外观、按出处筛选、一键打开暴雪试衣间试穿与经典套装雷达；小宠物支持 10 家族分析与一键召唤；点击任意传家宝可查该栏位 1–60 级完整换装进化链。",
+            "【同行战友录 & 故人重逢】静默记录 5 人本、团本与野外小队并肩队友的同打副本、首领与时长；隔日或跨月再遇老队友时自动轻声提醒「上次何时同打过哪个副本」（支持跨角色战网记忆、团本防刷屏汇总与战友备注），并与 30 首领墙双向关联！",
+            "【成长复盘 / 金币流水 / 战网小号巡检】山河行纪支持点任意等级柱条看单级成长切片、点地图看单图旅行档案与航旅流水；行囊金簿支持按分类/收支/等级下钻逐笔流水；群英族谱支持不小退直查小号全身 17 件实装 Tooltip、本周团本 CD、双专业与背包空位；编年史档案馆支持编辑随笔并一键置顶为手账卡片金句。",
+            "【数据口径全局统一 & /ft audit】薪火传承拆分为「传承点 X/65（6 大板块拆解，对齐 Y 面板）」与「单图探索 Y/43（东西大陆+差1-3处雷达，补齐河林/海加尔山/辛德拉/泽风岛）」；总览/手账/目标统一以暴雪官方生涯统计为准，时间统计对齐 /played（取消挂机剔除），强化野外江湖恩怨防误报，新增 /ft audit 只读客户端审计工具。",
+        },
+        itemsEn = {
+            "[3-Level Drill-Down + Breadcrumbs] Upgraded all 7 chapters from static Level-1 walls into interactive Level 1 -> Level 2 -> Level 3 drill-downs with hover highlights, breadcrumb navigation, and lazy on-demand loading.",
+            "[Armory Deep Views] Mounts breakdown by source & type with missing-drop filters and 1-click summon; Wardrobe collected + missing appearances with source filters, Blizzard Dressing Room preview & Classic Sets radar; 10-family Pet Ecology with 1-click summon; Toy Box browser; Per-Slot Lv.1–60 Gear Upgrade Lineage.",
+            "[Dungeon Companions & Old Friend Reunion] Passively tracks 5-man, raid, and open-world teammates (dungeons run, bosses killed, hours together) and warmly reminds you when & which dungeon you last ran together when meeting again later (even across alts!), bidirectionally linked with the 30-Boss Wall.",
+            "[Level Slices, Gold Ledger, Alt Inspector & Archive] Click any level bar for a full Level Slice, any zone for a Zone Dossier, any gold category for transaction logs, any alt in Lineage for offline 17-slot Gear Tooltips + weekly raid lockouts + professions/bags, and edit or pin any custom note as your Travel Postcard quote.",
+            "[Unified Data Truth & /ft audit] Split Heritage into 65 Legacy Points + 43 Zone Explores (incl. Riverglades, Mount Hyjal, Shen'dralas, Zephras Isle), unified lifetime stats to official Blizzard career numbers, aligned time tracking with /played, hardened open-world PvP Rivals, and added /ft audit.",
+        },
+    },
+    {
         version = "1.2.6",
         date = "2026-12-02",
         titleZh = "传家宝来源精准修复 & 侧栏版本排版优化",

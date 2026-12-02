@@ -76,17 +76,17 @@
 ## English Overview
 
 ### Key Features
-- **Chronicle (`行者小传`)**: Personal adventurer archetype, total playtime (AFK excluded), wilderness footprints, flights, lifetime quests, gold, Azeroth Life highlights, and your timeline of milestones & personal journal notes.
-- **Wanderings (`山河行纪`)**: Per-level time bar chart & split breakdown, capital-excluded wilderness zone rankings (indoor subzones auto-merged), and Flight Master route archive.
-- **Treasury (`行囊金簿`)**: Income/expense category breakdown, gold trend by level, and top 8 largest single expenses.
-- **Armory (`兵器谱`)**: Live native Wardrobe appearance progress (`C_TransmogCollection`), Mounts / Battle Pets / Toys collections, **Heirloom Longevity** (hours worn, level span, kills accompanied), and Lv.1–60 Gear Upgrade Timeline.
-- **Life Saga (`艾泽浮生录`)**: Turns all 197 Battle.net server-persisted statistics into an interactive **Azeroth Life Chronicle** (with daily/level `+delta` tracking, Lv.1-to-Now lifetime gold breakdown, wilderness camping, field supplies & memorable deaths), a **30-Boss Dungeon & Raid Wall** (22 Classic + 8 WoW Forever original bosses), **PvP Rivals Ledger (`江湖恩怨录`)** with **Full-Screen Crimson Proximity Alert** when enemy-faction rivals appear nearby, merged **Reputations & Professions** with direct server recipe counts, and searchable full stats.
-- **Heritage & Lineage (`薪火传承` / `群英族谱`)**: Smart nearby exploration radar, one-click pin to Companion HUD, and cross-character account career totals & superlatives.
-- **Auto-Screenshot & In-Game Changelog (`自动留影` & `更新日志`)**: Opt-in key-moment auto-capture (Level-Up, Final Boss / All Bosses, Open-World first PvP kill per opponent & Rival Revenge — battlegrounds excluded, Heritage achievements; 10s anti-spam cooldown) plus an in-game version history viewer & once-per-version What's New popup.
+- **Chronicle (`行者小传`)**: Personal adventurer archetype, official `/played` total playtime, wilderness footprints, flights, unified official lifetime quests/kills/deaths (with source provenance tooltips), gold, Azeroth Life highlights, and your timeline of milestones & personal journal notes.
+- **Wanderings (`山河行纪`)**: Per-level time bar chart & split breakdown, capital-excluded wilderness zone rankings (indoor halls auto-merged into parent zones), and Flight Master route archive.
+- **Treasury (`行囊金簿`)**: Tracked income/expense category breakdown (with exact repair, trade, timed quest-reward, and AH mailbox payout attribution), gold trend by level, and top 8 largest single expenses.
+- **Armory (`兵器谱`)**: Live native Wardrobe appearance progress (`C_TransmogCollection`), faction-accurate Mounts / Battle Pets / Toys collections, **Heirloom Longevity** (online hours worn, honest drop/equip origin, level span, kills accompanied), and Lv.1–60 Gear Upgrade Timeline.
+- **Life Saga (`艾泽浮生录`)**: Turns all 197 Battle.net server-persisted statistics into an interactive **Azeroth Life Chronicle** (with daily/level `+delta` tracking, Lv.1-to-Now lifetime gold breakdown, wilderness camping, field supplies & memorable deaths), a **30-Boss Dungeon & Raid Wall** (22 Classic + 8 WoW Forever original bosses), **Dungeon & Party Companions (`同行战友录`)** with cross-alt **Old Friend Reunion Reminders** (reminds you when & which dungeon you last ran together weeks or months later!), **Open-World PvP Rivals Ledger (`江湖恩怨录`)** with **Full-Screen Crimson Proximity Alert**, merged **Reputations & Professions** with direct server recipe counts, and searchable full stats.
+- **Heritage & Lineage (`薪火传承` / `群英族谱`)**: Exact **Legacy Points (`X / 65`)** matching WoW Forever's native `Y` panel + **Zone Exploration (`Y / 43`)** including Riverglades, Mount Hyjal, Shen'dralas, and Zephras Isle, smart nearby exploration radar, one-click pin to Companion HUD, and cross-character account career totals & superlatives.
+- **Auto-Screenshot, In-Game Changelog & Live Audit (`自动留影` / `更新日志` / `/ft audit`)**: Opt-in key-moment auto-capture (Level-Up, Final Boss / All Bosses, Open-World first PvP kill per opponent & Rival Revenge — battlegrounds excluded, Heritage achievements; 10s anti-spam cooldown), an in-game version history viewer & once-per-version What's New popup, plus `/ft audit` for live client API & data self-consistency inspection.
 - **Travel Postcard (`★ Postcard`)**: One-click Clean Screenshot mode that hides action bars/windows briefly and captures a double-gold-bordered keepsake card straight to `Screenshots/`.
 
 ### Quick Install
-1. Download **`ForeverTale-v1.2.6.zip`** from [GitHub Releases](https://github.com/Tigerioo/ForeverTale/releases) (or via [CurseForge](https://wow.curseforge.com/projects/1844755)).
+1. Download **`ForeverTale-v1.4.0.zip`** from [GitHub Releases](https://github.com/Tigerioo/ForeverTale/releases) (or via [CurseForge](https://wow.curseforge.com/projects/1844755)).
 2. Extract the `ForeverTale` folder into `World of Warcraft/_forever_/Interface/AddOns/`.
 3. Restart WoW Forever and enable **ForeverTale**.
 4. Click the mini Companion HUD card or type **`/ft`** in chat (Switch UI language anytime with `/ft lang en` or `/ft lang zh`).
@@ -99,8 +99,10 @@
 | `/ft note [text]` | Jot down a personal journal note |
 | `/ft goal [gold 100 Mount\|toggle\|clear]` | Set an auto-tracked personal goal & pin to Companion HUD |
 | `/ft rival [<name> [note]\|test]` | Log an enemy-faction PvP rival (or preview full-screen crimson proximity alert) |
+| `/ft allies [note <name> <note>\|test]` | Open Dungeon & Party Companions ledger, add teammate memos, or preview reunion alert |
 | `/ft screenshot [on\|off\|status]` | Toggle configurable key-moment auto-screenshots (level-up, boss, open-world PvP/revenge, heritage) |
 | `/ft changelog` | Open the in-game multi-version Changelog viewer |
+| `/ft audit` | Run read-only live client API & data self-consistency audit report |
 | `/ft share [guild\|party]` / `/ft announce` | Share a 1-line career card to Guild/Party or toggle auto guild celebrations |
 | `/ft export` | Export a copy-ready Markdown travel recap |
 | `/ft lang [auto\|zh\|en]` | Switch UI language (`auto`, `zh`, or `en`) |
@@ -122,6 +124,7 @@
 - **生涯档案（197 项战网官方数据重构 + 江湖恩怨）**：
   - **艾泽拉斯生活志**：每日/本级增量快照、1 级至今官方全周期财富结构条、野外露营频率、战地绷带/吃喝、奇葩死法（溺水/坠落/霍格）、任务洁癖、小动物与附魔分解
   - **30 位副本首领墙**：经典老本（怒焰/死矿→斯坦索姆/黑龙公主）+ 8 位无限服原创首领打卡图鉴
+  - **同行战友录 & 故人重逢提醒**：静默记录 5 人本、团本与野外小队并肩队友的同打副本、首领与时长；隔日或跨月在另一座副本再遇老队友时，自动轻声提醒「上次何时与他一起打过哪个副本」（支持跨角色战网记忆与自定义战友备注）
   - **江湖恩怨录 & 宿敌现身全屏高亮预警**：自动记下野外击杀你的敌对阵营玩家（支持 `/ft rival` 手动记仇与备注）；宿敌再次出现在附近视野时，触发**全屏猩红脉冲 + 警报横幅 + 提示音**，反杀雪耻自动记录高光战绩
   - **声望与专业**：全艾泽拉斯声望谱 + 服务器直读精准配方数
 - **传承档案与战网家族**：传承进度查询、顺路探索提醒、一键钉选到屏幕小卡片，以及多角色跨号生涯总账与家族之最
@@ -130,7 +133,7 @@
 - **双语支持（中 / 英）**：自动识别客户端语言，也支持游戏内输入 `/ft lang en` / `/ft lang zh` 一键切换
 
 ### 快速安装（30 秒上手）
-1. 前往 [Releases](https://github.com/Tigerioo/ForeverTale/releases) 下载最新版 **`ForeverTale-v1.2.6.zip`**（或前往 [CurseForge](https://wow.curseforge.com/projects/1844755) 安装）。
+1. 前往 [Releases](https://github.com/Tigerioo/ForeverTale/releases) 下载最新版 **`ForeverTale-v1.4.0.zip`**（或前往 [CurseForge](https://wow.curseforge.com/projects/1844755) 安装）。
 2. 解压得到 `ForeverTale` 文件夹，放入 `World of Warcraft/_forever_/Interface/AddOns/`（经典怀旧服放入 `_classic_era_/Interface/AddOns/`）。
 3. 重启魔兽世界客户端，在插件列表勾选 **「ForeverTale · 艾泽拉斯旅行手账」**。
 4. 游戏内点击屏幕小卡片，或输入 **`/ft`**（兼容旧命令 `/ac`）打开旅行手账主面板。
@@ -145,6 +148,7 @@
 
 | Version | Date | Highlights / 更新亮点 |
 | :--- | :--- | :--- |
+| **`v1.4.0`** | 2026-12-02 | **全模块三级下钻深度架构 + 同行战友故人重逢 + 数据口径全局统一**：7 大模块全面支持「总览 -> 专题分析页 -> 单条档案/游戏内联动」与面包屑导航（坐骑来源/未得/一键召唤、衣柜未收集/试衣间/套装雷达、10家族宠物与一键召唤、单栏位1–60进化链、单级成长切片、单图旅行档案、逐笔金币流水、30首领↔战友双向关联、不小退查小号17件原装装备与本周团本CD、编年史档案馆与手账金句置顶）；新增跨月故人重逢提醒、薪火传承 65点/43图精准拆分、官方统计统一口径与 `/ft audit` 只读审计工具 |
 | **`v1.2.6`** | 2026-12-02 | 修复兵器谱「传家宝寿命」把装插件前老装备误标为首次建档地图的问题（自动无损修复老存档）+ 新增零 CLEU 本人拾取来源追踪与「佩戴中」实时标签；修复左上角版本号截断并统一中文文案为「旅行手账」 |
 | **`v1.2.5`** | 2026-12-02 | 新增可配置「高光时刻自动截图」（升级 / 副本尾王与全部首领 / 野外首次击杀敌对玩家与野外复仇，自动排除战场、10秒冷却）；新增游戏内更新日志面板与每版一次的新版弹窗提醒；设置面板升级为可滚动画布 |
 | **`v1.2.4`** | 2026-12-02 | 优化敌对阵营玩家识别与零 CLEU 偷袭归因（60s 窗口）、修复中文荣誉击杀解析与首胜记录、升级完整保留公会播报偏好、接入 CurseForge (`1844755`) |

@@ -187,7 +187,6 @@ function AC.ShowPoster(charKey)
     local f = BuildPosterFrame()
     local ov = AC.Analytics.GetOverview(charKey)
     local leg = AC.Analytics.GetAccountLegacyProgress("all")
-    local nc = AC.Analytics.GetNemesisAndCompanions(charKey)
     if not ov or not leg then
         return
     end
@@ -212,14 +211,14 @@ function AC.ShowPoster(charKey)
         ov.level, ov.meta.race or "", ov.meta.className or "", ov.archetypeTitle or L["艾泽拉斯旅人"]))
 
     local lvPct = math.min(100, math.floor(((ov.level or 1) / 60) * 100 + 0.5))
-    f.ring:SetProgress(ov.level, lvPct, string.format("Lv.%d", ov.level), string.format(L["旅途 %d%%"], lvPct))
+    f.ring:SetProgress(ov.level, lvPct, string.format("Lv.%d", ov.level), string.format("Lv.%d / 60", ov.level or 1))
     f.ringSub:SetText(string.format("%s · %s", ov.meta.realm or L["无限服"], ls.heritageRank or ""))
 
     local ins = AC.Profile and AC.Profile.GetCareerInsights and AC.Profile.GetCareerInsights(charKey, "daily") or nil
 
     f.tiles.played:SetData(string.format("%.1f h", (ov.totalPlayedSec or 0) / 3600),
         L["本级 "] .. AC.FormatShortDuration(ov.levelPlayedSec or 0))
-    local mobCnt = (ins and (ins.mobsKilled or 0) > 0) and ins.mobsKilled or (ov.totalKills or 0)
+    local mobCnt = ov.totalKills or 0
     f.tiles.mobs:SetData(tostring(mobCnt),
         (ins and (ins.critters or 0) > 0) and string.format(L["小动物 %d 只"], ins.critters) or string.format(L["踏足 %d 图"], ov.zonesVisited or 0))
     if ins and ((ins.camps or 0) > 0 or (ins.hearth or 0) > 0) then
@@ -229,14 +228,14 @@ function AC.ShowPoster(charKey)
         f.tiles.camps:SetData(string.format(L["%d 次"], ov.totalFlights or 0),
             L["空中 "] .. AC.FormatShortDuration(ov.totalFlightSeconds or 0))
     end
-    local qCnt = math.max((ins and ins.officialQuests) or 0, ov.totalQuests or 0)
-    local dCnt = math.max((ins and ins.deathsTotal) or 0, ov.totalDeaths or 0)
+    local qCnt = ov.totalQuests or 0
+    local dCnt = ov.totalDeaths or 0
     if ins and (ins.bossTotal or 0) > 0 then
         f.tiles.bosses:SetData(string.format("%d / %d", ins.bossCleared or 0, ins.bossTotal),
             string.format(L["%d 任务"], qCnt))
     else
         f.tiles.bosses:SetData(string.format(L["%d 任务"], qCnt),
-            string.format(L["击败 %d · 阵亡 %d"], ov.totalKills or 0, dCnt))
+            string.format(L["击败 %d · 阵亡 %d"], mobCnt, dCnt))
     end
     if ins and (ins.goldTotal or 0) > 0 then
         f.tiles.gold:SetData(AC.FormatMoney(ins.goldTotal),
@@ -245,9 +244,17 @@ function AC.ShowPoster(charKey)
         f.tiles.gold:SetData(AC.FormatMoney(ov.moneyCopper or 0),
             L["踏足地图 "] .. tostring(ov.zonesVisited or 0))
     end
-    local legText = ls.total > 0 and string.format("%d / %d", ls.completed, ls.total) or string.format(L["%d 项"], ls.completed)
-    f.tiles.legacy:SetData(legText,
-        ls.exploreTotal > 0 and string.format(L["制霸 %d/%d"], ls.exploreCompleted, ls.exploreTotal) or string.format(L["完成率 %d%%"], ls.pct or 0))
+    local lpTotal = ls.legacyPointsTotal or 0
+    local lpDone = ls.legacyPointsCompleted or 0
+    local zeTotal = ls.zoneExploreTotal or 0
+    local zeDone = ls.zoneExploreCompleted or 0
+    local legText = (lpTotal > 0)
+        and string.format("%d / %d", lpDone, lpTotal)
+        or (ls.total > 0 and string.format("%d / %d", ls.completed, ls.total) or string.format(L["%d 项"], ls.completed))
+    local legSub = (zeTotal > 0)
+        and string.format(L["探索 %d/%d 图"], zeDone, zeTotal)
+        or string.format(L["完成率 %d%%"], ls.pct or 0)
+    f.tiles.legacy:SetData(legText, legSub)
 
     local maxZ = (ov.topZones[1] and ov.topZones[1].activeSec) or 1
     local accents = { "gold", "teal", "blue" }
@@ -267,20 +274,27 @@ function AC.ShowPoster(charKey)
         end
     end
 
-    -- Highlight: travel memory (top companion / top nemesis / latest milestone) + latest custom note
-    local latestNote, latestMilestone = nil, nil
+    -- Highlight: travel memory + featured custom note (if pinned in Chronicle Archive) or latest custom note
+    local latestNote, featuredNote, latestMilestone = nil, nil, nil
     local db = select(1, AC.Analytics.GetCharacterDB(charKey))
+    local featuredId = db and db.summary and db.summary.featuredQuoteId or nil
     if db then
         for i = #(db.milestones or {}), 1, -1 do
             local m = db.milestones[i]
-            if not latestNote and m.type == "custom_note" then
-                latestNote = m
-            elseif not latestMilestone and m.type ~= "custom_note" then
+            if m.type == "custom_note" then
+                if featuredId and m.id == featuredId then
+                    featuredNote = m
+                end
+                if not latestNote then
+                    latestNote = m
+                end
+            elseif not latestMilestone then
                 latestMilestone = m
             end
-            if latestNote and latestMilestone then break end
+            if latestMilestone and latestNote and (not featuredId or featuredNote) then break end
         end
     end
+    latestNote = featuredNote or latestNote
 
     local hl1
     if ins and ins.easterEggLine and ins.easterEggLine ~= "" then

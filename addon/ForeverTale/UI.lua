@@ -23,9 +23,10 @@ local journeyTopMode = "chart" -- "chart" | "rows"
 local armorySubTab = "codex"   -- "codex" | "lifetime" | "history" | "collections"
 local armoryCatFilter = "weapon" -- "weapon" | "armor" | "all"
 local selectedArmoryCatId = nil
-local profileSubTab = "life"     -- "life" | "bosses" | "reprof" | "allstats"
+local profileSubTab = "life"     -- "life" | "bosses" | "companions" | "rivals" | "reprof" | "allstats"
 local profileDeltaMode = "daily" -- "daily" | "level"
 local profileBossFilter = "all"  -- "all" | "done" | "todo"
+local profileCompFilter = "all"  -- "all" | "dungeon"
 local profileRepFilter = "all"   -- "all" | "high" | "exalted"
 local profileStatCatIdx = 0      -- 0 = all, 1..N = category index
 
@@ -255,7 +256,7 @@ local function ShowAddRivalDialog()
     end
 
     local prefill = ""
-    if AC.Rivals and AC.Rivals.IsEnemyPlayerUnit and AC.Rivals.IsEnemyPlayerUnit("target") then
+    if AC.Rivals and AC.Rivals.IsEnemyPlayerUnit and AC.Rivals.IsEnemyPlayerUnit("target", true) then
         prefill = AC.SafeString(AC.SafeCall(UnitName, "target"), "")
     end
     AC.addRivalDialog.nameBox:SetText(prefill)
@@ -266,6 +267,65 @@ local function ShowAddRivalDialog()
     else
         AC.addRivalDialog.nameBox:SetFocus()
     end
+end
+
+local function ShowAllyNoteDialog(allyName, currentNote)
+    local C = GetC()
+    if not AC.allyNoteDialog then
+        local d = CreateFrame("Frame", "ForeverTaleAllyNoteDialog", UIParent,
+            BackdropTemplateMixin and "BackdropTemplate" or nil)
+        d:SetSize(420, 140)
+        d:SetPoint("CENTER", UIParent, "CENTER", 0, 70)
+        d:SetFrameStrata("DIALOG")
+        d:EnableMouse(true)
+        d:SetMovable(true)
+        d:RegisterForDrag("LeftButton")
+        d:SetScript("OnDragStart", d.StartMoving)
+        d:SetScript("OnDragStop", d.StopMovingOrSizing)
+        C.ApplyBox(d, C.COLORS.panelBg, C.COLORS.borderGold, 2)
+        C.AddGoldCorners(d, 10, 2)
+
+        d.title = d:CreateFontString(nil, "OVERLAY", "GameFontNormal")
+        d.title:SetPoint("TOPLEFT", 16, -12)
+        d.title:SetTextColor(0.56, 0.92, 0.86)
+
+        local hint = d:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+        hint:SetPoint("TOPLEFT", 16, -34)
+        hint:SetText(L["战友备注（下次重逢提醒时将一并展示，留空即清除）："])
+        hint:SetTextColor(0.75, 0.70, 0.60)
+
+        local eb = CreateFrame("EditBox", nil, d, "InputBoxTemplate")
+        eb:SetSize(384, 24)
+        eb:SetPoint("TOPLEFT", 20, -54)
+        eb:SetAutoFocus(false)
+        eb:SetMaxLetters(90)
+
+        local function Submit()
+            if d.targetName and AC.Companions and AC.Companions.SetNote then
+                AC.Companions.SetNote(d.targetName, eb:GetText() or "")
+            end
+            d:Hide()
+        end
+
+        eb:SetScript("OnEnterPressed", Submit)
+        eb:SetScript("OnEscapePressed", function() d:Hide() end)
+
+        local saveBtn = C.CreatePillButton(d, L["保存备注"], 92, 26, Submit, true)
+        saveBtn:SetPoint("BOTTOMRIGHT", -16, 14)
+
+        local cancelBtn = C.CreatePillButton(d, L["取消"], 72, 26, function() d:Hide() end)
+        cancelBtn:SetPoint("RIGHT", saveBtn, "LEFT", -8, 0)
+
+        d.noteBox = eb
+        AC.allyNoteDialog = d
+    end
+
+    local d = AC.allyNoteDialog
+    d.targetName = allyName
+    d.title:SetText(string.format(L["为战友「%s」添加备注"], allyName or ""))
+    d.noteBox:SetText(currentNote or "")
+    d:Show()
+    d.noteBox:SetFocus()
 end
 AC.OpenAddRivalDialog = ShowAddRivalDialog
 
@@ -696,8 +756,8 @@ local function BuildCatalogView(parent)
     end
 
     local searchBox = CreateFrame("EditBox", nil, v, BackdropTemplateMixin and "BackdropTemplate" or nil)
-    searchBox:SetSize(224, 24)
-    searchBox:SetPoint("TOPRIGHT", -66, -40)
+    searchBox:SetSize(150, 24)
+    searchBox:SetPoint("TOPRIGHT", -142, -40)
     searchBox:SetAutoFocus(false)
     searchBox:SetFontObject(GameFontHighlightSmall)
     searchBox:SetTextInsets(8, 8, 0, 0)
@@ -720,7 +780,12 @@ local function BuildCatalogView(parent)
     searchBox:SetScript("OnEscapePressed", function(self) self:ClearFocus() end)
     searchBox:SetScript("OnEnterPressed", function(self) self:ClearFocus() end)
 
-    local rescanBtn = C.CreatePillButton(v, L["刷新"], 58, 24, function()
+    local pillarsBtn = C.CreatePillButton(v, L["板块全景 >"], 78, 24, function()
+        if AC.Drill then AC.Drill.Push("heritage_pillars", {}, L["65传承与43探索"]) end
+    end, true)
+    pillarsBtn:SetPoint("TOPRIGHT", -58, -40)
+
+    local rescanBtn = C.CreatePillButton(v, L["刷新"], 52, 24, function()
         if AC.Heritage then
             AC.Heritage.ScanAll()
             v:Refresh()
@@ -731,8 +796,9 @@ local function BuildCatalogView(parent)
     -- Master-Detail Split (h = 418)
     local listCard = C.CreateCard(v, 364, 418)
     listCard:SetPoint("TOPLEFT", 0, -72)
-    v.listScroll = C.CreateScrollArea(listCard, 348, 402)
-    v.listScroll:SetPoint("TOPLEFT", 8, -8)
+    v.listTitle, v.listHint = AddCardHeader(listCard, L["传承点 --/--"], "", C.COLORS.textGold)
+    v.listScroll = C.CreateScrollArea(listCard, 348, 378)
+    v.listScroll:SetPoint("TOPLEFT", 8, -32)
     v.listPool = {}
 
     local detCard = C.CreateCard(v, 310, 418, C.COLORS.borderGold)
@@ -879,6 +945,19 @@ local function BuildCatalogView(parent)
 
         local data = AC.Analytics.GetAccountLegacyProgress(catalogFilter, catalogSearch)
         local list = data.challenges or {}
+        if self.listTitle and data.summary then
+            local ls = data.summary
+            if (ls.legacyPointsTotal or 0) > 0 then
+                self.listTitle:SetText(string.format(L["传承点 %d/%d · 探索 %d/%d 图"],
+                    ls.legacyPointsCompleted or 0, ls.legacyPointsTotal,
+                    ls.zoneExploreCompleted or 0, ls.zoneExploreTotal or 0))
+            else
+                self.listTitle:SetText(string.format(L["传承总览 %d/%d"], ls.completed or 0, ls.total or 0))
+            end
+        end
+        if self.listHint then
+            self.listHint:SetText(string.format(L["显示 %d 项"], #list))
+        end
         local pinnedId = AC.charDB and AC.charDB.pinnedHeritageId
         local selectedObj = nil
 
@@ -1062,14 +1141,19 @@ local function BuildOverviewView(parent)
     -- Bottom Right (w = 360, h = 338): Highlights & Notes Timeline
     local tlCard = C.CreateCard(v, 360, 338)
     tlCard:SetPoint("TOPLEFT", 322, -150)
-    _, v.tlHint = AddCardHeader(tlCard, L["旅途高光与随笔"], L["按时间倒序"])
+    _, v.tlHint = AddCardHeader(tlCard, L["旅途高光与随笔"], "")
+    local tlArchBtn = C.CreatePillButton(tlCard, L["完整档案 >"], 74, 20, function()
+        if AC.Drill then AC.Drill.Push("chronicle_archive", {}, L["编年史档案馆"]) end
+    end)
+    tlArchBtn:SetPoint("TOPRIGHT", -10, -7)
+    v.tlHint:ClearAllPoints()
+    v.tlHint:SetPoint("RIGHT", tlArchBtn, "LEFT", -8, 0)
     v.tlScroll = C.CreateScrollArea(tlCard, 340, 292)
     v.tlScroll:SetPoint("TOPLEFT", 10, -34)
     v.tlPool = {}
 
     function v:Refresh()
         local ov = AC.Analytics.GetOverview(selectedCharKey)
-        local nc = AC.Analytics.GetNemesisAndCompanions(selectedCharKey)
         if not ov then return end
 
         self.archTitle:SetText(string.format("%s · %s", ov.meta.name or L["艾泽拉斯旅人"], ov.archetypeTitle or L["艾泽拉斯旅人"]))
@@ -1086,14 +1170,62 @@ local function BuildOverviewView(parent)
 
         self.kpis.played:SetData(string.format("%.1f h", (ov.totalPlayedSec or 0) / 3600),
             string.format(L["Lv.%d · 本级 %s"], ov.level or 1, AC.FormatShortDuration(ov.levelPlayedSec or 0)))
+        self.kpis.played:SetTooltip(L["总冒险时长"], {
+            L["来源：暴雪官方 /played 累计在线时长"],
+            string.format(L["本级已冒险：%s"], AC.FormatDuration(ov.levelPlayedSec or 0)),
+        })
+        self.kpis.played:SetClickable(function()
+            if AC.Drill then AC.Drill.Push("level_slice", { level = ov.level or 1 }, string.format(L["Lv.%d 成长切片"], ov.level or 1)) end
+        end, L["点击查看当前等级完整成长切片 >"])
+
         self.kpis.zones:SetData(string.format(L["%d 张地图"], ov.zonesVisited or 0),
             string.format(L["坐鸟 %d 次 · %s"], ov.totalFlights or 0, AC.FormatShortDuration(ov.totalFlightSeconds or 0)))
+        local zeLines = { L["来源：ForeverTale 记录期内野外足迹与航旅"] }
+        if (ov.zoneExploreTotal or 0) > 0 then
+            table.insert(zeLines, string.format(L["官方单图探索制霸：%d / %d 图"], ov.zoneExploreCompleted or 0, ov.zoneExploreTotal))
+        end
+        self.kpis.zones:SetTooltip(L["足迹与航旅"], zeLines)
+        self.kpis.zones:SetClickable(function()
+            if AC.Drill then AC.Drill.Push("flight_log", {}, L["完整航旅档案"]) end
+        end, L["点击查看全部飞行航线流水 >"])
+
         self.kpis.quests:SetData(string.format(L["%d 任务"], ov.totalQuests or 0),
             string.format(L["击败 %d · 阵亡 %d"], ov.totalKills or 0, ov.totalDeaths or 0))
-        local legSub = (ov.legacyTotal or 0) > 0
-            and string.format(L["传承 %d/%d"], ov.legacyCompleted or 0, ov.legacyTotal)
-            or string.format(L["传承 %d 项"], ov.legacyCompleted or 0)
+        if ov.hasOfficialStats then
+            self.kpis.quests:SetTooltip(L["任务与征战（官方终身口径）"], {
+                L["来源：暴雪官方生涯统计（全生命周期，与浮生录一致）"],
+                string.format(L["插件记录期内：任务 %d · 经验斩怪 %d · 阵亡 %d"],
+                    ov.trackedQuests or 0, ov.trackedKills or 0, ov.trackedDeaths or 0),
+            })
+        else
+            self.kpis.quests:SetTooltip(L["任务与征战（记录期内）"], {
+                L["来源：ForeverTale 安装后静默记录（等待官方统计同步）"],
+            })
+        end
+        self.kpis.quests:SetClickable(function()
+            AC.OpenTab("profile")
+        end, L["点击进入「艾泽浮生录」查看生活志与首领墙 >"])
+
+        local legSub
+        if (ov.legacyPointsTotal or 0) > 0 then
+            legSub = string.format(L["传承点 %d/%d"], ov.legacyPointsCompleted or 0, ov.legacyPointsTotal)
+        elseif (ov.legacyTotal or 0) > 0 then
+            legSub = string.format(L["传承 %d/%d"], ov.legacyCompleted or 0, ov.legacyTotal)
+        else
+            legSub = string.format(L["传承 %d 项"], ov.legacyCompleted or 0)
+        end
         self.kpis.wealth:SetData(AC.FormatMoney(ov.moneyCopper or 0), legSub)
+        local wealthLines = { L["来源：当前角色背包随身金币"] }
+        if (ov.legacyPointsTotal or 0) > 0 then
+            table.insert(wealthLines, string.format(L["战网传承点数：%d / %d（与 Y 面板同步）"], ov.legacyPointsCompleted or 0, ov.legacyPointsTotal))
+        end
+        if (ov.zoneExploreTotal or 0) > 0 then
+            table.insert(wealthLines, string.format(L["单图探索制霸：%d / %d 图"], ov.zoneExploreCompleted or 0, ov.zoneExploreTotal))
+        end
+        self.kpis.wealth:SetTooltip(L["当前财富与传承"], wealthLines)
+        self.kpis.wealth:SetClickable(function()
+            if AC.Drill then AC.Drill.Push("heritage_pillars", {}, L["65传承与43探索"]) end
+        end, L["点击下钻 65 传承板块与 43 图探索雷达 >"])
 
         -- Top 5 Zones
         local zones = ov.topZones or {}
@@ -1104,7 +1236,6 @@ local function BuildOverviewView(parent)
             local z = zones[i]
             local bar = self.zoneBars[i]
             if z then
-                local exp = AC.Heritage and AC.Heritage.GetExploreByZone(z.zone) or nil
                 bar:SetRow(
                     string.format("%d. %s", i, z.zone),
                     AC.FormatDuration(z.activeSec),
@@ -1114,11 +1245,10 @@ local function BuildOverviewView(parent)
                     z.zone,
                     { L["停留时长："] .. AC.FormatDuration(z.activeSec), string.format(L["任务 %d · 阵亡 %d"], z.quests or 0, z.deaths or 0) }
                 )
+                local targetZone, targetMapId = z.zone, z.mapId
                 bar:SetScript("OnClick", function()
-                    if exp then
-                        InspectChallengeInCatalog(exp.id, "explore")
-                    else
-                        AC.OpenTab("journey")
+                    if AC.Drill then
+                        AC.Drill.Push("zone_dossier", { zone = targetZone, mapId = targetMapId }, targetZone)
                     end
                 end)
                 bar:Show()
@@ -1257,6 +1387,12 @@ local function BuildJourneyView(parent)
 
     v.lvChart = C.CreateVerticalBarChart(topCard, CONTENT_W - 24, 150)
     v.lvChart:SetPoint("TOPLEFT", 12, -34)
+    v.lvChart:SetOnBarClick(function(barData)
+        local lv = barData and (barData.level or tonumber(tostring(barData.label or ""):match("(%d+)")))
+        if lv and AC.Drill then
+            AC.Drill.Push("level_slice", { level = lv }, string.format(L["Lv.%d 成长切片"], lv))
+        end
+    end)
 
     v.lvScroll = C.CreateScrollArea(topCard, CONTENT_W - 20, 150)
     v.lvScroll:SetPoint("TOPLEFT", 10, -34)
@@ -1265,7 +1401,7 @@ local function BuildJourneyView(parent)
     -- Bottom Left (w = 376, h = 286): Visited Zones & Exploration
     local zCard = C.CreateCard(v, 376, 286)
     zCard:SetPoint("TOPLEFT", 0, -202)
-    _, v.zHint = AddCardHeader(zCard, L["地图停留足迹"], L["点击直达探索"])
+    _, v.zHint = AddCardHeader(zCard, L["地图停留足迹"], L["点击看单图档案"])
     v.zoneScroll = C.CreateScrollArea(zCard, 356, 242)
     v.zoneScroll:SetPoint("TOPLEFT", 10, -34)
     v.zonePool = {}
@@ -1274,6 +1410,12 @@ local function BuildJourneyView(parent)
     local flCard = C.CreateCard(v, 298, 286, C.COLORS.borderGold)
     flCard:SetPoint("TOPLEFT", 384, -202)
     _, v.flHint = AddCardHeader(flCard, L["鸟点航旅档案"], "", C.COLORS.textBlue)
+    local flAllBtn = C.CreatePillButton(flCard, L["完整流水 >"], 72, 20, function()
+        if AC.Drill then AC.Drill.Push("flight_log", {}, L["完整航旅档案"]) end
+    end)
+    flAllBtn:SetPoint("TOPRIGHT", -10, -7)
+    v.flHint:ClearAllPoints()
+    v.flHint:SetPoint("RIGHT", flAllBtn, "LEFT", -8, 0)
 
     v.flSummary = flCard:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
     v.flSummary:SetPoint("TOPLEFT", 12, -34)
@@ -1304,7 +1446,7 @@ local function BuildJourneyView(parent)
                 local idx = #lj.rows - i + 1
                 local row = self.lvPool[idx]
                 if not row then
-                    row = CreateFrame("Frame", nil, self.lvScroll.content)
+                    row = CreateFrame("Button", nil, self.lvScroll.content)
                     row:SetSize(CONTENT_W - 36, 24)
                     row.left = row:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
                     row.left:SetPoint("LEFT", 6, 0)
@@ -1319,7 +1461,11 @@ local function BuildJourneyView(parent)
                 row:ClearAllPoints()
                 row:SetPoint("TOPLEFT", 0, -ry)
                 row.left:SetText(string.format("|cFFF2CC73Lv.%d|r  %s · %s", item.level, item.zone or "", item.triggerSource or ""))
-                row.right:SetText(L["耗时 "] .. AC.FormatDuration(item.durationSec))
+                row.right:SetText(L["耗时 "] .. AC.FormatDuration(item.durationSec) .. " >")
+                local sliceLv = math.max(1, (item.level or 2) - 1)
+                row:SetScript("OnClick", function()
+                    if AC.Drill then AC.Drill.Push("level_slice", { level = sliceLv }, string.format(L["Lv.%d 成长切片"], sliceLv)) end
+                end)
                 row:Show()
                 ry = ry + 26
             end
@@ -1365,8 +1511,11 @@ local function BuildJourneyView(parent)
                 z.zone,
                 tipLines
             )
+            local targetZone, targetMapId = z.zone, z.mapId
             bar:SetScript("OnClick", function()
-                if exp then
+                if AC.Drill then
+                    AC.Drill.Push("zone_dossier", { zone = targetZone, mapId = targetMapId }, targetZone)
+                elseif exp then
                     InspectChallengeInCatalog(exp.id, "explore")
                 end
             end)
@@ -1443,9 +1592,9 @@ local function BuildGoldView(parent)
 
     v.kpis = {
         bal = C.CreateKPICard(v, 164, 66, L["当前余额"], C.COLORS.textGold, C.COLORS.borderGold),
-        inc = C.CreateKPICard(v, 164, 66, L["累计收入"], C.COLORS.textTeal),
-        exp = C.CreateKPICard(v, 164, 66, L["累计支出"], C.COLORS.textRed),
-        net = C.CreateKPICard(v, 164, 66, L["旅途净收支"], C.COLORS.textGreen),
+        inc = C.CreateKPICard(v, 164, 66, L["记录期收入"], C.COLORS.textTeal),
+        exp = C.CreateKPICard(v, 164, 66, L["记录期支出"], C.COLORS.textRed),
+        net = C.CreateKPICard(v, 164, 66, L["记录期净收支"], C.COLORS.textGreen),
     }
     v.kpis.bal:SetPoint("TOPLEFT", 0, 0)
     v.kpis.inc:SetPoint("TOPLEFT", 172, 0)
@@ -1466,6 +1615,12 @@ local function BuildGoldView(parent)
     AddCardHeader(balCard, L["各等级资产走势 (G)"], "")
     v.balChart = C.CreateVerticalBarChart(balCard, 296, 152)
     v.balChart:SetPoint("TOPLEFT", 10, -34)
+    v.balChart:SetOnBarClick(function(barData)
+        local lv = barData and (barData.level or tonumber(tostring(barData.label or ""):match("(%d+)")))
+        if lv and AC.Drill then
+            AC.Drill.Push("gold_ledger", { level = lv, category = "all", direction = "all" }, string.format(L["Lv.%d 金币流水"], lv))
+        end
+    end)
 
     -- Right Bottom: Biggest Expenses
     local expCard = C.CreateCard(v, 318, 210)
@@ -1474,6 +1629,19 @@ local function BuildGoldView(parent)
     v.expScroll = C.CreateScrollArea(expCard, 298, 166)
     v.expScroll:SetPoint("TOPLEFT", 10, -34)
     v.expPool = {}
+
+    v.kpis.bal:SetClickable(function()
+        if AC.Drill then AC.Drill.Push("gold_ledger", { category = "all", direction = "all", resetLevel = true }, L["全部金币流水"]) end
+    end, L["点击查看全部逐笔金币流水 >"])
+    v.kpis.inc:SetClickable(function()
+        if AC.Drill then AC.Drill.Push("gold_ledger", { category = "all", direction = "in", resetLevel = true }, L["全部收入流水"]) end
+    end, L["点击查看收入明细与最大单笔收入 >"])
+    v.kpis.exp:SetClickable(function()
+        if AC.Drill then AC.Drill.Push("gold_ledger", { category = "all", direction = "out", resetLevel = true }, L["全部支出流水"]) end
+    end, L["点击查看支出明细与大额开销 >"])
+    v.kpis.net:SetClickable(function()
+        if AC.Drill then AC.Drill.Push("gold_ledger", { category = "all", direction = "all", resetLevel = true }, L["全部金币流水"]) end
+    end, L["点击下钻逐笔收支账本 >"])
 
     function v:Refresh()
         local ga = AC.Analytics.GetGoldAnalytics(selectedCharKey)
@@ -1488,7 +1656,7 @@ local function BuildGoldView(parent)
         for _, c in ipairs(ga.categories or {}) do
             maxAmt = math.max(maxAmt, c.income or 0, c.expense or 0)
         end
-        self.catHint:SetText(string.format(L["%d 个分类"], #(ga.categories or {})))
+        self.catHint:SetText(string.format(L["%d 个分类 · 点击查流水"], #(ga.categories or {})))
         for idx, c in ipairs(ga.categories or {}) do
             local bar = self.catPool[idx]
             if not bar then
@@ -1502,6 +1670,12 @@ local function BuildGoldView(parent)
                 math.max(c.income or 0, c.expense or 0) / maxAmt, net >= 0 and "teal" or "red",
                 nil, c.label,
                 { L["收入：+"] .. AC.FormatMoney(c.income or 0), L["支出：-"] .. AC.FormatMoney(c.expense or 0) })
+            local catKey, catLbl = c.category or "other", c.label or L["其他"]
+            bar:SetScript("OnClick", function()
+                if AC.Drill then
+                    AC.Drill.Push("gold_ledger", { category = catKey, direction = "all", resetLevel = true }, catLbl)
+                end
+            end)
             bar:Show()
             gy = gy + 33
         end
@@ -1644,7 +1818,15 @@ local function BuildArmoryView(parent)
 
     local itemCard = C.CreateCard(pCodex, 380, 386, C.COLORS.borderGold)
     itemCard:SetPoint("TOPLEFT", 302, 0)
-    v.itemTitle, v.itemHint = AddCardHeader(itemCard, L["已收录外观清单"], L["悬停查看装备属性"], C.COLORS.textGold)
+    v.itemTitle, v.itemHint = AddCardHeader(itemCard, L["已收录外观清单"], "", C.COLORS.textGold)
+    v.codexDeepBtn = C.CreatePillButton(itemCard, L["深挖未收集 >"], 86, 20, function()
+        if selectedArmoryCatId and AC.Drill then
+            AC.Drill.Push("wardrobe_cat", { catId = selectedArmoryCatId, mode = "all" }, L["衣柜外观深挖"])
+        end
+    end, true)
+    v.codexDeepBtn:SetPoint("TOPRIGHT", -10, -7)
+    v.itemHint:ClearAllPoints()
+    v.itemHint:SetPoint("RIGHT", v.codexDeepBtn, "LEFT", -8, 0)
     v.itemScroll = C.CreateScrollArea(itemCard, 360, 342)
     v.itemScroll:SetPoint("TOPLEFT", 10, -34)
     v.itemPool = {}
@@ -1655,7 +1837,7 @@ local function BuildArmoryView(parent)
     pLife:SetSize(CONTENT_W, 386)
     local lifeCard = C.CreateCard(pLife, CONTENT_W, 386, C.COLORS.borderGold)
     lifeCard:SetPoint("TOPLEFT", 0, 0)
-    _, v.lifeHint = AddCardHeader(lifeCard, L["陪你走过最久的装备（传家宝排行）"], L["自动剔除挂机时间"], C.COLORS.textGold)
+    _, v.lifeHint = AddCardHeader(lifeCard, L["陪你走过最久的装备（传家宝排行）"], L["在线穿戴实时累计"], C.COLORS.textGold)
     v.lifeScroll = C.CreateScrollArea(lifeCard, CONTENT_W - 20, 342)
     v.lifeScroll:SetPoint("TOPLEFT", 10, -34)
     v.lifePool = {}
@@ -1684,6 +1866,35 @@ local function BuildArmoryView(parent)
     v.colKpis.mounts:SetPoint("TOPLEFT", 0, 0)
     v.colKpis.pets:SetPoint("TOPLEFT", 230, 0)
     v.colKpis.toys:SetPoint("TOPLEFT", 460, 0)
+
+    v.colKpis.mounts:SetClickable(function()
+        if AC.Drill then AC.Drill.Push("mounts", { filter = "all" }, L["坐骑图鉴"]) end
+    end, L["点击下钻坐骑来源拆解、未收集列表与一键召唤 >"])
+    v.colKpis.pets:SetClickable(function()
+        if AC.Drill then AC.Drill.Push("pets", {}, L["小宠物生态"]) end
+    end, L["点击下钻 10 大宠物家族与一键召唤 >"])
+    v.colKpis.toys:SetClickable(function()
+        if AC.Drill then AC.Drill.Push("toys", {}, L["玩具箱图鉴"]) end
+    end, L["点击下钻完整玩具箱检索 >"])
+
+    v.kpis.weapon:SetClickable(function()
+        if AC.Drill then
+            if selectedArmoryCatId then
+                AC.Drill.Push("wardrobe_cat", { catId = selectedArmoryCatId, mode = "all" }, L["衣柜外观深挖"])
+            else
+                AC.Drill.Push("transmog_sets", {}, L["经典套装雷达"])
+            end
+        end
+    end, L["点击下钻衣柜已收集/未收集明细与暴雪试衣间 >"])
+    v.kpis.armor:SetClickable(function()
+        if AC.Drill then AC.Drill.Push("transmog_sets", {}, L["经典套装雷达"]) end
+    end, L["点击查看经典套装收集进度与缺件雷达 >"])
+    v.kpis.owned:SetClickable(function()
+        if AC.Drill then AC.Drill.Push("slot_lineage", { slotId = nil }, L["全身装备进化链"]) end
+    end, L["点击查看全部实得装备进化链与试穿 >"])
+    v.kpis.bestWep:SetClickable(function()
+        if AC.Drill then AC.Drill.Push("slot_lineage", { slotId = 16 }, L["主手武器进化链"]) end
+    end, L["点击查看主手武器 1–60 级换装进化链 >"])
 
     local colCard = C.CreateCard(pCol, CONTENT_W, 314)
     colCard:SetPoint("TOPLEFT", 0, -72)
@@ -1775,6 +1986,14 @@ local function BuildArmoryView(parent)
             row:SetScript("OnLeave", function(s)
                 s:SetBackdropBorderColor(0.30, 0.24, 0.16, 0.65)
                 if GameTooltip then GameTooltip:Hide() end
+            end)
+            local itemLinkSnap = it.link
+            row:SetScript("OnClick", function()
+                if type(IsShiftKeyDown) == "function" and IsShiftKeyDown() and itemLinkSnap and itemLinkSnap ~= "" and AC.DeepData then
+                    AC.DeepData.TryInsertChatLink(itemLinkSnap)
+                elseif AC.DeepData and itemLinkSnap and itemLinkSnap ~= "" then
+                    AC.DeepData.TryDressUp(itemLinkSnap, 0)
+                end
             end)
             row:Show()
             iy = iy + 38
@@ -1972,6 +2191,13 @@ local function BuildArmoryView(parent)
                     s:SetBackdropBorderColor(0.30, 0.24, 0.16, 0.62)
                     if GameTooltip then GameTooltip:Hide() end
                 end)
+                local targetSlotId = rec.slotId
+                local targetSlotName = slotLbl
+                row:SetScript("OnClick", function()
+                    if AC.Drill then
+                        AC.Drill.Push("slot_lineage", { slotId = targetSlotId }, targetSlotName .. L["进化链"])
+                    end
+                end)
                 row:Show()
                 ly = ly + 48
             end
@@ -2027,6 +2253,13 @@ local function BuildArmoryView(parent)
                 row:SetScript("OnLeave", function(s)
                     s:SetBackdropBorderColor(0.30, 0.24, 0.16, 0.62)
                     if GameTooltip then GameTooltip:Hide() end
+                end)
+                local targetSlotId = h.slotId
+                local targetSlotName = slotLbl
+                row:SetScript("OnClick", function()
+                    if AC.Drill then
+                        AC.Drill.Push("slot_lineage", { slotId = targetSlotId }, targetSlotName .. L["进化链"])
+                    end
                 end)
                 row:Show()
                 hy = hy + 44
@@ -2202,14 +2435,15 @@ local function BuildProfileView(parent)
     AttachKPIBadge(v.kpis.k3)
     AttachKPIBadge(v.kpis.k4)
 
-    -- Primary Sub-Tabs (5 tabs cleanly fitted with breathing room for CJK & EN)
+    -- Primary Sub-Tabs (6 tabs cleanly fitted in 431px with >= 15px gap to every right bar)
     v.subBtns = {}
     local subDefs = {
-        { key = "life",     label = L["生活志"],   w = 68 },
-        { key = "bosses",   label = L["首领墙"],   w = 90 },
-        { key = "rivals",   label = L["江湖恩怨"], w = 78 },
-        { key = "reprof",   label = L["声望专业"], w = 74 },
-        { key = "allstats", label = L["全部"],     w = 82 },
+        { key = "life",       label = L["生活志"],   w = 56 },
+        { key = "bosses",     label = L["首领墙"],   w = 82 },
+        { key = "companions", label = L["战友"],     w = 68 },
+        { key = "rivals",     label = L["恩怨"],     w = 66 },
+        { key = "reprof",     label = L["声望专业"], w = 68 },
+        { key = "allstats",   label = L["全部"],     w = 76 },
     }
     local sx = 0
     for _, sd in ipairs(subDefs) do
@@ -2219,7 +2453,7 @@ local function BuildProfileView(parent)
         end)
         b:SetPoint("TOPLEFT", sx, -72)
         v.subBtns[sd.key] = b
-        sx = sx + sd.w + 4
+        sx = sx + sd.w + 3
     end
 
     -- Right Bar A: Delta Mode + Refresh (for Life & AllStats)
@@ -2268,15 +2502,15 @@ local function BuildProfileView(parent)
 
     -- Right Bar C: Reputation Filter + Refresh
     v.repFilterBar = CreateFrame("Frame", nil, v)
-    v.repFilterBar:SetSize(244, 24)
+    v.repFilterBar:SetSize(236, 24)
     v.repFilterBar:SetPoint("TOPRIGHT", 0, -72)
     v.repFilterBtns = {}
     local rfDefs = {
-        { key = "all",     label = L["全部"],   w = 54 },
-        { key = "high",    label = L["尊敬+"],  w = 64 },
-        { key = "exalted", label = L["崇拜"],   w = 54 },
+        { key = "all",     label = L["全部"],   w = 50 },
+        { key = "high",    label = L["尊敬+"],  w = 60 },
+        { key = "exalted", label = L["崇拜"],   w = 50 },
     }
-    local rx = 6
+    local rx = 8
     for _, rf in ipairs(rfDefs) do
         local fb = C.CreatePillButton(v.repFilterBar, rf.label, rf.w, 24, function()
             profileRepFilter = rf.key
@@ -2294,20 +2528,46 @@ local function BuildProfileView(parent)
 
     -- Right Bar D: Rivals Actions (+ Target, + Manual, Preview Alert)
     v.rivalActionBar = CreateFrame("Frame", nil, v)
-    v.rivalActionBar:SetSize(246, 24)
+    v.rivalActionBar:SetSize(236, 24)
     v.rivalActionBar:SetPoint("TOPRIGHT", 0, -72)
-    local rTargetBtn = C.CreatePillButton(v.rivalActionBar, L["+ 记目标"], 74, 24, function()
+    local rTargetBtn = C.CreatePillButton(v.rivalActionBar, L["+ 记目标"], 72, 24, function()
         if AC.Rivals then AC.Rivals.AddManual() end
     end)
     rTargetBtn:SetPoint("LEFT", 0, 0)
-    local rManualBtn = C.CreatePillButton(v.rivalActionBar, L["+ 手动记仇"], 84, 24, function()
+    local rManualBtn = C.CreatePillButton(v.rivalActionBar, L["+ 手动记仇"], 80, 24, function()
         ShowAddRivalDialog()
     end)
-    rManualBtn:SetPoint("LEFT", 80, 0)
-    local rTestBtn = C.CreatePillButton(v.rivalActionBar, L["预览预警"], 76, 24, function()
+    rManualBtn:SetPoint("LEFT", 76, 0)
+    local rTestBtn = C.CreatePillButton(v.rivalActionBar, L["预览预警"], 74, 24, function()
         if AC.Alerts then AC.Alerts.RunTest("rival") end
     end)
     rTestBtn:SetPoint("RIGHT", 0, 0)
+
+    -- Right Bar E: Companions Filter + Reunion Preview
+    v.compFilterBar = CreateFrame("Frame", nil, v)
+    v.compFilterBar:SetSize(202, 24)
+    v.compFilterBar:SetPoint("TOPRIGHT", 0, -72)
+    v.compFilterBtns = {}
+    local cfDefs = {
+        { key = "all",     label = L["全部"],   w = 54 },
+        { key = "dungeon", label = L["仅副本"], w = 64 },
+    }
+    local cfx = 0
+    for _, cf in ipairs(cfDefs) do
+        local fb = C.CreatePillButton(v.compFilterBar, cf.label, cf.w, 24, function()
+            profileCompFilter = cf.key
+            v:Refresh()
+        end)
+        fb:SetPoint("LEFT", cfx, 0)
+        v.compFilterBtns[cf.key] = fb
+        cfx = cfx + cf.w + 6
+    end
+    local compTestBtn = C.CreatePillButton(v.compFilterBar, L["预览重逢"], 72, 24, function()
+        if AC.Companions and AC.Companions.PreviewReunion then
+            AC.Companions.PreviewReunion()
+        end
+    end)
+    compTestBtn:SetPoint("RIGHT", 0, 0)
 
     -- SUB 1: 生活志 (Left 288px: Wealth Breakdown, Right 386px: Life Details Wall)
     local pLife = CreateFrame("Frame", nil, v)
@@ -2455,12 +2715,24 @@ local function BuildProfileView(parent)
 
     local rivalsCard = C.CreateCard(pRivals, CONTENT_W, 386, { 0.72, 0.24, 0.22, 0.88 })
     rivalsCard:SetPoint("TOPLEFT", 0, 0)
-    _, v.rivalsHint = AddCardHeader(rivalsCard, L["江湖恩怨录 · 敌对阵营宿敌"], L["现身附近时全屏猩红高亮预警"], { 0.98, 0.48, 0.42 })
+    _, v.rivalsHint = AddCardHeader(rivalsCard, L["江湖恩怨录 · 敌对阵营宿敌"], L["野外宿敌现身附近时全屏猩红预警"], { 0.98, 0.48, 0.42 })
     v.rivalsScroll = C.CreateScrollArea(rivalsCard, CONTENT_W - 20, 342)
     v.rivalsScroll:SetPoint("TOPLEFT", 10, -34)
     v.rivalsPool = {}
 
-    v.subPanels = { life = pLife, bosses = pBosses, rivals = pRivals, reprof = pReprof, allstats = pAll }
+    -- SUB 6: 同行战友录 (Dungeon & Party Companions + Old Friend Reunion History)
+    local pCompanions = CreateFrame("Frame", nil, v)
+    pCompanions:SetPoint("TOPLEFT", 0, -104)
+    pCompanions:SetSize(CONTENT_W, 386)
+
+    local compCard = C.CreateCard(pCompanions, CONTENT_W, 386, { 0.26, 0.62, 0.58, 0.88 })
+    compCard:SetPoint("TOPLEFT", 0, 0)
+    _, v.compHint = AddCardHeader(compCard, L["同行战友录 · 副本与组队故人"], L["日后再遇自动提醒上次同打副本与时间"], C.COLORS.textTeal)
+    v.compScroll = C.CreateScrollArea(compCard, CONTENT_W - 20, 342)
+    v.compScroll:SetPoint("TOPLEFT", 10, -34)
+    v.compPool = {}
+
+    v.subPanels = { life = pLife, bosses = pBosses, companions = pCompanions, rivals = pRivals, reprof = pReprof, allstats = pAll }
 
     function v:Refresh()
         if not AC.Profile then return end
@@ -2473,20 +2745,28 @@ local function BuildProfileView(parent)
             local bTag = (ins.bossTotal or 0) > 0 and string.format(" %d/%d", ins.bossCleared or 0, ins.bossTotal) or ""
             self.subBtns.bosses.label:SetText(L["首领墙"] .. bTag)
         end
+        local compSummary = (AC.Companions and AC.Companions.GetList)
+            and AC.Companions.GetList(selectedCharKey, profileCompFilter)
+            or { list = {}, totalCount = 0, dungeonAllyCount = 0, totalRuns = 0, totalBosses = 0 }
+        if self.subBtns.companions and self.subBtns.companions.label then
+            self.subBtns.companions.label:SetText(compSummary.totalCount > 0
+                and string.format("%s %d", L["战友"], compSummary.totalCount)
+                or L["战友"])
+        end
         local rivalList, rivalAvenged = {}, 0
         if AC.Rivals and AC.Rivals.GetList then
             rivalList, rivalAvenged = AC.Rivals.GetList(selectedCharKey)
         end
         if self.subBtns.rivals and self.subBtns.rivals.label then
             self.subBtns.rivals.label:SetText(#rivalList > 0
-                and string.format("%s %d", L["江湖恩怨"], #rivalList)
-                or L["江湖恩怨"])
+                and string.format("%s %d", L["恩怨"], #rivalList)
+                or L["恩怨"])
         end
         if self.subBtns.allstats and self.subBtns.allstats.label then
-            self.subBtns.allstats.label:SetText(string.format("%s (%d)", L["全部"], #(ins.statistics or {})))
+            self.subBtns.allstats.label:SetText(string.format("%s(%d)", L["全部"], #(ins.statistics or {})))
         end
 
-        -- Contextual Top 4 KPIs (Boss Wall vs PvP Rivals vs Career Life)
+        -- Contextual Top 4 KPIs (Boss Wall vs Companions vs PvP Rivals vs Career Life)
         if profileSubTab == "bosses" then
             local pct = (ins.bossTotal or 0) > 0 and math.floor(((ins.bossCleared or 0) / ins.bossTotal) * 100 + 0.5) or 0
             self.kpis.k1.title:SetText(L["副本首领通关"])
@@ -2525,7 +2805,7 @@ local function BuildProfileView(parent)
 
             self.kpis.k2.title:SetText(L["狭路雪耻"])
             self.kpis.k2:SetData(string.format(L["%d 次"], totalRevKills),
-                string.format(L["已反杀 %d 名宿敌"], rivalAvenged or 0))
+                string.format(L["已反杀 %d 名（含组队）"], rivalAvenged or 0))
             self.kpis.k2:SetBadge(nil)
 
             self.kpis.k3.title:SetText(L["终身荣誉击杀"])
@@ -2534,7 +2814,40 @@ local function BuildProfileView(parent)
             self.kpis.k3:SetBadge(nil)
 
             self.kpis.k4.title:SetText(L["PvP 军衔"])
-            self.kpis.k4:SetData(pvpRankDisp, L["现身附近 30秒冷却提醒"])
+            self.kpis.k4:SetData(pvpRankDisp, L["仅野外生效 · 30秒冷却预警"])
+            self.kpis.k4:SetBadge(nil)
+        elseif profileSubTab == "companions" then
+            local reunionOn = AC.GetSetting("alertCompanionReunion") ~= false
+            self.kpis.k1.title:SetText(L["同行战友"])
+            self.kpis.k1:SetData(string.format(L["%d 人"], compSummary.totalCount or 0),
+                string.format(L["副本战友 %d 人"], compSummary.dungeonAllyCount or 0))
+            self.kpis.k1:SetBadge(reunionOn and L["重逢提醒开"] or L["提醒关闭"], not reunionOn)
+
+            self.kpis.k2.title:SetText(L["并肩副本"])
+            self.kpis.k2:SetData(string.format(L["%d 次"], compSummary.totalRuns or 0),
+                string.format(L["共击败 %d 位首领"], compSummary.totalBosses or 0))
+            self.kpis.k2:SetBadge(nil)
+
+            local topA = compSummary.topCompanion
+            self.kpis.k3.title:SetText(L["最长陪伴"])
+            if topA then
+                self.kpis.k3:SetData(topA.name or "--",
+                    string.format(L["共 %s · %s"], AC.FormatShortDuration(topA.seconds or 0), topA.className ~= "" and topA.className or L["战友"]))
+            else
+                self.kpis.k3:SetData("--", L["下本或组队后自动建档"])
+            end
+            self.kpis.k3:SetBadge(nil)
+
+            local latA = compSummary.latestDungeonAlly
+            self.kpis.k4.title:SetText(L["最近同行"])
+            if latA then
+                local refAt = (latA.lastDungeonAt and latA.lastDungeonAt > 0) and latA.lastDungeonAt or (latA.lastSeen or 0)
+                local place = (latA.lastDungeon ~= "" and latA.lastDungeon) or (latA.lastZone ~= "" and latA.lastZone) or L["艾泽拉斯"]
+                local ago = (AC.Companions and AC.Companions.FormatRelativeAgo) and AC.Companions.FormatRelativeAgo(AC.Now(), refAt) or ""
+                self.kpis.k4:SetData(place, string.format("%s · %s", latA.name or "", ago))
+            else
+                self.kpis.k4:SetData("--", L["跨月再遇自动提醒"])
+            end
             self.kpis.k4:SetBadge(nil)
         else
             self.kpis.k1.title:SetText(L["累计斩怪"])
@@ -2566,6 +2879,8 @@ local function BuildProfileView(parent)
         self.bossFilterBar:SetShown(profileSubTab == "bosses")
         self.repFilterBar:SetShown(profileSubTab == "reprof")
         self.rivalActionBar:SetShown(profileSubTab == "rivals")
+        self.compFilterBar:SetShown(profileSubTab == "companions")
+        for k, fb in pairs(self.compFilterBtns) do fb:SetActive(k == profileCompFilter) end
         for k, db in pairs(self.deltaBtns) do db:SetActive(k == profileDeltaMode) end
 
         if profileSubTab == "life" then
@@ -2695,7 +3010,7 @@ local function BuildProfileView(parent)
             for idx, b in ipairs(filtered) do
                 local card = self.bossPool[idx]
                 if not card then
-                    card = CreateFrame("Frame", nil, self.bossScroll.content, BackdropTemplateMixin and "BackdropTemplate" or nil)
+                    card = CreateFrame("Button", nil, self.bossScroll.content, BackdropTemplateMixin and "BackdropTemplate" or nil)
                     card:SetSize(206, 46)
                     card.accentBar = card:CreateTexture(nil, "OVERLAY")
                     card.accentBar:SetPoint("TOPLEFT", 1, -1)
@@ -2745,6 +3060,12 @@ local function BuildProfileView(parent)
                     card.badgeText:SetTextColor(0.48, 0.44, 0.38)
                 end
                 card.accentBar:SetShown(b.isForever == true)
+                local bossNm = b.boss or b.bossName or ""
+                card:SetScript("OnClick", function()
+                    if AC.Drill and bossNm ~= "" then
+                        AC.Drill.Push("boss_dossier", { boss = bossNm }, bossNm)
+                    end
+                end)
                 card:Show()
             end
             local totalRows = math.max(1, math.ceil(#filtered / 3))
@@ -2776,6 +3097,12 @@ local function BuildProfileView(parent)
                 local stLabel = (AC.Profile and AC.Profile.GetStandingLabel) and AC.Profile.GetStandingLabel(st) or L[r.standingLabel or "中立"]
                 local rightTxt = (st >= 8) and L["★ 崇拜满级"] or string.format("%s %d/%d", stLabel, r.cur or 0, r.max or 1)
                 bar:SetRow(string.format("%d. %s", idx, r.name), rightTxt, (r.pct or 0) / 100, acc)
+                local repName = r.name
+                bar:SetScript("OnClick", function()
+                    if AC.Drill and repName then
+                        AC.Drill.Push("rep_dossier", { name = repName }, repName)
+                    end
+                end)
                 bar:Show()
                 ry = ry + 32
             end
@@ -2797,6 +3124,12 @@ local function BuildProfileView(parent)
                 local rTxt = (pr.recipesKnown or 0) > 0 and string.format(L[" · %d配方"], pr.recipesKnown) or ""
                 bar:SetRow(tag .. pr.name, string.format("%d/%d%s", pr.rank or 0, pr.maxRank or 75, rTxt),
                     (pr.pct or 0) / 100, pr.isPrimary and "gold" or "teal")
+                local profName = pr.name
+                bar:SetScript("OnClick", function()
+                    if AC.Drill and profName then
+                        AC.Drill.Push("prof_dossier", { name = profName }, profName)
+                    end
+                end)
                 bar:Show()
                 py = py + 34
             end
@@ -2905,15 +3238,15 @@ local function BuildProfileView(parent)
 
         elseif profileSubTab == "rivals" then
             self.rivalsHint:SetText(#rivalList > 0
-                and string.format(L["已记录 %d 名宿敌 · 现身附近即全屏猩红预警"], #rivalList)
-                or L["现身附近时全屏猩红高亮预警"])
+                and string.format(L["已记录 %d 名野外敌对 · 仅宿敌/手动盯防触发全屏预警"], #rivalList)
+                or L["野外宿敌现身附近时全屏猩红预警"])
             ClearPool(self.rivalsPool)
             local ry = 0
             local isSelfChar = (selectedCharKey == AC.charKey)
             for idx, rv in ipairs(rivalList) do
                 local row = self.rivalsPool[idx]
                 if not row then
-                    row = CreateFrame("Frame", nil, self.rivalsScroll.content, BackdropTemplateMixin and "BackdropTemplate" or nil)
+                    row = CreateFrame("Button", nil, self.rivalsScroll.content, BackdropTemplateMixin and "BackdropTemplate" or nil)
                     row:SetSize(CONTENT_W - 36, 54)
                     row.bar = row:CreateTexture(nil, "OVERLAY")
                     row.bar:SetPoint("TOPLEFT", 1, -1)
@@ -2948,16 +3281,20 @@ local function BuildProfileView(parent)
                 row:SetPoint("TOPLEFT", 0, -ry)
                 local kills, deaths = rv.kills or 0, rv.deaths or 0
                 local isPending = (deaths > 0 and kills == 0)
-                local isAvenged = (kills > 0)
+                local isAvenged = (deaths > 0 and kills > 0)
+                local isManualOnly = (deaths == 0 and rv.manual == true)
                 if isPending then
                     C.ApplyBox(row, { 0.13, 0.072, 0.070, 0.95 }, { 0.72, 0.24, 0.22, 0.88 }, 1)
                     row.bar:SetColorTexture(0.96, 0.28, 0.24, 1)
                 elseif isAvenged then
                     C.ApplyBox(row, { 0.09, 0.115, 0.088, 0.94 }, { 0.34, 0.68, 0.46, 0.80 }, 1)
                     row.bar:SetColorTexture(0.36, 0.86, 0.56, 1)
-                else
+                elseif isManualOnly then
                     C.ApplyBox(row, { 0.11, 0.092, 0.072, 0.94 }, { 0.56, 0.42, 0.22, 0.78 }, 1)
                     row.bar:SetColorTexture(0.92, 0.72, 0.32, 1)
+                else
+                    C.ApplyBox(row, { 0.088, 0.105, 0.102, 0.94 }, { 0.28, 0.56, 0.54, 0.78 }, 1)
+                    row.bar:SetColorTexture(0.42, 0.82, 0.78, 1)
                 end
 
                 local cr, cg, cb = AC.GetClassColorRGB(rv.classToken)
@@ -2979,10 +3316,14 @@ local function BuildProfileView(parent)
                     row.score:SetTextColor(0.46, 0.92, 0.64)
                     row.status:SetText(L["★ 已雪耻 · 持续预警"])
                     row.status:SetTextColor(0.46, 0.92, 0.64)
-                else
+                elseif isManualOnly then
                     row.score:SetTextColor(0.96, 0.82, 0.46)
-                    row.status:SetText(L["◆ 重点盯防"])
+                    row.status:SetText(L["◆ 手动盯防 · 雷达预警"])
                     row.status:SetTextColor(0.92, 0.76, 0.44)
+                else
+                    row.score:SetTextColor(0.50, 0.90, 0.86)
+                    row.status:SetText(L["◆ 野外胜绩 · 仅记账"])
+                    row.status:SetTextColor(0.50, 0.86, 0.82)
                 end
 
                 row.delBtn:SetShown(isSelfChar)
@@ -2990,6 +3331,11 @@ local function BuildProfileView(parent)
                 row.delBtn:SetScript("OnClick", function()
                     if AC.Rivals and targetRivalName then
                         AC.Rivals.Remove(targetRivalName)
+                    end
+                end)
+                row:SetScript("OnClick", function()
+                    if AC.Drill and targetRivalName then
+                        AC.Drill.Push("rival_dossier", { name = targetRivalName }, targetRivalName)
                     end
                 end)
                 row:Show()
@@ -3028,6 +3374,205 @@ local function BuildProfileView(parent)
                 if self.rivalsPool[1] and self.rivalsPool[1].bar then self.rivalsPool[1].bar:Show() end
             end
             self.rivalsScroll:SetContentHeight(math.max(10, ry))
+
+        elseif profileSubTab == "companions" then
+            local compList = compSummary.list or {}
+            self.compHint:SetText(#compList > 0
+                and string.format(L["显示 %d 位战友 · 悬停查看历史打本明细，日后再遇自动提醒"], #compList)
+                or L["日后再遇自动提醒上次同打副本与时间"])
+            ClearPool(self.compPool)
+            local cy = 0
+            local nowTs = AC.Now()
+            local isSelfChar = (selectedCharKey == AC.charKey)
+            for idx, ally in ipairs(compList) do
+                local row = self.compPool[idx]
+                if not row then
+                    row = CreateFrame("Button", nil, self.compScroll.content, BackdropTemplateMixin and "BackdropTemplate" or nil)
+                    row:SetSize(CONTENT_W - 36, 56)
+                    row:EnableMouse(true)
+                    row.bar = row:CreateTexture(nil, "OVERLAY")
+                    row.bar:SetPoint("TOPLEFT", 1, -1)
+                    row.bar:SetPoint("BOTTOMLEFT", 1, 1)
+                    row.bar:SetWidth(3)
+                    row.name = row:CreateFontString(nil, "OVERLAY", "GameFontNormal")
+                    row.name:SetPoint("TOPLEFT", 12, -8)
+                    row.name:SetWidth(365)
+                    row.name:SetJustifyH("LEFT")
+                    row.name:SetWordWrap(false)
+                    row.meta = row:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+                    row.meta:SetPoint("TOPLEFT", 12, -31)
+                    row.meta:SetWidth(420)
+                    row.meta:SetJustifyH("LEFT")
+                    row.meta:SetWordWrap(false)
+                    row.meta:SetTextColor(0.66, 0.62, 0.54)
+                    row.timeTxt = row:CreateFontString(nil, "OVERLAY", "GameFontNormal")
+                    row.timeTxt:SetPoint("TOPRIGHT", -66, -8)
+                    row.runsTxt = row:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+                    row.runsTxt:SetPoint("BOTTOMRIGHT", -66, 10)
+                    row.noteBtn = CreateFrame("Button", nil, row, BackdropTemplateMixin and "BackdropTemplate" or nil)
+                    row.noteBtn:SetSize(24, 22)
+                    row.noteBtn:SetPoint("RIGHT", -34, 0)
+                    C.ApplyBox(row.noteBtn, { 0.11, 0.13, 0.12, 0.92 }, { 0.34, 0.62, 0.56, 0.80 }, 1)
+                    row.noteBtn.txt = row.noteBtn:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+                    row.noteBtn.txt:SetPoint("CENTER", 0, 0)
+                    row.noteBtn.txt:SetText(L["注"])
+                    row.noteBtn.txt:SetTextColor(0.56, 0.92, 0.86)
+                    row.delBtn = CreateFrame("Button", nil, row, BackdropTemplateMixin and "BackdropTemplate" or nil)
+                    row.delBtn:SetSize(22, 22)
+                    row.delBtn:SetPoint("RIGHT", -8, 0)
+                    C.ApplyBox(row.delBtn, { 0.14, 0.10, 0.09, 0.90 }, { 0.44, 0.24, 0.22, 0.80 }, 1)
+                    row.delBtn.txt = row.delBtn:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+                    row.delBtn.txt:SetPoint("CENTER", 0, 0)
+                    row.delBtn.txt:SetText("×")
+                    row.delBtn.txt:SetTextColor(0.88, 0.52, 0.46)
+                    self.compPool[idx] = row
+                end
+                row:ClearAllPoints()
+                row:SetPoint("TOPLEFT", 0, -cy)
+
+                local hasDung = ally.hasDungeon == true
+                if hasDung then
+                    C.ApplyBox(row, { 0.09, 0.115, 0.108, 0.94 }, { 0.28, 0.64, 0.58, 0.84 }, 1)
+                    row.bar:SetColorTexture(0.36, 0.88, 0.80, 1)
+                else
+                    C.ApplyBox(row, { 0.105, 0.095, 0.078, 0.92 }, { 0.46, 0.38, 0.24, 0.72 }, 1)
+                    row.bar:SetColorTexture(0.88, 0.72, 0.34, 1)
+                end
+
+                local cr, cg, cb = AC.GetClassColorRGB(ally.classToken)
+                local lvStr = (ally.level and ally.level > 0) and ("Lv." .. tostring(ally.level)) or ""
+                local clsStr = (ally.className and ally.className ~= "") and ally.className or ""
+                local guildStr = (ally.guild and ally.guild ~= "") and ("<" .. ally.guild .. ">") or ""
+                local infoParts = {}
+                if lvStr ~= "" then infoParts[#infoParts + 1] = lvStr end
+                if clsStr ~= "" then infoParts[#infoParts + 1] = clsStr end
+                if guildStr ~= "" then infoParts[#infoParts + 1] = guildStr end
+                local infoTail = #infoParts > 0 and ("  |cFF9E9484" .. table.concat(infoParts, " ") .. "|r") or ""
+                row.name:SetText((ally.name or "?") .. infoTail)
+                row.name:SetTextColor(cr, cg, cb)
+
+                local refAt = (hasDung and (ally.lastDungeonAt or 0) > 0) and ally.lastDungeonAt or (ally.lastSeen or 0)
+                local agoStr = (AC.Companions and AC.Companions.FormatRelativeAgo) and AC.Companions.FormatRelativeAgo(nowTs, refAt) or ""
+                local noteSuffix = (ally.note and ally.note ~= "") and ("  |cFFF0CB7E· " .. ally.note .. "|r") or ""
+                if hasDung then
+                    local extraDungs = ""
+                    if #(ally.recentDungeons or {}) >= 2 then
+                        extraDungs = L[" · 还去过 "] .. table.concat(ally.recentDungeons, "、", 2, math.min(3, #ally.recentDungeons))
+                    end
+                    row.meta:SetText(string.format(L["上次打本：%s（%s · %s）%s%s"],
+                        ally.lastDungeon ~= "" and ally.lastDungeon or L["副本"],
+                        FormatShortDate(refAt), agoStr, extraDungs, noteSuffix))
+                else
+                    local zLabel = (ally.lastZone and ally.lastZone ~= "") and ally.lastZone or L["野外组队"]
+                    row.meta:SetText(string.format(L["上次组队：%s（%s · %s）%s"],
+                        zLabel, FormatShortDate(refAt), agoStr, noteSuffix))
+                end
+
+                row.timeTxt:SetText(L["共 "] .. AC.FormatShortDuration(ally.seconds or 0))
+                row.timeTxt:SetTextColor(0.96, 0.84, 0.48)
+                if hasDung then
+                    local bPart = (ally.bossKillsTogether or 0) > 0
+                        and string.format(L[" · %d 首领"], ally.bossKillsTogether) or ""
+                    row.runsTxt:SetText(string.format(L["%d 次副本%s"], math.max(1, ally.dungeonRuns or 1), bPart))
+                    row.runsTxt:SetTextColor(0.48, 0.90, 0.84)
+                else
+                    row.runsTxt:SetText(L["野外同行"])
+                    row.runsTxt:SetTextColor(0.76, 0.70, 0.56)
+                end
+
+                local allySnap = ally
+                row:SetScript("OnEnter", function(self)
+                    if not GameTooltip then return end
+                    GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
+                    GameTooltip:AddLine(allySnap.name or "?", cr, cg, cb)
+                    GameTooltip:AddDoubleLine(L["累计并肩时长："], AC.FormatDuration(allySnap.seconds or 0), 0.76, 0.72, 0.66, 0.96, 0.84, 0.48)
+                    if (allySnap.dungeonRuns or 0) > 0 then
+                        GameTooltip:AddDoubleLine(L["共同下本次数："],
+                            string.format(L["%d 次（击败 %d 首领）"], allySnap.dungeonRuns or 0, allySnap.bossKillsTogether or 0),
+                            0.76, 0.72, 0.66, 0.48, 0.90, 0.84)
+                    end
+                    if allySnap.note and allySnap.note ~= "" then
+                        GameTooltip:AddDoubleLine(L["战友备注："], allySnap.note, 0.76, 0.72, 0.66, 0.98, 0.88, 0.54)
+                    end
+                    local runs = allySnap.runs or {}
+                    if #runs > 0 then
+                        GameTooltip:AddLine(" ")
+                        GameTooltip:AddLine(L["最近同打副本记录："], 0.92, 0.78, 0.44)
+                        for ri = #runs, math.max(1, #runs - 7), -1 do
+                            local rr = runs[ri]
+                            if rr and rr.dungeon then
+                                local rDate = rr.at and rr.at > 0 and date("%Y-%m-%d", rr.at) or "--"
+                                local bStr = (rr.bosses or 0) > 0 and string.format(L[" · %d首领"], rr.bosses) or ""
+                                GameTooltip:AddDoubleLine(
+                                    string.format("%s  %s", rDate, rr.dungeon),
+                                    AC.FormatShortDuration(rr.seconds or 0) .. bStr,
+                                    0.86, 0.82, 0.74, 0.52, 0.88, 0.82)
+                            end
+                        end
+                    end
+                    GameTooltip:Show()
+                end)
+                row:SetScript("OnLeave", function()
+                    if GameTooltip then GameTooltip:Hide() end
+                end)
+
+                row.noteBtn:SetShown(isSelfChar)
+                row.delBtn:SetShown(isSelfChar)
+                local targetName = ally.name
+                local curNote = ally.note
+                row.noteBtn:SetScript("OnClick", function()
+                    ShowAllyNoteDialog(targetName, curNote)
+                end)
+                row.delBtn:SetScript("OnClick", function()
+                    if AC.Companions and targetName then
+                        AC.Companions.Remove(targetName)
+                    end
+                end)
+                row:SetScript("OnClick", function()
+                    if AC.Drill and targetName then
+                        AC.Drill.Push("companion_dossier", { name = targetName }, targetName)
+                    end
+                end)
+                row:Show()
+                cy = cy + 62
+            end
+
+            if #compList == 0 then
+                local empty = self.compPool[1]
+                if not empty then
+                    empty = CreateFrame("Frame", nil, self.compScroll.content, BackdropTemplateMixin and "BackdropTemplate" or nil)
+                    empty:SetSize(CONTENT_W - 36, 92)
+                    empty.name = empty:CreateFontString(nil, "OVERLAY", "GameFontNormal")
+                    empty.name:SetPoint("TOPLEFT", 14, -14)
+                    empty.name:SetWidth(CONTENT_W - 64)
+                    empty.name:SetJustifyH("LEFT")
+                    empty.meta = empty:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+                    empty.meta:SetPoint("TOPLEFT", 14, -38)
+                    empty.meta:SetWidth(CONTENT_W - 64)
+                    empty.meta:SetJustifyH("LEFT")
+                    empty.meta:SetTextColor(0.68, 0.64, 0.56)
+                    self.compPool[1] = empty
+                end
+                empty:ClearAllPoints()
+                empty:SetPoint("TOPLEFT", 0, 0)
+                C.ApplyBox(empty, { 0.088, 0.10, 0.098, 0.92 }, { 0.28, 0.54, 0.50, 0.72 }, 1)
+                empty.name:SetText(profileCompFilter == "dungeon"
+                    and L["暂无副本战友记录 — 下次组队进入 5 人本或团本后将自动建档"]
+                    or L["暂无同行战友记录 — 组队打本或野外并肩冒险后将自动收录"])
+                empty.name:SetTextColor(0.56, 0.92, 0.86)
+                empty.meta:SetText(L["下次（隔日或跨月）在副本或小队里再次遇到昔日队友时，ForeverTale 会自动提醒你上次何时与他一起打过哪个副本，还支持跨角色战网记忆！点击右上角「预览重逢」可立即体验。"])
+                if empty.bar then empty.bar:Hide() end
+                if empty.timeTxt then empty.timeTxt:SetText("") end
+                if empty.runsTxt then empty.runsTxt:SetText("") end
+                if empty.noteBtn then empty.noteBtn:Hide() end
+                if empty.delBtn then empty.delBtn:Hide() end
+                empty:SetScript("OnEnter", nil)
+                empty:Show()
+                cy = 98
+            else
+                if self.compPool[1] and self.compPool[1].bar then self.compPool[1].bar:Show() end
+            end
+            self.compScroll:SetContentHeight(math.max(10, cy))
         end
     end
 
@@ -3118,9 +3663,14 @@ local function BuildFamilyView(parent)
             row.cnt:SetText(string.format(L["%d 项传承"], fc.count))
             row.meta:SetText(string.format("Lv.%d %s · %.1fh", fc.level, fc.className, (fc.playedSec or 0) / 3600))
             row.items:SetText(#(fc.items or {}) > 0 and table.concat(fc.items, "、", 1, math.min(4, #fc.items)) or L["旅途启程中"])
+            local targetGuid, targetCharName = fc.guid, fc.charName
             row:SetScript("OnClick", function()
-                selectedCharKey = fc.guid
-                AC.RefreshUI()
+                if AC.Drill then
+                    AC.Drill.Push("alt_inspector", { charKey = targetGuid }, (targetCharName or L["角色"]) .. L[" 巡检"])
+                else
+                    selectedCharKey = targetGuid
+                    AC.RefreshUI()
+                end
             end)
             row:Show()
             fy = fy + 62
@@ -3423,13 +3973,35 @@ local function CreateMainPanel()
     f.statFootprint:SetTextColor(0.48, 0.88, 0.84)
 
     local legacyStatBtn = CreateFrame("Button", nil, topStrip)
-    legacyStatBtn:SetSize(164, 32)
+    legacyStatBtn:SetSize(184, 32)
     legacyStatBtn:SetPoint("RIGHT", -12, 0)
     f.statLegacy = legacyStatBtn:CreateFontString(nil, "OVERLAY", "GameFontNormalLarge")
     f.statLegacy:SetPoint("RIGHT", 0, 0)
     f.statLegacy:SetTextColor(0.44, 0.89, 0.60)
     legacyStatBtn:SetScript("OnClick", function()
         AC.OpenTab("catalog")
+    end)
+    legacyStatBtn:SetScript("OnEnter", function(self)
+        if not GameTooltip then return end
+        local leg = AC.Analytics and AC.Analytics.GetAccountLegacyProgress("all") or nil
+        local s = leg and leg.summary or nil
+        GameTooltip:SetOwner(self, "ANCHOR_BOTTOM")
+        GameTooltip:AddLine(L["薪火传承进度（战网全角色共享）"], 0.96, 0.82, 0.44)
+        if s and (s.legacyPointsTotal or 0) > 0 then
+            GameTooltip:AddDoubleLine(L["传承点数（对应 Y 面板）："],
+                string.format("%d / %d", s.legacyPointsCompleted or 0, s.legacyPointsTotal),
+                0.78, 0.75, 0.70, 0.46, 0.92, 0.64)
+        end
+        if s and (s.zoneExploreTotal or 0) > 0 then
+            GameTooltip:AddDoubleLine(L["单图探索制霸："],
+                string.format("%d / %d 图", s.zoneExploreCompleted or 0, s.zoneExploreTotal),
+                0.78, 0.75, 0.70, 0.50, 0.90, 0.86)
+        end
+        GameTooltip:AddLine(L["点击打开「薪火传承」查看全部明细与推荐路线"], 0.65, 0.62, 0.56)
+        GameTooltip:Show()
+    end)
+    legacyStatBtn:SetScript("OnLeave", function()
+        if GameTooltip then GameTooltip:Hide() end
     end)
 
     local helpBtn = C.CreatePillButton(f, "?", 26, 26, function()
@@ -3457,6 +4029,27 @@ local function CreateMainPanel()
 
     for _, vw in pairs(views) do
         vw:Hide()
+    end
+
+    if AC.Drill and AC.Drill.Attach then
+        AC.Drill.Attach(contentHost, {
+            getCharKey = function() return selectedCharKey or AC.charKey end,
+            setCharKey = function(k) selectedCharKey = k end,
+            onVisibilityChange = function(drillActive)
+                if drillActive then
+                    for _, vw in pairs(views) do vw:Hide() end
+                else
+                    for key, vw in pairs(views) do
+                        if key == activeTab then
+                            vw:Show()
+                            if vw.Refresh then vw:Refresh() end
+                        else
+                            vw:Hide()
+                        end
+                    end
+                end
+            end,
+        })
     end
 
     f:SetScript("OnHide", function()
@@ -3499,7 +4092,14 @@ local function UpdateShellVisuals()
     local leg = AC.Analytics.GetAccountLegacyProgress("all")
     if leg and leg.summary then
         local s = leg.summary
-        local legStr = s.total > 0 and string.format(L["◆ 传承 %d/%d"], s.completed, s.total) or string.format(L["◆ 传承 %d"], s.completed)
+        local legStr
+        if (s.legacyPointsTotal or 0) > 0 then
+            legStr = string.format(L["◆ 传承点 %d/%d"], s.legacyPointsCompleted or 0, s.legacyPointsTotal)
+        elseif (s.total or 0) > 0 then
+            legStr = string.format(L["◆ 传承 %d/%d"], s.completed or 0, s.total)
+        else
+            legStr = string.format(L["◆ 传承 %d"], s.completed or 0)
+        end
         AC.uiFrame.statLegacy:SetText(legStr)
     end
 
@@ -3532,6 +4132,11 @@ function AC.RefreshUI()
         selectedCharKey = AC.charKey
     end
     UpdateShellVisuals()
+    if AC.Drill and AC.Drill.IsActive and AC.Drill.IsActive() then
+        for _, vw in pairs(views) do vw:Hide() end
+        AC.Drill.Refresh()
+        return
+    end
     for key, vw in pairs(views) do
         if key == activeTab then
             vw:Show()
@@ -3545,6 +4150,9 @@ function AC.RefreshUI()
 end
 
 function AC.OpenTab(tabKey)
+    if AC.Drill and AC.Drill.Clear then
+        AC.Drill.Clear()
+    end
     if tabKey == "footprint" or tabKey == "zones" or tabKey == "chronicle" then
         tabKey = "journey"
     elseif tabKey == "heritage" or tabKey == "legacy" or tabKey == "heritage_home" then
@@ -3557,7 +4165,10 @@ function AC.OpenTab(tabKey)
     elseif tabKey == "rivals" or tabKey == "rival" or tabKey == "nemesis" or tabKey == "pvp" then
         profileSubTab = "rivals"
         tabKey = "profile"
-    elseif tabKey == "career" or tabKey == "rep" or tabKey == "friends" then
+    elseif tabKey == "companions" or tabKey == "allies" or tabKey == "ally" or tabKey == "party" or tabKey == "teammates" or tabKey == "friends" then
+        profileSubTab = "companions"
+        tabKey = "profile"
+    elseif tabKey == "career" or tabKey == "rep" then
         tabKey = "profile"
     elseif tabKey == "notes" or tabKey == "more" then
         tabKey = "overview"

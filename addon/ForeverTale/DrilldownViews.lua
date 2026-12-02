@@ -1,0 +1,1379 @@
+-- ForeverTale: Level-2 & Level-3 Deep Dossier Views (v1.4.0)
+-- Registers Journey, Gold Ledger, Bosses <-> Companions, Rivals, Rep/Prof,
+-- Heritage 65-Point Pillars + 43-Zone Atlas, Offline Alt Inspector, and Chronicle Archive.
+
+local _, AC = ...
+local L = AC.L
+local Drill = AC.Drill
+if not Drill then return end
+
+local function MakeTextRow(pool, idx, parent, w, h)
+    local row = pool[idx]
+    if not row then
+        row = CreateFrame("Button", nil, parent, BackdropTemplateMixin and "BackdropTemplate" or nil)
+        row:SetSize(w, h or 28)
+        row.left = row:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+        row.left:SetPoint("LEFT", 8, 0)
+        row.left:SetWidth(math.floor(w * 0.66))
+        row.left:SetJustifyH("LEFT")
+        row.left:SetWordWrap(false)
+        row.right = row:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+        row.right:SetPoint("RIGHT", -8, 0)
+        row.right:SetJustifyH("RIGHT")
+        pool[idx] = row
+    end
+    row:SetScript("OnClick", nil)
+    row:SetScript("OnEnter", nil)
+    row:SetScript("OnLeave", nil)
+    return row
+end
+
+-- Reusable 1-line inline Edit Dialog (used for editing custom notes & rival/ally memos)
+local function ShowInlineEditDialog(titleText, hintText, initialVal, onSave)
+    local C = AC.Charts
+    if not AC.inlineEditDialog then
+        local d = CreateFrame("Frame", "ForeverTaleInlineEditDialog", UIParent,
+            BackdropTemplateMixin and "BackdropTemplate" or nil)
+        d:SetSize(430, 140)
+        d:SetPoint("CENTER", UIParent, "CENTER", 0, 70)
+        d:SetFrameStrata("DIALOG")
+        d:EnableMouse(true)
+        d:SetMovable(true)
+        d:RegisterForDrag("LeftButton")
+        d:SetScript("OnDragStart", d.StartMoving)
+        d:SetScript("OnDragStop", d.StopMovingOrSizing)
+        C.ApplyBox(d, C.COLORS.panelBg, C.COLORS.borderGold, 2)
+        C.AddGoldCorners(d, 10, 2)
+
+        d.title = d:CreateFontString(nil, "OVERLAY", "GameFontNormal")
+        d.title:SetPoint("TOPLEFT", 16, -12)
+        d.title:SetTextColor(0.96, 0.82, 0.45)
+
+        d.hint = d:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+        d.hint:SetPoint("TOPLEFT", 16, -34)
+        d.hint:SetTextColor(0.72, 0.68, 0.60)
+
+        local eb = CreateFrame("EditBox", nil, d, "InputBoxTemplate")
+        eb:SetSize(394, 24)
+        eb:SetPoint("TOPLEFT", 20, -54)
+        eb:SetAutoFocus(false)
+        eb:SetMaxLetters(140)
+
+        local function Submit()
+            local val = eb:GetText() or ""
+            d:Hide()
+            if d._onSave then d._onSave(val) end
+        end
+        eb:SetScript("OnEnterPressed", Submit)
+        eb:SetScript("OnEscapePressed", function() d:Hide() end)
+
+        local saveBtn = C.CreatePillButton(d, L["保存"], 88, 26, Submit, true)
+        saveBtn:SetPoint("BOTTOMRIGHT", -16, 14)
+        local cancelBtn = C.CreatePillButton(d, L["取消"], 72, 26, function() d:Hide() end)
+        cancelBtn:SetPoint("RIGHT", saveBtn, "LEFT", -8, 0)
+
+        d.editBox = eb
+        AC.inlineEditDialog = d
+    end
+    local d = AC.inlineEditDialog
+    d.title:SetText(titleText or "")
+    d.hint:SetText(hintText or "")
+    d._onSave = onSave
+    d.editBox:SetText(initialVal or "")
+    d:Show()
+    d.editBox:SetFocus()
+end
+
+-- ============================================================================
+-- 1. 山河行纪 -> 单级成长复盘档案 (Level Slice)
+-- ============================================================================
+Drill.RegisterView("level_slice", function(parent, H)
+    local C = H.GetC()
+    local v = CreateFrame("Frame", nil, parent)
+    v:SetAllPoints(parent)
+
+    v.kpis = {
+        dur   = C.CreateKPICard(v, 164, 64, L["本级耗时"], C.COLORS.textGold, C.COLORS.borderGold),
+        quest = C.CreateKPICard(v, 164, 64, L["本级任务与阵亡"], C.COLORS.textTeal),
+        gold  = C.CreateKPICard(v, 164, 64, L["本级金币净收支"], C.COLORS.textGreen),
+        gear  = C.CreateKPICard(v, 164, 64, L["本级换装与航次"], C.COLORS.textWarm),
+    }
+    v.kpis.dur:SetPoint("TOPLEFT", 0, 0)
+    v.kpis.quest:SetPoint("TOPLEFT", 172, 0)
+    v.kpis.gold:SetPoint("TOPLEFT", 344, 0)
+    v.kpis.gear:SetPoint("TOPLEFT", 516, 0)
+
+    local zCard = C.CreateCard(v, 286, 380)
+    zCard:SetPoint("TOPLEFT", 0, -72)
+    _, v.zHint = H.AddSectionHeader(zCard, L["本级地图停留分布"], "", C.COLORS.textGold)
+    v.zScroll = C.CreateScrollArea(zCard, 266, 336)
+    v.zScroll:SetPoint("TOPLEFT", 10, -34)
+    v.zPool = {}
+
+    local evCard = C.CreateCard(v, 388, 380, C.COLORS.borderGold)
+    evCard:SetPoint("TOPLEFT", 294, -72)
+    _, v.evHint = H.AddSectionHeader(evCard, L["本级任务 / 换装 / 里程碑流水"], "", C.COLORS.textTeal)
+    v.evScroll = C.CreateScrollArea(evCard, 368, 336)
+    v.evScroll:SetPoint("TOPLEFT", 10, -34)
+    v.evPool = {}
+
+    function v:Refresh(params)
+        local lv = (params and params.level) or 1
+        local d = AC.DeepData and AC.DeepData.GetLevelSlice(H.GetCharKey(), lv) or nil
+        if not d then return end
+
+        local vsTxt = d.isCurrent and L["当前进行中"]
+            or (d.avgRecentSec > 0 and string.format(L["近5级均值 %s"], AC.FormatShortDuration(d.avgRecentSec))
+                or (d.triggerSource ~= "" and d.triggerSource or L["已完成该级"]))
+        self.kpis.dur:SetData(AC.FormatDuration(d.durationSec or 0), vsTxt)
+        self.kpis.quest:SetData(string.format(L["%d 任务"], #d.quests),
+            string.format(L["阵亡 %d 次 · 高光 %d"], #d.deaths, #d.milestones))
+        self.kpis.gold:SetData(AC.FormatSignedMoney(d.goldNet or 0),
+            string.format(L["%d 笔流水 · 点击查明细"], d.goldTx or 0))
+        self.kpis.gold:SetClickable(function()
+            Drill.Push("gold_ledger", { level = lv, category = "all" }, string.format(L["Lv.%d 金币流水"], lv))
+        end)
+        self.kpis.gear:SetData(string.format(L["%d 次换装"], #d.gear),
+            string.format(L["坐鸟 %d 次"], #d.flights))
+
+        -- Left: Zones in this level
+        self.zHint:SetText(string.format(L["共 %d 处"], #d.zones))
+        H.ClearPool(self.zPool)
+        local zy = 0
+        local maxZ = (d.zones[1] and d.zones[1].seconds) or 1
+        for idx, zr in ipairs(d.zones) do
+            local bar = self.zPool[idx]
+            if not bar then
+                bar = C.CreateHorizontalBarRow(self.zScroll.content, 252, false)
+                self.zPool[idx] = bar
+            end
+            bar:ClearAllPoints()
+            bar:SetPoint("TOPLEFT", 0, -zy)
+            local pct = d.totalZoneSec > 0 and math.floor((zr.seconds / d.totalZoneSec) * 100 + 0.5) or 0
+            bar:SetRow(zr.zone, string.format("%s (%d%%)", AC.FormatShortDuration(zr.seconds), pct),
+                zr.seconds / math.max(1, maxZ), idx == 1 and "gold" or "teal")
+            local targetZone = zr.zone
+            bar:SetScript("OnClick", function()
+                Drill.Push("zone_dossier", { zone = targetZone }, targetZone)
+            end)
+            bar:Show()
+            zy = zy + 32
+        end
+        self.zScroll:SetContentHeight(math.max(10, zy))
+
+        -- Right: Combined chronological stream (Milestones + Gear + Quests + Deaths)
+        local stream = {}
+        for _, m in ipairs(d.milestones) do
+            stream[#stream + 1] = { ts = m.occurredAt or 0, tag = L["[高光]"], color = { 0.96, 0.82, 0.44 }, text = m.title or "", right = H.FormatDate(m.occurredAt) }
+        end
+        for _, g in ipairs(d.gear) do
+            stream[#stream + 1] = { ts = g.equippedAt or 0, tag = L["[换装]"], color = { 0.48, 0.88, 0.96 }, text = (g.name or "?") .. " (" .. (g.slotName or "") .. ")", right = H.FormatDate(g.equippedAt) }
+        end
+        for _, q in ipairs(d.quests) do
+            stream[#stream + 1] = { ts = q.turnedInAt or 0, tag = L["[任务]"], color = { 0.50, 0.90, 0.64 }, text = q.title or "", right = q.zone or "" }
+        end
+        for _, dr in ipairs(d.deaths) do
+            stream[#stream + 1] = { ts = dr.diedAt or 0, tag = L["[阵亡]"], color = { 0.96, 0.44, 0.40 }, text = dr.zone or L["艾泽拉斯"], right = H.FormatDate(dr.diedAt) }
+        end
+        table.sort(stream, function(a, b) return a.ts > b.ts end)
+
+        self.evHint:SetText(string.format(L["共 %d 条事件"], #stream))
+        H.ClearPool(self.evPool)
+        local ey = 0
+        for idx = 1, math.min(120, #stream) do
+            local ev = stream[idx]
+            local row = MakeTextRow(self.evPool, idx, self.evScroll.content, 354, 24)
+            row:ClearAllPoints()
+            row:SetPoint("TOPLEFT", 0, -ey)
+            C.ApplyBox(row, { 0.095, 0.088, 0.076, 0.82 }, { 0.24, 0.20, 0.15, 0.55 }, 1)
+            row.left:SetText(ev.tag .. " " .. ev.text)
+            row.left:SetTextColor(ev.color[1], ev.color[2], ev.color[3])
+            row.right:SetText(ev.right)
+            row.right:SetTextColor(0.58, 0.54, 0.46)
+            row:Show()
+            ey = ey + 26
+        end
+        self.evScroll:SetContentHeight(math.max(10, ey))
+    end
+    return v
+end)
+
+-- ============================================================================
+-- 2. 山河行纪 -> 单图旅行档案 (Zone Dossier + Explore Criteria + Pin HUD)
+-- ============================================================================
+Drill.RegisterView("zone_dossier", function(parent, H)
+    local C = H.GetC()
+    local v = CreateFrame("Frame", nil, parent)
+    v:SetAllPoints(parent)
+
+    v.kpis = {
+        time   = C.CreateKPICard(v, 164, 64, L["累计停留"], C.COLORS.textGold, C.COLORS.borderGold),
+        span   = C.CreateKPICard(v, 164, 64, L["踏足等级区间"], C.COLORS.textTeal),
+        act    = C.CreateKPICard(v, 164, 64, L["本图任务与阵亡"], C.COLORS.textWarm),
+        exp    = C.CreateKPICard(v, 164, 64, L["官方单图探索"], C.COLORS.textGreen),
+    }
+    v.kpis.time:SetPoint("TOPLEFT", 0, 0)
+    v.kpis.span:SetPoint("TOPLEFT", 172, 0)
+    v.kpis.act:SetPoint("TOPLEFT", 344, 0)
+    v.kpis.exp:SetPoint("TOPLEFT", 516, 0)
+
+    local leftCard = C.CreateCard(v, 310, 380, C.COLORS.borderGold)
+    leftCard:SetPoint("TOPLEFT", 0, -72)
+    _, v.expHint = H.AddSectionHeader(leftCard, L["探索地点清单"], "", C.COLORS.textGold)
+    v.expScroll = C.CreateScrollArea(leftCard, 290, 336)
+    v.expScroll:SetPoint("TOPLEFT", 10, -34)
+    v.expPool = {}
+
+    local rightCard = C.CreateCard(v, 364, 380)
+    rightCard:SetPoint("TOPLEFT", 318, -72)
+    _, v.logHint = H.AddSectionHeader(rightCard, L["本图任务 / 掉落装备 / 航线"], "", C.COLORS.textTeal)
+    v.logScroll = C.CreateScrollArea(rightCard, 344, 336)
+    v.logScroll:SetPoint("TOPLEFT", 10, -34)
+    v.logPool = {}
+
+    function v:Refresh(params)
+        local d = AC.DeepData and AC.DeepData.GetZoneDossier(H.GetCharKey(), params and params.zone, params and params.mapId) or nil
+        if not d then return end
+
+        self.kpis.time:SetData(AC.FormatDuration(d.totalSec or 0), string.format(L["到访 %d 次"], d.visits or 0))
+        local spanTxt = (d.minLv > 0) and string.format("Lv.%d – %d", d.minLv, math.max(d.minLv, d.maxLv)) or "--"
+        self.kpis.span:SetData(spanTxt, d.firstAt > 0 and (L["首访 "] .. H.FormatShortDay(d.firstAt)) or L["暂无记录"])
+        self.kpis.act:SetData(string.format(L["%d 任务"], #d.quests),
+            string.format(L["阵亡 %d · 航次 %d"], #d.deaths, #d.flights))
+
+        local ex = d.explore
+        if ex then
+            self.kpis.exp:SetData(ex.completed and L["★ 全图制霸"] or string.format("%d / %d (%d%%)", ex.cur, ex.max, ex.pct),
+                ex.completed and L["已完成该图探索"] or string.format(L["还差 %d 处未探索"], math.max(0, ex.max - ex.cur)))
+            if not ex.completed and AC.Heritage and AC.Heritage.SetPinnedChallenge then
+                local pinned = (AC.charDB and AC.charDB.pinnedHeritageId == ex.id)
+                Drill.SetRightAction(pinned and L["取消 HUD 钉选"] or L["★ 钉选探索到 HUD"], function()
+                    AC.Heritage.SetPinnedChallenge(ex.id)
+                    v:Refresh(params)
+                end, not pinned)
+            end
+        else
+            self.kpis.exp:SetData("--", L["无对应单图探索成就"])
+        end
+
+        H.ClearPool(self.expPool)
+        local ey = 0
+        if ex then
+            local list = {}
+            for _, m in ipairs(ex.missing or {}) do list[#list + 1] = { name = m, done = false } end
+            for _, dn in ipairs(ex.doneNames or {}) do list[#list + 1] = { name = dn, done = true } end
+            self.expHint:SetText(string.format("%d / %d", ex.cur, ex.max))
+            for idx, item in ipairs(list) do
+                local row = MakeTextRow(self.expPool, idx, self.expScroll.content, 276, 22)
+                row:ClearAllPoints()
+                row:SetPoint("TOPLEFT", 0, -ey)
+                row.left:SetText((item.done and "|cFF6EE39B★|r " or "|cFFF2CC73○|r ") .. item.name)
+                row.left:SetTextColor(item.done and 0.62 or 0.96, item.done and 0.74 or 0.90, item.done and 0.62 or 0.76)
+                row.right:SetText(item.done and L["已探索"] or L["待前往"])
+                row.right:SetTextColor(item.done and 0.46 or 0.92, item.done and 0.86 or 0.76, item.done and 0.58 or 0.40)
+                row:Show()
+                ey = ey + 23
+            end
+        else
+            self.expHint:SetText("--")
+        end
+        self.expScroll:SetContentHeight(math.max(10, ey))
+
+        local logs = {}
+        for _, g in ipairs(d.gearFound) do
+            logs[#logs + 1] = { tag = L["[装备]"], col = { 0.48, 0.88, 0.96 }, text = g.name or "?", right = "Lv." .. tostring(g.firstLevel or 1) }
+        end
+        for _, q in ipairs(d.quests) do
+            logs[#logs + 1] = { tag = L["[任务]"], col = { 0.50, 0.90, 0.64 }, text = q.title or "", right = "Lv." .. tostring(q.level or 1) }
+        end
+        for _, fl in ipairs(d.flights) do
+            logs[#logs + 1] = { tag = L["[航线]"], col = { 0.96, 0.82, 0.44 }, text = (fl.fromZone or "?") .. " -> " .. (fl.toZone or "?"), right = AC.FormatShortDuration(fl.durationSec or 0) }
+        end
+        for _, dr in ipairs(d.deaths) do
+            logs[#logs + 1] = { tag = L["[阵亡]"], col = { 0.96, 0.44, 0.40 }, text = dr.subzone ~= "" and dr.subzone or d.zone, right = H.FormatDate(dr.diedAt) }
+        end
+        self.logHint:SetText(string.format(L["共 %d 条"], #logs))
+        H.ClearPool(self.logPool)
+        local ly = 0
+        for idx = 1, math.min(120, #logs) do
+            local lg = logs[idx]
+            local row = MakeTextRow(self.logPool, idx, self.logScroll.content, 330, 24)
+            row:ClearAllPoints()
+            row:SetPoint("TOPLEFT", 0, -ly)
+            C.ApplyBox(row, { 0.095, 0.088, 0.076, 0.82 }, { 0.24, 0.20, 0.15, 0.55 }, 1)
+            row.left:SetText(lg.tag .. " " .. lg.text)
+            row.left:SetTextColor(lg.col[1], lg.col[2], lg.col[3])
+            row.right:SetText(lg.right)
+            row.right:SetTextColor(0.58, 0.54, 0.46)
+            row:Show()
+            ly = ly + 26
+        end
+        self.logScroll:SetContentHeight(math.max(10, ly))
+    end
+    return v
+end)
+
+-- ============================================================================
+-- 3. 山河行纪 -> 完整航旅流水 (Flight Log)
+-- ============================================================================
+Drill.RegisterView("flight_log", function(parent, H)
+    local C = H.GetC()
+    local v = CreateFrame("Frame", nil, parent)
+    v:SetAllPoints(parent)
+
+    local leftCard = C.CreateCard(v, 286, H.BODY_H)
+    leftCard:SetPoint("TOPLEFT", 0, 0)
+    _, v.rHint = H.AddSectionHeader(leftCard, L["常飞航线 TOP 榜"], "", C.COLORS.textGold)
+    v.rScroll = C.CreateScrollArea(leftCard, 266, 404)
+    v.rScroll:SetPoint("TOPLEFT", 10, -34)
+    v.rPool = {}
+
+    local rightCard = C.CreateCard(v, 388, H.BODY_H, C.COLORS.borderGold)
+    rightCard:SetPoint("TOPLEFT", 294, 0)
+    _, v.fHint = H.AddSectionHeader(rightCard, L["全部飞行流水"], "", C.COLORS.textTeal)
+    v.fScroll = C.CreateScrollArea(rightCard, 368, 404)
+    v.fScroll:SetPoint("TOPLEFT", 10, -34)
+    v.fPool = {}
+
+    function v:Refresh()
+        local d = AC.DeepData and AC.DeepData.GetFlightLog(H.GetCharKey()) or { routes = {}, flights = {}, totalFlights = 0, totalSeconds = 0, totalCostCopper = 0 }
+        self.rHint:SetText(string.format(L["%d 条航线"], #d.routes))
+        self.fHint:SetText(string.format(L["共 %d 次 · 空中 %s · 路费 %s"],
+            d.totalFlights, AC.FormatShortDuration(d.totalSeconds), AC.FormatMoney(d.totalCostCopper)))
+
+        H.ClearPool(self.rPool)
+        local ry = 0
+        local maxR = (d.routes[1] and d.routes[1].count) or 1
+        for idx, rt in ipairs(d.routes) do
+            local bar = self.rPool[idx]
+            if not bar then
+                bar = C.CreateHorizontalBarRow(self.rScroll.content, 252, false)
+                self.rPool[idx] = bar
+            end
+            bar:ClearAllPoints()
+            bar:SetPoint("TOPLEFT", 0, -ry)
+            bar:SetRow(rt.route, string.format(L["%d次 · %s"], rt.count, AC.FormatShortDuration(rt.seconds)),
+                rt.count / math.max(1, maxR), idx == 1 and "gold" or "teal")
+            bar:Show()
+            ry = ry + 32
+        end
+        self.rScroll:SetContentHeight(math.max(10, ry))
+
+        H.ClearPool(self.fPool)
+        local fy = 0
+        for idx = 1, math.min(150, #d.flights) do
+            local fl = d.flights[idx]
+            local row = MakeTextRow(self.fPool, idx, self.fScroll.content, 354, 24)
+            row:ClearAllPoints()
+            row:SetPoint("TOPLEFT", 0, -fy)
+            C.ApplyBox(row, { 0.095, 0.088, 0.076, 0.82 }, { 0.24, 0.20, 0.15, 0.55 }, 1)
+            row.left:SetText(string.format("Lv.%d  %s -> %s", fl.level or 1, fl.fromZone or "?", fl.toZone or "?"))
+            row.left:SetTextColor(0.92, 0.88, 0.78)
+            local costPart = (fl.costCopper or 0) > 0 and (" · " .. AC.FormatMoney(fl.costCopper)) or ""
+            row.right:SetText(AC.FormatShortDuration(fl.durationSec or 0) .. costPart)
+            row.right:SetTextColor(0.50, 0.88, 0.82)
+            row:Show()
+            fy = fy + 26
+        end
+        self.fScroll:SetContentHeight(math.max(10, fy))
+    end
+    return v
+end)
+
+-- ============================================================================
+-- 4. 行囊金簿 -> 逐笔金币流水账本 (Gold Ledger Deep + Top In/Out)
+-- ============================================================================
+Drill.RegisterView("gold_ledger", function(parent, H)
+    local C = H.GetC()
+    local v = CreateFrame("Frame", nil, parent)
+    v:SetAllPoints(parent)
+
+    local catFilter = "all"
+    local dirFilter = "all"
+    local lvFilter = nil
+
+    local topBar = C.CreateCard(v, CONTENT_W, 34)
+    topBar:SetPoint("TOPLEFT", 0, 0)
+    local dDefs = {
+        { key = "all", label = L["全部收支"], w = 68 },
+        { key = "in",  label = L["仅收入"],   w = 58 },
+        { key = "out", label = L["仅支出"],   w = 58 },
+    }
+    v.dirBtns = {}
+    local dx = 8
+    for _, dd in ipairs(dDefs) do
+        local b = C.CreatePillButton(topBar, dd.label, dd.w, 22, function()
+            dirFilter = dd.key
+            v:Refresh()
+        end)
+        b:SetPoint("LEFT", dx, 0)
+        v.dirBtns[dd.key] = b
+        dx = dx + dd.w + 5
+    end
+    v.sumTxt = topBar:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+    v.sumTxt:SetPoint("RIGHT", -12, 0)
+    v.sumTxt:SetTextColor(0.96, 0.84, 0.48)
+
+    local leftCard = C.CreateCard(v, 412, 410, C.COLORS.borderGold)
+    leftCard:SetPoint("TOPLEFT", 0, -42)
+    v.listTitle, v.listHint = H.AddSectionHeader(leftCard, L["逐笔金币流水"], "", C.COLORS.textGold)
+    v.txScroll = C.CreateScrollArea(leftCard, 392, 366)
+    v.txScroll:SetPoint("TOPLEFT", 10, -34)
+    v.txPool = {}
+
+    local rightCard = C.CreateCard(v, 262, 410)
+    rightCard:SetPoint("TOPLEFT", 420, -42)
+    _, v.topHint = H.AddSectionHeader(rightCard, L["单笔最大收支 TOP 8"], "", C.COLORS.textTeal)
+    v.topScroll = C.CreateScrollArea(rightCard, 242, 366)
+    v.topScroll:SetPoint("TOPLEFT", 10, -34)
+    v.topPool = {}
+
+    function v:Refresh(params)
+        if params then
+            if params.category ~= nil then catFilter = params.category end
+            if params.direction ~= nil then dirFilter = params.direction end
+            if params.level ~= nil then lvFilter = params.level else if params.resetLevel then lvFilter = nil end end
+        end
+        for k, b in pairs(self.dirBtns) do b:SetActive(k == dirFilter) end
+
+        if catFilter ~= "all" or lvFilter then
+            Drill.SetRightAction(L["清除筛选"], function()
+                catFilter = "all"
+                lvFilter = nil
+                v:Refresh()
+            end)
+        end
+
+        local d = AC.DeepData and AC.DeepData.GetGoldLedgerDeep(H.GetCharKey(), {
+            category = catFilter, direction = dirFilter, level = lvFilter,
+        }) or { rows = {}, topIn = {}, topOut = {}, totalIn = 0, totalOut = 0, net = 0 }
+
+        local catLabel = (catFilter == "all") and L["全部分类"] or AC.Analytics.GetGoldCategoryLabel(catFilter)
+        local lvPart = lvFilter and string.format(" · Lv.%d", lvFilter) or ""
+        self.listTitle:SetText(L["逐笔流水 · "] .. catLabel .. lvPart)
+        self.listHint:SetText(string.format(L["显示 %d 笔"], #d.rows))
+        self.sumTxt:SetText(string.format(L["入 %s · 出 %s · 净 %s"],
+            AC.FormatMoney(d.totalIn), AC.FormatMoney(d.totalOut), AC.FormatSignedMoney(d.net)))
+
+        H.ClearPool(self.txPool)
+        local ty = 0
+        for idx, gl in ipairs(d.rows) do
+            local row = MakeTextRow(self.txPool, idx, self.txScroll.content, 378, 26)
+            row:ClearAllPoints()
+            row:SetPoint("TOPLEFT", 0, -ty)
+            local delta = gl.deltaCopper or 0
+            C.ApplyBox(row, { 0.095, 0.088, 0.076, 0.85 }, { 0.24, 0.20, 0.15, 0.55 }, 1)
+            local cl = AC.Analytics.GetGoldCategoryLabel(gl.category)
+            row.left:SetText(string.format("[%s] Lv.%d %s · %s", cl, gl.level or 1, gl.zone or "", H.FormatDate(gl.recordedAt)))
+            row.left:SetTextColor(0.86, 0.82, 0.74)
+            row.right:SetText(AC.FormatSignedMoney(delta))
+            row.right:SetTextColor(delta >= 0 and 0.46 or 0.96, delta >= 0 and 0.92 or 0.44, delta >= 0 and 0.60 or 0.40)
+            row:Show()
+            ty = ty + 28
+        end
+        self.txScroll:SetContentHeight(math.max(10, ty))
+
+        local topList = (dirFilter == "out") and d.topOut or ((dirFilter == "in") and d.topIn or nil)
+        if not topList then
+            topList = {}
+            for i = 1, math.min(4, #d.topIn) do topList[#topList + 1] = d.topIn[i] end
+            for i = 1, math.min(4, #d.topOut) do topList[#topList + 1] = d.topOut[i] end
+        end
+        H.ClearPool(self.topPool)
+        local py = 0
+        for idx, gl in ipairs(topList) do
+            local row = MakeTextRow(self.topPool, idx, self.topScroll.content, 228, 34)
+            row:ClearAllPoints()
+            row:SetPoint("TOPLEFT", 0, -py)
+            local delta = gl.deltaCopper or 0
+            C.ApplyBox(row, { 0.095, 0.088, 0.076, 0.88 }, { 0.34, 0.28, 0.18, 0.65 }, 1)
+            row.left:SetText(AC.Analytics.GetGoldCategoryLabel(gl.category) .. " · " .. (gl.zone or ""))
+            row.left:SetTextColor(0.90, 0.86, 0.78)
+            row.right:SetText(AC.FormatSignedMoney(delta))
+            row.right:SetTextColor(delta >= 0 and 0.46 or 0.96, delta >= 0 and 0.92 or 0.44, delta >= 0 and 0.60 or 0.40)
+            row:Show()
+            py = py + 38
+        end
+        self.topScroll:SetContentHeight(math.max(10, py))
+    end
+    return v
+end)
+
+-- ============================================================================
+-- 5. 艾泽浮生录 -> 单首领讨伐档案 (Boss Dossier <-> Companions Bidirectional!)
+-- ============================================================================
+Drill.RegisterView("boss_dossier", function(parent, H)
+    local C = H.GetC()
+    local v = CreateFrame("Frame", nil, parent)
+    v:SetAllPoints(parent)
+
+    local hero = C.CreateCard(v, CONTENT_W, 66, C.COLORS.borderGold)
+    hero:SetPoint("TOPLEFT", 0, 0)
+    v.bTitle = hero:CreateFontString(nil, "OVERLAY", "GameFontNormalLarge")
+    v.bTitle:SetPoint("TOPLEFT", 14, -12)
+    v.bTitle:SetTextColor(0.98, 0.86, 0.48)
+    v.bSub = hero:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+    v.bSub:SetPoint("TOPLEFT", 14, -38)
+    v.bSub:SetTextColor(0.68, 0.64, 0.56)
+    v.bKills = hero:CreateFontString(nil, "OVERLAY", "GameFontNormalLarge")
+    v.bKills:SetPoint("RIGHT", -16, 0)
+    v.bKills:SetTextColor(0.46, 0.92, 0.64)
+
+    local leftCard = C.CreateCard(v, 336, 378)
+    leftCard:SetPoint("TOPLEFT", 0, -74)
+    _, v.eHint = H.AddSectionHeader(leftCard, L["插件记录的历次讨伐流水"], "", C.COLORS.textGold)
+    v.eScroll = C.CreateScrollArea(leftCard, 316, 334)
+    v.eScroll:SetPoint("TOPLEFT", 10, -34)
+    v.ePool = {}
+
+    local rightCard = C.CreateCard(v, 338, 378, { 0.26, 0.62, 0.58, 0.88 })
+    rightCard:SetPoint("TOPLEFT", 344, -74)
+    _, v.aHint = H.AddSectionHeader(rightCard, L["曾与你并肩攻克该本的战友"], "", C.COLORS.textTeal)
+    v.aScroll = C.CreateScrollArea(rightCard, 318, 334)
+    v.aScroll:SetPoint("TOPLEFT", 10, -34)
+    v.aPool = {}
+
+    function v:Refresh(params)
+        local d = AC.DeepData and AC.DeepData.GetBossDossier(H.GetCharKey(), params and params.boss) or nil
+        if not d then return end
+
+        local badge = d.isForever and (" |cFF4EE3D4[" .. L["无限服原创首领"] .. "]|r") or ""
+        self.bTitle:SetText(d.boss .. badge)
+        self.bSub:SetText(string.format(L["所属副本：%s  ·  官方统计与本地记录双向合并"], d.dungeon or L["未知副本"]))
+        self.bKills:SetText((d.kills or 0) > 0 and string.format(L["累计击败 ×%d"], d.kills) or L["尚未击败"])
+        self.bKills:SetTextColor((d.kills or 0) > 0 and 0.46 or 0.72, (d.kills or 0) > 0 and 0.92 or 0.68, (d.kills or 0) > 0 and 0.64 or 0.58)
+
+        if (d.kills or 0) == 0 and AC.Goals and AC.Goals.SetGoal then
+            Drill.SetRightAction(L["★ 设为首领目标"], function()
+                local ins = AC.Profile and AC.Profile.GetCareerInsights(AC.charKey, "daily")
+                local tgt = ((ins and ins.bossCleared) or 0) + 1
+                AC.Goals.SetGoal("boss", tgt, L["攻克 "] .. d.boss)
+            end, true)
+        end
+
+        self.eHint:SetText(string.format(L["共 %d 次记录"], #d.encounters))
+        H.ClearPool(self.ePool)
+        local ey = 0
+        for idx, m in ipairs(d.encounters) do
+            local row = MakeTextRow(self.ePool, idx, self.eScroll.content, 302, 28)
+            row:ClearAllPoints()
+            row:SetPoint("TOPLEFT", 0, -ey)
+            C.ApplyBox(row, { 0.10, 0.09, 0.075, 0.88 }, { 0.36, 0.28, 0.18, 0.65 }, 1)
+            local det = m.detail or {}
+            local dur = (det.durationSec or 0) > 0 and AC.FormatShortDuration(det.durationSec) or "--"
+            row.left:SetText(string.format("%s Lv.%d · %d人 · %s",
+                det.firstKill and "★ " or "", m.level or 1, det.groupSize or 5, dur))
+            row.left:SetTextColor(det.firstKill and 0.98 or 0.88, det.firstKill and 0.86 or 0.84, det.firstKill and 0.48 or 0.76)
+            row.right:SetText(H.FormatDate(m.occurredAt))
+            row.right:SetTextColor(0.58, 0.54, 0.46)
+            row:Show()
+            ey = ey + 30
+        end
+        if #d.encounters == 0 then
+            local row = MakeTextRow(self.ePool, 1, self.eScroll.content, 302, 42)
+            row:SetPoint("TOPLEFT", 0, 0)
+            row.left:SetText(d.kills > 0 and L["该首领击杀来自暴雪官方历史统计，装插件后再次击败将记录耗时与战友。"] or L["暂未击杀记录，通关后将自动留存战斗时长与队伍人数。"])
+            row.left:SetTextColor(0.60, 0.56, 0.48)
+            row.right:SetText("")
+            row:Show()
+            ey = 44
+        end
+        self.eScroll:SetContentHeight(math.max(10, ey))
+
+        self.aHint:SetText(string.format(L["%d 位战友 · 点击查档案"], #d.allies))
+        H.ClearPool(self.aPool)
+        local ay = 0
+        for idx, al in ipairs(d.allies) do
+            local row = MakeTextRow(self.aPool, idx, self.aScroll.content, 304, 34)
+            row:ClearAllPoints()
+            row:SetPoint("TOPLEFT", 0, -ay)
+            C.ApplyBox(row, { 0.09, 0.115, 0.108, 0.92 }, { 0.28, 0.62, 0.56, 0.80 }, 1)
+            local cr, cg, cb = AC.GetClassColorRGB(al.classToken)
+            row.left:SetText(al.name .. (al.className ~= "" and ("  |cFF9E9484" .. al.className .. "|r") or ""))
+            row.left:SetTextColor(cr, cg, cb)
+            row.right:SetText(string.format(L["同打 %d 次 >"], al.runs))
+            row.right:SetTextColor(0.50, 0.90, 0.84)
+            local targetAlly = al.name
+            row:SetScript("OnClick", function()
+                Drill.Push("companion_dossier", { name = targetAlly }, targetAlly)
+            end)
+            row:Show()
+            ay = ay + 38
+        end
+        if #d.allies == 0 then
+            local row = MakeTextRow(self.aPool, 1, self.aScroll.content, 304, 42)
+            row:SetPoint("TOPLEFT", 0, 0)
+            row.left:SetText(L["暂无关联战友记录，下次组队打该副本后将自动双向关联。"])
+            row.left:SetTextColor(0.60, 0.56, 0.48)
+            row.right:SetText("")
+            row:Show()
+            ay = 44
+        end
+        self.aScroll:SetContentHeight(math.max(10, ay))
+    end
+    return v
+end)
+
+-- ============================================================================
+-- 6. 艾泽浮生录 -> 战友完整同行档案 (Companion Dossier)
+-- ============================================================================
+Drill.RegisterView("companion_dossier", function(parent, H)
+    local C = H.GetC()
+    local v = CreateFrame("Frame", nil, parent)
+    v:SetAllPoints(parent)
+
+    local hero = C.CreateCard(v, CONTENT_W, 66, { 0.26, 0.62, 0.58, 0.92 })
+    hero:SetPoint("TOPLEFT", 0, 0)
+    v.cName = hero:CreateFontString(nil, "OVERLAY", "GameFontNormalLarge")
+    v.cName:SetPoint("TOPLEFT", 14, -12)
+    v.cMeta = hero:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+    v.cMeta:SetPoint("TOPLEFT", 14, -38)
+    v.cMeta:SetTextColor(0.72, 0.68, 0.60)
+    v.cStat = hero:CreateFontString(nil, "OVERLAY", "GameFontNormal")
+    v.cStat:SetPoint("RIGHT", -16, 0)
+    v.cStat:SetTextColor(0.96, 0.84, 0.48)
+
+    local leftCard = C.CreateCard(v, 286, 378)
+    leftCard:SetPoint("TOPLEFT", 0, -74)
+    _, v.dHint = H.AddSectionHeader(leftCard, L["并肩副本分布 & 跨角色记忆"], "", C.COLORS.textGold)
+    v.dScroll = C.CreateScrollArea(leftCard, 266, 334)
+    v.dScroll:SetPoint("TOPLEFT", 10, -34)
+    v.dPool = {}
+
+    local rightCard = C.CreateCard(v, 388, 378, C.COLORS.borderGold)
+    rightCard:SetPoint("TOPLEFT", 294, -74)
+    _, v.rHint = H.AddSectionHeader(rightCard, L["历次同打副本完整流水"], "", C.COLORS.textTeal)
+    v.rScroll = C.CreateScrollArea(rightCard, 368, 334)
+    v.rScroll:SetPoint("TOPLEFT", 10, -34)
+    v.rPool = {}
+
+    function v:Refresh(params)
+        local d = AC.DeepData and AC.DeepData.GetCompanionDossier(H.GetCharKey(), params and params.name) or nil
+        if not d then return end
+
+        local cr, cg, cb = AC.GetClassColorRGB(d.classToken)
+        self.cName:SetText(d.name .. (d.guild ~= "" and ("  |cFF9E9484<" .. d.guild .. ">|r") or ""))
+        self.cName:SetTextColor(cr, cg, cb)
+        local noteTxt = d.note ~= "" and (" · " .. L["备注："] .. d.note) or ""
+        self.cMeta:SetText(string.format("Lv.%s %s · %s %s%s",
+            d.level > 0 and tostring(d.level) or "??", d.className or "", L["初遇"], H.FormatShortDay(d.firstSeen), noteTxt))
+        self.cStat:SetText(string.format(L["共 %s · %d 次副本 · %d 首领"],
+            AC.FormatShortDuration(d.seconds), d.dungeonRuns, d.bossKillsTogether))
+
+        if H.GetCharKey() == AC.charKey then
+            Drill.SetRightAction(L["编辑战友备注"], function()
+                ShowInlineEditDialog(string.format(L["为战友「%s」添加备注"], d.name),
+                    L["战友备注（下次重逢提醒时将一并展示，留空即清除）："], d.note, function(txt)
+                        if AC.Companions then AC.Companions.SetNote(d.name, txt) end
+                        v:Refresh(params)
+                    end)
+            end, true)
+        end
+
+        H.ClearPool(self.dPool)
+        local dy = 0
+        local maxD = (d.byDungeon[1] and d.byDungeon[1].count) or 1
+        for idx, dm in ipairs(d.byDungeon) do
+            local bar = self.dPool[idx]
+            if not bar then
+                bar = C.CreateHorizontalBarRow(self.dScroll.content, 252, false)
+                self.dPool[idx] = bar
+            end
+            bar:ClearAllPoints()
+            bar:SetPoint("TOPLEFT", 0, -dy)
+            bar:SetRow(dm.dungeon, string.format(L["%d次 · %s"], dm.count, AC.FormatShortDuration(dm.seconds)),
+                dm.count / math.max(1, maxD), idx == 1 and "gold" or "teal")
+            bar:Show()
+            dy = dy + 32
+        end
+        for idx, alt in ipairs(d.altShared or {}) do
+            local row = MakeTextRow(self.dPool, #d.byDungeon + idx, self.dScroll.content, 252, 24)
+            row:ClearAllPoints()
+            row:SetPoint("TOPLEFT", 0, -dy - 6)
+            C.ApplyBox(row, { 0.10, 0.09, 0.075, 0.88 }, { 0.56, 0.44, 0.22, 0.72 }, 1)
+            row.left:SetText(string.format(L["小号「%s」同行"], alt.charName))
+            row.left:SetTextColor(0.96, 0.84, 0.48)
+            row.right:SetText(AC.FormatShortDuration(alt.seconds))
+            row.right:SetTextColor(0.50, 0.90, 0.84)
+            row:Show()
+            dy = dy + 30
+        end
+        self.dScroll:SetContentHeight(math.max(10, dy))
+
+        self.rHint:SetText(string.format(L["共 %d 次记录"], #d.runs))
+        H.ClearPool(self.rPool)
+        local ry = 0
+        for idx, r in ipairs(d.runs) do
+            local row = MakeTextRow(self.rPool, idx, self.rScroll.content, 354, 30)
+            row:ClearAllPoints()
+            row:SetPoint("TOPLEFT", 0, -ry)
+            C.ApplyBox(row, { 0.095, 0.105, 0.10, 0.88 }, { 0.26, 0.54, 0.50, 0.65 }, 1)
+            local bStr = (r.bosses or 0) > 0 and string.format(L[" · %d首领"], r.bosses) or ""
+            row.left:SetText(string.format("%s  %s%s", H.FormatShortDay(r.at), r.dungeon or L["未知副本"], bStr))
+            row.left:SetTextColor(0.92, 0.88, 0.78)
+            row.right:SetText(AC.FormatShortDuration(r.seconds or 0))
+            row.right:SetTextColor(0.50, 0.90, 0.84)
+            row:Show()
+            ry = ry + 34
+        end
+        self.rScroll:SetContentHeight(math.max(10, ry))
+    end
+    return v
+end)
+
+-- ============================================================================
+-- 7. 艾泽浮生录 -> 宿敌交手档案 (Rival Dossier)
+-- ============================================================================
+Drill.RegisterView("rival_dossier", function(parent, H)
+    local C = H.GetC()
+    local v = CreateFrame("Frame", nil, parent)
+    v:SetAllPoints(parent)
+
+    local card = C.CreateCard(v, CONTENT_W, H.BODY_H, { 0.78, 0.26, 0.24, 0.90 })
+    card:SetPoint("TOPLEFT", 0, 0)
+    v.nameTxt = card:CreateFontString(nil, "OVERLAY", "GameFontNormalLarge")
+    v.nameTxt:SetPoint("TOPLEFT", 16, -16)
+    v.metaTxt = card:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+    v.metaTxt:SetPoint("TOPLEFT", 16, -42)
+    v.metaTxt:SetTextColor(0.72, 0.68, 0.60)
+    v.scoreTxt = card:CreateFontString(nil, "OVERLAY", "GameFontNormalLarge")
+    v.scoreTxt:SetPoint("TOPRIGHT", -16, -16)
+    v.radarTxt = card:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+    v.radarTxt:SetPoint("TOPRIGHT", -16, -42)
+
+    v.scroll = C.CreateScrollArea(card, CONTENT_W - 24, 360)
+    v.scroll:SetPoint("TOPLEFT", 12, -74)
+    v.pool = {}
+
+    function v:Refresh(params)
+        local d = AC.DeepData and AC.DeepData.GetRivalDossier(H.GetCharKey(), params and params.name) or nil
+        if not d then return end
+        local rv = d.rival
+        local cr, cg, cb = AC.GetClassColorRGB(rv.classToken)
+        self.nameTxt:SetText(rv.name .. (rv.guild ~= "" and ("  |cFF9E9484<" .. rv.guild .. ">|r") or ""))
+        self.nameTxt:SetTextColor(cr, cg, cb)
+        self.metaTxt:SetText(string.format(L["最后目击：%s · %s · 备注：%s"],
+            rv.lastZone or L["艾泽拉斯"], H.FormatDate(rv.lastSeenAt), rv.note ~= "" and rv.note or L["暂无"]))
+        self.scoreTxt:SetText(string.format(L["%d胜 %d负"], rv.kills or 0, rv.deaths or 0))
+        self.scoreTxt:SetTextColor((rv.deaths or 0) > (rv.kills or 0) and 0.98 or 0.46, (rv.deaths or 0) > (rv.kills or 0) and 0.42 or 0.92, (rv.deaths or 0) > (rv.kills or 0) and 0.36 or 0.64)
+        self.radarTxt:SetText(d.radarEligible and L["★ 野外全屏猩红预警：已激活"] or L["◆ 仅野外胜绩记账（点右上角可设为重点盯防）"])
+        self.radarTxt:SetTextColor(d.radarEligible and 0.98 or 0.66, d.radarEligible and 0.48 or 0.84, d.radarEligible and 0.42 or 0.80)
+
+        if H.GetCharKey() == AC.charKey then
+            Drill.SetRightAction(L["编辑备注 / 盯防"], function()
+                ShowInlineEditDialog(string.format(L["编辑宿敌「%s」备注"], rv.name),
+                    L["填写备注并自动开启野外全屏雷达盯防："], rv.note or "", function(txt)
+                        rv.note = (txt or ""):match("^%s*(.-)%s*$") or ""
+                        rv.manual = true
+                        v:Refresh(params)
+                    end)
+            end, true)
+        end
+
+        H.ClearPool(self.pool)
+        local y = 0
+        for idx, m in ipairs(d.events or {}) do
+            local row = MakeTextRow(self.pool, idx, self.scroll.content, CONTENT_W - 40, 28)
+            row:ClearAllPoints()
+            row:SetPoint("TOPLEFT", 0, -y)
+            C.ApplyBox(row, { 0.10, 0.115, 0.09, 0.88 }, { 0.34, 0.66, 0.44, 0.72 }, 1)
+            row.left:SetText("★ " .. (m.title or ""))
+            row.left:SetTextColor(0.46, 0.92, 0.64)
+            row.right:SetText((m.zone or "") .. " · " .. H.FormatDate(m.occurredAt))
+            row.right:SetTextColor(0.64, 0.60, 0.52)
+            row:Show()
+            y = y + 32
+        end
+        self.scroll:SetContentHeight(math.max(10, y))
+    end
+    return v
+end)
+
+-- ============================================================================
+-- 8. 艾泽浮生录 -> 声望 & 专业冲刺页 (Rep / Prof Dossier)
+-- ============================================================================
+Drill.RegisterView("rep_dossier", function(parent, H)
+    local C = H.GetC()
+    local v = CreateFrame("Frame", nil, parent)
+    v:SetAllPoints(parent)
+
+    local card = C.CreateCard(v, CONTENT_W, H.BODY_H, C.COLORS.borderGold)
+    card:SetPoint("TOPLEFT", 0, 0)
+    v.title = card:CreateFontString(nil, "OVERLAY", "GameFontNormalLarge")
+    v.title:SetPoint("TOPLEFT", 16, -16)
+    v.title:SetTextColor(0.96, 0.82, 0.45)
+    v.bar = C.CreateHorizontalBarRow(card, CONTENT_W - 36, true)
+    v.bar:SetPoint("TOPLEFT", 18, -54)
+    v.info = card:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
+    v.info:SetPoint("TOPLEFT", 18, -114)
+    v.info:SetWidth(CONTENT_W - 36)
+    v.info:SetJustifyH("LEFT")
+    v.info:SetTextColor(0.86, 0.82, 0.74)
+    v.linkBtn = C.CreatePillButton(card, "", 240, 28, function() end, true)
+    v.linkBtn:SetPoint("TOPLEFT", 18, -166)
+    v.linkBtn:Hide()
+
+    function v:Refresh(params)
+        local d = AC.DeepData and AC.DeepData.GetReputationDossier(H.GetCharKey(), params and params.name) or nil
+        if not d then return end
+        self.title:SetText(d.rep.name .. " · " .. d.standingLabel)
+        local ratio = (d.standing >= 8) and 1 or ((d.rep.cur or 0) / math.max(1, d.rep.max or 1))
+        self.bar:SetRow(d.standingLabel,
+            d.standing >= 8 and L["★ 崇拜满级"] or string.format("%d / %d", d.rep.cur or 0, d.rep.max or 1),
+            ratio, d.standing >= 8 and "gold" or "teal",
+            d.standing >= 8 and L["已达成最高阵营声望"] or string.format(L["距下一阶段还差 %d 点 · 距崇拜累计还差 %d 点"], d.toNext, d.toExalted))
+        if d.linkedHeritage then
+            self.info:SetText(string.format(L["★ 该阵营关联无限服 65 传承点挑战：「%s」（当前进度 %d/%d）"],
+                d.linkedHeritage.name, d.linkedHeritage.cur, d.linkedHeritage.max))
+            self.linkBtn.label:SetText(L["查看关联传承挑战 >"])
+            local lh = d.linkedHeritage
+            self.linkBtn:SetScript("OnClick", function()
+                Drill.Push("heritage_detail", { id = lh.id }, lh.name)
+            end)
+            self.linkBtn:Show()
+        else
+            self.info:SetText(L["持续完成该阵营任务、副本声望或物资捐献可稳步冲刺崇拜。"])
+            self.linkBtn:Hide()
+        end
+    end
+    return v
+end)
+
+Drill.RegisterView("prof_dossier", function(parent, H)
+    local C = H.GetC()
+    local v = CreateFrame("Frame", nil, parent)
+    v:SetAllPoints(parent)
+
+    local card = C.CreateCard(v, CONTENT_W, H.BODY_H, C.COLORS.borderGold)
+    card:SetPoint("TOPLEFT", 0, 0)
+    v.title = card:CreateFontString(nil, "OVERLAY", "GameFontNormalLarge")
+    v.title:SetPoint("TOPLEFT", 16, -16)
+    v.title:SetTextColor(0.96, 0.82, 0.45)
+    v.bar = C.CreateHorizontalBarRow(card, CONTENT_W - 36, true)
+    v.bar:SetPoint("TOPLEFT", 18, -54)
+    v.scroll = C.CreateScrollArea(card, CONTENT_W - 24, 320)
+    v.scroll:SetPoint("TOPLEFT", 12, -112)
+    v.pool = {}
+
+    function v:Refresh(params)
+        local d = AC.DeepData and AC.DeepData.GetProfessionDossier(H.GetCharKey(), params and params.name) or nil
+        if not d then return end
+        local pr = d.prof
+        self.title:SetText(pr.name .. string.format("  (%d / %d)", pr.rank or 0, pr.maxRank or 300))
+        local rTxt = (pr.recipesKnown or 0) > 0 and string.format(L["官方已学配方：%d 张"], pr.recipesKnown) or L["专业技能进度"]
+        self.bar:SetRow(rTxt, d.to300 > 0 and string.format(L["距 300 满级差 %d 点"], d.to300) or L["★ 已达 300 宗师"],
+            math.min(1, (pr.rank or 0) / 300), pr.isPrimary and "gold" or "teal")
+        H.ClearPool(self.pool)
+        local y = 0
+        for idx, ch in ipairs(d.linkedChallenges or {}) do
+            local row = MakeTextRow(self.pool, idx, self.scroll.content, CONTENT_W - 40, 32)
+            row:ClearAllPoints()
+            row:SetPoint("TOPLEFT", 0, -y)
+            C.ApplyBox(row, { 0.10, 0.09, 0.075, 0.90 }, { 0.44, 0.36, 0.20, 0.72 }, 1)
+            row.left:SetText((ch.completed and "★ " or "○ ") .. ch.name)
+            row.left:SetTextColor(ch.completed and 0.96 or 0.90, ch.completed and 0.84 or 0.86, ch.completed and 0.46 or 0.78)
+            row.right:SetText(string.format("%d/%d >", ch.cur, ch.max))
+            row.right:SetTextColor(0.50, 0.90, 0.84)
+            local cid, cname = ch.id, ch.name
+            row:SetScript("OnClick", function()
+                Drill.Push("heritage_detail", { id = cid }, cname)
+            end)
+            row:Show()
+            y = y + 36
+        end
+        self.scroll:SetContentHeight(math.max(10, y))
+    end
+    return v
+end)
+
+-- ============================================================================
+-- 9. 薪火传承 -> 65 传承点 6 大板块 & 43 单图探索地图册 + 三级单项明细
+-- ============================================================================
+Drill.RegisterView("heritage_pillars", function(parent, H)
+    local C = H.GetC()
+    local v = CreateFrame("Frame", nil, parent)
+    v:SetAllPoints(parent)
+
+    local zoneTab = "near" -- "near" | "ek" | "kal"
+    local selectedPillar = nil
+
+    local leftCard = C.CreateCard(v, 316, H.BODY_H, C.COLORS.borderGold)
+    leftCard:SetPoint("TOPLEFT", 0, 0)
+    _, v.pHint = H.AddSectionHeader(leftCard, L["65 传承点 · 板块拆解"], "", C.COLORS.textGold)
+    v.pScroll = C.CreateScrollArea(leftCard, 296, 404)
+    v.pScroll:SetPoint("TOPLEFT", 10, -34)
+    v.pPool = {}
+
+    local rightCard = C.CreateCard(v, 358, H.BODY_H)
+    rightCard:SetPoint("TOPLEFT", 324, 0)
+    v.rTitle, v.rHint = H.AddSectionHeader(rightCard, L["43 单图探索雷达"], "", C.COLORS.textTeal)
+
+    local zDefs = {
+        { key = "near", label = L["差1-3处"], w = 68 },
+        { key = "ek",   label = L["东部王国"], w = 72 },
+        { key = "kal",  label = L["卡利姆多"], w = 72 },
+    }
+    v.zBtns = {}
+    local zx = 10
+    for _, zd in ipairs(zDefs) do
+        local b = C.CreatePillButton(rightCard, zd.label, zd.w, 22, function()
+            selectedPillar = nil
+            zoneTab = zd.key
+            v:Refresh()
+        end)
+        b:SetPoint("TOPLEFT", zx, -34)
+        v.zBtns[zd.key] = b
+        zx = zx + zd.w + 5
+    end
+
+    v.rScroll = C.CreateScrollArea(rightCard, 338, 382)
+    v.rScroll:SetPoint("TOPLEFT", 10, -62)
+    v.rPool = {}
+
+    function v:Refresh(params)
+        if params and params.zoneTab then zoneTab = params.zoneTab end
+        local d = AC.DeepData and AC.DeepData.GetHeritagePillars() or { pillars = {}, ekZones = {}, kalZones = {}, nearZones = {}, summary = {} }
+        local ls = d.summary or {}
+        self.pHint:SetText(string.format("%d / %d", ls.legacyPointsCompleted or 0, ls.legacyPointsTotal or 65))
+
+        for k, b in pairs(self.zBtns) do b:SetActive((not selectedPillar) and k == zoneTab) end
+
+        H.ClearPool(self.pPool)
+        local py = 0
+        for idx, pm in ipairs(d.pillars) do
+            local bar = self.pPool[idx]
+            if not bar then
+                bar = C.CreateHorizontalBarRow(self.pScroll.content, 282, false)
+                self.pPool[idx] = bar
+            end
+            bar:ClearAllPoints()
+            bar:SetPoint("TOPLEFT", 0, -py)
+            local act = (selectedPillar == pm.name)
+            bar:SetRow(pm.name, string.format("%d / %d (%d%%)", pm.completed, pm.total, pm.pct),
+                pm.total > 0 and (pm.completed / pm.total) or 0, act and "teal" or "gold")
+            local pName = pm.name
+            bar:SetScript("OnClick", function()
+                selectedPillar = (selectedPillar == pName) and nil or pName
+                v:Refresh()
+            end)
+            bar:Show()
+            py = py + 34
+        end
+        self.pScroll:SetContentHeight(math.max(10, py))
+
+        local list = {}
+        if selectedPillar then
+            self.rTitle:SetText(L["传承板块 · "] .. selectedPillar)
+            for _, pm in ipairs(d.pillars) do
+                if pm.name == selectedPillar then list = pm.items or {}; break end
+            end
+        elseif zoneTab == "ek" then
+            self.rTitle:SetText(string.format(L["东部王国探索 (%d图)"], #d.ekZones))
+            list = d.ekZones
+        elseif zoneTab == "kal" then
+            self.rTitle:SetText(string.format(L["卡利姆多探索 (%d图)"], #d.kalZones))
+            list = d.kalZones
+        else
+            self.rTitle:SetText(L["差 1–3 处即制霸的地图"])
+            list = d.nearZones
+        end
+        self.rHint:SetText(string.format(L["共 %d 项"], #list))
+
+        H.ClearPool(self.rPool)
+        local ry = 0
+        for idx, ch in ipairs(list) do
+            local row = MakeTextRow(self.rPool, idx, self.rScroll.content, 324, 30)
+            row:ClearAllPoints()
+            row:SetPoint("TOPLEFT", 0, -ry)
+            C.ApplyBox(row, ch.completed and { 0.11, 0.12, 0.085, 0.90 } or { 0.09, 0.085, 0.075, 0.88 },
+                ch.completed and { 0.72, 0.58, 0.24, 0.80 } or { 0.28, 0.24, 0.18, 0.65 }, 1)
+            row.left:SetText((ch.completed and "★ " or "○ ") .. ch.name)
+            row.left:SetTextColor(ch.completed and 0.96 or 0.92, ch.completed and 0.84 or 0.88, ch.completed and 0.46 or 0.78)
+            row.right:SetText(string.format("%d/%d >", ch.cur, ch.max))
+            row.right:SetTextColor(ch.completed and 0.46 or 0.50, ch.completed and 0.92 or 0.88, ch.completed and 0.64 or 0.84)
+            local cid, cname = ch.id, ch.name
+            row:SetScript("OnClick", function()
+                Drill.Push("heritage_detail", { id = cid }, cname)
+            end)
+            row:Show()
+            ry = ry + 34
+        end
+        self.rScroll:SetContentHeight(math.max(10, ry))
+    end
+    return v
+end)
+
+Drill.RegisterView("heritage_detail", function(parent, H)
+    local C = H.GetC()
+    local v = CreateFrame("Frame", nil, parent)
+    v:SetAllPoints(parent)
+
+    local card = C.CreateCard(v, CONTENT_W, H.BODY_H, C.COLORS.borderGold)
+    card:SetPoint("TOPLEFT", 0, 0)
+    v.icon = card:CreateTexture(nil, "ARTWORK")
+    v.icon:SetSize(38, 38)
+    v.icon:SetPoint("TOPLEFT", 16, -14)
+    v.icon:SetTexCoord(0.08, 0.92, 0.08, 0.92)
+    v.title = card:CreateFontString(nil, "OVERLAY", "GameFontNormalLarge")
+    v.title:SetPoint("TOPLEFT", 64, -14)
+    v.title:SetTextColor(0.98, 0.86, 0.48)
+    v.desc = card:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+    v.desc:SetPoint("TOPLEFT", 64, -36)
+    v.desc:SetWidth(CONTENT_W - 84)
+    v.desc:SetJustifyH("LEFT")
+    v.desc:SetTextColor(0.76, 0.72, 0.64)
+
+    v.bar = C.CreateHorizontalBarRow(card, CONTENT_W - 36, false)
+    v.bar:SetPoint("TOPLEFT", 18, -64)
+
+    v.scroll = C.CreateScrollArea(card, CONTENT_W - 24, 340)
+    v.scroll:SetPoint("TOPLEFT", 12, -100)
+    v.pool = {}
+
+    function v:Refresh(params)
+        local leg = AC.Analytics and AC.Analytics.GetAccountLegacyProgress("all") or nil
+        local ch = nil
+        if leg and params and params.id then
+            for _, item in ipairs(leg.challenges or {}) do
+                if item.id == params.id then ch = item; break end
+            end
+        end
+        if not ch then return end
+
+        self.icon:SetTexture(ch.icon or "Interface\\Icons\\Achievement_General")
+        self.title:SetText(ch.name .. (ch.catName ~= "" and ("  |cFF80DBD2[" .. ch.catName .. "]|r") or ""))
+        self.desc:SetText(ch.desc or "")
+        self.bar:SetRow(ch.completed and L["已完成"] or L["当前进度"],
+            string.format("%d / %d (%d%%)", ch.cur, ch.max, ch.pct),
+            ch.pct / 100, ch.completed and "gold" or "teal")
+
+        if not ch.completed and AC.Heritage and AC.Heritage.SetPinnedChallenge then
+            local pinned = (AC.charDB and AC.charDB.pinnedHeritageId == ch.id)
+            Drill.SetRightAction(pinned and L["取消 HUD 钉选"] or L["★ 钉选到屏幕"], function()
+                AC.Heritage.SetPinnedChallenge(ch.id)
+                v:Refresh(params)
+            end, not pinned)
+        elseif type(GetAchievementLink) == "function" then
+            Drill.SetRightAction(L["发成就链接"], function()
+                local lnk = AC.SafeString(AC.SafeCall(GetAchievementLink, ch.id), "")
+                if lnk ~= "" and AC.DeepData then AC.DeepData.TryInsertChatLink(lnk) end
+            end)
+        end
+
+        local items = {}
+        for _, m in ipairs(ch.missing or {}) do items[#items + 1] = { txt = m, done = false } end
+        for _, dn in ipairs(ch.doneNames or {}) do items[#items + 1] = { txt = dn, done = true } end
+        H.ClearPool(self.pool)
+        local y = 0
+        for idx, it in ipairs(items) do
+            local row = MakeTextRow(self.pool, idx, self.scroll.content, CONTENT_W - 40, 24)
+            row:ClearAllPoints()
+            row:SetPoint("TOPLEFT", 0, -y)
+            row.left:SetText((it.done and "|cFF6EE39B★|r " or "|cFFF2CC73○|r ") .. it.txt)
+            row.left:SetTextColor(it.done and 0.62 or 0.96, it.done and 0.74 or 0.90, it.done and 0.62 or 0.76)
+            row.right:SetText(it.done and L["已达成"] or L["待完成"])
+            row.right:SetTextColor(it.done and 0.46 or 0.92, it.done and 0.88 or 0.76, it.done and 0.60 or 0.40)
+            row:Show()
+            y = y + 25
+        end
+        self.scroll:SetContentHeight(math.max(10, y))
+    end
+    return v
+end)
+
+-- ============================================================================
+-- 10. 群英族谱 -> 战网小号全身巡检档案 (Offline Alt Gear + Raid Lockouts!)
+-- ============================================================================
+Drill.RegisterView("alt_inspector", function(parent, H)
+    local C = H.GetC()
+    local v = CreateFrame("Frame", nil, parent)
+    v:SetAllPoints(parent)
+
+    v.kpis = {
+        info = C.CreateKPICard(v, 164, 64, L["角色概况"], C.COLORS.textGold, C.COLORS.borderGold),
+        gold = C.CreateKPICard(v, 164, 64, L["随身资产与背包"], C.COLORS.textGreen),
+        lock = C.CreateKPICard(v, 164, 64, L["本周团本进度 CD"], C.COLORS.textTeal),
+        prof = C.CreateKPICard(v, 164, 64, L["专业与生涯"], C.COLORS.textWarm),
+    }
+    v.kpis.info:SetPoint("TOPLEFT", 0, 0)
+    v.kpis.gold:SetPoint("TOPLEFT", 172, 0)
+    v.kpis.lock:SetPoint("TOPLEFT", 344, 0)
+    v.kpis.prof:SetPoint("TOPLEFT", 516, 0)
+
+    local eqCard = C.CreateCard(v, 412, 380, C.COLORS.borderGold)
+    eqCard:SetPoint("TOPLEFT", 0, -72)
+    _, v.eqHint = H.AddSectionHeader(eqCard, L["全身实装清单（悬停看暴雪原装属性）"], "", C.COLORS.textGold)
+    v.eqScroll = C.CreateScrollArea(eqCard, 392, 336)
+    v.eqScroll:SetPoint("TOPLEFT", 10, -34)
+    v.eqPool = {}
+
+    local sideCard = C.CreateCard(v, 262, 380)
+    sideCard:SetPoint("TOPLEFT", 420, -72)
+    _, v.sideHint = H.AddSectionHeader(sideCard, L["本周团本 CD & 专业技能"], "", C.COLORS.textTeal)
+    v.sideScroll = C.CreateScrollArea(sideCard, 242, 336)
+    v.sideScroll:SetPoint("TOPLEFT", 10, -34)
+    v.sidePool = {}
+
+    function v:Refresh(params)
+        local ck = (params and params.charKey) or H.GetCharKey()
+        local d = AC.DeepData and AC.DeepData.GetAltDossier(ck) or nil
+        if not d then return end
+
+        Drill.SetRightAction(L["切换主面板到此角色"], function()
+            H.SetCharKey(ck)
+            Drill.Clear()
+            if AC.OpenTab then AC.OpenTab("overview") end
+        end, true)
+
+        self.kpis.info:SetData(string.format("Lv.%d %s", d.level, d.meta.className or ""),
+            string.format(L["累计 %.1fh · 均装 %.1f"], (d.totalPlayedSec or 0) / 3600, d.avgItemLevel or 0))
+        local bagSub = (d.bags.total or 0) > 0 and string.format(L["背包空位 %d / %d"], d.bags.free or 0, d.bags.total) or L["下次登录自动记录背包"]
+        self.kpis.gold:SetData(AC.FormatMoney(d.moneyCopper or 0), bagSub)
+        self.kpis.lock:SetData(string.format(L["%d 个锁定"], #d.lockouts),
+            #d.lockouts > 0 and L["已自动过滤过期 CD"] or L["本周团本全部可打"])
+        self.kpis.prof:SetData(string.format(L["%d 项专业"], #d.professions),
+            string.format(L["%d 任务 · %d 斩怪"], d.quests or 0, d.kills or 0))
+
+        self.eqHint:SetText(string.format(L["已缓存 %d 件"], #d.equipment))
+        H.ClearPool(self.eqPool)
+        local ey = 0
+        for idx, eq in ipairs(d.equipment) do
+            local row = self.eqPool[idx]
+            if not row then
+                row = CreateFrame("Button", nil, self.eqScroll.content, BackdropTemplateMixin and "BackdropTemplate" or nil)
+                row:SetSize(378, 30)
+                row.icon = row:CreateTexture(nil, "ARTWORK")
+                row.icon:SetSize(22, 22)
+                row.icon:SetPoint("LEFT", 5, 0)
+                row.icon:SetTexCoord(0.08, 0.92, 0.08, 0.92)
+                row.slot = row:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+                row.slot:SetPoint("LEFT", 33, 0)
+                row.slot:SetWidth(42)
+                row.slot:SetJustifyH("LEFT")
+                row.slot:SetTextColor(0.58, 0.54, 0.46)
+                row.name = row:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+                row.name:SetPoint("LEFT", 76, 0)
+                row.name:SetWidth(246)
+                row.name:SetJustifyH("LEFT")
+                row.name:SetWordWrap(false)
+                row.ilvl = row:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+                row.ilvl:SetPoint("RIGHT", -8, 0)
+                row.ilvl:SetTextColor(0.92, 0.78, 0.44)
+                self.eqPool[idx] = row
+            end
+            row:ClearAllPoints()
+            row:SetPoint("TOPLEFT", 0, -ey)
+            C.ApplyBox(row, { 0.095, 0.088, 0.076, 0.86 }, { 0.26, 0.22, 0.16, 0.62 }, 1)
+            row.icon:SetTexture(eq.icon)
+            row.slot:SetText(L[eq.slotName] or eq.slotName)
+            local qr, qg, qb = AC.Armory and AC.Armory.GetQualityColor(eq.quality) or 0.96, 0.92, 0.82
+            row.name:SetText(eq.name)
+            row.name:SetTextColor(qr, qg, qb)
+            row.ilvl:SetText((eq.itemLevel or 0) > 0 and ("i" .. tostring(eq.itemLevel)) or "")
+            local snap = eq
+            row:SetScript("OnEnter", function(s)
+                if not GameTooltip then return end
+                GameTooltip:SetOwner(s, "ANCHOR_RIGHT")
+                if snap.link and snap.link ~= "" then
+                    pcall(GameTooltip.SetHyperlink, GameTooltip, snap.link)
+                elseif snap.itemId and snap.itemId > 0 then
+                    pcall(GameTooltip.SetItemByID, GameTooltip, snap.itemId)
+                end
+                GameTooltip:Show()
+            end)
+            row:SetScript("OnLeave", function() if GameTooltip then GameTooltip:Hide() end end)
+            row:SetScript("OnClick", function()
+                if type(IsShiftKeyDown) == "function" and IsShiftKeyDown() and snap.link ~= "" then
+                    AC.DeepData.TryInsertChatLink(snap.link)
+                elseif AC.DeepData then
+                    AC.DeepData.TryDressUp(snap.link, 0)
+                end
+            end)
+            row:Show()
+            ey = ey + 33
+        end
+        if #d.equipment == 0 then
+            local row = MakeTextRow(self.eqPool, 1, self.eqScroll.content, 378, 42)
+            row:SetPoint("TOPLEFT", 0, 0)
+            row.left:SetText(L["请登录一次该角色，系统将自动静默快照全身 17 件实装与团本 CD。"])
+            row.left:SetTextColor(0.62, 0.58, 0.50)
+            row.right:SetText("")
+            row:Show()
+            ey = 44
+        end
+        self.eqScroll:SetContentHeight(math.max(10, ey))
+
+        -- Right: Active Raid Lockouts + Professions
+        H.ClearPool(self.sidePool)
+        local sy, sIdx = 0, 0
+        for _, lk in ipairs(d.lockouts) do
+            sIdx = sIdx + 1
+            local row = MakeTextRow(self.sidePool, sIdx, self.sideScroll.content, 228, 32)
+            row:ClearAllPoints()
+            row:SetPoint("TOPLEFT", 0, -sy)
+            C.ApplyBox(row, { 0.12, 0.085, 0.075, 0.90 }, { 0.72, 0.34, 0.24, 0.78 }, 1)
+            row.left:SetText(string.format("%s (%d/%d)", lk.name, lk.encounterProgress, lk.numEncounters))
+            row.left:SetTextColor(0.98, 0.74, 0.48)
+            row.right:SetText(AC.FormatShortDuration(lk.remainingSec))
+            row.right:SetTextColor(0.76, 0.72, 0.64)
+            row:Show()
+            sy = sy + 36
+        end
+        for _, pr in ipairs(d.professions) do
+            sIdx = sIdx + 1
+            local row = MakeTextRow(self.sidePool, sIdx, self.sideScroll.content, 228, 28)
+            row:ClearAllPoints()
+            row:SetPoint("TOPLEFT", 0, -sy)
+            C.ApplyBox(row, { 0.095, 0.105, 0.10, 0.88 }, { 0.28, 0.54, 0.50, 0.65 }, 1)
+            row.left:SetText((pr.isPrimary and L["[主] "] or L["[副] "]) .. pr.name)
+            row.left:SetTextColor(0.92, 0.88, 0.78)
+            row.right:SetText(string.format("%d/%d", pr.rank or 0, pr.maxRank or 300))
+            row.right:SetTextColor(0.50, 0.90, 0.84)
+            row:Show()
+            sy = sy + 32
+        end
+        self.sideScroll:SetContentHeight(math.max(10, sy))
+    end
+    return v
+end)
+
+-- ============================================================================
+-- 11. 行者小传 -> 完整编年史档案馆 (Chronicle Archive + Edit & Pin Quote)
+-- ============================================================================
+Drill.RegisterView("chronicle_archive", function(parent, H)
+    local C = H.GetC()
+    local v = CreateFrame("Frame", nil, parent)
+    v:SetAllPoints(parent)
+
+    local catFilter = "all"
+    local searchText = ""
+
+    local topBar = C.CreateCard(v, CONTENT_W, 34)
+    topBar:SetPoint("TOPLEFT", 0, 0)
+
+    local cDefs = {
+        { key = "all",      label = L["全部"],   w = 46 },
+        { key = "note",     label = L["随笔"],   w = 46 },
+        { key = "level",    label = L["升级"],   w = 46 },
+        { key = "boss",     label = L["首领"],   w = 46 },
+        { key = "heritage", label = L["传承"],   w = 46 },
+        { key = "wealth",   label = L["财富"],   w = 46 },
+        { key = "pvp",      label = L["雪耻"],   w = 46 },
+    }
+    v.cBtns = {}
+    local cx = 8
+    for _, cd in ipairs(cDefs) do
+        local b = C.CreatePillButton(topBar, cd.label, cd.w, 22, function()
+            catFilter = cd.key
+            v:Refresh()
+        end)
+        b:SetPoint("LEFT", cx, 0)
+        v.cBtns[cd.key] = b
+        cx = cx + cd.w + 4
+    end
+
+    local sb = CreateFrame("EditBox", nil, topBar, BackdropTemplateMixin and "BackdropTemplate" or nil)
+    sb:SetSize(210, 22)
+    sb:SetPoint("RIGHT", -8, 0)
+    sb:SetAutoFocus(false)
+    sb:SetFontObject(GameFontHighlightSmall)
+    sb:SetTextInsets(6, 6, 0, 0)
+    C.ApplyBox(sb, { 0.05, 0.045, 0.04, 0.98 }, { 0.48, 0.38, 0.22, 0.85 }, 1)
+    local ph = sb:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+    ph:SetPoint("LEFT", 6, 0)
+    ph:SetText(L["搜索关键字或地名..."])
+    ph:SetTextColor(0.48, 0.44, 0.38)
+    sb:SetScript("OnTextChanged", function(self)
+        local txt = self:GetText() or ""
+        ph:SetShown(txt == "")
+        if txt ~= searchText then
+            searchText = txt
+            v:Refresh()
+        end
+    end)
+    sb:SetScript("OnEscapePressed", function(self) self:ClearFocus() end)
+    sb:SetScript("OnEnterPressed", function(self) self:ClearFocus() end)
+
+    local listCard = C.CreateCard(v, CONTENT_W, 410, C.COLORS.borderGold)
+    listCard:SetPoint("TOPLEFT", 0, -42)
+    _, v.hint = H.AddSectionHeader(listCard, L["完整旅途编年史档案馆"], "", C.COLORS.textGold)
+    v.scroll = C.CreateScrollArea(listCard, CONTENT_W - 20, 366)
+    v.scroll:SetPoint("TOPLEFT", 10, -34)
+    v.pool = {}
+
+    function v:Refresh()
+        local isSelf = (H.GetCharKey() == AC.charKey)
+        if isSelf then
+            Drill.SetRightAction(L["+ 记随笔"], function()
+                if AC.OpenQuickNoteDialog then AC.OpenQuickNoteDialog() end
+            end, true)
+        end
+        for k, b in pairs(self.cBtns) do b:SetActive(k == catFilter) end
+
+        local d = AC.DeepData and AC.DeepData.GetChronicleArchive(H.GetCharKey(), catFilter, searchText) or { rows = {}, featuredQuoteId = nil }
+        self.hint:SetText(string.format(L["共 %d 条记录 · 随笔可编辑并一键设为手账卡片金句"], #d.rows))
+
+        H.ClearPool(self.pool)
+        local y = 0
+        for idx = 1, math.min(200, #d.rows) do
+            local m = d.rows[idx]
+            local row = self.pool[idx]
+            if not row then
+                row = CreateFrame("Frame", nil, self.scroll.content, BackdropTemplateMixin and "BackdropTemplate" or nil)
+                row:SetSize(CONTENT_W - 36, 42)
+                row.title = row:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+                row.title:SetPoint("TOPLEFT", 10, -6)
+                row.title:SetWidth(450)
+                row.title:SetJustifyH("LEFT")
+                row.title:SetWordWrap(false)
+                row.meta = row:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+                row.meta:SetPoint("BOTTOMLEFT", 10, 6)
+                row.meta:SetTextColor(0.58, 0.54, 0.46)
+                row.pinBtn = C.CreatePillButton(row, L["设为金句"], 62, 20, function() end)
+                row.pinBtn:SetPoint("RIGHT", -68, 0)
+                row.editBtn = C.CreatePillButton(row, L["编辑"], 38, 20, function() end)
+                row.editBtn:SetPoint("RIGHT", -26, 0)
+                row.delBtn = C.CreatePillButton(row, "×", 20, 20, function() end)
+                row.delBtn:SetPoint("RIGHT", -4, 0)
+                self.pool[idx] = row
+            end
+            row:ClearAllPoints()
+            row:SetPoint("TOPLEFT", 0, -y)
+            local isNote = (m.type == "custom_note")
+            local isFeatured = isNote and d.featuredQuoteId and (d.featuredQuoteId == m.id)
+            C.ApplyBox(row, isFeatured and { 0.14, 0.115, 0.068, 0.95 } or { 0.095, 0.088, 0.076, 0.88 },
+                isFeatured and C.COLORS.borderGold or { 0.26, 0.22, 0.16, 0.62 }, 1)
+            row.title:SetText((isFeatured and "|cFFFFD100[手账金句]|r " or "") .. (m.title or ""))
+            row.title:SetTextColor(isNote and 0.98 or 0.92, isNote and 0.88 or 0.88, isNote and 0.56 or 0.78)
+            row.meta:SetText(string.format("Lv.%d · %s · %s", m.level or 1, m.zone or L["艾泽拉斯"], H.FormatDate(m.occurredAt)))
+
+            local showActions = isSelf and isNote
+            row.pinBtn:SetShown(showActions)
+            row.editBtn:SetShown(showActions)
+            row.delBtn:SetShown(showActions)
+            if showActions then
+                local mId, mTitle, mAt = m.id, m.title, m.occurredAt
+                row.pinBtn.label:SetText(isFeatured and L["★ 已置顶"] or L["设为金句"])
+                row.pinBtn:SetActive(isFeatured)
+                row.pinBtn:SetScript("OnClick", function()
+                    if AC.SetFeaturedQuote then AC.SetFeaturedQuote(mId) end
+                    v:Refresh()
+                end)
+                row.editBtn:SetScript("OnClick", function()
+                    ShowInlineEditDialog(L["编辑旅途随笔"], L["修改随笔正文（回车保存）："], mTitle, function(txt)
+                        if AC.EditCustomNote then AC.EditCustomNote(mId, txt) end
+                        v:Refresh()
+                    end)
+                end)
+                row.delBtn:SetScript("OnClick", function()
+                    if AC.DeleteCustomNote then AC.DeleteCustomNote(mId, mAt, mTitle) end
+                    v:Refresh()
+                end)
+            end
+            row:Show()
+            y = y + 46
+        end
+        self.scroll:SetContentHeight(math.max(10, y))
+    end
+    return v
+end)

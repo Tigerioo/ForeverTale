@@ -6,7 +6,7 @@
 ## Notes-zhCN: 魔兽世界无限服个人旅行手账与全维度冒险统计——静默记录每级耗时、地图足迹、鸟点航旅、财富账本、兵器谱、艾泽拉斯生活志与每日增量、30位副本首领打卡墙、敌对玩家江湖恩怨录与全屏高亮预警、关键时刻自动截图、随笔心情与传承进度，一键生成旅行手账卡片。
 ## Notes-zhTW: 魔獸世界無限服個人旅行手帳與全維度冒險統計——靜默記錄每級耗時、地圖足跡、鳥點航旅、財富帳本、兵器譜、艾澤拉斯生活誌與每日增量、30位副本首領打卡牆、敵對玩家江湖恩怨錄與全螢幕高亮預警、關鍵時刻自動截圖、隨筆心情與傳承進度，一鍵生成旅行手帳卡片。
 ## Author: Tigerio
-## Version: 1.2.6
+## Version: 1.4.0
 ## Category: Collections
 ## Category-zhCN: 藏品与日志
 ## IconTexture: Interface\AddOns\ForeverTale\Media\Logo.tga
@@ -25,10 +25,15 @@ Insights.lua
 Heritage.lua
 Armory.lua
 Profile.lua
+Companions.lua
+DeepData.lua
 Tracker.lua
 Alerts.lua
 HUD.lua
+Drilldown.lua
+DrilldownViews.lua
 UI.lua
 Poster.lua
 Settings.lua
+Audit.lua
 Commands.lua

@@ -27,7 +27,7 @@ SlashCmdList["FOREVERTALE"] = function(msg)
         if AC.OpenTab then AC.OpenTab("bosses") end
     elseif cmd == "rival" or cmd == "rivals" then
         if rest == "" then
-            local hasHostilePlayer = (AC.Rivals and AC.Rivals.IsEnemyPlayerUnit and AC.Rivals.IsEnemyPlayerUnit("target")) == true
+            local hasHostilePlayer = (AC.Rivals and AC.Rivals.IsEnemyPlayerUnit and AC.Rivals.IsEnemyPlayerUnit("target", true)) == true
             if hasHostilePlayer and AC.Rivals then
                 AC.Rivals.AddManual()
             elseif AC.OpenTab then
@@ -63,6 +63,30 @@ SlashCmdList["FOREVERTALE"] = function(msg)
         end
     elseif cmd == "pvp" or cmd == "nemesis" then
         if AC.OpenTab then AC.OpenTab("rivals") end
+    elseif cmd == "ally" or cmd == "allies" or cmd == "companion" or cmd == "companions" or cmd == "party" or cmd == "teammates" then
+        if rest == "" then
+            if AC.OpenTab then AC.OpenTab("companions") end
+        else
+            local sub, tail = rest:match("^(%S+)%s*(.-)$")
+            sub = sub and sub:lower() or ""
+            if sub == "test" or sub == "preview" or sub == "reunion" then
+                if AC.Companions and AC.Companions.PreviewReunion then
+                    AC.Companions.PreviewReunion()
+                end
+            elseif sub == "note" and tail ~= "" then
+                local aName, aNote = tail:match("^(%S+)%s*(.-)$")
+                if aName and AC.Companions and AC.Companions.SetNote then
+                    local ok, matched = AC.Companions.SetNote(aName, aNote)
+                    if ok then
+                        AC.Print(string.format(L["已更新战友「%s」备注。"], matched))
+                    else
+                        AC.Print(string.format(L["未在同行战友录中找到：%s"], aName))
+                    end
+                end
+            else
+                if AC.OpenTab then AC.OpenTab("companions") end
+            end
+        end
     elseif cmd == "profile" or cmd == "career" or cmd == "rep" then
         if AC.OpenTab then AC.OpenTab("profile") end
     elseif cmd == "legacy" or cmd == "heritage" or cmd == "catalog" then
@@ -78,6 +102,12 @@ SlashCmdList["FOREVERTALE"] = function(msg)
     elseif cmd == "changelog" or cmd == "log" or cmd == "whatsnew" or cmd == "updates" then
         if AC.ShowChangelog then
             AC.ShowChangelog(rest:lower() == "popup")
+        end
+    elseif cmd == "audit" or cmd == "diag" or cmd == "inspect" then
+        if AC.ShowAuditDialog then
+            AC.ShowAuditDialog()
+        elseif AC.RunClientAudit then
+            AC.RunClientAudit()
         end
     elseif cmd == "goal" or cmd == "goals" then
         if rest == "" then
@@ -120,13 +150,14 @@ SlashCmdList["FOREVERTALE"] = function(msg)
             ceremony = { key = "alertCeremony",     label = L["升级/首杀纪念弹窗"] },
             banner   = { key = "alertBanner",       label = L["旅途高光与传承横幅"] },
             pill     = { key = "alertPill",         label = L["上线导览与顺路提示气泡"] },
-            explore  = { key = "alertExploreRadar", label = L["顺路探索提醒"] },
-            rival    = { key = "alertRivalRadar",   label = L["宿敌现身全屏高亮预警"] },
-            sound    = { key = "alertSound",        label = L["轻柔提示音"] },
+            explore  = { key = "alertExploreRadar",     label = L["顺路探索提醒"] },
+            rival    = { key = "alertRivalRadar",       label = L["宿敌现身全屏高亮预警"] },
+            reunion  = { key = "alertCompanionReunion", label = L["故人重逢提醒"] },
+            sound    = { key = "alertSound",            label = L["轻柔提示音"] },
         }
         local target = map[rest:lower()]
         if not target then
-            AC.Print(L["用法：|cFFFFD100/ft alert [ceremony|banner|pill|explore|rival|sound]|r"])
+            AC.Print(L["用法：|cFFFFD100/ft alert [ceremony|banner|pill|explore|rival|reunion|sound]|r"])
             return
         end
         local nextVal = not AC.GetSetting(target.key)
@@ -148,20 +179,19 @@ SlashCmdList["FOREVERTALE"] = function(msg)
         local n = AC.PruneSavedVariables(120)
         AC.Print(string.format(L["日志瘦身完成：清理了 %d 条旧流水（汇总统计、升级史、里程碑与随笔均完整保留）。"], n))
     elseif cmd == "stats" then
-        local s = AC.db and AC.db.summary
-        if not s then
+        local ov = AC.Analytics and AC.Analytics.GetOverview and AC.Analytics.GetOverview(AC.charKey) or nil
+        if not ov then
             AC.Print(L["旅途数据尚未初始化。"])
             return
         end
-        local totalPlayed, levelPlayed = AC.GetLivePlayedSeconds()
         AC.Print(string.format(
             L["Lv.%d | 累计 %s | 本级 %s | 击败 %d | 阵亡 %d | 任务 %d | 本次净收支 %s"],
-            AC.SafeNumber(AC.SafeCall(UnitLevel, "player"), s.currentLevel or 1),
-            AC.FormatDuration(totalPlayed),
-            AC.FormatDuration(levelPlayed),
-            s.totalKills or 0,
-            s.totalDeaths or 0,
-            s.totalQuests or 0,
+            ov.level or 1,
+            AC.FormatDuration(ov.totalPlayedSec or 0),
+            AC.FormatDuration(ov.levelPlayedSec or 0),
+            ov.totalKills or 0,
+            ov.totalDeaths or 0,
+            ov.totalQuests or 0,
             AC.FormatSignedMoney(AC.state.sessionGoldDelta)
         ))
     elseif cmd == "share" then
@@ -237,10 +267,12 @@ SlashCmdList["FOREVERTALE"] = function(msg)
         AC.Print(L["  |cFFFFD100/ft note [文字]|r — 随手写一句旅途随笔（不带文字弹窗输入）"])
         AC.Print(L["  |cFFFFD100/ft goal [gold 100 买小马|toggle|clear]|r — 设定个人小目标并钉到 HUD"])
         AC.Print(L["  |cFFFFD100/ft rival [<玩家名> [备注]|test]|r — 江湖恩怨录（敌对玩家宿敌 + 现身全屏预警）"])
+        AC.Print(L["  |cFFFFD100/ft allies [note <玩家名> <备注>|test]|r — 同行战友录（副本队友档案 + 故人重逢提醒）"])
         AC.Print("  |cFFFFD100/ft journey|r / |cFFFFD100/ft gold|r / |cFFFFD100/ft armory|r / |cFFFFD100/ft profile|r / |cFFFFD100/ft bosses|r / |cFFFFD100/ft legacy|r")
         AC.Print(L["  |cFFFFD100/ft hud [on|off|lock|fade]|r — 屏幕小卡片开关 / 锁定 / 战斗淡出"])
         AC.Print(L["  |cFFFFD100/ft screenshot [on|off|status]|r — 开关关键时刻自动截图（升级/副本/野外PvP/复仇）"])
         AC.Print(L["  |cFFFFD100/ft changelog|r — 查看插件内历代版本更新日志"])
+        AC.Print(L["  |cFFFFD100/ft audit|r — 生成客户端接口与数据一致性只读审计报告"])
         AC.Print(L["  |cFFFFD100/ft lang [auto|zh|en]|r — 切换界面语言（自动 / 中文 / English）"])
         AC.Print(L["  |cFFFFD100/ft config|r / |cFFFFD100/ft stats|r / |cFFFFD100/ft prune|r — 设置 / 快捷统计 / 日志瘦身"])
     else

@@ -8,7 +8,7 @@ _G.AzerothChronicle = AC
 AC.ADDON_NAME = ADDON_NAME
 AC.BRAND_ZH = "ForeverTale"
 AC.BRAND_EN = "ForeverTale"
-AC.VERSION = "1.2.6"
+AC.VERSION = "1.4.0"
 AC.SCHEMA_VERSION = 6
 AC.MEDIA_PATH = "Interface\\AddOns\\" .. (ADDON_NAME or "ForeverTale") .. "\\Media\\"
 AC.LOGO_TEXTURE = AC.MEDIA_PATH .. "Logo.tga"
@@ -35,15 +35,18 @@ function AC.IsSafeValue(v)
     return true
 end
 
+local function ReturnIfOk(ok, ...)
+    if ok then
+        return ...
+    end
+    return nil
+end
+
 function AC.SafeCall(fn, ...)
     if type(fn) ~= "function" then
         return nil
     end
-    local ok, a, b, c = pcall(fn, ...)
-    if not ok then
-        return nil
-    end
-    return a, b, c
+    return ReturnIfOk(pcall(fn, ...))
 end
 
 function AC.SafeString(v, fallback)
@@ -254,8 +257,9 @@ function AC.ResolveCanonicalZone(mapId, fallbackZone)
                 break
             end
             local mt = AC.IsSafeValue(info.mapType) and info.mapType or nil
-            -- Climb out of Micro (5) / Orphan (6) indoor sub-maps to their parent Zone (3)
-            if (mt == 5 or mt == 6) and AC.IsSafeValue(info.parentMapID) and type(info.parentMapID) == "number" and info.parentMapID > 0 then
+            local inInst = (type(IsInInstance) == "function") and (AC.SafeBool(AC.SafeCall(IsInInstance)) == true) or false
+            -- Climb out of Micro (5) / Orphan (6) indoor sub-maps (and non-instance indoor halls mt==4) to parent Zone (3)
+            if (mt == 5 or mt == 6 or (mt == 4 and not inInst)) and AC.IsSafeValue(info.parentMapID) and type(info.parentMapID) == "number" and info.parentMapID > 0 then
                 curId = info.parentMapID
             else
                 resolvedId = curId
@@ -354,6 +358,7 @@ local DEFAULT_SETTINGS = {
     alertPill = true,       -- Tier 3: Login recommendation / Nearby exploration nudge
     alertExploreRadar = true, -- Tier 3: Nearby Exploration Radar when current zone >= 75%
     alertRivalRadar = true,   -- Full-screen crimson highlight when an enemy-faction PvP Rival appears nearby
+    alertCompanionReunion = true, -- Warm toast & chat reminder when grouping again with a past dungeon/party teammate
     alertSound = true,        -- Subtle Blizzard native sound on milestone
     guildAnnounce = true,     -- Guild chat celebration on level-up / heritage / boss first-kill / goal / rival revenge (20s cooldown)
     showUpdatePopup = true,   -- Show once-per-version What's New popup after login
@@ -579,6 +584,10 @@ function AC.InitDB()
                 totalFlightSeconds = 0,
                 legacyTotal = 0,
                 legacyCompleted = 0,
+                legacyPointsTotal = 0,
+                legacyPointsCompleted = 0,
+                zoneExploreTotal = 0,
+                zoneExploreCompleted = 0,
             },
             sessions = {},
             levelHistory = {},
@@ -596,6 +605,7 @@ function AC.InitDB()
             gearHistory = {},
             armorySnapshot = {},
             serverProfile = {},
+            charSheet = {},
             goals = { active = nil, history = {}, hudDisplay = true },
             rivals = {},
         }
@@ -625,6 +635,10 @@ function AC.InitDB()
         s.totalFlightSeconds = s.totalFlightSeconds or 0
         s.legacyTotal = s.legacyTotal or 0
         s.legacyCompleted = s.legacyCompleted or 0
+        s.legacyPointsTotal = s.legacyPointsTotal or 0
+        s.legacyPointsCompleted = s.legacyPointsCompleted or 0
+        s.zoneExploreTotal = s.zoneExploreTotal or 0
+        s.zoneExploreCompleted = s.zoneExploreCompleted or 0
         db.partyTime = db.partyTime or {}
         db.flightRecords = db.flightRecords or {}
         db.legacySnapshot = db.legacySnapshot or {}
@@ -633,6 +647,7 @@ function AC.InitDB()
         db.gearHistory = db.gearHistory or {}
         db.armorySnapshot = db.armorySnapshot or {}
         db.serverProfile = db.serverProfile or {}
+        db.charSheet = db.charSheet or {}
         db.goals = db.goals or { active = nil, history = {}, hudDisplay = true }
         db.goals.history = db.goals.history or {}
         if db.goals.hudDisplay == nil then db.goals.hudDisplay = true end

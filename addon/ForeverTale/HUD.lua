@@ -124,9 +124,18 @@ local function ShowHUDTooltip(owner)
             end
         end
         local hs = AC.Heritage.GetSummary()
-        if hs and hs.total > 0 then
-            GameTooltip:AddDoubleLine(L["传承挑战总进度："], string.format("%d / %d", hs.completed, hs.total),
-                0.78, 0.75, 0.70, 0.96, 0.82, 0.44)
+        if hs then
+            if (hs.legacyPointsTotal or 0) > 0 then
+                GameTooltip:AddDoubleLine(L["传承点数（对应 Y 面板）："], string.format("%d / %d", hs.legacyPointsCompleted or 0, hs.legacyPointsTotal),
+                    0.78, 0.75, 0.70, 0.96, 0.82, 0.44)
+            elseif (hs.total or 0) > 0 then
+                GameTooltip:AddDoubleLine(L["传承挑战总进度："], string.format("%d / %d", hs.completed or 0, hs.total),
+                    0.78, 0.75, 0.70, 0.96, 0.82, 0.44)
+            end
+            if (hs.zoneExploreTotal or 0) > 0 then
+                GameTooltip:AddDoubleLine(L["单图探索制霸："], string.format("%d / %d", hs.zoneExploreCompleted or 0, hs.zoneExploreTotal),
+                    0.78, 0.75, 0.70, 0.45, 0.90, 0.86)
+            end
         end
     end
     local s = AC.db.summary or {}
@@ -350,8 +359,12 @@ function AC.RefreshHUD()
     elseif isMaxLevel then
         -- Mode 2: Max-Level Lv.60 Endgame / Collection Mode (zero dead XP/ETA fields!)
         local hs = AC.Heritage and AC.Heritage.GetSummary and AC.Heritage.GetSummary() or nil
-        local hTotal = (hs and hs.total) or (AC.db.summary and AC.db.summary.legacyTotal) or 0
-        local hDone = (hs and hs.completed) or (AC.db.summary and AC.db.summary.legacyCompleted) or 0
+        local hTotal = (hs and (hs.legacyPointsTotal or 0) > 0 and hs.legacyPointsTotal)
+            or (AC.db.summary and (AC.db.summary.legacyPointsTotal or 0) > 0 and AC.db.summary.legacyPointsTotal)
+            or (hs and hs.total) or (AC.db.summary and AC.db.summary.legacyTotal) or 0
+        local hDone = (hs and (hs.legacyPointsTotal or 0) > 0 and (hs.legacyPointsCompleted or 0))
+            or (AC.db.summary and (AC.db.summary.legacyPointsTotal or 0) > 0 and (AC.db.summary.legacyPointsCompleted or 0))
+            or (hs and hs.completed) or (AC.db.summary and AC.db.summary.legacyCompleted) or 0
         local hPct = hTotal > 0 and math.floor((hDone / hTotal) * 100 + 0.5) or 100
         c.ring:SetRingData(hPct, hTotal > 0 and string.format("%d%%", hPct) or "MAX", "Lv." .. tostring(lv))
 
@@ -369,9 +382,9 @@ function AC.RefreshHUD()
         local bCleared = (ins and ins.bossCleared) or 0
         local bTotal = (ins and ins.bossTotal) or 0
         if bTotal > 0 then
-            c.line2:SetText(string.format(L["传承 %d/%d · 首领 %d/%d"], hDone, hTotal, bCleared, bTotal))
+            c.line2:SetText(string.format(L["传承点 %d/%d · 首领 %d/%d"], hDone, hTotal, bCleared, bTotal))
         else
-            c.line2:SetText(string.format(L["传承 %d/%d · 累计 %.0fh"], hDone, hTotal, (totalPlayed or 0) / 3600))
+            c.line2:SetText(string.format(L["传承点 %d/%d · 累计 %.0fh"], hDone, hTotal, (totalPlayed or 0) / 3600))
         end
 
         local mDelta = (ins and ins.mobsDelta) or 0

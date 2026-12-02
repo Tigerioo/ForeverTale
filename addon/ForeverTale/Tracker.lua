@@ -1,21 +1,30 @@
--- Azeroth Chronicle: High-Performance, Zero-CLEU Gameplay Event Tracker (v0.3.0)
+-- ForeverTale: High-Performance, Zero-CLEU Gameplay Event Tracker (v1.3.0)
 -- Audit-hardened for WoW Forever 1.60.1:
 --   * ZERO COMBAT_LOG_EVENT_UNFILTERED (eliminates high-frequency combat CPU & GC overhead)
 --   * Authoritative GetTime() played-time projection (no heartbeat drift)
---   * Hostile-only target tracking (never misattributes party members as nemesis!)
---   * Exact repair-cost delta detection at merchants
+--   * Online-consistent heartbeat (no AFK exclusion; matches /played)
+--   * Exact repair-cost, trade, timed quest-reward, and AH-mailbox attribution
 --   * Quest title pre-caching on QUEST_ACCEPTED
 --   * 5-player non-PvP/non-Arena party companion tracking (zero solo overhead)
---   * Gold ledger 3s coalescing & SavedVariables pruning support (/ac prune)
+--   * Gold ledger 3s coalescing & SavedVariables pruning support (/ft prune)
 
 local _, AC = ...
 local L = AC.L
+
+local function GetMono()
+    if type(GetTime) == "function" then
+        return AC.SafeNumber(AC.SafeCall(GetTime), AC.Now())
+    end
+    return AC.Now()
+end
 
 AC.state = {
     session = nil,
     currentZone = nil,
     lastMoney = 0,
     moneyContext = "other",
+    pendingQuestMoney = nil,   -- { amount, untilMono }
+    pendingAhMailUntil = 0,
     prevRepairCost = 0,
     playedAnchor = nil,        -- { total, level, atGetTime, charLevel }
     pendingLevelUp = nil,
@@ -23,6 +32,7 @@ AC.state = {
     lastHostileName = nil,
     lastHostileRank = "normal",
     lastHostileNpcId = 0,
+    lastXpKillMono = -99,
     lastHeartBeat = 0,
     sessionKills = 0,
     sessionDeaths = 0,
@@ -33,8 +43,6 @@ AC.state = {
     lastXpMax = 0,
     xpSamples = {},            -- rolling 15-min XP samples for ETA
     sprintNotifiedLevel = 0,
-    avengedInSession = {},
-    killerCounts = {},         -- O(1) lookup table built on login
     knownZones = nil,
     activeEncounterStart = nil,
     activeEncounterName = nil,
@@ -199,13 +207,6 @@ function AC.DeleteCustomNote(noteId, occurredAt, title)
 end
 
 local function BuildLoginCaches()
-    AC.state.killerCounts = {}
-    for _, dr in ipairs(AC.db.deathRecords or {}) do
-        if dr.killerName and dr.killerName ~= "" then
-            AC.state.killerCounts[dr.killerName] = (AC.state.killerCounts[dr.killerName] or 0) + 1
-        end
-    end
-
     local known = {}
     for _, zs in ipairs(AC.db.zoneSessions or {}) do
         if zs.zone and zs.zone ~= "" then
@@ -228,7 +229,7 @@ local function BuildLoginCaches()
 end
 
 -- ============================================================================
--- 4. Zone Footprint & 5-Player Party Companion Tracking (AFK-Excluded)
+-- 4. Zone Footprint & 5-Player Party Companion Tracking (Online-Consistent)
 -- ============================================================================
 
 local function FlushCurrentZone(now)
@@ -236,8 +237,9 @@ local function FlushCurrentZone(now)
     if not cz or not AC.db then
         return
     end
-    -- Exclude capital cities from wilderness adventure footprints
-    if cz.activeSeconds > 0 and not (AC.IsCapitalCity and AC.IsCapitalCity(cz.mapId, cz.zone)) then
+    -- Record all zones (including capital cities) so tracked time reconciles with /played;
+    -- wilderness footprint displays filter capital cities at presentation time.
+    if cz.activeSeconds > 0 then
         -- Merge with previous entry if same session, canonical map, and level
         local list = AC.db.zoneSessions
         local last = list[#list]
@@ -297,49 +299,10 @@ local function SwitchZoneIfNeeded(now)
     AC.ScheduleHUDRefresh()
 end
 
--- Audited against WoW Forever 1.60.1: strictly 5-player non-PvP/non-Arena party only, zero overhead solo!
+-- Delegate party & dungeon/raid companion tracking + reunion detection to Companions.lua
 local function TrackPartyCompanions(dt)
-    if AC.SafeBool(AC.SafeCall(IsInGroup)) ~= true then
-        return
-    end
-    if AC.SafeBool(AC.SafeCall(IsInRaid)) == true then
-        return
-    end
-    local inside, kind = AC.SafeCall(IsInInstance)
-    if AC.SafeBool(inside) == true and (kind == "pvp" or kind == "arena") then
-        return
-    end
-    local count = AC.SafeNumber(AC.SafeCall(GetNumGroupMembers), 0)
-    if count < 2 or count > 5 then
-        return
-    end
-    local myGuid = AC.SafeString(AC.SafeCall(UnitGUID, "player"), "")
-    local now = AC.Now()
-    for i = 1, count - 1 do
-        local unit = "party" .. i
-        if AC.SafeBool(AC.SafeCall(UnitExists, unit)) == true then
-            local guid = AC.SafeString(AC.SafeCall(UnitGUID, unit), "")
-            if guid ~= "" and guid ~= myGuid and guid:match("^Player%-") then
-                local name, second = AC.SafeCall(UnitFullName, unit)
-                local safeName = AC.SafeString(name, "")
-                if safeName ~= "" then
-                    local safeSecond = AC.SafeString(second, "")
-                    -- Forever may return a character surname in the second return value
-                    local displayName = (safeSecond ~= "") and (safeName .. " " .. safeSecond) or safeName
-                    local rec = AC.db.partyTime[displayName]
-                    if not rec then
-                        rec = { seconds = 0, lastSeen = now, className = "" }
-                        AC.db.partyTime[displayName] = rec
-                    end
-                    rec.seconds = rec.seconds + dt
-                    rec.lastSeen = now
-                    local cls = AC.SafeString(AC.SafeCall(UnitClass, unit), "")
-                    if cls ~= "" then
-                        rec.className = cls
-                    end
-                end
-            end
-        end
+    if AC.Companions and AC.Companions.Tick then
+        AC.Companions.Tick(dt)
     end
 end
 
@@ -357,22 +320,19 @@ local function StartHeartbeat()
 
         SwitchZoneIfNeeded(now)
 
-        if AC.IsPlayerAFK() then
-            AC.state.session.afkSeconds = AC.state.session.afkSeconds + dt
-        else
-            AC.state.session.activeSeconds = AC.state.session.activeSeconds + dt
-            if AC.state.currentZone then
-                AC.state.currentZone.activeSeconds = AC.state.currentZone.activeSeconds + dt
-                local zName = AC.state.currentZone.zone
-                AC.db.summary.levelZoneSeconds[zName] = (AC.db.summary.levelZoneSeconds[zName] or 0) + dt
-            end
-            local totalLive, lvlLive = AC.GetLivePlayedSeconds()
-            AC.db.summary.totalPlayedSec = totalLive
-            AC.db.summary.levelPlayedSec = lvlLive
-            TrackPartyCompanions(dt)
-            if AC.Armory and AC.Armory.TickEquipped then
-                AC.Armory.TickEquipped(dt)
-            end
+        -- Online-consistent accounting (no AFK pause): matches /played seamlessly
+        AC.state.session.activeSeconds = AC.state.session.activeSeconds + dt
+        if AC.state.currentZone then
+            AC.state.currentZone.activeSeconds = AC.state.currentZone.activeSeconds + dt
+            local zName = AC.state.currentZone.zone
+            AC.db.summary.levelZoneSeconds[zName] = (AC.db.summary.levelZoneSeconds[zName] or 0) + dt
+        end
+        local totalLive, lvlLive = AC.GetLivePlayedSeconds()
+        AC.db.summary.totalPlayedSec = totalLive
+        AC.db.summary.levelPlayedSec = lvlLive
+        TrackPartyCompanions(dt)
+        if AC.Armory and AC.Armory.TickEquipped then
+            AC.Armory.TickEquipped(dt)
         end
 
         if AC.RefreshUI and AC.uiFrame and AC.uiFrame:IsShown() then
@@ -443,8 +403,26 @@ local function RecordMoneyChange()
         AC.Goals.CheckCompletion()
     end
 
-    -- Exact repair detection: only tag "repair" if merchant had repair cost > 0 and deduction matches!
+    -- Exact category attribution:
+    --   1) Timed quest-reward window (2s) prevents permanent "quest" bleed onto later trades/loots
+    --   2) AH mailbox payout detection via zero-taint TakeInboxMoney / AutoLootMailItem hook
+    --   3) Exact repair detection when merchant deduction matches GetRepairAllCost()
+    local mono = GetMono()
     local category = AC.state.moneyContext or "other"
+    local pq = AC.state.pendingQuestMoney
+    if pq then
+        if mono <= (pq.untilMono or 0) then
+            if delta > 0 and ((pq.amount or 0) <= 0 or delta == pq.amount) then
+                category = "quest"
+                AC.state.pendingQuestMoney = nil
+            end
+        else
+            AC.state.pendingQuestMoney = nil
+        end
+    end
+    if category == "mail" and mono <= (AC.state.pendingAhMailUntil or 0) then
+        category = "ah"
+    end
     if category == "taxi" and delta < 0 then
         AC.state.pendingTaxiCost = math.abs(delta)
         AC.state.pendingTaxiAt = AC.Now()
@@ -548,6 +526,7 @@ AC.RegisterEvent("CHAT_MSG_COMBAT_XP_GAIN", function(msg)
     if mobName and mobName ~= "" then
         local npcId = (mobName == AC.state.lastHostileName) and AC.state.lastHostileNpcId or 0
         local rank = (mobName == AC.state.lastHostileName) and AC.state.lastHostileRank or "normal"
+        AC.state.lastXpKillMono = GetMono()
         RecordMobKill(npcId, mobName, rank)
     end
 end)
@@ -568,12 +547,20 @@ AC.RegisterEvent("ENCOUNTER_END", function(encounterID, encounterName, _, groupS
         local name = AC.SafeString(encounterName, L["首领 #"] .. tostring(eid))
         local gSize = AC.SafeNumber(groupSize, 1)
         local _, zone = AC.GetPlayerMapInfo()
-        RecordMobKill(eid, name, "boss")
+        -- Avoid double-counting dungeon bosses that just fired CHAT_MSG_COMBAT_XP_GAIN
+        if (GetMono() - (AC.state.lastXpKillMono or -99)) > 2.0 then
+            RecordMobKill(eid, name, "boss")
+        end
 
         local firstKills = AC.db.summary.bossFirstKills
-        local isFirst = not firstKills[name]
+        local officialBefore = (AC.Profile and AC.Profile.GetOfficialBossKills)
+            and AC.Profile.GetOfficialBossKills(name) or nil
+        local isFirst = (not firstKills[name]) and (officialBefore == nil or officialBefore == 0)
         firstKills[name] = (firstKills[name] or 0) + 1
         local isFinalBoss = (AC.Profile and AC.Profile.IsFinalBoss and AC.Profile.IsFinalBoss(name)) == true
+        if AC.Companions and AC.Companions.OnBossKill then
+            AC.Companions.OnBossKill(name)
+        end
 
         local ms = AC.AddMilestone("boss_kill", (isFirst and L["首领首杀："] or L["击败首领："]) .. name, {
             encounterId = eid,
@@ -620,13 +607,12 @@ AC.RegisterEvent("ENCOUNTER_END", function(encounterID, encounterName, _, groupS
     end
 end)
 
--- Hostile-only death attribution (no fake spell names or fake damage numbers)
+-- Death location & level logging (honest empty killerName; PvP kills are tracked strictly in Profile.Rivals)
 AC.RegisterEvent("PLAYER_DEAD", function()
     if not AC.db then
         return
     end
     local mapID, zone, subzone = AC.GetPlayerMapInfo()
-    local killer = AC.state.lastHostileName or L["环境 / 未知敌人"]
 
     table.insert(AC.db.deathRecords, {
         id = AC.NextEventId(),
@@ -635,16 +621,13 @@ AC.RegisterEvent("PLAYER_DEAD", function()
         zone = zone,
         subzone = subzone,
         diedAt = AC.Now(),
-        killerName = killer,
+        killerName = "",
         killingSpell = "",
         damageAmount = 0,
     })
     AC.db.summary.totalDeaths = (AC.db.summary.totalDeaths or 0) + 1
     AC.db.summary.levelDeaths = (AC.db.summary.levelDeaths or 0) + 1
     AC.state.sessionDeaths = AC.state.sessionDeaths + 1
-    if killer ~= L["环境 / 未知敌人"] then
-        AC.state.killerCounts[killer] = (AC.state.killerCounts[killer] or 0) + 1
-    end
     AC.ScheduleHUDRefresh()
 end)
 
@@ -1012,8 +995,13 @@ AC.RegisterEvent("QUEST_TURNED_IN", function(questID, xpReward, moneyReward)
         if AC.charDB.questTitles then AC.charDB.questTitles[questID] = nil end
     end
     local mapID, zone = AC.GetPlayerMapInfo()
+    local rewardCopper = AC.SafeNumber(moneyReward, 0)
 
-    AC.state.moneyContext = "quest"
+    -- 2s timed window for quest reward copper so later trades/loots are never misclassified as "quest"
+    AC.state.pendingQuestMoney = {
+        amount = rewardCopper,
+        untilMono = GetMono() + 2.0,
+    }
     table.insert(AC.db.questEvents, {
         id = AC.NextEventId(),
         questId = questID,
@@ -1024,7 +1012,7 @@ AC.RegisterEvent("QUEST_TURNED_IN", function(questID, xpReward, moneyReward)
         acceptedAt = acceptedAt,
         turnedInAt = now,
         xpReward = AC.SafeNumber(xpReward, 0),
-        copperReward = AC.SafeNumber(moneyReward, 0),
+        copperReward = rewardCopper,
     })
 
     AC.db.summary.totalQuests = (AC.db.summary.totalQuests or 0) + 1
@@ -1047,6 +1035,34 @@ AC.RegisterEvent("QUEST_TURNED_IN", function(questID, xpReward, moneyReward)
     AC.ScheduleHUDRefresh()
 end)
 
+-- Zero-taint AH mailbox payout detection via GetInboxInvoiceInfo
+local function MarkAhMailIfInvoice(mailIndex)
+    if type(GetInboxInvoiceInfo) ~= "function" then
+        return false
+    end
+    local idx = AC.SafeNumber(mailIndex, 0)
+    if idx <= 0 then
+        return false
+    end
+    local invoiceType = AC.SafeString(AC.SafeCall(GetInboxInvoiceInfo, idx), "")
+    if invoiceType == "seller" or invoiceType == "buyer"
+        or invoiceType == "seller_temp_invoice" or invoiceType == "buyer_temp_invoice" then
+        AC.state.pendingAhMailUntil = GetMono() + 2.5
+        return true
+    end
+    return false
+end
+AC._MarkAhMailIfInvoice = MarkAhMailIfInvoice
+
+if type(hooksecurefunc) == "function" then
+    if type(_G.TakeInboxMoney) == "function" then
+        pcall(hooksecurefunc, "TakeInboxMoney", MarkAhMailIfInvoice)
+    end
+    if type(_G.AutoLootMailItem) == "function" then
+        pcall(hooksecurefunc, "AutoLootMailItem", MarkAhMailIfInvoice)
+    end
+end
+
 -- Money context events
 AC.RegisterEvent("PLAYER_MONEY", RecordMoneyChange)
 AC.RegisterEvent("MERCHANT_SHOW", function()
@@ -1058,9 +1074,14 @@ AC.RegisterEvent("MERCHANT_CLOSED", function()
     AC.state.prevRepairCost = 0
 end)
 AC.RegisterEvent("MAIL_SHOW", function() SetMoneyContext("mail") end)
-AC.RegisterEvent("MAIL_CLOSED", function() SetMoneyContext("other") end)
+AC.RegisterEvent("MAIL_CLOSED", function()
+    SetMoneyContext("other")
+    AC.state.pendingAhMailUntil = 0
+end)
 AC.RegisterEvent("AUCTION_HOUSE_SHOW", function() SetMoneyContext("ah") end)
 AC.RegisterEvent("AUCTION_HOUSE_CLOSED", function() SetMoneyContext("other") end)
+AC.RegisterEvent("TRADE_SHOW", function() SetMoneyContext("trade") end)
+AC.RegisterEvent("TRADE_CLOSED", function() SetMoneyContext("other") end)
 AC.RegisterEvent("LOOT_OPENED", function() SetMoneyContext("loot") end)
 AC.RegisterEvent("LOOT_CLOSED", function() SetMoneyContext("other") end)
 AC.RegisterEvent("TAXIMAP_OPENED", function() SetMoneyContext("taxi") end)

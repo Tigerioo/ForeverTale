@@ -114,8 +114,12 @@ function Profile.ScanCollections()
         if ok and type(ids) == "table" and #ids > 0 then
             mRec.available = true
             mRec.total = #ids
+            local myFactionStr = AC.SafeString(AC.SafeCall(UnitFactionGroup, "player"), "")
+            local myFactionNum = (myFactionStr == "Horde") and 0 or ((myFactionStr == "Alliance") and 1 or nil)
             for _, mid in ipairs(ids) do
-                local okI, name, spellId, icon, _, _, _, _, _, _, hideOnChar, isCollected = pcall(C_MountJournal.GetMountInfoByID, mid)
+                local okI, name, spellId, icon, _, _, _, _, isFactionSpecific, factionNum, hideOnChar, isCollected = pcall(C_MountJournal.GetMountInfoByID, mid)
+                local wrongFaction = (okI and AC.IsSafeValue(isFactionSpecific) and isFactionSpecific == true
+                    and myFactionNum ~= nil and AC.IsSafeValue(factionNum) and factionNum ~= myFactionNum)
                 if okI and AC.IsSafeValue(isCollected) and isCollected == true then
                     mRec.collected = mRec.collected + 1
                     if #mRec.items < 60 and AC.IsSafeValue(name) and type(name) == "string" and name ~= "" then
@@ -126,7 +130,7 @@ function Profile.ScanCollections()
                             spellId = AC.SafeNumber(spellId, 0),
                         })
                     end
-                elseif okI and AC.IsSafeValue(hideOnChar) and hideOnChar == true then
+                elseif okI and ((AC.IsSafeValue(hideOnChar) and hideOnChar == true) or wrongFaction) then
                     mRec.total = math.max(0, mRec.total - 1)
                 end
             end
@@ -644,16 +648,74 @@ function Profile.IsFinalBoss(encounterName)
     return false
 end
 
+-- Query Blizzard official [消灭首领] kill count BEFORE post-kill refresh so true first-kills are verified against server history.
+-- Returns numeric count (0, 1, ...) if the boss is tracked in sp.bosses, or nil if unavailable.
+function Profile.GetOfficialBossKills(encounterName)
+    if type(encounterName) ~= "string" or encounterName == "" then
+        return nil
+    end
+    local sp = AC.db and AC.db.serverProfile
+    if not sp or type(sp.bosses) ~= "table" or #sp.bosses == 0 then
+        return nil
+    end
+    local lowerEnc = encounterName:lower()
+    local aliases = {
+        ["巴基尔·斯瑞德"] = { "巴吉尔·特雷德", "巴基尔·斯瑞德", "bazil thredd" },
+        ["巴吉尔·特雷德"] = { "巴吉尔·特雷德", "巴基尔·斯瑞德", "bazil thredd" },
+        ["机械师瑟玛普拉格"] = { "麦克尼尔·瑟玛普拉格", "机械师瑟玛普拉格", "thermaplugg" },
+        ["莫格莱尼"] = { "雷诺·莫格莱尼", "大检察官怀特迈恩", "莫格莱尼", "whitemane", "mograine" },
+    }
+    for _, b in ipairs(sp.bosses) do
+        local bn = b.boss or b.bossName or ""
+        if bn ~= "" then
+            local lbn = bn:lower()
+            if lowerEnc == lbn or lowerEnc:find(lbn, 1, true) or lbn:find(lowerEnc, 1, true) then
+                return AC.SafeNumber(b.kills, 0)
+            end
+            local al = aliases[bn]
+            if al then
+                for _, a in ipairs(al) do
+                    if lowerEnc:find(a, 1, true) or a:find(lowerEnc, 1, true) then
+                        return AC.SafeNumber(b.kills, 0)
+                    end
+                end
+            end
+        end
+    end
+    return nil
+end
+
 local function SyncOfficialRecipeCounts(sp)
     if not sp or not sp.statMap then return end
-    for _, pr in ipairs(sp.professions or {}) do
-        local sid = PROF_RECIPE_STAT_IDS[pr.name]
-        if sid and sp.statMap[sid] then
-            local cnt = Profile.ParseLeadNumber(sp.statMap[sid])
-            if cnt > (pr.recipesKnown or 0) then
-                pr.recipesKnown = cnt
-                sp.recipeCounts[pr.name] = math.max(sp.recipeCounts[pr.name] or 0, cnt)
+    -- Prefer name-based matching over hardcoded stat IDs so patch ID changes never misattribute recipes
+    local nameMatched = {}
+    for _, st in ipairs(sp.statistics or {}) do
+        local sName = type(st.name) == "string" and st.name or ""
+        local lowerS = sName:lower()
+        if sName ~= "" and (sName:find("配方", 1, true) or sName:find("图纸", 1, true) or lowerS:find("recipe", 1, true) or lowerS:find("pattern", 1, true) or lowerS:find("schematic", 1, true)) then
+            local cnt = Profile.ParseLeadNumber(st.value)
+            if cnt > 0 then
+                for _, pr in ipairs(sp.professions or {}) do
+                    if pr.name and pr.name ~= "" and (sName:find(pr.name, 1, true) or lowerS:find(pr.name:lower(), 1, true)) then
+                        if cnt > (nameMatched[pr.name] or 0) then
+                            nameMatched[pr.name] = cnt
+                        end
+                    end
+                end
             end
+        end
+    end
+    for _, pr in ipairs(sp.professions or {}) do
+        local cnt = nameMatched[pr.name] or 0
+        if cnt == 0 then
+            local sid = PROF_RECIPE_STAT_IDS[pr.name]
+            if sid and sp.statMap[sid] then
+                cnt = Profile.ParseLeadNumber(sp.statMap[sid])
+            end
+        end
+        if cnt > (pr.recipesKnown or 0) then
+            pr.recipesKnown = cnt
+            sp.recipeCounts[pr.name] = math.max(sp.recipeCounts[pr.name] or 0, cnt)
         end
     end
 end
@@ -1303,14 +1365,20 @@ local function MeasureGoalValue(kind, subKey)
         return (ins and ins.bossCleared) or 0
     elseif kind == "heritage" then
         local h = AC.Heritage and AC.Heritage.GetSummary and AC.Heritage.GetSummary() or nil
-        return (h and h.completed) or (AC.db and AC.db.summary and AC.db.summary.legacyCompleted) or 0
+        if h and (h.legacyPointsTotal or 0) > 0 then
+            return h.legacyPointsCompleted or 0
+        end
+        return (h and h.completed) or (AC.db and AC.db.summary and AC.db.summary.legacyPointsCompleted) or (AC.db and AC.db.summary and AC.db.summary.legacyCompleted) or 0
     elseif kind == "camp" then
         return (ins and ins.camps) or 0
     elseif kind == "mobs" then
-        return math.max((ins and ins.mobsKilled) or 0, (AC.db and AC.db.summary and AC.db.summary.totalKills) or 0)
+        -- Unified lifetime truth: official Blizzard statistic first, addon counter only as fallback
+        local official = (ins and ins.mobsKilled) or 0
+        return official > 0 and official or ((AC.db and AC.db.summary and AC.db.summary.totalKills) or 0)
     elseif kind == "quests" then
-        local sp = AC.db and AC.db.serverProfile
-        return math.max((ins and ins.officialQuests) or 0, (sp and sp.completedQuestsTotal) or 0, (AC.db and AC.db.summary and AC.db.summary.totalQuests) or 0)
+        -- Unified lifetime truth: official Blizzard statistic first (never C_QuestLog.GetAllCompletedQuestIDs hidden flags)
+        local official = (ins and ins.officialQuests) or 0
+        return official > 0 and official or ((AC.db and AC.db.summary and AC.db.summary.totalQuests) or 0)
     elseif kind == "prof" then
         local sp = AC.db and AC.db.serverProfile
         local best = 0
@@ -1636,7 +1704,17 @@ local function NormalizeRivalKey(name)
     return base:lower(), base
 end
 
-function Rivals.IsEnemyPlayerUnit(unit)
+local function IsPlayerPvPFlagged()
+    if type(UnitIsPVP) == "function" and AC.SafeBool(AC.SafeCall(UnitIsPVP, "player")) == true then
+        return true
+    end
+    if type(UnitIsPVPFreeForAll) == "function" and AC.SafeBool(AC.SafeCall(UnitIsPVPFreeForAll, "player")) == true then
+        return true
+    end
+    return false
+end
+
+function Rivals.IsEnemyPlayerUnit(unit, allowUnflagged)
     if not unit or type(UnitExists) ~= "function" then return false end
     if AC.SafeBool(AC.SafeCall(UnitExists, unit)) ~= true then return false end
     if AC.SafeBool(AC.SafeCall(UnitIsPlayer, unit)) ~= true then return false end
@@ -1644,14 +1722,14 @@ function Rivals.IsEnemyPlayerUnit(unit)
         return false
     end
 
-    if AC.SafeBool(AC.SafeCall(UnitIsEnemy, "player", unit)) == true then
-        return true
-    end
     if type(UnitCanAttack) == "function" and AC.SafeBool(AC.SafeCall(UnitCanAttack, "player", unit)) == true then
         return true
     end
-    -- Catch unflagged opposite-faction players (e.g. PvE realms, sanctuaries, or pre-flag world encounters!)
-    if type(UnitFactionGroup) == "function" then
+    if AC.SafeBool(AC.SafeCall(UnitIsEnemy, "player", unit)) == true then
+        return true
+    end
+    -- Opposite-faction unflagged fallback ONLY when explicitly requested (manual + Target / radar for already-known rivals)
+    if allowUnflagged ~= false and type(UnitFactionGroup) == "function" then
         local myFac = AC.SafeString(AC.SafeCall(UnitFactionGroup, "player"), "")
         local uFac = AC.SafeString(AC.SafeCall(UnitFactionGroup, unit), "")
         if myFac ~= "" and uFac ~= "" and myFac ~= "Neutral" and uFac ~= "Neutral" and myFac ~= uFac then
@@ -1661,8 +1739,8 @@ function Rivals.IsEnemyPlayerUnit(unit)
     return false
 end
 
-local function ReadEnemyPlayerUnit(unit)
-    if not Rivals.IsEnemyPlayerUnit(unit) then return nil end
+local function ReadEnemyPlayerUnit(unit, allowUnflagged)
+    if not Rivals.IsEnemyPlayerUnit(unit, allowUnflagged) then return nil end
 
     local name = AC.SafeString(AC.SafeCall(UnitName, unit), "")
     if name == "" or name == "Unknown" or name == "未知目标" then return nil end
@@ -1672,6 +1750,7 @@ local function ReadEnemyPlayerUnit(unit)
     local guild = type(GetGuildInfo) == "function" and AC.SafeString(AC.SafeCall(GetGuildInfo, unit), "") or ""
     local targetingMe = (type(UnitIsUnit) == "function") and (AC.SafeBool(AC.SafeCall(UnitIsUnit, unit .. "target", "player")) == true)
     local inCombat = (type(UnitAffectingCombat) == "function") and (AC.SafeBool(AC.SafeCall(UnitAffectingCombat, unit)) == true)
+    local canAttack = (type(UnitCanAttack) == "function") and (AC.SafeBool(AC.SafeCall(UnitCanAttack, "player", unit)) == true)
     return {
         name = name,
         classToken = AC.SafeString(clsTok, ""),
@@ -1681,11 +1760,12 @@ local function ReadEnemyPlayerUnit(unit)
         guild = guild,
         targetingMe = targetingMe,
         inCombat = inCombat,
+        canAttack = canAttack,
         seenAt = AC.Now(),
     }
 end
 
-local function ScanNearbyEnemyPlayers()
+local function ScanNearbyEnemyPlayers(strictAttackable)
     local units = { "target", "targettarget", "focus", "mouseover", "party1target", "party2target", "party3target", "party4target" }
     local seenUnit = {}
     if C_NamePlate and type(C_NamePlate.GetNamePlates) == "function" then
@@ -1700,7 +1780,6 @@ local function ScanNearbyEnemyPlayers()
             end
         end
     end
-    -- Also probe standard nameplate tokens up to 20 in case C_NamePlate returns wrapped frames
     for i = 1, 20 do
         local tok = "nameplate" .. tostring(i)
         if not seenUnit[tok] and type(UnitExists) == "function" and AC.SafeBool(AC.SafeCall(UnitExists, tok)) == true then
@@ -1709,39 +1788,33 @@ local function ScanNearbyEnemyPlayers()
         end
     end
 
-    local targetingBest, targetSlotBest, combatBest, anyBest = nil, nil, nil, nil
+    local targetingBest, targetSlotBest, combatBest = nil, nil, nil
     for i = 1, #units do
         local u = units[i]
-        local info = ReadEnemyPlayerUnit(u)
+        local info = ReadEnemyPlayerUnit(u, not strictAttackable)
         if info then
-            if info.targetingMe and not targetingBest then
+            if info.targetingMe and info.canAttack and not targetingBest then
                 targetingBest = info
             end
-            if (u == "target" or u == "targettarget") and not targetSlotBest then
+            if (u == "target" or u == "targettarget") and info.canAttack and info.inCombat and not targetSlotBest then
                 targetSlotBest = info
             end
-            if info.inCombat and not combatBest then
+            if info.inCombat and info.canAttack and not combatBest then
                 combatBest = info
-            end
-            if not anyBest then
-                anyBest = info
             end
         end
     end
-    return targetingBest, targetSlotBest, combatBest, anyBest
+    return targetingBest, targetSlotBest, combatBest
 end
 
 function Rivals.InspectUnit(unit)
-    local info = ReadEnemyPlayerUnit(unit)
+    local info = ReadEnemyPlayerUnit(unit, true)
     if not info then return nil end
 
     lastEnemyPlayer = info
     local playerInCombat = (type(UnitAffectingCombat) == "function") and (AC.SafeBool(AC.SafeCall(UnitAffectingCombat, "player")) == true)
-    if info.targetingMe or (playerInCombat and info.inCombat) then
+    if info.canAttack and (info.targetingMe or (playerInCombat and info.inCombat)) then
         lastEnemyAttacker = info
-        if AC.state then
-            AC.state.lastHostileName = info.name
-        end
     end
 
     local rdb = EnsureRivalsDB()
@@ -1749,8 +1822,8 @@ function Rivals.InspectUnit(unit)
 
     local key = NormalizeRivalKey(info.name)
     local rec = key and rdb[key] or nil
-    if rec and ((rec.deaths or 0) > 0 or (rec.kills or 0) > 0 or rec.manual == true) then
-        -- Refresh latest known metadata for our rival
+    -- Full-screen crimson proximity alert fires ONLY in Open World AND ONLY for true rivals (killed you or manual watchlist)!
+    if rec and ((rec.deaths or 0) > 0 or rec.manual == true) then
         if info.classToken ~= "" then rec.classToken = info.classToken end
         if info.className ~= "" then rec.className = info.className end
         if info.race ~= "" then rec.race = info.race end
@@ -1760,7 +1833,8 @@ function Rivals.InspectUnit(unit)
         rec.lastSeenAt = AC.Now()
         rec.lastZone = zone or rec.lastZone or L["艾泽拉斯"]
 
-        if AC.Alerts and AC.Alerts.TriggerRivalAlert then
+        local inOpenWorld = (not AC.IsInOpenWorld) or AC.IsInOpenWorld()
+        if inOpenWorld and AC.Alerts and AC.Alerts.TriggerRivalAlert then
             AC.Alerts.TriggerRivalAlert(rec, false)
         end
     end
@@ -1768,16 +1842,12 @@ function Rivals.InspectUnit(unit)
 end
 
 function Rivals.OnCombatEnter()
-    local targetingBest, targetSlotBest, combatBest, anyBest = ScanNearbyEnemyPlayers()
-    local picked = targetingBest or combatBest or targetSlotBest or anyBest
-    if picked then
-        lastEnemyPlayer = picked
-        if picked.targetingMe or picked.inCombat then
-            lastEnemyAttacker = picked
-            if AC.state then
-                AC.state.lastHostileName = picked.name
-            end
-        end
+    if AC.IsInOpenWorld and not AC.IsInOpenWorld() then return end
+    if not IsPlayerPvPFlagged() then return end
+    local targetingBest, targetSlotBest, combatBest = ScanNearbyEnemyPlayers(true)
+    local picked = targetingBest or targetSlotBest or combatBest
+    if picked and picked.canAttack then
+        lastEnemyAttacker = picked
     end
 end
 
@@ -1785,14 +1855,21 @@ function Rivals.OnPlayerDead()
     local rdb = EnsureRivalsDB()
     if not rdb then return false end
 
+    -- Strict Gate 1: Open World ONLY (battlegrounds, arenas, dungeons never pollute open-world rivals)
+    if AC.IsInOpenWorld and not AC.IsInOpenWorld() then
+        return false
+    end
+    -- Strict Gate 2: Player must be PvP-flagged (unflagged PvE/fall/drown deaths can NEVER blame a passerby!)
+    if not IsPlayerPvPFlagged() then
+        return false
+    end
+
+    -- Strict Gate 3: Only attribute to an attackable enemy player actively targeting/fighting me within 15s (zero bystander fallbacks!)
     local now = AC.Now()
-    local targetingBest, targetSlotBest, combatBest, anyBest = ScanNearbyEnemyPlayers()
+    local targetingBest, targetSlotBest = ScanNearbyEnemyPlayers(true)
     local enemy = targetingBest
+        or (lastEnemyAttacker and lastEnemyAttacker.canAttack and (now - (lastEnemyAttacker.seenAt or 0)) <= 15 and lastEnemyAttacker or nil)
         or targetSlotBest
-        or (lastEnemyAttacker and (now - (lastEnemyAttacker.seenAt or 0)) <= 60 and lastEnemyAttacker or nil)
-        or combatBest
-        or (lastEnemyPlayer and (now - (lastEnemyPlayer.seenAt or 0)) <= 45 and lastEnemyPlayer or nil)
-        or anyBest
     if not enemy then return false end
 
     local key, cleanName = NormalizeRivalKey(enemy.name)
@@ -1834,6 +1911,9 @@ end
 
 function Rivals.OnHonorGain(msg)
     if not AC.IsSafeValue(msg) or type(msg) ~= "string" then return false end
+    -- Strictly Open World ONLY: battlegrounds & arenas never pollute open-world PvP Rivals ledger
+    if AC.IsInOpenWorld and not AC.IsInOpenWorld() then return false end
+
     local victimName = nil
     for i = 1, #HONOR_KILL_PATTERNS do
         victimName = msg:match(HONOR_KILL_PATTERNS[i])
@@ -1848,7 +1928,7 @@ function Rivals.OnHonorGain(msg)
 
     local _, zone = AC.GetPlayerMapInfo()
     local now = AC.Now()
-    local matchInfo = ReadEnemyPlayerUnit("target")
+    local matchInfo = ReadEnemyPlayerUnit("target", true)
     if not matchInfo or NormalizeRivalKey(matchInfo.name) ~= key then
         if lastEnemyAttacker and NormalizeRivalKey(lastEnemyAttacker.name) == key then
             matchInfo = lastEnemyAttacker
@@ -1961,7 +2041,7 @@ function Rivals.AddManual(nameArg, noteArg)
     local rdb = EnsureRivalsDB()
     if not rdb then return false end
 
-    local targetInfo = ReadEnemyPlayerUnit("target")
+    local targetInfo = ReadEnemyPlayerUnit("target", true)
     local rawName = (nameArg and nameArg ~= "") and nameArg or (targetInfo and targetInfo.name) or nil
     if not rawName or rawName == "" then
         AC.Print(L["请先选中一名敌对阵营玩家，或输入 |cFFFFD100/ft rival <玩家名> [备注]|r"])

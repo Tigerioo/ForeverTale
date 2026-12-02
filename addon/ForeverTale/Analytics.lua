@@ -330,31 +330,37 @@ function Analytics.GetOverview(charKey)
     local zones = CollectZonesMap(db, isLive)
     local legacyCompleted = s.legacyCompleted or 0
     local legacyTotal = s.legacyTotal or 0
+    local legacyPointsCompleted = s.legacyPointsCompleted or 0
+    local legacyPointsTotal = s.legacyPointsTotal or 0
+    local zoneExploreCompleted = s.zoneExploreCompleted or 0
+    local zoneExploreTotal = s.zoneExploreTotal or 0
+
     if isLive and AC.Heritage then
         local hSum = AC.Heritage.GetSummary()
         if hSum and hSum.scanned then
             legacyCompleted = hSum.completed
             legacyTotal = hSum.total
+            legacyPointsCompleted = hSum.legacyPointsCompleted or 0
+            legacyPointsTotal = hSum.legacyPointsTotal or 0
+            zoneExploreCompleted = hSum.zoneExploreCompleted or 0
+            zoneExploreTotal = hSum.zoneExploreTotal or 0
         end
-    end
-    if legacyCompleted == 0 then
-        -- Count recorded unlocks or legacy achievement milestones as fallback
-        local seen = {}
-        for _, u in ipairs(db.legacyUnlocks or {}) do
-            if u.name then seen[u.name] = true end
-        end
-        for _, m in ipairs(db.milestones or {}) do
-            if (m.type == "achievement" or m.type == "heritage_explore" or m.type == "heritage_challenge") and m.title then
-                seen[m.title] = true
+    elseif legacyPointsTotal == 0 and #(db.legacySnapshot or {}) > 0 and AC.Heritage and AC.Heritage.ClassifyEntry then
+        for _, snap in ipairs(db.legacySnapshot) do
+            local isZ, _, isLP = AC.Heritage.ClassifyEntry(snap.name, snap.catName)
+            if isLP then
+                legacyPointsTotal = legacyPointsTotal + 1
+                if snap.completed then legacyPointsCompleted = legacyPointsCompleted + 1 end
+            elseif isZ then
+                zoneExploreTotal = zoneExploreTotal + 1
+                if snap.completed then zoneExploreCompleted = zoneExploreCompleted + 1 end
             end
         end
-        local c = 0
-        for _ in pairs(seen) do c = c + 1 end
-        legacyCompleted = c
     end
 
     local flightsCount = math.max(s.totalFlights or 0, #(db.flightRecords or {}))
-    local archetypeTitle, traits = ComputeArchetype(db, isLive, level, totalPlayedSec, zones, legacyCompleted, flightsCount)
+    local archetypeTitle, traits = ComputeArchetype(db, isLive, level, totalPlayedSec, zones,
+        legacyPointsTotal > 0 and legacyPointsCompleted or legacyCompleted, flightsCount)
 
     -- Recent milestones (newest first)
     local recentMilestones = {}
@@ -369,22 +375,23 @@ function Analytics.GetOverview(charKey)
         topZones[i] = zones[i]
     end
 
-    -- Nemesis top 1 for fun profile
-    local nemesisName, nemesisDeaths = L["暂无宿敌"], 0
-    local killerMap = {}
-    for _, d in ipairs(db.deathRecords or {}) do
-        if d.killerName and d.killerName ~= "" and d.killerName ~= L["环境 / 未知敌人"] then
-            killerMap[d.killerName] = (killerMap[d.killerName] or 0) + 1
-            if killerMap[d.killerName] > nemesisDeaths then
-                nemesisDeaths = killerMap[d.killerName]
-                nemesisName = d.killerName
-            end
-        end
-    end
+    -- Unified Lifetime Truth Policy:
+    -- Official Blizzard server statistics are authoritative for lifetime Quests / Kills / Deaths.
+    -- Addon counters are preserved separately as "tracked*" (period since ForeverTale install).
+    -- Never conflate C_QuestLog.GetAllCompletedQuestIDs() (includes hidden tracking flags) with player quest counts.
+    local ins = (AC.Profile and AC.Profile.GetCareerInsights) and AC.Profile.GetCareerInsights(charKey, "daily") or nil
+    local officialQuests = (ins and ins.officialQuests) or 0
+    local officialKills  = (ins and ins.mobsKilled) or 0
+    local officialDeaths = (ins and ins.deathsTotal) or 0
 
-    local serverQuests = (db.serverProfile and db.serverProfile.completedQuestsTotal) or 0
     local trackedQuests = s.totalQuests or 0
-    local effectiveQuests = math.max(trackedQuests, serverQuests)
+    local trackedKills  = s.totalKills or 0
+    local trackedDeaths = s.totalDeaths or 0
+
+    local effectiveQuests = (officialQuests > 0) and officialQuests or trackedQuests
+    local effectiveKills  = (officialKills  > 0) and officialKills  or trackedKills
+    local effectiveDeaths = (officialDeaths > 0) and officialDeaths or trackedDeaths
+    local hasOfficialStats = (officialQuests > 0 or officialKills > 0 or officialDeaths > 0)
 
     return {
         isLive = isLive,
@@ -396,19 +403,26 @@ function Analytics.GetOverview(charKey)
         moneyCopper = moneyCopper,
         totalQuests = effectiveQuests,
         trackedQuests = trackedQuests,
-        serverQuests = serverQuests,
-        totalKills = s.totalKills or 0,
-        totalDeaths = s.totalDeaths or 0,
+        officialQuests = officialQuests,
+        totalKills = effectiveKills,
+        trackedKills = trackedKills,
+        officialKills = officialKills,
+        totalDeaths = effectiveDeaths,
+        trackedDeaths = trackedDeaths,
+        officialDeaths = officialDeaths,
+        hasOfficialStats = hasOfficialStats,
         totalFlights = flightsCount,
         totalFlightSeconds = s.totalFlightSeconds or 0,
         legacyCompleted = legacyCompleted,
         legacyTotal = legacyTotal,
+        legacyPointsCompleted = legacyPointsCompleted,
+        legacyPointsTotal = legacyPointsTotal,
+        zoneExploreCompleted = zoneExploreCompleted,
+        zoneExploreTotal = zoneExploreTotal,
         archetypeTitle = archetypeTitle,
         traits = traits,
         topZones = topZones,
         recentMilestones = recentMilestones,
-        nemesisName = nemesisName,
-        nemesisDeaths = nemesisDeaths,
         zonesVisited = #zones,
     }
 end
@@ -937,6 +951,7 @@ function Analytics.GetAccountLegacyProgress(filterMode, searchText, currentZone,
     end)
 
     local total, completed, expTotal, expDone, sprintCount = 0, 0, 0, 0, 0
+    local lpTotal, lpDone, zoneExpTotal, zoneExpDone = 0, 0, 0, 0
     local catMap = {}
     local filtered = {}
     local targetCat = filterMode:match("^cat:(.+)$")
@@ -953,15 +968,35 @@ function Analytics.GetAccountLegacyProgress(filterMode, searchText, currentZone,
     end
 
     for _, ch in pairs(mergedById) do
+        local isZ, isMeta, isLP = false, false, true
+        if AC.Heritage and AC.Heritage.ClassifyEntry then
+            isZ, isMeta, isLP = AC.Heritage.ClassifyEntry(ch.name, ch.catName)
+        else
+            isZ = ch.isExplore == true
+            isLP = not isZ
+        end
+        ch.isZoneExplore = isZ
+        ch.isExploreMeta = isMeta
+        ch.isLegacyPoint = isLP
+        ch.isExplore = isZ or isMeta
+
         total = total + 1
         if ch.completed then
             completed = completed + 1
         elseif ch.pct >= 75 then
             sprintCount = sprintCount + 1
         end
+        if isLP then
+            lpTotal = lpTotal + 1
+            if ch.completed then lpDone = lpDone + 1 end
+        end
         if ch.isExplore then
             expTotal = expTotal + 1
             if ch.completed then expDone = expDone + 1 end
+        end
+        if isZ then
+            zoneExpTotal = zoneExpTotal + 1
+            if ch.completed then zoneExpDone = zoneExpDone + 1 end
         end
 
         local cName = ch.catName or L["综合"]
@@ -1071,12 +1106,17 @@ function Analytics.GetAccountLegacyProgress(filterMode, searchText, currentZone,
             total = total,
             completed = completed,
             pct = total > 0 and math.floor((completed / total) * 100 + 0.5) or 0,
+            legacyPointsTotal = lpTotal,
+            legacyPointsCompleted = lpDone,
+            legacyPointsPct = lpTotal > 0 and math.floor((lpDone / lpTotal) * 100 + 0.5) or 0,
             exploreTotal = expTotal,
             exploreCompleted = expDone,
+            zoneExploreTotal = zoneExpTotal,
+            zoneExploreCompleted = zoneExpDone,
             sprintCount = sprintCount,
             familyChars = #familyList,
             unlockCount = #unlockHistory,
-            heritageRank = ComputeHeritageRank(completed, total),
+            heritageRank = ComputeHeritageRank(lpTotal > 0 and lpDone or completed, lpTotal > 0 and lpTotal or total),
         },
         categories = categories,
         categoryBars = categoryBars,
@@ -1093,9 +1133,14 @@ function Analytics.BuildMarkdownRecap(charKey)
     end
     local leg = Analytics.GetAccountLegacyProgress("all")
     local zf = Analytics.GetZonesAndFlights(charKey)
-    local nc = Analytics.GetNemesisAndCompanions(charKey)
     local ga = Analytics.GetGoldAnalytics(charKey)
     local db = select(1, Analytics.GetCharacterDB(charKey))
+
+    local legDone = (leg.summary.legacyPointsTotal or 0) > 0 and leg.summary.legacyPointsCompleted or leg.summary.completed
+    local legTot  = (leg.summary.legacyPointsTotal or 0) > 0 and leg.summary.legacyPointsTotal or leg.summary.total
+    local legPct  = (leg.summary.legacyPointsTotal or 0) > 0 and leg.summary.legacyPointsPct or leg.summary.pct
+    local zeDone  = (leg.summary.zoneExploreTotal or 0) > 0 and leg.summary.zoneExploreCompleted or leg.summary.exploreCompleted
+    local zeTot   = (leg.summary.zoneExploreTotal or 0) > 0 and leg.summary.zoneExploreTotal or leg.summary.exploreTotal
 
     local lines = {
         string.format(L["# ForeverTale · 艾泽拉斯旅行手账 — %s (%s)"], ov.meta.name or L["冒险者"], ov.meta.realm or L["无限服"]),
@@ -1104,13 +1149,12 @@ function Analytics.BuildMarkdownRecap(charKey)
         string.format(L["- 旅途总览：累计游玩 **%s** | 踏足 **%d** 张地图 | 完成 **%d** 任务 | 击败 **%d** 敌手 | 阵亡 **%d** 次"],
             AC.FormatDuration(ov.totalPlayedSec), ov.zonesVisited or 0, ov.totalQuests or 0, ov.totalKills or 0, ov.totalDeaths or 0
         ),
-        string.format(L["- 航旅与财富：乘坐狮鹫/飞龙 **%d** 次（空中 %s） | 当前资产 **%s**（净收支 %s）"],
+        string.format(L["- 航旅与财富：乘坐狮鹫/飞龙 **%d** 次（空中 %s） | 当前资产 **%s**（记录期净收支 %s）"],
             zf.flights.totalFlights or 0, AC.FormatShortDuration(zf.flights.totalSeconds or 0),
             AC.FormatMoney(ga.currentCopper), AC.FormatSignedMoney(ga.netCopper or 0)
         ),
-        string.format(L["- 传承印记：**%d / %d (%d%%)** | 探索制霸 %d / %d"],
-            leg.summary.completed, leg.summary.total, leg.summary.pct,
-            leg.summary.exploreCompleted, leg.summary.exploreTotal
+        string.format(L["- 传承点数：**%d / %d (%d%%)** | 地图探索 %d / %d"],
+            legDone, legTot, legPct, zeDone, zeTot
         ),
         "",
         L["## 最深足迹 TOP 5"],

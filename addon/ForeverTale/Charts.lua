@@ -116,7 +116,9 @@ end
 
 function Charts.CreateKPICard(parent, w, h, title, valColor, borderColor)
     h = math.max(64, h or 66)
-    local card = Charts.CreateCard(parent, w, h, borderColor)
+    local baseBorder = borderColor or Charts.COLORS.borderMuted
+    local card = Charts.CreateCard(parent, w, h, baseBorder)
+    card._baseBorder = baseBorder
     local innerW = math.max(40, (w or 110) - 18)
 
     card.title = card:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
@@ -137,14 +139,92 @@ function Charts.CreateKPICard(parent, w, h, title, valColor, borderColor)
 
     card.sub = card:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
     card.sub:SetPoint("BOTTOMLEFT", 9, 7)
-    card.sub:SetWidth(innerW)
+    card.sub:SetWidth(innerW - 12)
     card.sub:SetJustifyH("LEFT")
     card.sub:SetWordWrap(false)
     card.sub:SetTextColor(0.56, 0.50, 0.42)
 
+    card.chevron = card:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+    card.chevron:SetPoint("BOTTOMRIGHT", -8, 7)
+    card.chevron:SetText(">")
+    card.chevron:SetTextColor(0.76, 0.62, 0.34)
+    card.chevron:Hide()
+
     function card:SetData(valText, subText)
         self.value:SetText(valText or "--")
         self.sub:SetText(subText or "")
+    end
+
+    local function EnsureInteractiveHooks(s)
+        if s._interactiveHooked then return end
+        s._interactiveHooked = true
+        s:EnableMouse(true)
+        s:SetScript("OnEnter", function(self)
+            if self._onClickFn then
+                if self.SetBackdropBorderColor then
+                    self:SetBackdropBorderColor(0.95, 0.78, 0.36, 1.0)
+                end
+                if self.SetBackdropColor then
+                    self:SetBackdropColor(0.14, 0.12, 0.095, 0.96)
+                end
+                if self.chevron then
+                    self.chevron:SetTextColor(0.98, 0.86, 0.48)
+                end
+            end
+            if GameTooltip and (self._tipTitle or self._tipLines or self._clickHint) then
+                GameTooltip:SetOwner(self, "ANCHOR_TOP")
+                if self._tipTitle and self._tipTitle ~= "" then
+                    GameTooltip:AddLine(self._tipTitle, 0.96, 0.82, 0.44)
+                end
+                for _, line in ipairs(self._tipLines or {}) do
+                    if type(line) == "string" and line ~= "" then
+                        GameTooltip:AddLine(line, 0.84, 0.80, 0.72, true)
+                    end
+                end
+                if self._onClickFn then
+                    GameTooltip:AddLine(self._clickHint or L["点击下钻查看详情 >"], 0.48, 0.90, 0.84)
+                end
+                GameTooltip:Show()
+            end
+        end)
+        s:SetScript("OnLeave", function(self)
+            if self._onClickFn then
+                local b = self._baseBorder or Charts.COLORS.borderMuted
+                if self.SetBackdropBorderColor then
+                    self:SetBackdropBorderColor(b[1], b[2], b[3], b[4] or 0.85)
+                end
+                if self.SetBackdropColor then
+                    local bg = Charts.COLORS.cardBg
+                    self:SetBackdropColor(bg[1], bg[2], bg[3], bg[4] or 0.92)
+                end
+                if self.chevron then
+                    self.chevron:SetTextColor(0.76, 0.62, 0.34)
+                end
+            end
+            if GameTooltip then GameTooltip:Hide() end
+        end)
+        s:SetScript("OnMouseUp", function(self, btn)
+            if btn == "LeftButton" and self._onClickFn then
+                self._onClickFn(self)
+            end
+        end)
+    end
+
+    function card:SetTooltip(tipTitle, tipLines)
+        self._tipTitle = tipTitle
+        self._tipLines = tipLines
+        EnsureInteractiveHooks(self)
+    end
+
+    function card:SetClickable(fn, clickHint)
+        self._onClickFn = fn
+        self._clickHint = clickHint
+        if self.chevron then
+            self.chevron:SetShown(fn ~= nil)
+        end
+        if fn ~= nil then
+            EnsureInteractiveHooks(self)
+        end
     end
     return card
 end
@@ -300,12 +380,20 @@ function Charts.CreateVerticalBarChart(parent, w, h)
                         for _, ln in ipairs(s.tipData.tooltipLines or {}) do
                             GameTooltip:AddLine(ln, 0.90, 0.86, 0.78)
                         end
+                        if box._onBarClick then
+                            GameTooltip:AddLine(L["点击下钻查看详情 >"], 0.48, 0.90, 0.84)
+                        end
                         GameTooltip:Show()
                     end
                 end)
                 btn:SetScript("OnLeave", function(s)
                     s.tex:SetAlpha(0.88)
                     if GameTooltip then GameTooltip:Hide() end
+                end)
+                btn:SetScript("OnClick", function(s)
+                    if box._onBarClick and s.tipData then
+                        box._onBarClick(s.tipData)
+                    end
                 end)
                 self.barPool[i] = btn
             end
@@ -334,6 +422,10 @@ function Charts.CreateVerticalBarChart(parent, w, h)
         for i = count + 1, #self.barPool do
             self.barPool[i].xLbl:Hide()
         end
+    end
+
+    function box:SetOnBarClick(fn)
+        self._onBarClick = fn
     end
 
     return box
@@ -376,18 +468,32 @@ function Charts.CreateHorizontalBarRow(parent, w, hasSubline)
         row.subText:SetTextColor(0.58, 0.53, 0.45)
     end
 
+    row.hoverBg = row:CreateTexture(nil, "BACKGROUND")
+    row.hoverBg:SetPoint("TOPLEFT", -4, 2)
+    row.hoverBg:SetPoint("BOTTOMRIGHT", 4, -2)
+    row.hoverBg:SetColorTexture(0.92, 0.76, 0.36, 0.08)
+    row.hoverBg:Hide()
+
     row:SetScript("OnEnter", function(s)
-        if GameTooltip and s.tipTitle then
+        local clickable = (s:GetScript("OnClick") ~= nil)
+        if clickable and s.hoverBg then s.hoverBg:Show() end
+        if GameTooltip and (s.tipTitle or clickable) then
             GameTooltip:SetOwner(s, "ANCHOR_RIGHT")
             GameTooltip:ClearLines()
-            GameTooltip:AddLine(s.tipTitle, 0.96, 0.80, 0.40)
+            if s.tipTitle then
+                GameTooltip:AddLine(s.tipTitle, 0.96, 0.80, 0.40)
+            end
             for _, ln in ipairs(s.tipLines or {}) do
                 GameTooltip:AddLine(ln, 0.88, 0.84, 0.76, true)
+            end
+            if clickable then
+                GameTooltip:AddLine(L["点击下钻查看详情 >"], 0.48, 0.90, 0.84)
             end
             GameTooltip:Show()
         end
     end)
-    row:SetScript("OnLeave", function()
+    row:SetScript("OnLeave", function(s)
+        if s.hoverBg then s.hoverBg:Hide() end
         if GameTooltip then GameTooltip:Hide() end
     end)
 
