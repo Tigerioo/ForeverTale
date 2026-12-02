@@ -2,6 +2,19 @@
 
 All notable changes to **ForeverTale** will be documented in this file.
 
+## [1.2.4] - 2026-12-02
+
+### Fixed
+- **PvP Rivals Detection & Honor Kill Capture (`江湖恩怨录`)**:
+  - Unified opposite-faction player detection (`UnitIsEnemy` / `UnitCanAttack` / opposite `UnitFactionGroup`) so unflagged enemy-faction players are also reliably recognized for manual `+ Target` / `/ft rival` and full-screen proximity alerts.
+  - Added zero-CLEU `UNIT_TARGET` and `PLAYER_REGEN_DISABLED` combat hooks plus live `C_NamePlate.GetNamePlates()` / `focus` / `mouseover` / `party*target` scanning on death so ambushes (even while targeting an NPC mob or after the attacker vanishes) are accurately attributed within a 60s window.
+  - Fixed `zhCN` positional `%1$s` Honor Kill parsing and auto-logged first-time PvP victories (`1W 0L`) into the Rivals ledger; added `/ft rival status` diagnostic helper.
+- **Upgrade Settings Preservation**:
+  - Removed the one-time `guildAnnounce` upgrade override so existing players who explicitly disabled guild announcements keep their saved `false` preference across upgrades (fresh installs still default to `true` with clear local `/ft announce off` tips).
+
+### Added
+- **CurseForge Project Integration**: Added `## X-Curse-Project-ID: 1844755` for automated multi-platform releases.
+
 ## [1.2.3] - 2026-12-01
 
 ### Changed

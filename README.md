@@ -84,7 +84,7 @@
 - **Travel Postcard (`★ Postcard`)**: One-click Clean Screenshot mode that hides action bars/windows briefly and captures a double-gold-bordered keepsake card straight to `Screenshots/`.
 
 ### Quick Install
-1. Download **`ForeverTale-v1.2.3.zip`** from [GitHub Releases](https://github.com/Tigerioo/azeroth-chronicle/releases) (or via CurseForge / Wago / AddOn Managers).
+1. Download **`ForeverTale-v1.2.4.zip`** from [GitHub Releases](https://github.com/Tigerioo/ForeverTale/releases) (or via CurseForge / Wago / AddOn Managers).
 2. Extract the `ForeverTale` folder into `World of Warcraft/_forever_/Interface/AddOns/`.
 3. Restart WoW Forever and enable **ForeverTale**.
 4. Click the mini Companion HUD card or type **`/ft`** in chat (Switch UI language anytime with `/ft lang en` or `/ft lang zh`).
@@ -125,7 +125,7 @@
 - **双语支持（中 / 英）**：自动识别客户端语言，也支持游戏内输入 `/ft lang en` / `/ft lang zh` 一键切换
 
 ### 快速安装（30 秒上手）
-1. 前往 [Releases](https://github.com/Tigerioo/azeroth-chronicle/releases) 下载最新版 **`ForeverTale-v1.2.3.zip`**。
+1. 前往 [Releases](https://github.com/Tigerioo/ForeverTale/releases) 下载最新版 **`ForeverTale-v1.2.4.zip`**。
 2. 解压得到 `ForeverTale` 文件夹，放入 `World of Warcraft/_forever_/Interface/AddOns/`。
 3. 重启魔兽世界无限服客户端，在插件列表勾选 **「ForeverTale · 艾泽拉斯旅行日志」**。
 4. 游戏内点击屏幕小卡片，或输入 **`/ft`**（兼容旧命令 `/ac`）打开旅行日志主面板。

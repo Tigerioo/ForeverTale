@@ -8,7 +8,7 @@ _G.AzerothChronicle = AC
 AC.ADDON_NAME = ADDON_NAME
 AC.BRAND_ZH = "ForeverTale"
 AC.BRAND_EN = "ForeverTale"
-AC.VERSION = "1.2.3"
+AC.VERSION = "1.2.4"
 AC.SCHEMA_VERSION = 6
 AC.LOGO_TEXTURE = "Interface\\AddOns\\ForeverTale\\Media\\Logo.tga"
 
@@ -410,11 +410,6 @@ function AC.InitDB()
     -- Migrate deprecated "ribbon" mode cleanly to "card"
     if ForeverTaleDB.settings.hudMode == "ribbon" then
         ForeverTaleDB.settings.hudMode = "card"
-    end
-    -- One-time migration: enable guildAnnounce by default for upgrades from v1.1.0/v1.2.0
-    if not ForeverTaleDB.settings.guildAnnounceDefaultMigrated then
-        ForeverTaleDB.settings.guildAnnounce = true
-        ForeverTaleDB.settings.guildAnnounceDefaultMigrated = true
     end
     ForeverTaleDB.characters = ForeverTaleDB.characters or {}
 
