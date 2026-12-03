@@ -254,3 +254,359 @@ def test_end_to_end_private_git_two_pc_sync(tmp_path: Path) -> None:
     assert mac_merged["characters"]["Player-Forever-100"]["summary"]["currentLevel"] == 27
     # Backup file created automatically
     assert mac_lua.with_suffix(".lua.bak").exists()
+    assert r3["rolling_backup"] and Path(r3["rolling_backup"]).exists()
+
+
+def test_v15_fields_lossless_merge_and_old_vs_new_snapshot_preservation(tmp_path: Path) -> None:
+    """Ensure v1.2.6-v1.5.0 fields and sub-fields survive merging with legacy v0.9.0 snapshots."""
+    # Legacy v0.9.0 snapshot (lacks levelSnapshots, stampTiers, charSheet, originType, isZoneExplore, etc.)
+    legacy_old = _sample_mac_db()
+    legacy_old["characters"]["Player-Forever-100"]["deathRecords"][0] = {
+        "id": 1,
+        "diedAt": 1795901500,
+        "level": 26,
+        "mapId": 1433,
+        "zone": "赤脊山",
+        "killerName": "黑石勇士",
+    }
+
+    # Modern v1.5.0 snapshot on PC-A (has Lv.1 single-entry list edge case, Lv.30 live snapshot, outfits, stamps, etc.)
+    v15_a = _sample_win_db()
+    v15_a["schemaVersion"] = 7
+    v15_a["addonVersion"] = "1.5.0"
+    v15_a["savedOutfits"] = [
+        {
+            "id": "outfit_100_1111",
+            "name": "血色十字军战甲",
+            "createdAt": 1796000000,
+            "updatedAt": 1796000100,
+            "classToken": "WARRIOR",
+            "slots": {
+                1: {"slotId": 1, "itemId": 7719, "name": "赫洛德的头盔", "quality": 3, "isCollected": True},
+                16: {"slotId": 16, "itemId": 7717, "name": "破坏者", "quality": 3, "isCollected": True},
+            },
+        }
+    ]
+    v15_a["auditReport"] = {"auditedAt": 1796000200, "addonVersion": "1.5.0", "client": {"flavor": "forever"}}
+    v15_a["futureAccountVault"] = {"pinCount": 3, "tags": {"a": 1}}
+
+    ch_a = v15_a["characters"]["Player-Forever-100"]
+    # Same death event as legacy_old, enriched with v1.5 map coordinates
+    ch_a["deathRecords"].append(
+        {
+            "id": 2,
+            "diedAt": 1795901500,
+            "level": 26,
+            "mapId": 1433,
+            "zone": "赤脊山",
+            "subzone": "止水湖",
+            "x": 0.4215,
+            "y": 0.6182,
+            "inInstance": False,
+            "killerName": "黑石勇士",
+        }
+    )
+    ch_a["goldLedger"].append(
+        {
+            "id": 2,
+            "recordedAt": 1795902000,
+            "level": 26,
+            "category": "quest",
+            "zone": "赤脊山",
+            "deltaCopper": 5000,
+            "balanceCopper": 70000,
+            "questId": 128,
+            "questTitle": "悬赏：黑石氏族",
+            "xpReward": 2100,
+        }
+    )
+    ch_a["gearCatalog"][5191]["originType"] = "loot"
+    ch_a["gearCatalog"][5191]["originZone"] = "死亡矿井"
+    ch_a["gearCatalog"][5191]["itemLevel"] = 24
+    ch_a["legacySnapshot"] = [
+        {
+            "id": 780,
+            "name": "探索赤脊山",
+            "completed": True,
+            "cur": 10,
+            "max": 10,
+            "pct": 100,
+            "missing": [],
+            "doneNames": ["湖畔镇", "石堡要塞"],
+            "isExplore": True,
+            "isZoneExplore": True,
+            "isLegacyPoint": False,
+            "points": 10,
+            "zoneKey": "赤脊山",
+        }
+    ]
+    ch_a["partyTime"]["老王"] = {
+        "name": "老王",
+        "guid": "Player-Forever-200",
+        "className": "牧师",
+        "classToken": "PRIEST",
+        "level": 28,
+        "seconds": 3600,
+        "firstSeen": 1795890000,
+        "lastSeen": 1795960000,
+        "lastAt": 1795960000,
+        "lastZone": "暴风城监狱",
+        "dungeonRuns": 1,
+        "bossKillsTogether": 2,
+        "lastDungeon": "暴风城监狱",
+        "lastDungeonAt": 1795959000,
+        "lastDungeonKind": "party",
+        "note": "靠谱奶妈",
+        "runs": [
+            {
+                "dungeon": "暴风城监狱",
+                "instanceId": 34,
+                "kind": "party",
+                "at": 1795959000,
+                "seconds": 1200,
+                "bosses": 2,
+                "bossNames": ["巴基尔·斯瑞德", "卡姆·深怒"],
+                "myLevel": 27,
+            }
+        ],
+    }
+    ch_a["levelSnapshots"] = {
+        1: {
+            "level": 1,
+            "ts": 1795800100,
+            "zone": "艾尔文森林",
+            "slotCount": 1,
+            "source": "live",
+            "qualityCounts": {0: 0, 1: 1, 2: 0, 3: 0, 4: 0, 5: 0},
+            "slots": {16: {"slotId": 16, "itemId": 25, "name": "破损的短剑", "quality": 1, "ilvl": 2}},
+        },
+        30: {
+            "level": 30,
+            "ts": 1796000000,
+            "zone": "湿地",
+            "avgIlvl": 28.5,
+            "slotCount": 2,
+            "source": "live",
+            "qualityCounts": {0: 0, 1: 0, 2: 1, 3: 1, 4: 0, 5: 0},
+            "slots": {
+                1: {"slotId": 1, "itemId": 7719, "name": "赫洛德的头盔", "quality": 3, "ilvl": 34},
+                16: {"slotId": 16, "itemId": 5191, "name": "残酷倒钩", "quality": 3, "ilvl": 24},
+            },
+        },
+    }
+    ch_a["stampTiers"] = {"mob_slayer": 2, "gold_wealth": 1}
+    ch_a["equippedStamps"] = ["mob_slayer", "gold_wealth"]
+    ch_a["charSheet"] = {
+        "updatedAt": 1796000050,
+        "avgItemLevel": 28.5,
+        "equipment": [{"slotId": 16, "itemId": 5191, "name": "残酷倒钩"}],
+        "bags": {"free": 24, "total": 60},
+        "lockouts": [],
+    }
+    ch_a["recentLootOrigins"] = {5191: {"zone": "死亡矿井", "level": 19, "at": 1795850000}}
+    ch_a["futureTelemetry"] = {"customMetric": 42, "nested": {"fromA": True}}
+
+    # Second v1.5.0 snapshot on PC-B (different level snapshot, another outfit, second dungeon run, higher stamp tier)
+    v15_b = {
+        "schemaVersion": 7,
+        "addonVersion": "1.5.0",
+        "settings": {"hudMode": "card", "alertRivalRadar": True},
+        "savedOutfits": [
+            {
+                "id": "outfit_100_1111",
+                "name": "血色十字军战甲（升级版）",
+                "createdAt": 1796000000,
+                "updatedAt": 1796100000,
+                "classToken": "WARRIOR",
+                "slots": {
+                    1: {"slotId": 1, "itemId": 7719, "name": "赫洛德的头盔", "quality": 3, "isCollected": True},
+                    3: {"slotId": 3, "itemId": 7718, "name": "赫洛德的护肩", "quality": 3, "isCollected": True},
+                    16: {"slotId": 16, "itemId": 7717, "name": "破坏者", "quality": 3, "isCollected": True},
+                },
+            },
+            {
+                "id": "outfit_200_2222",
+                "name": "暴风城卫兵套装",
+                "createdAt": 1796050000,
+                "updatedAt": 1796050000,
+                "classToken": "WARRIOR",
+                "slots": {1: {"slotId": 1, "itemId": 2955, "name": "暴风城头盔", "quality": 2}},
+            },
+        ],
+        "futureAccountVault": {"tags": {"b": 2}},
+        "characters": {
+            "Player-Forever-100": {
+                "meta": {"charGuid": "Player-Forever-100", "name": "陌上猛虎", "realm": "无限服", "createdAt": 1795800000},
+                "summary": {"currentLevel": 31, "totalPlayedSec": 230000, "levelPlayedSec": 1800, "lastMoney": 125000},
+                "gearCatalog": {
+                    5191: {"itemId": 5191, "name": "残酷倒钩", "originType": "baseline", "equippedSec": 8000, "killsWith": 35}
+                },
+                "partyTime": {
+                    "老王": {
+                        "name": "老王",
+                        "className": "牧师",
+                        "classToken": "PRIEST",
+                        "seconds": 4800,
+                        "firstSeen": 1795890000,
+                        "lastSeen": 1796100000,
+                        "lastAt": 1796100000,
+                        "dungeonRuns": 1,
+                        "bossKillsTogether": 3,
+                        "lastDungeon": "血色修道院",
+                        "lastDungeonAt": 1796099000,
+                        "lastDungeonKind": "party",
+                        "note": "",
+                        "runs": [
+                            {
+                                "dungeon": "血色修道院",
+                                "instanceId": 189,
+                                "kind": "party",
+                                "at": 1796099000,
+                                "seconds": 1500,
+                                "bosses": 3,
+                                "bossNames": ["赫洛德"],
+                                "myLevel": 31,
+                            }
+                        ],
+                    }
+                },
+                "levelSnapshots": {
+                    # Backfill for Lv.30 should NEVER overwrite PC-A's live Lv.30 snapshot
+                    30: {"level": 30, "ts": 1796099999, "source": "backfill", "slotCount": 1, "slots": {}},
+                    # New Lv.31 live snapshot on PC-B
+                    31: {
+                        "level": 31,
+                        "ts": 1796100000,
+                        "zone": "血色修道院",
+                        "avgIlvl": 31.2,
+                        "slotCount": 1,
+                        "source": "live",
+                        "slots": {16: {"slotId": 16, "itemId": 7717, "name": "破坏者", "quality": 3, "ilvl": 39}},
+                    },
+                },
+                "stampTiers": {"mob_slayer": 3, "zone_walker": 2},
+                "charSheet": {
+                    "updatedAt": 1796100050,
+                    "avgItemLevel": 31.2,
+                    "equipment": [{"slotId": 16, "itemId": 7717, "name": "破坏者"}],
+                    "bags": {"free": 18, "total": 60},
+                    "lockouts": [],
+                },
+                "recentLootOrigins": {7717: {"zone": "血色修道院", "level": 31, "at": 1796098000}},
+                "futureTelemetry": {"nested": {"fromB": True}},
+            }
+        },
+    }
+
+    merged = merge_saved_variables_dicts([legacy_old, v15_a, v15_b])
+    ch = merged["characters"]["Player-Forever-100"]
+
+    # 1. levelSnapshots: Lv.1, Lv.30 (live beat backfill!), Lv.31 all preserved
+    assert sorted(ch["levelSnapshots"].keys()) == [1, 30, 31]
+    assert ch["levelSnapshots"][30]["source"] == "live"
+    assert ch["levelSnapshots"][30]["slots"][16]["itemId"] == 5191
+    assert ch["levelSnapshots"][31]["slots"][16]["itemId"] == 7717
+
+    # 2. savedOutfits: union of both outfits, updated outfit_100_1111 won with 3 slots
+    assert len(merged["savedOutfits"]) == 2
+    by_oid = {o["id"]: o for o in merged["savedOutfits"]}
+    assert by_oid["outfit_100_1111"]["name"] == "血色十字军战甲（升级版）"
+    assert sorted(by_oid["outfit_100_1111"]["slots"].keys()) == [1, 3, 16]
+    assert 1 in by_oid["outfit_200_2222"]["slots"]
+
+    # 3. stampTiers monotonic max & equippedStamps preserved even though PC-B omitted equippedStamps
+    assert ch["stampTiers"] == {"mob_slayer": 3, "gold_wealth": 1, "zone_walker": 2}
+    assert ch["equippedStamps"] == ["mob_slayer", "gold_wealth"]
+
+    # 4. charSheet latest wins, recentLootOrigins unioned, auditReport preserved
+    assert ch["charSheet"]["avgItemLevel"] == 31.2
+    assert set(ch["recentLootOrigins"].keys()) == {5191, 7717}
+    assert merged["auditReport"]["auditedAt"] == 1796000200
+
+    # 5. Sub-field preservation against legacy v0.9.0 snapshot
+    assert ch["gearCatalog"][5191]["originType"] == "loot"  # loot beats baseline
+    assert ch["gearCatalog"][5191]["originZone"] == "死亡矿井"
+    assert ch["gearCatalog"][5191]["itemLevel"] == 24
+    redridge = [x for x in ch["legacySnapshot"] if x["id"] == 780][0]
+    assert redridge["isZoneExplore"] is True
+    assert redridge["points"] == 10
+    assert redridge["zoneKey"] == "赤脊山"
+    death_match = [d for d in ch["deathRecords"] if d["diedAt"] == 1795901500][0]
+    assert death_match["x"] == 0.4215 and death_match["subzone"] == "止水湖"
+    gold_match = [g for g in ch["goldLedger"] if g["recordedAt"] == 1795902000][0]
+    assert gold_match["questId"] == 128 and gold_match["xpReward"] == 2100
+
+    # 6. partyTime v1.4.0 deep merge (runs union, bosses sum, non-empty note preserved)
+    ally = ch["partyTime"]["老王"]
+    assert ally["classToken"] == "PRIEST"
+    assert ally["note"] == "靠谱奶妈"
+    assert ally["dungeonRuns"] == 2
+    assert ally["bossKillsTogether"] == 5
+    assert len(ally["runs"]) == 2
+    assert ally["lastDungeon"] == "血色修道院"
+
+    # 7. Forward-compatible unknown-key pass-through (account + character)
+    assert merged["futureAccountVault"] == {"pinCount": 3, "tags": {"a": 1, "b": 2}}
+    assert ch["futureTelemetry"] == {"customMetric": 42, "nested": {"fromA": True, "fromB": True}}
+
+    # 8. Strict idempotency + Lua round-trip (including single-entry [1] Lua table parsing edge case)
+    lua_text = dump_saved_variables(merged, "ForeverTaleDB")
+    out_lua = tmp_path / "ForeverTale_v15.lua"
+    out_lua.write_text(lua_text, encoding="utf-8")
+    reparsed = parse_saved_variables(lua_text)["ForeverTaleDB"]
+    merged_again = merge_saved_variables_dicts([reparsed, legacy_old, v15_a, v15_b])
+    assert merged_again == merged
+
+    if shutil.which("luajit"):
+        proc = subprocess.run(["luajit", "-bl", str(out_lua)], capture_output=True, text=True)
+        assert proc.returncode == 0, proc.stderr
+
+
+def test_rolling_backups_survive_multiple_sync_rounds_and_stay_out_of_git(tmp_path: Path) -> None:
+    """Multiple consecutive sync rounds must preserve every pre-sync original without dirtying Git."""
+    remote = tmp_path / "remote.git"
+    subprocess.run(["git", "init", "--bare", str(remote)], check=True, capture_output=True)
+    repo = tmp_path / "sync_repo"
+    subprocess.run(["git", "clone", str(remote), str(repo)], check=True, capture_output=True)
+    subprocess.run(["git", "-C", str(repo), "config", "user.name", "Tester"], check=True)
+    subprocess.run(["git", "-C", str(repo), "config", "user.email", "tester@example.com"], check=True)
+
+    wtf_lua = tmp_path / "wtf" / "ForeverTale.lua"
+    wtf_lua.parent.mkdir(parents=True)
+    original_db = _sample_mac_db()
+    original_db["characters"]["Player-Forever-100"]["levelSnapshots"] = {
+        30: {"level": 30, "ts": 1796000000, "source": "live", "slotCount": 1, "slots": {16: {"slotId": 16, "itemId": 5191}}}
+    }
+    original_text = dump_saved_variables(original_db)
+    wtf_lua.write_text(original_text, encoding="utf-8")
+
+    # Run 3 consecutive sync rounds:
+    # - Round 1 captures raw original pre-sync backup and writes merged back to WTF
+    # - Round 2 writes a SECOND rolling backup WITHOUT clobbering Round 1's original backup!
+    # - Round 3 verifies steady-state no-op (git_pushed=False even with backups/ present) & max_backups=2 pruning
+    r1 = sync_multi_pc(sync_dir=repo, lua_path=wtf_lua, device_name="mac-test", use_git=True, force_while_running=True, db_path=tmp_path / "t.db", max_backups=5)
+    r2 = sync_multi_pc(sync_dir=repo, lua_path=wtf_lua, device_name="mac-test", use_git=True, force_while_running=True, db_path=tmp_path / "t.db", max_backups=5)
+
+    assert r1["git_pushed"] is True
+    assert Path(r1["rolling_backup"]).exists()
+    assert Path(r2["rolling_backup"]).exists()
+    assert r1["rolling_backup"] != r2["rolling_backup"]
+    # Even after Round 2 overwrote .lua.bak, Round 1's rolling backup STILL holds the exact untouched original!
+    assert Path(r1["rolling_backup"]).read_text(encoding="utf-8") == original_text
+
+    r3 = sync_multi_pc(sync_dir=repo, lua_path=wtf_lua, device_name="mac-test", use_git=True, force_while_running=True, db_path=tmp_path / "t.db", max_backups=2)
+    assert r3["git_pushed"] is False  # Steady-state no-op; backups/ must NOT break git status
+
+    dev_backup_dir = repo / "backups" / "mac-test"
+    backups = sorted(dev_backup_dir.glob("ForeverTale-*.lua"))
+    assert len(backups) == 2  # Pruned to max_backups=2
+
+    # Verify current WTF still has levelSnapshots intact after 3 consecutive rounds
+    final_db = load_db_from_lua_file(wtf_lua)
+    assert final_db is not None
+    assert 30 in final_db["characters"]["Player-Forever-100"]["levelSnapshots"]
+
+    # Ensure git working tree is completely clean (backups/ excluded locally)
+    st = subprocess.run(["git", "-C", str(repo), "status", "--porcelain"], capture_output=True, text=True, check=True)
+    assert st.stdout.strip() == ""
+
