@@ -3,7 +3,7 @@ package-as: ForeverTale
 enable-nolib-creation: no
 
 move-folders:
-  ForeverTale/addon/ForeverTale: ForeverTale
+  ForeverTale/addon/ForeverTale-Retail: ForeverTale
 
 manual-changelog:
   filename: CHANGELOG.md
@@ -12,6 +12,8 @@ manual-changelog:
 ignore:
   - .github
   - .gitignore
+  - addon/ForeverTale
+  - addon/shared
   - backend
   - dist
   - docs

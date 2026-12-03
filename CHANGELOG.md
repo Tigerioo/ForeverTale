@@ -1,130 +1,32 @@
-# Changelog
+# Changelog — ForeverTale (Retail 11.x / 12.0 Midnight)
 
-All notable changes to **ForeverTale** will be documented in this file.
+All notable changes to **ForeverTale (Retail Edition · 艾泽拉斯永恒手账 正式服)** are documented in this file.
 
-## [1.2.5] - 2026-12-02
+## [0.4.0-retail] - 2026-12-03
 
-### Added
-- **Configurable Auto-Screenshot on Key Moments (`高光时刻自动截图`)**:
-  - Added a unified, zero-CLEU, zero-taint auto-screenshot scheduler (`AC.TryAutoScreenshot`) with an opt-in master toggle (default **OFF** to respect disk space; preserves legacy `/ft screenshot` opt-ins seamlessly) and a **10-second anti-spam cooldown** without hiding the game UI.
-  - Six independently configurable triggers in Blizzard Settings (`ESC -> Options -> AddOns -> ForeverTale`) and via `/ft screenshot [on|off|status|level|boss|allboss|pvp|revenge|heritage]`:
-    1. **Level-Up Moment** (`0.4s` delay to capture the level-up burst)
-    2. **Dungeon/Raid Final Boss First Kill** (`1.0s` delay)
-    3. **All Dungeon/Raid Boss Kills** (`1.0s` delay, opt-in)
-    4. **First Open-World PvP Kill per Enemy Player** (`0.5s` delay; strictly excludes battlegrounds, arenas, and instances, tracking battleground kills separately so an opponent's first open-world defeat always counts once without repeating)
-    5. **Open-World Rival Revenge** (`0.5s` delay; strictly open-world only)
-    6. **Heritage Achievements & Zone Exploration** (`0.8s` delay)
-  - Automatically tags matching milestones with `screenshotTag` (`MMDDYY_HHMMSS`) for easy correlation with WoW's `Screenshots/` directory.
-- **In-Game Changelog & Once-Per-Version Update Popup (`Changelog.lua` / `/ft changelog`)**:
-  - Automatically displays a dark-gold **"What's New"** release-notes popup after login whenever a new version is installed (account-wide once-per-version tracking, combat-deferred so it never interrupts combat, toggleable in Settings via `showUpdatePopup`).
-  - Added a full scrollable multi-version release history viewer accessible anytime from the main UI sidebar version badge (`更新日志` / `Log`), Blizzard Settings (`查看更新日志`), or `/ft changelog` (preview popup via `/ft changelog popup` or `/ft test changelog`).
+### Added — Living 3D Retail Codex (活体 3D 正式服手账首发)
+- **Unified Brand `ForeverTale` (CurseForge Project `1844755`)**:
+  - Unified Retail and Classic/Forever under **ForeverTale (`艾泽拉斯永恒手账`)** with consistent `/ft` and `/forevertale` slash commands (plus `/at` convenience alias), independent Retail SavedVariables (`_retail_/WTF/.../ForeverTale.lua`), and automatic CurseForge flavor routing.
+- **Spacious `1080×660` Codex Shell & 2-Level Collapsible Accordion Sidebar**:
+  - Organizes all module sub-views cleanly into the left collapsible sidebar with a generous `854×600` main canvas, saved window position (`uiPos`), Warband character dropdown switcher, and `MEDIUM` strata (`SetToplevel`) so native Blizzard windows never open behind the journal.
+- **3D Hero Codex Cover (`行者小传`)**:
+  - 360° rotatable `PlayerModel` pedestal (zero idle CPU — drag-only `OnUpdate`), 3 wearable Wax-Seal medallion slots, auto-narrated daily travel chronicle, clickable KPIs, weekly snapshot, wilderness footprints, and highlights timeline.
+- **Interactive 3D Transmog & Outfit Studio (`/ft studio`)**:
+  - 13 visible C-key paperdoll slots flanking a live 360° `DressUpModel` with Hide Helm/Cloak toggles, non-obstructive right-docked searchable per-slot gear picker (`All / Collected / Uncollected / Worn`), 1-click Blizzard `C_TransmogSets` templates, and account-wide saved outfit plans.
+- **Full-Page 3D Mount Museum (`/ft museum`)**:
+  - 4×4 paginated mount gallery with search & source/collection filters paired with a large 360° rotatable 3D mount pedestal (`PlayerModel:SetDisplayInfo`), 1-click summon, Blizzard Dressing Room preview, and 1-click Grudge Ledger tracking.
+- **Season Gear Time Mirror (`/ft mirror` & `/ft snap`)**:
+  - Passively snapshots all 16 gear slots on major ilvl jumps (`+5`), level-ups, Great Vault gear claims, or manual capture — featuring C-key paperdoll inspection, green `"新"` upgrade diff badges, 3D try-on, and animated outfit replay.
+- **30-Line 5-Tier Evolving Wax-Seal Book (`/ft stamps`)**:
+  - 30 Retail-native progression lines across 5 tiers (`凡铜 → 秘银 → 鎏金 → 紫晶 → 传世赤金`, 150 collectible stars) covering Mythic+/Raid/Vault, Collections & Grudge, Exploration & Feats, Wealth & Life, and Warband Glory, with Collector Mastery Ranks, Progression Dossier, 3 wearable cover seals, and guild sharing.
+- **Zoomable Native Blizzard Retail Atlas & Heatmaps (`/ft atlas`)**:
+  - Auto-detects the current expansion continent with quick presets (Khaz Algar, Dragon Isles, Eastern Kingdoms, Kalimdor, Azeroth), renders real `C_Map` art tiles with smooth `100%–300%` cursor-centered wheel zoom & drag-only pan, and switches across Exploration Conquest, Footprint Heatmap, and Outdoor Death `(x, y)` Heatmap lenses.
+- **Cross-Warband "Old Friend Reunion" (`/ft allies`)**:
+  - Zero-CLEU `GROUP_ROSTER_UPDATE` teammate archive (excluding BG/Arena) that warmly notifies you when re-meeting a dungeon/raid companion after ≥6 hours across any Warband alt (auto-batched when ≥5 allies join in a raid), complete with personal memos and shared instance history.
+- **Campfire Warband 16-Slot C-Key Paperdoll (`战团族谱`)**:
+  - Top clickable Warband roster strip with live 3D `PlayerModel` for the online character, Wax-Seal class emblem for offline alts, 16-slot native `GameTooltip` equipment inspection, dual professions with icons, and weekly Vault & Grudge CD checks.
+- **Day-1 Pre-Install Historical Engines & 16 Level-2/3 Drilldowns**:
+  - Official Blizzard raid boss kill sync in the Cross-Warband Grudge Ledger (zero double-counting), Lifetime Wealth Ledger, Lifetime Fun Encyclopedia, Honor Wall (AOTC / CE / KSM / Feats / Legacy) & 1-click Title Closet, Near-Complete Transmog Sets & Achievement Opportunity Radar, Great Vault 3×3 matrix & attributed cashflow, Dual-Mode Travel Postcards, Dual-State HUD, In-Game Changelog popup (`/ft changelog`), and read-only Client Audit (`/ft audit`).
 
-### Changed
-- **Scrollable Blizzard Settings Panel**: Upgraded `Settings.lua` to a mouse-wheel scrollable canvas so all options remain neatly accessible without clipping at any UI scale.
-- **Cleaner Classic/Forever `.toc` Interface List**: Scoped `## Interface` cleanly to `16001, 16000, 11508` (WoW Forever `1.60.1` & Classic Era `1.15.8`) so addon managers categorize ForeverTale accurately.
-
-## [1.2.4] - 2026-12-02
-
-### Fixed
-- **PvP Rivals Detection & Honor Kill Capture (`江湖恩怨录`)**:
-  - Unified opposite-faction player detection (`UnitIsEnemy` / `UnitCanAttack` / opposite `UnitFactionGroup`) so unflagged enemy-faction players are also reliably recognized for manual `+ Target` / `/ft rival` and full-screen proximity alerts.
-  - Added zero-CLEU `UNIT_TARGET` and `PLAYER_REGEN_DISABLED` combat hooks plus live `C_NamePlate.GetNamePlates()` / `focus` / `mouseover` / `party*target` scanning on death so ambushes (even while targeting an NPC mob or after the attacker vanishes) are accurately attributed within a 60s window.
-  - Fixed `zhCN` positional `%1$s` Honor Kill parsing and auto-logged first-time PvP victories (`1W 0L`) into the Rivals ledger; added `/ft rival status` diagnostic helper.
-- **Upgrade Settings Preservation**:
-  - Removed the one-time `guildAnnounce` upgrade override so existing players who explicitly disabled guild announcements keep their saved `false` preference across upgrades (fresh installs still default to `true` with clear local `/ft announce off` tips).
-
-### Added
-- **CurseForge Project Integration**: Added `## X-Curse-Project-ID: 1844755` for automated multi-platform releases.
-
-## [1.2.3] - 2026-12-01
-
-### Changed
-- **Unified Global Brand (`ForeverTale`)**: Standardized the addon name strictly to `ForeverTale` across all in-game panels, guild announcements (`[ForeverTale]`), Settings, Postcard, and companion tools for consistent discoverability worldwide.
-- **UI & Visual Polish**: Eliminated text truncation across Overview, Life Chronicle, Armory, Travel Postcard, and Settings; added 1-click `×` deletion for custom journal notes; upgraded Heritage criteria prefixes to clean `○` / `★` bullets; improved Heirloom row spacing and Settings layout alignment.
-
-### Fixed
-- **Leveling Split Bar Chart**: Fixed off-by-one X-axis labeling so completed levels display their actual level (`26 | 27 | 28*`) without duplicating the current level.
-- **Armory Memory & Armor Display**: Switched Wardrobe summary scan to O(1) `GetCategoryTotal` / `GetCategoryCollectedCount` (eliminating multi-MB eager appearance table allocations), added lazy item-name loading via `C_Item.RequestLoadItemDataByID`, and added a worn-armor catalog fallback when server armor transmog totals are unavailable.
-- **Boss Wall Dual-Source Sync**: Merged Blizzard `[消灭首领]` statistics with ForeverTale's `bossFirstKills` (including localized alias matching such as `巴吉尔·特雷德` ↔ `巴基尔·斯瑞德`) so cleared final bosses always light up.
-- **Legacy Mob Revenge & PvP Rank**: Removed legacy NPC-mob `nemesis_revenge` milestones (reserving revenge strictly for enemy-faction players in PvP Rivals) and normalized `"Unranked"` cleanly in Chinese locale.
-
-## [1.2.2] - 2026-12-01
-
-### Added
-- **Bespoke ForeverTale Brand Emblem (`Media/Logo.tga`)**:
-  - Replaced the generic WoW book icon with a custom hand-painted obsidian-and-gold traveler's chronicle emblem featuring a glowing infinity compass & golden quill across the Blizzard AddOn list (`## IconTexture`), sidebar header, Overview hero bar, Travel Postcard seal, and milestone banners.
-
-### Changed
-- **Final-Boss-Only Celebration Popups & Broadcasts**:
-  - Boss first-kill ceremony modals, auto-screenshots, and guild announcements now trigger strictly on **dungeon & raid final bosses (尾王)** — dynamically matched against all 30 Blizzard `[消灭首领]` bosses (including all 8 WoW Forever original final bosses) plus a Classic 5-man/raid fallback table. Intermediate bosses are still logged silently without interrupting gameplay.
-- **Guild Milestone Announcements Default-ON with Polite Chat Tips**:
-  - Enabled `guildAnnounce` by default (with 20s anti-spam cooldown) and added clear local-only chat tips on login and first session broadcast showing how to disable anytime (`/ft announce off` or Settings).
-
-## [1.2.1] - 2026-12-01
-
-### Changed
-- **Classic Scroll Navigation Theme (`典籍手卷风`)**:
-  - Unified all sidebar chapters into evocative scroll-chronicle titles in both Chinese (`行者小传` / `山河行纪` / `行囊金簿` / `兵器谱` / `艾泽浮生录` / `薪火传承` / `群英族谱`) and English (`Chronicle` / `Wanderings` / `Treasury` / `Armory` / `Life Saga` / `Heritage` / `Lineage`).
-  - Updated onboarding copy and overview links to match the unified chronicle theme.
-
-## [1.2.0] - 2026-12-01
-
-### Added
-- **PvP Rivals Ledger (`江湖恩怨录` / `/ft rival`)**:
-  - Tracks real **enemy-faction players** (zero `COMBAT_LOG_EVENT_UNFILTERED`, zero taint, zero combat overhead) — automatically logs enemy players who kill you in the world, supports 1-click `+ Target` (`+ 记目标`) or manual `/ft rival <name> [note]` watchlist entries with custom notes, records head-to-head `W / L` scores, and celebrates revenge kills (`CHAT_MSG_COMBAT_HONOR_GAIN`) with milestone logging, golden banner, and optional guild announcement.
-- **Full-Screen Crimson Proximity Alert (`宿敌现身全屏高亮预警`)**:
-  - Whenever a recorded enemy-faction rival enters your nearby view (`NAME_PLATE_UNIT_ADDED`, `UPDATE_MOUSEOVER_UNIT`, or `PLAYER_TARGET_CHANGED`), fires a combat-safe, click-through **3-layer full-screen crimson edge pulse** + **top-center crimson alert banner** (class-colored name, level/class/guild, head-to-head record & your note) + **Blizzard raid warning sound** (with 30s per-rival anti-spam cooldown, Settings toggle `alertRivalRadar`, and instant `/ft test rival` preview).
-- **Multi-PC Lossless Sync for Rivals**: Extended `forevertale-sync` CRDT merger to losslessly merge `rivals` entries across machines.
-
-## [1.1.0] - 2026-12-01
-
-### Added
-- **Azeroth Life Chronicle (`艾泽拉斯生活志`) with Daily & Level Deltas**:
-  - Unlocks all 197 native WoW Forever `1.60.1` Battle.net statistics (removing the 60-item cap) and captures lightweight daily & per-level snapshots to show green `+Today` / `+Level` growth deltas unavailable in Blizzard's native UI.
-  - Visualizes your **Lv.1-to-Now Lifetime Gold Breakdown** (Quest / Loot / Vendor / Auction House ratio bars, peak gold held, daily avg, AH trades, travel & mail spend) alongside the **Azeroth Life Details Wall** (wilderness camping frequency, favorite bandages & field supplies, memorable deaths like drowning/falls/Hogger, quests kept vs abandoned, critters, disenchanting & social emotes).
-- **30-Boss Dungeon & Raid Wall (`副本首领墙` / `/ft bosses`)**:
-  - 3-column collectible boss wall tracking all 22 Classic dungeon/raid bosses (RFC & Deadmines to Stratholme & Onyxia) plus 8 WoW Forever original bosses (Lordaeron, Dalaran, Hyjal, etc., marked with a teal accent bar), with Cleared / Pending filters and live kill counts.
-- **Account-Wide Career Totals (`战网全角色生涯总账`)**:
-  - Aggregates lifetime mobs slain, wilderness camps, lifetime gold earned, and deaths across all alts in the Roster tab, highlighting family superlatives (Top Slayer / Top Camper / Top Earner).
-- **Personal Goal Mode (`+ 设目标` / `/ft goal`)**:
-  - Set auto-tracked personal goals (Save `100g` / `1000g`, Net Earn `50g`, Boss Wall, Heritage, Wilderness Camps, Mobs Slain, Professions, Reputations) and pin them straight to the Companion HUD ring with live progress, ETA, Shift+Right-Click view toggle, celebration banner, timeline archiving, and completed goals history.
-- **Max-Level Lv.60 Endgame HUD Mode**:
-  - Automatically switches at max level (Lv.60) so dead XP/ETA fields disappear — ring tracks Heritage completion %, line 2 shows `Heritage X/Y · Bosses X/30`, and line 3 tracks live daily official mob/camp deltas & session gold.
-- **Tasteful Guild Announcements & 1-Click Share (`/ft share`, `/ft announce`, Postcard `Share to Guild`)**:
-  - Optional opt-in guild chat celebrations (with 20s anti-spam cooldown) for Level-Ups, Heritage unlocks, Boss first kills, and Personal Goal completions, plus a 1-click `Share to Guild` button on the Travel Postcard and Settings panel.
-- **Direct Official Recipe Counts**: Reads Blizzard's native recipe count statistics directly into the merged `Rep & Profs` (`声望与专业`) dual-column view without needing to manually open profession windows.
-
-### Changed
-- **Focused Navigation & Upgraded Travel Postcard**: Removed the redundant `Nemesis & Allies` (`宿敌与战友`) tab; upgraded Overview's bottom-left card and the shareable **Travel Postcard** to showcase Mobs Slain, Wilderness Camps, Boss Wall progress, Lifetime Gold, and Azeroth Life Highlights.
-- **Companion HUD Ring**: Ring center now displays live **XP percentage** (`64%` / `MAX`) with a crisp `Lv.27` subtitle beneath it.
-
-## [1.0.0] - 2026-12-01
-
-### Added
-- **Full Internationalization (English `enUS` & Simplified Chinese `zhCN` / `zhTW`)**:
-  - Automatically detects your WoW client locale via `GetLocale()`.
-  - Live language switcher via `/ft lang [auto|zh|en]` or the Settings panel (`ESC -> Options -> AddOns -> ForeverTale`).
-  - Added English Classic Azeroth zone alias table (`EN_ZONE_ALIAS`) for full zone-proximity & exploration radar support on `enUS`/`enGB` clients.
-- **Battle.net Server-Side Career Profile (`Profile.lua` & `Career` / `生涯档案` tab)**:
-  - Passively reads 6 server-persisted data sources: lifetime completed quests, Mounts / Battle Pets / Toys collections, full Azeroth faction reputations, primary & secondary professions with cached recipe counts, PvP lifetime honorable kills & Classic rank, and native Blizzard statistics (when exposed by client).
-  - Added `Collections` (`坐骑与藏品`) sub-tab inside `Armory` (`兵器谱`) and dedicated `Career` (`生涯档案`) chapter.
-- **Standard Release Infrastructure**:
-  - Added MIT `LICENSE`, BigWigsMods `.pkgmeta`, GitHub Actions auto-packager workflow, and CurseForge/Wago compliant `.toc` headers.
-
-### Improved
-- **Persistent Level Stats on Companion HUD**: HUD line 3 now displays persisted level-wide quest, kill, and gold totals across `/reload`, while the tooltip shows both Level Stats and This Session stats.
-- **Unified Branding & Polish**: Renamed sidebar tab to `Overview` (`总览`) and removed all legacy naming and developer phrasing from player-facing UI.
-- **Multi-PC Sync & Excel Export**: Extended CRDT lossless merger (`forevertale-sync`) and 12-sheet styled Excel workbook exporter (`forevertale-excel`) to include `serverProfile` reputations, professions, PvP, and collections.
-
-## [0.9.0] - 2026-11-30
-
-### Added
-- **Armory & Gear Chronicle (`Armory.lua`)**: Live `C_TransmogCollection` weapon & armor appearance tracker, passive gear longevity ("Heirlooms") tracker (worn duration, level span, kills accompanied), and Lv.1–60 gear evolution timeline.
-- **Wilderness-Only Deduplicated Footprints**: Automatically excludes capital cities and merges indoor subzones into their canonical parent zone.
-- **Multi-PC CRDT Lossless Merger & Multi-Sheet Excel Export**: Added local private-Git multi-PC lossless sync and styled `.xlsx` workbook export.
-
-## [0.8.0] - 2026-11-29
-
-### Changed
-- Rebranded to **ForeverTale** with `/ft` primary slash command (keeping `/ac` compatibility) and seamless SavedVariables migration.
-- Redesigned UI around personal travel journaling (`Overview`, `Zones & Flights`, `Nemesis & Allies`, `Gold Ledger`, `Heritage`, `Roster`) and upgraded the museum-grade **Travel Postcard** with one-click Clean Screenshot mode.
+### Technical Compliance (WoW Retail 11.x / 12.0 Midnight)
+- **Zero `COMBAT_LOG_EVENT_UNFILTERED`**, **zero removed templates**, `issecretvalue()` guards on all combat/event payloads, deferred LoadOnDemand `Blizzard_HousingDashboard` probe, zero idle `OnUpdate`, and full Chinese font glyph audit (zero missing `□` glyphs).
