@@ -22,7 +22,29 @@ SlashCmdList["FOREVERTALE"] = function(msg)
     elseif cmd == "gold" or cmd == "wealth" then
         if AC.OpenTab then AC.OpenTab("gold") end
     elseif cmd == "armory" or cmd == "gear" or cmd == "weapons" then
-        if AC.OpenTab then AC.OpenTab("armory") end
+        if AC.OpenTab then AC.OpenTab("armory", cmd == "weapons" and "lineage" or nil) end
+    elseif cmd == "studio" or cmd == "dress" or cmd == "transmog" or cmd == "outfit" then
+        if AC.OpenTab then AC.OpenTab("armory", "studio") end
+    elseif cmd == "snap" or cmd == "snapshot" or cmd == "mirror" then
+        local sub = rest and rest:lower() or ""
+        if sub == "now" or sub == "capture" then
+            if AC.LevelSnapshots and AC.LevelSnapshots.Capture then
+                local s = AC.LevelSnapshots.Capture(nil, "slash", false)
+                if s then
+                    AC.Print(string.format(L["已定格 Lv.%d 全身装备快照（%d 件装备，均装等 %.1f）。"],
+                        s.level, s.slotCount or 0, s.avgIlvl or 0))
+                end
+            end
+        else
+            local lv = tonumber(rest)
+            if AC.OpenLevelSnapshotView then
+                AC.OpenLevelSnapshotView(lv)
+            elseif AC.OpenTab then
+                AC.OpenTab("armory")
+            end
+        end
+    elseif cmd == "stamps" or cmd == "stamp" or cmd == "seals" then
+        if AC.OpenTab then AC.OpenTab("profile") end
     elseif cmd == "bosses" or cmd == "boss" then
         if AC.OpenTab then AC.OpenTab("bosses") end
     elseif cmd == "rival" or cmd == "rivals" then
@@ -242,6 +264,16 @@ SlashCmdList["FOREVERTALE"] = function(msg)
             AC.Print(L["关键时刻自动截图已"] .. (nextVal and L["|cFF4ADE80开启|r"] or L["|cFFF87171关闭|r"])
                 .. (nextVal and L["（保存于 Screenshots 目录 · 输入 /ft config 可自定义事件）"] or ""))
         end
+    elseif cmd == "feedback" or cmd == "suggest" or cmd == "bug" or cmd == "links" or cmd == "curseforge" or cmd == "nga" then
+        if AC.ShowFeedbackDialog then
+            AC.ShowFeedbackDialog()
+        end
+    elseif cmd == "deathmap" or cmd == "deaths" or cmd == "heatmap" then
+        if AC.OpenDeathHeatmap then
+            AC.OpenDeathHeatmap(rest ~= "" and rest or nil)
+        else
+            AC.OpenTab("journey")
+        end
     elseif cmd == "lang" or cmd == "language" then
         local sub = rest:lower()
         if sub == "cn" or sub == "zhcn" or sub == "zh_cn" or sub == "zhtw" or sub == "中文" then
@@ -267,6 +299,11 @@ SlashCmdList["FOREVERTALE"] = function(msg)
         AC.Print(L["  |cFFFFD100/ft note [文字]|r — 随手写一句旅途随笔（不带文字弹窗输入）"])
         AC.Print(L["  |cFFFFD100/ft goal [gold 100 买小马|toggle|clear]|r — 设定个人小目标并钉到 HUD"])
         AC.Print(L["  |cFFFFD100/ft rival [<玩家名> [备注]|test]|r — 江湖恩怨录（敌对玩家宿敌 + 现身全屏预警）"])
+        AC.Print(L["  |cFFFFD100/ft snap [等级|now]|r — 打开「时光试衣镜」查看任意等级 3D 全身装备快照"])
+        AC.Print(L["  |cFFFFD100/ft studio|r — 打开「幻化试衣间」自由换装搜索、套装一键试衣与保存方案"])
+        AC.Print(L["  |cFFFFD100/ft stamps|r — 打开 45 枚艾泽拉斯人生火漆印章簿与酒馆/通缉令"])
+        AC.Print(L["  |cFFFFD100/ft deathmap|r — 打开「山河行纪 · 死亡修罗场」热力图与单图精确坐标"])
+        AC.Print(L["  |cFFFFD100/ft feedback|r — 打开反馈建议与社区链接弹窗（CurseForge / GitHub）"])
         AC.Print(L["  |cFFFFD100/ft allies [note <玩家名> <备注>|test]|r — 同行战友录（副本队友档案 + 故人重逢提醒）"])
         AC.Print("  |cFFFFD100/ft journey|r / |cFFFFD100/ft gold|r / |cFFFFD100/ft armory|r / |cFFFFD100/ft profile|r / |cFFFFD100/ft bosses|r / |cFFFFD100/ft legacy|r")
         AC.Print(L["  |cFFFFD100/ft hud [on|off|lock|fade]|r — 屏幕小卡片开关 / 锁定 / 战斗淡出"])

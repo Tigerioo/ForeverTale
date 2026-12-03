@@ -7,6 +7,28 @@ local L = AC.L
 
 AC.CHANGELOG = {
     {
+        version = "1.5.0",
+        date = "2026-12-03",
+        titleZh = "「一页一景」活体 RPG 手账大改版 & 时光试衣镜（1–60 等级装备快照）",
+        titleEn = "Living RPG Codex Visual Overhaul & Time Mirror (1–60 Level Gear Snapshots)",
+        itemsZh = {
+            "【左侧二级折叠菜单 + 全幅 854×600 画布】所有模块子页面收纳进左侧折叠二级导航（山河行纪 / 兵器与藏品 / 艾泽浮生录 / 地精宝库 / 薪火传承），彻底移除右侧顶部冗余页签，每一页都拥有更宽敞通透的展示空间！",
+            "【时光试衣镜（1–60 等级装备快照）】升级时自动抓拍全身 19 槽原装装备与幻化外观！四周是经典魔兽 C 键纸娃娃（悬停原装 Tooltip、绿标「新」高亮本级换装），中央原生 3D 角色通过 DressUpModel 真实换上当年的全套行头（支持 360° 拖动旋转），并支持「> 播放 1->60 成长变装回放」与 /ft snap [等级] 直达！",
+            "【独立整页：自由幻化试衣间（/ft studio）& 武器进化谱系 & 全页 3D 坐骑展馆】新增独立「幻化试衣间」：点击全身 14 个部位格子即可弹出支持关键词即时搜索、武器子分类与收藏筛选的装备库，边选边在左侧 3D 模特实时试穿（支持隐藏头盔/披风、整套保存/覆盖/一键换上），右侧更内置暴雪经典套装 & 1–60 历史快照模板一键试衣！另有独立整页「武器进化谱系」与 4×4 全页「3D 坐骑展馆」。",
+            "【山河行纪 · 滚轮缩放拖拽 & 全区域热力图】暴雪原版实景双大陆地图全面支持鼠标滚轮放大缩小（100%–300%）、左键拖拽平移与右键一键还原；「任务 & 足迹热力」「死亡修罗场」升级为全区域真实地理边界着色热力图，单图死亡热力支持多层热云叠加定位野外倒下坐标！",
+            "【艾泽浮生录 · 45 枚五阶火漆印章成长体系】45 条进阶线共 212 阶（凡铜→秘银→鎏金→紫晶→传世赤金），每阶拥有专属进化称号与文案（如坐骑线：初试鞍马→轻骑游侠→策马奔腾→皇家御马官→万骥之主）与藏家段位！左键展开进阶档案与晒公会，右键快捷佩戴至首页 3D 封面。",
+            "【地精宝库 · 6 大传承支柱 · 群英族谱 & 反馈通道】中文客户端金币全面显示 xx金xx银xx铜，任务赏金流水记录任务名与原生 Tooltip；动态倾斜黄金天平配梦想宝箱；6 大支柱汇总 65 枚暴雪真实成就图标；群英族谱 3D + 离线 19 槽巡检；顶栏「反馈」一键复制 CurseForge / GitHub 链接。",
+        },
+        itemsEn = {
+            "[2-Level Accordion Sidebar & Full 854×600 Canvas] Moved all sub-tabs into a clean collapsible left sidebar across Atlas, Armory, Life Saga, Treasury, and Heritage, freeing full spacious height on every page!",
+            "[Time Mirror — Lv.1–60 Gear Snapshots] Automatically snapshots all 19 paperdoll slots on every level-up! Browse any level with Classic C-key tooltips & 'New' upgrade badges while a live 3D DressUpModel genuinely wears your past gear, plus animated 1->60 replay (/ft snap [level]).",
+            "[Full-Page 3D Transmog Studio (/ft studio), Weapon Lineage & 3D Mount Museum] Brand-new interactive Transmog Studio: click any of the 14 paperdoll slots for a searchable gear picker with live 3D try-on, hide helm/cloak toggles, 1-click Blizzard Set & Lv.1–60 Snapshot templates, and account-wide saved outfit plans — alongside dedicated full-page Weapon Lineage & 4×4 3D Mount Museum!",
+            "[Zoomable Blizzard Atlas & Whole-Zone Area Heatmaps] Smooth mouse-wheel zoom (100%–300%), left-drag panning, and right-click reset; Quest & Death Heatmaps shade entire geographic zone regions via Blizzard's live map silhouettes, with additive hotspot clouds in single-zone death zoom!",
+            "[45-Line 5-Tier Evolving Wax-Seal System] 45 evolving lines across 212 collectible star tiers (Bronze -> Silver -> Gold -> Purple -> Legendary Ember-Gold) with bespoke evolving titles, Collector Mastery Ranks, clickable Progression Dossiers, and silent Tier-Up alerts!",
+            "[Goblin Vault, 6-Pillar Heritage, Campfire 3D Paperdoll & In-Game Feedback] Native quest tooltips in Gold Ledger; tilted brass scale & mount dream chest; 6 Master Heritage Pillars with 65 real Blizzard icons; online 3D + offline 19-slot alt inspection; and 1-click CurseForge / GitHub feedback links (/ft feedback).",
+        },
+    },
+    {
         version = "1.4.0",
         date = "2026-12-02",
         titleZh = "全模块三级下钻深度架构、同行战友故人重逢 & 口径统一",
@@ -329,7 +351,7 @@ local function PopulateEntries(f, latestOnly)
             bullet:SetJustifyH("LEFT")
             bullet:SetWordWrap(true)
             bullet:SetTextColor(0.84, 0.80, 0.72)
-            bullet:SetText("• " .. items[j])
+            bullet:SetText("· " .. items[j])
 
             local estLines = EstimateWrappedLines(items[j], charsPerLine)
             local measured = bullet.GetStringHeight and bullet:GetStringHeight() or 0
@@ -427,12 +449,18 @@ local function EnsureChangelogFrame()
     end)
     f.okBtn:SetPoint("BOTTOMRIGHT", -16, 12)
 
-    f.cfgBtn = CreateBtn(f, L["前往设置"], 96, 28, false, function()
+    f.cfgBtn = CreateBtn(f, L["前往设置"], 88, 28, false, function()
         MarkVersionSeen()
         f:Hide()
         if AC.OpenSettings then AC.OpenSettings() end
     end)
     f.cfgBtn:SetPoint("RIGHT", f.okBtn, "LEFT", -8, 0)
+
+    f.fbBtn = CreateBtn(f, L["反馈与建议"], 96, 28, false, function()
+        MarkVersionSeen()
+        if AC.ShowFeedbackDialog then AC.ShowFeedbackDialog() end
+    end)
+    f.fbBtn:SetPoint("RIGHT", f.cfgBtn, "LEFT", -8, 0)
 
     f.historyBtn = CreateBtn(f, L["查看全部版本"], 114, 28, false, function()
         MarkVersionSeen()
@@ -468,6 +496,7 @@ function AC.ShowChangelog(popupMode)
 
     f.okBtn.label:SetText(isPopupMode and L["我知道了"] or L["关闭"])
     f.cfgBtn.label:SetText(L["前往设置"])
+    if f.fbBtn then f.fbBtn.label:SetText(L["反馈与建议"]) end
     f.historyBtn.label:SetText(L["查看全部版本"])
 
     PopulateEntries(f, isPopupMode)

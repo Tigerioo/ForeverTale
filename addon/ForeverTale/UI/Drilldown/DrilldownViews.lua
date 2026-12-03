@@ -6,6 +6,7 @@ local _, AC = ...
 local L = AC.L
 local Drill = AC.Drill
 if not Drill then return end
+local CONTENT_W = Drill.CONTENT_W or 854
 
 local function MakeTextRow(pool, idx, parent, w, h)
     local row = pool[idx]
@@ -414,19 +415,101 @@ Drill.RegisterView("gold_ledger", function(parent, H)
     v.sumTxt:SetPoint("RIGHT", -12, 0)
     v.sumTxt:SetTextColor(0.96, 0.84, 0.48)
 
-    local leftCard = C.CreateCard(v, 412, 410, C.COLORS.borderGold)
+    local bodyH = math.max(410, (H.BODY_H or 556) - 42)
+    local leftW = math.floor(CONTENT_W * 0.61)
+    local rightW = CONTENT_W - leftW - 10
+
+    local leftCard = C.CreateCard(v, leftW, bodyH, C.COLORS.borderGold)
     leftCard:SetPoint("TOPLEFT", 0, -42)
     v.listTitle, v.listHint = H.AddSectionHeader(leftCard, L["逐笔金币流水"], "", C.COLORS.textGold)
-    v.txScroll = C.CreateScrollArea(leftCard, 392, 366)
+    v.txScroll = C.CreateScrollArea(leftCard, leftW - 20, bodyH - 44)
     v.txScroll:SetPoint("TOPLEFT", 10, -34)
     v.txPool = {}
 
-    local rightCard = C.CreateCard(v, 262, 410)
-    rightCard:SetPoint("TOPLEFT", 420, -42)
+    local rightCard = C.CreateCard(v, rightW, bodyH)
+    rightCard:SetPoint("TOPLEFT", leftW + 10, -42)
     _, v.topHint = H.AddSectionHeader(rightCard, L["单笔最大收支 TOP 8"], "", C.COLORS.textTeal)
-    v.topScroll = C.CreateScrollArea(rightCard, 242, 366)
+    v.topScroll = C.CreateScrollArea(rightCard, rightW - 20, bodyH - 44)
     v.topScroll:SetPoint("TOPLEFT", 10, -34)
     v.topPool = {}
+
+    local function ShowLedgerTooltip(owner, gl)
+        if not GameTooltip or not gl then return end
+        GameTooltip:SetOwner(owner, "ANCHOR_RIGHT")
+        local delta = gl.deltaCopper or 0
+        local cl = AC.Analytics.GetGoldCategoryLabel(gl.category)
+        local dtStr = (gl.recordedAt and gl.recordedAt > 0 and type(date) == "function")
+            and date("%Y-%m-%d %H:%M", gl.recordedAt) or H.FormatDate(gl.recordedAt)
+
+        if gl.category == "quest" and (gl.questId or 0) > 0 then
+            local qLink = string.format("quest:%d:%d", gl.questId, gl.level or 1)
+            pcall(GameTooltip.SetHyperlink, GameTooltip, qLink)
+            local lines = (type(GameTooltip.NumLines) == "function") and (GameTooltip:NumLines() or 0) or 0
+            if lines > 0 then
+                GameTooltip:AddLine(" ")
+                GameTooltip:AddLine(L["— ForeverTale 任务流水档案 —"], 0.96, 0.82, 0.46)
+            else
+                local qName = (type(gl.questTitle) == "string" and gl.questTitle ~= "")
+                    and gl.questTitle or (L["任务 #"] .. tostring(gl.questId))
+                GameTooltip:SetText(qName, 1.0, 0.86, 0.42)
+            end
+            GameTooltip:AddDoubleLine(L["任务 ID："], "#" .. tostring(gl.questId), 0.72, 0.68, 0.60, 0.56, 0.90, 0.86)
+            GameTooltip:AddDoubleLine(L["完成等级与地点："], string.format("Lv.%d · %s", gl.level or 1, gl.zone or "--"), 0.72, 0.68, 0.60, 0.92, 0.88, 0.78)
+            if (gl.xpReward or 0) > 0 then
+                GameTooltip:AddDoubleLine(L["任务经验奖励："], string.format("+%d XP", gl.xpReward), 0.72, 0.68, 0.60, 0.72, 0.62, 1.0)
+            end
+            GameTooltip:AddDoubleLine(L["任务赏金入账："], AC.FormatSignedMoney(delta), 0.72, 0.68, 0.60, 0.46, 0.92, 0.60)
+            if (gl.acceptedAt or 0) > 0 and (gl.recordedAt or 0) > gl.acceptedAt then
+                local dur = gl.recordedAt - gl.acceptedAt
+                if dur >= 10 and dur <= 86400 * 7 then
+                    GameTooltip:AddDoubleLine(L["接取至交付耗时："], AC.FormatDuration(dur), 0.72, 0.68, 0.60, 0.86, 0.82, 0.72)
+                end
+            end
+            GameTooltip:AddDoubleLine(L["交任务时间："], dtStr, 0.72, 0.68, 0.60, 0.82, 0.78, 0.68)
+            if (gl.balanceCopper or 0) > 0 then
+                GameTooltip:AddDoubleLine(L["交易后随身资产："], AC.FormatMoney(gl.balanceCopper), 0.72, 0.68, 0.60, 0.96, 0.84, 0.46)
+            end
+            GameTooltip:AddLine(L["Shift-点击可发送任务链接到聊天框"], 0.56, 0.86, 0.82)
+        else
+            GameTooltip:SetText(cl, 0.96, 0.82, 0.46)
+            if gl.category == "quest" and type(gl.questTitle) == "string" and gl.questTitle ~= "" then
+                GameTooltip:AddDoubleLine(L["对应任务："], gl.questTitle, 0.72, 0.68, 0.60, 1.0, 0.88, 0.52)
+            end
+            GameTooltip:AddDoubleLine(L["发生等级与地点："], string.format("Lv.%d · %s", gl.level or 1, gl.zone or "--"), 0.72, 0.68, 0.60, 0.92, 0.88, 0.78)
+            GameTooltip:AddDoubleLine(L["收支金额："], AC.FormatSignedMoney(delta), 0.72, 0.68, 0.60,
+                delta >= 0 and 0.46 or 0.96, delta >= 0 and 0.92 or 0.44, delta >= 0 and 0.60 or 0.40)
+            if (gl.balanceCopper or 0) > 0 then
+                GameTooltip:AddDoubleLine(L["交易后随身资产："], AC.FormatMoney(gl.balanceCopper), 0.72, 0.68, 0.60, 0.96, 0.84, 0.46)
+            end
+            GameTooltip:AddDoubleLine(L["记录时间："], dtStr, 0.72, 0.68, 0.60, 0.82, 0.78, 0.68)
+            if gl.category == "quest" then
+                GameTooltip:AddLine(L["提示：旧版历史记录未匹配到任务 ID，今后每次交任务都会自动绑定精确任务 ID 与详情。"], 0.62, 0.58, 0.50, true)
+            end
+        end
+        GameTooltip:Show()
+    end
+
+    local function BindLedgerRowScripts(row, gl, baseBorder)
+        local glRef = gl
+        row:SetScript("OnEnter", function(self)
+            self:SetBackdropBorderColor(0.95, 0.78, 0.36, 0.98)
+            ShowLedgerTooltip(self, glRef)
+        end)
+        row:SetScript("OnLeave", function(self)
+            self:SetBackdropBorderColor(baseBorder[1], baseBorder[2], baseBorder[3], baseBorder[4])
+            if GameTooltip then GameTooltip:Hide() end
+        end)
+        row:SetScript("OnClick", function()
+            if glRef and (glRef.questId or 0) > 0 and type(IsShiftKeyDown) == "function" and IsShiftKeyDown() then
+                local qName = (type(glRef.questTitle) == "string" and glRef.questTitle ~= "")
+                    and glRef.questTitle or (L["任务 #"] .. tostring(glRef.questId))
+                local chatLink = string.format("|cffffff00|Hquest:%d:%d|h[%s]|h|r", glRef.questId, glRef.level or 1, qName)
+                if type(ChatEdit_InsertLink) == "function" then
+                    ChatEdit_InsertLink(chatLink)
+                end
+            end
+        end)
+    end
 
     function v:Refresh(params)
         if params then
@@ -451,25 +534,39 @@ Drill.RegisterView("gold_ledger", function(parent, H)
         local catLabel = (catFilter == "all") and L["全部分类"] or AC.Analytics.GetGoldCategoryLabel(catFilter)
         local lvPart = lvFilter and string.format(" · Lv.%d", lvFilter) or ""
         self.listTitle:SetText(L["逐笔流水 · "] .. catLabel .. lvPart)
-        self.listHint:SetText(string.format(L["显示 %d 笔"], #d.rows))
+        self.listHint:SetText(string.format(L["显示 %d 笔 · 悬停看详情"], #d.rows))
         self.sumTxt:SetText(string.format(L["入 %s · 出 %s · 净 %s"],
             AC.FormatMoney(d.totalIn), AC.FormatMoney(d.totalOut), AC.FormatSignedMoney(d.net)))
 
         H.ClearPool(self.txPool)
+        local rowW = leftW - 36
         local ty = 0
         for idx, gl in ipairs(d.rows) do
-            local row = MakeTextRow(self.txPool, idx, self.txScroll.content, 378, 26)
+            local row = MakeTextRow(self.txPool, idx, self.txScroll.content, rowW, 28)
+            row.left:SetWidth(math.floor(rowW * 0.74))
             row:ClearAllPoints()
             row:SetPoint("TOPLEFT", 0, -ty)
             local delta = gl.deltaCopper or 0
-            C.ApplyBox(row, { 0.095, 0.088, 0.076, 0.85 }, { 0.24, 0.20, 0.15, 0.55 }, 1)
+            local bCol = (gl.category == "quest" and (gl.questId or 0) > 0)
+                and { 0.42, 0.34, 0.18, 0.72 } or { 0.24, 0.20, 0.15, 0.55 }
+            C.ApplyBox(row, { 0.095, 0.088, 0.076, 0.88 }, bCol, 1)
             local cl = AC.Analytics.GetGoldCategoryLabel(gl.category)
-            row.left:SetText(string.format("[%s] Lv.%d %s · %s", cl, gl.level or 1, gl.zone or "", H.FormatDate(gl.recordedAt)))
-            row.left:SetTextColor(0.86, 0.82, 0.74)
+            local hasQ = (gl.category == "quest" and type(gl.questTitle) == "string" and gl.questTitle ~= "" and gl.questTitle ~= L["未知任务"])
+            if hasQ then
+                row.left:SetText(string.format("|cFFF6D686[%s]|r %s  |cFF9E9484Lv.%d %s · %s|r",
+                    L["任务"], gl.questTitle, gl.level or 1, gl.zone or "", H.FormatDate(gl.recordedAt)))
+            elseif gl.category == "quest" and (gl.questId or 0) > 0 then
+                row.left:SetText(string.format("|cFFF6D686[%s #%d]|r  |cFF9E9484Lv.%d %s · %s|r",
+                    L["任务"], gl.questId, gl.level or 1, gl.zone or "", H.FormatDate(gl.recordedAt)))
+            else
+                row.left:SetText(string.format("[%s] Lv.%d %s · %s", cl, gl.level or 1, gl.zone or "", H.FormatDate(gl.recordedAt)))
+            end
+            row.left:SetTextColor(0.88, 0.84, 0.76)
             row.right:SetText(AC.FormatSignedMoney(delta))
             row.right:SetTextColor(delta >= 0 and 0.46 or 0.96, delta >= 0 and 0.92 or 0.44, delta >= 0 and 0.60 or 0.40)
+            BindLedgerRowScripts(row, gl, bCol)
             row:Show()
-            ty = ty + 28
+            ty = ty + 30
         end
         self.txScroll:SetContentHeight(math.max(10, ty))
 
@@ -480,17 +577,22 @@ Drill.RegisterView("gold_ledger", function(parent, H)
             for i = 1, math.min(4, #d.topOut) do topList[#topList + 1] = d.topOut[i] end
         end
         H.ClearPool(self.topPool)
+        local topRowW = rightW - 36
         local py = 0
         for idx, gl in ipairs(topList) do
-            local row = MakeTextRow(self.topPool, idx, self.topScroll.content, 228, 34)
+            local row = MakeTextRow(self.topPool, idx, self.topScroll.content, topRowW, 34)
+            row.left:SetWidth(math.floor(topRowW * 0.62))
             row:ClearAllPoints()
             row:SetPoint("TOPLEFT", 0, -py)
             local delta = gl.deltaCopper or 0
-            C.ApplyBox(row, { 0.095, 0.088, 0.076, 0.88 }, { 0.34, 0.28, 0.18, 0.65 }, 1)
-            row.left:SetText(AC.Analytics.GetGoldCategoryLabel(gl.category) .. " · " .. (gl.zone or ""))
+            local bCol = { 0.34, 0.28, 0.18, 0.65 }
+            C.ApplyBox(row, { 0.095, 0.088, 0.076, 0.88 }, bCol, 1)
+            local hasQ = (gl.category == "quest" and type(gl.questTitle) == "string" and gl.questTitle ~= "" and gl.questTitle ~= L["未知任务"])
+            row.left:SetText(hasQ and (L["任务："] .. gl.questTitle) or (AC.Analytics.GetGoldCategoryLabel(gl.category) .. " · " .. (gl.zone or "")))
             row.left:SetTextColor(0.90, 0.86, 0.78)
             row.right:SetText(AC.FormatSignedMoney(delta))
             row.right:SetTextColor(delta >= 0 and 0.46 or 0.96, delta >= 0 and 0.92 or 0.44, delta >= 0 and 0.60 or 0.40)
+            BindLedgerRowScripts(row, gl, bCol)
             row:Show()
             py = py + 38
         end

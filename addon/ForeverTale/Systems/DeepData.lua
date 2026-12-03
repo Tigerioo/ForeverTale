@@ -210,7 +210,17 @@ function DeepData.CaptureCharSheet()
                     or 1
                 local name = (info and info.name ~= "" and info.name) or (link:match("%[(.-)%]") or ("Item #" .. tostring(itemId)))
                 local ilvl = (info and info.itemLevel) or 0
-                if ilvl > 0 then
+                if ilvl <= 0 and C_Item and type(C_Item.GetCurrentItemLevel) == "function"
+                    and ItemLocation and type(ItemLocation.CreateFromEquipmentSlot) == "function" then
+                    local okLoc, loc = pcall(ItemLocation.CreateFromEquipmentSlot, ItemLocation, sl.id)
+                    if okLoc and loc then
+                        local okLv, curLv = pcall(C_Item.GetCurrentItemLevel, loc)
+                        if okLv and AC.SafeNumber(curLv, 0) > 0 then
+                            ilvl = AC.SafeNumber(curLv, 0)
+                        end
+                    end
+                end
+                if ilvl > 0 and sl.id ~= 4 and sl.id ~= 19 then
                     ilvlSum = ilvlSum + ilvl
                     ilvlCount = ilvlCount + 1
                 end
@@ -375,10 +385,11 @@ function DeepData.GetMountsDeep(force)
                 srcMap[stKey].total = srcMap[stKey].total + 1
                 if col then srcMap[stKey].collected = srcMap[stKey].collected + 1 end
 
-                local desc, srcText, moveKey = "", "", "地面坐骑"
+                local desc, srcText, moveKey, dispId = "", "", "地面坐骑", 0
                 if type(C_MountJournal.GetMountInfoExtraByID) == "function" then
-                    local okE, _, dTxt, sTxt, _, mType = pcall(C_MountJournal.GetMountInfoExtraByID, mid)
+                    local okE, cDisp, dTxt, sTxt, _, mType = pcall(C_MountJournal.GetMountInfoExtraByID, mid)
                     if okE then
+                        dispId = AC.SafeNumber(cDisp, 0)
                         desc = CleanText(dTxt)
                         srcText = CleanText(sTxt)
                         local mt = AC.SafeNumber(mType, 230)
@@ -397,6 +408,8 @@ function DeepData.GetMountsDeep(force)
 
                 res.items[#res.items + 1] = {
                     mountID = mid,
+                    id = mid,
+                    creatureDisplayID = dispId,
                     name = name,
                     spellId = AC.SafeNumber(spellId, 0),
                     icon = AC.IsSafeValue(icon) and icon or "Interface\\Icons\\Ability_Mount_RidingHorse",
@@ -762,41 +775,171 @@ end
 
 function DeepData.GetSlotLineage(charKey, slotId)
     local db, isLive = GetCharDB(charKey)
-    if not db then return { slotId = slotId, slotName = "", items = {} } end
-    local slotName = (AC.Armory and AC.Armory.GetSlotLabel) and AC.Armory.GetSlotLabel("", slotId) or (L["栏位"] .. tostring(slotId or ""))
+    if not db then
+        return { slotId = slotId, slotName = "", items = {}, totalGenerations = 0, minIlvl = 0, maxIlvl = 0, totalKills = 0, totalSec = 0 }
+    end
+    local slotName = slotId and ((AC.Armory and AC.Armory.GetSlotLabel) and AC.Armory.GetSlotLabel("", slotId) or (L["栏位"] .. tostring(slotId))) or L["全部传家神兵"]
     local byId = {}
+
+    -- 1. Primary source: db.gearCatalog (rich duration, killsWith, firstLevel, originZone)
     for _, rec in pairs(db.gearCatalog or {}) do
-        if type(rec) == "table" and (not slotId or rec.slotId == slotId) then
+        if type(rec) == "table" and (rec.itemId or 0) > 0 and (not slotId or rec.slotId == slotId) then
             local equipped = isLive and AC.Armory and AC.Armory.IsItemEquipped and AC.Armory.IsItemEquipped(rec.itemId) or false
+            local wSec = rec.wornSec or rec.equippedSec or 0
+            local flv = rec.firstLevel or rec.minLevel or 1
+            local llv = math.max(flv, rec.lastLevel or rec.maxLevel or flv)
             byId[rec.itemId] = {
                 itemId = rec.itemId,
-                slotId = rec.slotId,
-                slotName = rec.slotName or slotName,
+                slotId = rec.slotId or slotId or 16,
+                slotName = rec.slotName or ((AC.Armory and AC.Armory.GetSlotLabel) and AC.Armory.GetSlotLabel("", rec.slotId) or slotName),
                 name = rec.name or "?",
                 link = rec.link or "",
                 icon = rec.icon or "Interface\\Icons\\INV_Sword_04",
                 quality = rec.quality or 1,
                 itemLevel = rec.itemLevel or 0,
-                wornSec = rec.wornSec or 0,
+                wornSec = wSec,
                 killsWith = rec.killsWith or 0,
-                firstLevel = rec.firstLevel or 1,
-                lastLevel = rec.lastLevel or rec.firstLevel or 1,
+                firstLevel = flv,
+                lastLevel = llv,
                 firstSeenAt = rec.firstSeenAt or 0,
-                originZone = rec.originZone or "",
+                originZone = rec.originZone or rec.firstZone or "",
                 originType = rec.originType or "equip",
                 isEquipped = equipped,
             }
         end
     end
+
+    -- 2. Supplemental source: db.levelSnapshots (guarantees weapons captured in Time Mirror snapshots also appear!)
+    for lvKey, snap in pairs(db.levelSnapshots or {}) do
+        local sLv = tonumber(snap and snap.level or lvKey) or 1
+        if type(snap) == "table" and type(snap.slots) == "table" then
+            for sId, it in pairs(snap.slots) do
+                local nsId = tonumber(sId) or 0
+                if (not slotId or nsId == slotId) and type(it) == "table" and (it.itemId or 0) > 0 then
+                    local ex = byId[it.itemId]
+                    if ex then
+                        if sLv < (ex.firstLevel or 99) then ex.firstLevel = sLv end
+                        if sLv > (ex.lastLevel or 0) then ex.lastLevel = sLv end
+                        if (ex.itemLevel or 0) <= 0 and (it.ilvl or 0) > 0 then ex.itemLevel = it.ilvl end
+                        if (ex.originZone or "") == "" and (snap.zone or "") ~= "" then ex.originZone = snap.zone end
+                    else
+                        local equipped = isLive and AC.Armory and AC.Armory.IsItemEquipped and AC.Armory.IsItemEquipped(it.itemId) or false
+                        byId[it.itemId] = {
+                            itemId = it.itemId,
+                            slotId = nsId,
+                            slotName = (AC.Armory and AC.Armory.GetSlotLabel) and AC.Armory.GetSlotLabel("", nsId) or slotName,
+                            name = it.name or "?",
+                            link = it.link or "",
+                            icon = it.icon or "Interface\\Icons\\INV_Sword_04",
+                            quality = it.quality or 1,
+                            itemLevel = it.ilvl or 0,
+                            wornSec = 0,
+                            killsWith = 0,
+                            firstLevel = sLv,
+                            lastLevel = sLv,
+                            firstSeenAt = snap.capturedAt or 0,
+                            originZone = snap.zone or "",
+                            originType = "snapshot",
+                            isEquipped = equipped,
+                        }
+                    end
+                end
+            end
+        end
+    end
+
+    -- 3. Supplemental source: current charSheet (ensures currently worn weapon is ALWAYS present)
+    local cs = db.charSheet
+    if cs and type(cs.equipment) == "table" then
+        local curLv = (db.summary and db.summary.currentLevel) or 1
+        for _, eq in ipairs(cs.equipment) do
+            if (not slotId or eq.slotId == slotId) and (eq.itemId or 0) > 0 then
+                local ex = byId[eq.itemId]
+                if ex then
+                    ex.isEquipped = true
+                    if (ex.itemLevel or 0) <= 0 and (eq.itemLevel or 0) > 0 then ex.itemLevel = eq.itemLevel end
+                else
+                    byId[eq.itemId] = {
+                        itemId = eq.itemId,
+                        slotId = eq.slotId,
+                        slotName = eq.slotName or slotName,
+                        name = eq.name or "?",
+                        link = eq.link or "",
+                        icon = eq.icon or "Interface\\Icons\\INV_Sword_04",
+                        quality = eq.quality or 1,
+                        itemLevel = eq.itemLevel or 0,
+                        wornSec = 0,
+                        killsWith = 0,
+                        firstLevel = curLv,
+                        lastLevel = curLv,
+                        firstSeenAt = cs.updatedAt or AC.Now(),
+                        originZone = "",
+                        originType = "live",
+                        isEquipped = true,
+                    }
+                end
+            end
+        end
+    end
+
     local items = {}
     for _, row in pairs(byId) do
+        -- Enrich missing iLvl via C_Item if available
+        if (row.itemLevel or 0) <= 0 and row.link and row.link ~= "" then
+            local info = GetItemInfoSafe(row.link)
+            if info and (info.itemLevel or 0) > 0 then row.itemLevel = info.itemLevel end
+        end
         items[#items + 1] = row
     end
+
+    -- Sort chronologically from Generation 1 (lowest level / earliest seen) -> Latest Generation!
     table.sort(items, function(a, b)
-        if a.firstSeenAt ~= b.firstSeenAt then return a.firstSeenAt > b.firstSeenAt end
-        return a.wornSec > b.wornSec
+        if (a.firstLevel or 1) ~= (b.firstLevel or 1) then return (a.firstLevel or 1) < (b.firstLevel or 1) end
+        if (a.firstSeenAt or 0) ~= (b.firstSeenAt or 0) then return (a.firstSeenAt or 0) < (b.firstSeenAt or 0) end
+        if (a.itemLevel or 0) ~= (b.itemLevel or 0) then return (a.itemLevel or 0) < (b.itemLevel or 0) end
+        return (a.itemId or 0) < (b.itemId or 0)
     end)
-    return { slotId = slotId, slotName = slotName, items = items }
+
+    local minIlvl, maxIlvl, totalKills, totalSec, maxWorn = 9999, 0, 0, 0, 0
+    local heirloomItem, currentItem = nil, nil
+    local prevIlvl = nil
+    for idx, it in ipairs(items) do
+        it.generation = idx
+        local lv = it.itemLevel or 0
+        if lv > 0 then
+            if lv < minIlvl then minIlvl = lv end
+            if lv > maxIlvl then maxIlvl = lv end
+            it.ilvlDelta = prevIlvl and (lv - prevIlvl) or 0
+            prevIlvl = lv
+        else
+            it.ilvlDelta = 0
+        end
+        totalKills = totalKills + (it.killsWith or 0)
+        totalSec = totalSec + (it.wornSec or 0)
+        local score = (it.wornSec or 0) + (it.killsWith or 0) * 15
+        if score > maxWorn or (not heirloomItem) then
+            maxWorn = score
+            heirloomItem = it
+        end
+        if it.isEquipped then
+            currentItem = it
+        end
+    end
+    if minIlvl == 9999 then minIlvl = 0 end
+    if heirloomItem then heirloomItem.isHeirloom = true end
+
+    return {
+        slotId = slotId,
+        slotName = slotName,
+        items = items,
+        totalGenerations = #items,
+        minIlvl = minIlvl,
+        maxIlvl = maxIlvl,
+        totalKills = totalKills,
+        totalSec = totalSec,
+        heirloomItem = heirloomItem,
+        currentItem = currentItem or items[#items],
+    }
 end
 
 -- ============================================================================
@@ -1057,6 +1200,42 @@ function DeepData.GetGoldLedgerDeep(charKey, opts)
     local dirFilter = opts.direction or "all" -- "all" | "in" | "out"
     local lvFilter = opts.level
 
+    -- Index questEvents so BOTH new and historical quest-reward ledger rows resolve exact questId, title & xpReward!
+    local questEvents = db.questEvents or {}
+    local questById = {}
+    for _, qe in ipairs(questEvents) do
+        if (qe.questId or 0) > 0 and not questById[qe.questId] then
+            questById[qe.questId] = qe
+        end
+    end
+    local usedQuestIdx = {}
+    local function FindMatchingQuestEvent(gl)
+        if (gl.questId or 0) > 0 then
+            return questById[gl.questId]
+        end
+        local ts = gl.recordedAt or gl.ts or 0
+        local amt = gl.deltaCopper or 0
+        local bestIdx, bestScore = nil, 999
+        for qi, qe in ipairs(questEvents) do
+            if not usedQuestIdx[qi] then
+                local dt = math.abs(ts - (qe.turnedInAt or 0))
+                if dt <= 8 then
+                    local exactAmt = (amt > 0 and (qe.copperReward or 0) == amt)
+                    local score = dt + (exactAmt and 0 or 100)
+                    if score < bestScore then
+                        bestScore = score
+                        bestIdx = qi
+                    end
+                end
+            end
+        end
+        if bestIdx then
+            usedQuestIdx[bestIdx] = true
+            return questEvents[bestIdx]
+        end
+        return nil
+    end
+
     local raw = db.goldLedger or {}
     local rows, topIn, topOut = {}, {}, {}
     local totalIn, totalOut = 0, 0
@@ -1070,15 +1249,41 @@ function DeepData.GetGoldLedgerDeep(charKey, opts)
         local matchDir = (dirFilter == "all") or (dirFilter == "in" and d > 0) or (dirFilter == "out" and d < 0)
         local matchLv = (not lvFilter) or ((gl.level or 1) == lvFilter)
         if matchCat and matchDir and matchLv then
+            local row = gl
+            if cat == "quest" then
+                local qe = FindMatchingQuestEvent(gl)
+                local qid = (gl.questId and gl.questId > 0) and gl.questId or (qe and qe.questId) or 0
+                local qTitle = (type(gl.questTitle) == "string" and gl.questTitle ~= "") and gl.questTitle or (qe and qe.title) or ""
+                if qid > 0 and (qTitle == "" or qTitle == L["未知任务"]) and AC.GetQuestTitleSafe then
+                    local liveT = AC.GetQuestTitleSafe(qid)
+                    if liveT and liveT ~= "" then qTitle = liveT end
+                end
+                local qXp = (gl.xpReward and gl.xpReward > 0) and gl.xpReward or (qe and qe.xpReward) or 0
+                local qAcc = (gl.acceptedAt and gl.acceptedAt > 0) and gl.acceptedAt or (qe and qe.acceptedAt) or 0
+                row = {
+                    id = gl.id,
+                    level = gl.level,
+                    mapId = gl.mapId,
+                    zone = gl.zone,
+                    recordedAt = gl.recordedAt or gl.ts,
+                    deltaCopper = gl.deltaCopper,
+                    balanceCopper = gl.balanceCopper,
+                    category = gl.category,
+                    questId = qid,
+                    questTitle = qTitle,
+                    xpReward = qXp,
+                    acceptedAt = qAcc,
+                }
+            end
             if d > 0 then
                 totalIn = totalIn + d
-                topIn[#topIn + 1] = gl
+                topIn[#topIn + 1] = row
             elseif d < 0 then
                 totalOut = totalOut + math.abs(d)
-                topOut[#topOut + 1] = gl
+                topOut[#topOut + 1] = row
             end
             if #rows < 200 then
-                rows[#rows + 1] = gl
+                rows[#rows + 1] = row
             end
         end
     end
@@ -1365,6 +1570,50 @@ end
 -- 7. Heritage Dual-Dimension Breakdown (65 Legacy Points Pillars + 43 Zone Atlas)
 -- ============================================================================
 
+local PILLAR_ORDER = {
+    "职业与等级",
+    "专业大师",
+    "地下城",
+    "团队副本",
+    "PvP 荣耀",
+    "世界与声望",
+}
+
+local function MapToMasterPillar(catName, achName)
+    local hay = ((catName or "") .. " " .. (achName or "")):lower()
+    -- 1. Dungeons & Raids
+    if hay:find("团队", 1, true) or hay:find("团本", 1, true) or hay:find("raid", 1, true) then
+        return "团队副本"
+    end
+    if hay:find("地下城", 1, true) or hay:find("副本", 1, true) or hay:find("dungeon", 1, true) then
+        return "地下城"
+    end
+    -- 2. PvP
+    if hay:find("pvp", 1, true) or hay:find("战场", 1, true) or hay:find("荣誉", 1, true)
+        or hay:find("战歌", 1, true) or hay:find("阿拉希", 1, true) or hay:find("奥特兰克", 1, true) then
+        return "PvP 荣耀"
+    end
+    -- 3. Professions (all primary & secondary crafting/gathering skills)
+    local profKeys = {
+        "专业", "锻造", "附魔", "采药", "草药", "炼金", "制皮", "工程", "裁缝", "采矿", "剥皮",
+        "烹饪", "钓鱼", "急救", "profession", "blacksmith", "enchant", "herbal", "alchem",
+        "leatherwork", "engineer", "tailor", "mining", "skinning", "cooking", "fishing", "first aid",
+    }
+    for _, pk in ipairs(profKeys) do
+        if hay:find(pk, 1, true) then return "专业大师" end
+    end
+    -- 4. Class Challenges & Leveling
+    local classKeys = {
+        "职业", "等级", "战士", "圣骑士", "猎人", "潜行者", "牧师", "萨满", "法师", "术士", "德鲁伊",
+        "class", "level", "warrior", "paladin", "hunter", "rogue", "priest", "shaman", "mage", "warlock", "druid",
+    }
+    for _, ck in ipairs(classKeys) do
+        if hay:find(ck, 1, true) then return "职业与等级" end
+    end
+    -- 5. World, Reputation & General Exploration
+    return "世界与声望"
+end
+
 function DeepData.GetHeritagePillars()
     local leg = AC.Analytics and AC.Analytics.GetAccountLegacyProgress and AC.Analytics.GetAccountLegacyProgress("all") or nil
     if not leg then
@@ -1372,6 +1621,9 @@ function DeepData.GetHeritagePillars()
     end
 
     local pillarMap = {}
+    for _, pKey in ipairs(PILLAR_ORDER) do
+        pillarMap[pKey] = { key = pKey, name = L[pKey], completed = 0, total = 0, items = {} }
+    end
     local sprint = {}
     local ekZones, kalZones, nearZones = {}, {}, {}
     local zoneMeta = (AC.Heritage and AC.Heritage.ZONE_META) or {}
@@ -1380,14 +1632,11 @@ function DeepData.GetHeritagePillars()
         local isZE = ch.isZoneExplore == true
         local isLP = ch.isLegacyPoint == true
         if isLP then
-            local cat = (ch.catName and ch.catName ~= "") and ch.catName or L["传承"]
-            local pm = pillarMap[cat]
-            if not pm then
-                pm = { name = cat, completed = 0, total = 0, items = {} }
-                pillarMap[cat] = pm
-            end
+            local pKey = MapToMasterPillar(ch.catName, ch.name)
+            local pm = pillarMap[pKey]
             pm.total = pm.total + 1
             if ch.completed then pm.completed = pm.completed + 1 end
+            ch.masterPillar = pKey
             pm.items[#pm.items + 1] = ch
 
             if (not ch.completed) and (ch.pct or 0) >= 50 then
@@ -1396,7 +1645,7 @@ function DeepData.GetHeritagePillars()
         elseif isZE then
             local zName = ch.zoneName or ch.name
             local meta = zoneMeta[zName]
-            local cont = (meta and meta.cont) or "EK"
+            local cont = (meta and (meta.c or meta.cont)) or "EK"
             if cont == "KAL" then
                 kalZones[#kalZones + 1] = ch
             else
@@ -1410,14 +1659,19 @@ function DeepData.GetHeritagePillars()
     end
 
     local pillars = {}
-    for _, pm in pairs(pillarMap) do
-        pm.pct = pm.total > 0 and math.floor((pm.completed / pm.total) * 100 + 0.5) or 0
-        pillars[#pillars + 1] = pm
+    for _, pKey in ipairs(PILLAR_ORDER) do
+        local pm = pillarMap[pKey]
+        if pm.total > 0 then
+            pm.pct = math.floor((pm.completed / pm.total) * 100 + 0.5)
+            -- Sort inside pillar: completed -> highest progress -> name
+            table.sort(pm.items, function(a, b)
+                if (a.completed == true) ~= (b.completed == true) then return a.completed == true end
+                if (a.pct or 0) ~= (b.pct or 0) then return (a.pct or 0) > (b.pct or 0) end
+                return (a.name or "") < (b.name or "")
+            end)
+            pillars[#pillars + 1] = pm
+        end
     end
-    table.sort(pillars, function(a, b)
-        if a.total ~= b.total then return a.total > b.total end
-        return a.name < b.name
-    end)
 
     table.sort(sprint, function(a, b) return (a.pct or 0) > (b.pct or 0) end)
     table.sort(nearZones, function(a, b)

@@ -9,8 +9,10 @@ local L = AC.L
 local Drill = {}
 AC.Drill = Drill
 
-local CONTENT_W = 682
-local BODY_H = 452
+local CONTENT_W = 854
+local BODY_H = 556
+Drill.CONTENT_W = CONTENT_W
+Drill.BODY_H = BODY_H
 
 local hostFrame = nil
 local onVisibilityChange = nil

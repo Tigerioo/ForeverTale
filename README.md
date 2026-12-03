@@ -86,7 +86,7 @@
 - **Travel Postcard (`★ Postcard`)**: One-click Clean Screenshot mode that hides action bars/windows briefly and captures a double-gold-bordered keepsake card straight to `Screenshots/`.
 
 ### Quick Install
-1. Download **`ForeverTale-v1.4.0.zip`** from [GitHub Releases](https://github.com/Tigerioo/ForeverTale/releases) (or via [CurseForge](https://wow.curseforge.com/projects/1844755)).
+1. Download **`ForeverTale-v1.5.0.zip`** from [GitHub Releases](https://github.com/Tigerioo/ForeverTale/releases) (or via [CurseForge](https://wow.curseforge.com/projects/1844755)).
 2. Extract the `ForeverTale` folder into `World of Warcraft/_forever_/Interface/AddOns/`.
 3. Restart WoW Forever and enable **ForeverTale**.
 4. Click the mini Companion HUD card or type **`/ft`** in chat (Switch UI language anytime with `/ft lang en` or `/ft lang zh`).
@@ -95,6 +95,11 @@
 | Command | Description |
 | :--- | :--- |
 | `/ft` (or `/ac`) | Toggle ForeverTale Travel Journal |
+| `/ft snap [level\|now]` | Open **Time Mirror** to inspect or capture Lv.1–60 3D gear snapshots |
+| `/ft studio` | Open the **3D Transmog Studio** (slot picker, search, set templates & saved outfits) |
+| `/ft stamps` | Open the **45-Line / 212-Tier Evolving Wax-Seal Book** |
+| `/ft deathmap` | Open **Death Heatmap** & single-zone outdoor `(x, y)` hotspot zoom |
+| `/ft feedback` | Open 1-click copyable CurseForge & GitHub community feedback links |
 | `/ft poster` | Open the shareable Travel Postcard (with Clean Screenshot) |
 | `/ft note [text]` | Jot down a personal journal note |
 | `/ft goal [gold 100 Mount\|toggle\|clear]` | Set an auto-tracked personal goal & pin to Companion HUD |
@@ -133,7 +138,7 @@
 - **双语支持（中 / 英）**：自动识别客户端语言，也支持游戏内输入 `/ft lang en` / `/ft lang zh` 一键切换
 
 ### 快速安装（30 秒上手）
-1. 前往 [Releases](https://github.com/Tigerioo/ForeverTale/releases) 下载最新版 **`ForeverTale-v1.4.0.zip`**（或前往 [CurseForge](https://wow.curseforge.com/projects/1844755) 安装）。
+1. 前往 [Releases](https://github.com/Tigerioo/ForeverTale/releases) 下载最新版 **`ForeverTale-v1.5.0.zip`**（或前往 [CurseForge](https://wow.curseforge.com/projects/1844755) 安装）。
 2. 解压得到 `ForeverTale` 文件夹，放入 `World of Warcraft/_forever_/Interface/AddOns/`（经典怀旧服放入 `_classic_era_/Interface/AddOns/`）。
 3. 重启魔兽世界客户端，在插件列表勾选 **「ForeverTale · 艾泽拉斯旅行手账」**。
 4. 游戏内点击屏幕小卡片，或输入 **`/ft`**（兼容旧命令 `/ac`）打开旅行手账主面板。
@@ -148,6 +153,7 @@
 
 | Version | Date | Highlights / 更新亮点 |
 | :--- | :--- | :--- |
+| **`v1.5.0`** | 2026-12-03 | **「一页一景」活体 3D 手账大改版 + 自由幻化试衣间 + 45 枚五阶印章 + 滚轮缩放全区域热力图 + 4 层模块化重构**：新增 `1080×680` 大窗体与左侧二级折叠菜单、**时光试衣镜**（1–60 自动抓拍全身 19 槽装备与 3D 变装回放 `/ft snap`）、**独立自由幻化试衣间**（14 部位点击弹搜索选装、经典套装/历史快照一键试衣与整套方案保存 `/ft studio`）、**独立整页武器进化谱系 & 4×4 3D 坐骑展馆**、**暴雪原版实景地图滚轮缩放拖拽 + 全区域地理边界热力图**（探索/任务热力/死亡修罗场单图精确坐标 `/ft deathmap`）、**45 线 212 阶五色火漆印章成长体系**、地精盈亏天平与中文 `金/银/铜` 展示、任务赏金原生 Tooltip、6 大支柱 65 真实图标星盘、内置 CurseForge/GitHub 反馈入口（`/ft feedback`），以及彻底的 4 层专业模块化代码架构重构 |
 | **`v1.4.0`** | 2026-12-02 | **全模块三级下钻深度架构 + 同行战友故人重逢 + 数据口径全局统一**：7 大模块全面支持「总览 -> 专题分析页 -> 单条档案/游戏内联动」与面包屑导航（坐骑来源/未得/一键召唤、衣柜未收集/试衣间/套装雷达、10家族宠物与一键召唤、单栏位1–60进化链、单级成长切片、单图旅行档案、逐笔金币流水、30首领↔战友双向关联、不小退查小号17件原装装备与本周团本CD、编年史档案馆与手账金句置顶）；新增跨月故人重逢提醒、薪火传承 65点/43图精准拆分、官方统计统一口径与 `/ft audit` 只读审计工具 |
 | **`v1.2.6`** | 2026-12-02 | 修复兵器谱「传家宝寿命」把装插件前老装备误标为首次建档地图的问题（自动无损修复老存档）+ 新增零 CLEU 本人拾取来源追踪与「佩戴中」实时标签；修复左上角版本号截断并统一中文文案为「旅行手账」 |
 | **`v1.2.5`** | 2026-12-02 | 新增可配置「高光时刻自动截图」（升级 / 副本尾王与全部首领 / 野外首次击杀敌对玩家与野外复仇，自动排除战场、10秒冷却）；新增游戏内更新日志面板与每版一次的新版弹窗提醒；设置面板升级为可滚动画布 |

@@ -409,11 +409,13 @@ local function RecordMoneyChange()
     --   3) Exact repair detection when merchant deduction matches GetRepairAllCost()
     local mono = GetMono()
     local category = AC.state.moneyContext or "other"
+    local matchedQuest = nil
     local pq = AC.state.pendingQuestMoney
     if pq then
         if mono <= (pq.untilMono or 0) then
             if delta > 0 and ((pq.amount or 0) <= 0 or delta == pq.amount) then
                 category = "quest"
+                matchedQuest = pq
                 AC.state.pendingQuestMoney = nil
             end
         else
@@ -441,14 +443,15 @@ local function RecordMoneyChange()
     local lv = AC.SafeNumber(AC.SafeCall(UnitLevel, "player"), 1)
     local list = AC.db.goldLedger
     local last = list[#list]
-    -- Coalesce rapid identical-category transactions within 3 seconds (e.g. selling 20 grey items)
-    if last and last.category == category and last.level == lv and (now - (last.recordedAt or 0)) <= 3 then
+    -- Coalesce rapid identical-category non-quest transactions within 3 seconds (e.g. selling 20 grey items).
+    -- Never coalesce distinct quest rewards so each quest keeps its exact questId & title!
+    if category ~= "quest" and last and last.category == category and last.level == lv and (now - (last.recordedAt or 0)) <= 3 then
         last.deltaCopper = (last.deltaCopper or 0) + delta
         last.balanceCopper = current
         last.recordedAt = now
     else
         local mapID, zone = AC.GetPlayerMapInfo()
-        table.insert(list, {
+        local entry = {
             id = AC.NextEventId(),
             level = lv,
             mapId = mapID,
@@ -457,7 +460,22 @@ local function RecordMoneyChange()
             deltaCopper = delta,
             balanceCopper = current,
             category = category,
-        })
+        }
+        if matchedQuest then
+            if (matchedQuest.questId or 0) > 0 then
+                entry.questId = matchedQuest.questId
+            end
+            if type(matchedQuest.questTitle) == "string" and matchedQuest.questTitle ~= "" then
+                entry.questTitle = matchedQuest.questTitle
+            end
+            if (matchedQuest.xpReward or 0) > 0 then
+                entry.xpReward = matchedQuest.xpReward
+            end
+            if (matchedQuest.acceptedAt or 0) > 0 then
+                entry.acceptedAt = matchedQuest.acceptedAt
+            end
+        end
+        table.insert(list, entry)
     end
 
     AC.ScheduleHUDRefresh()
@@ -607,12 +625,21 @@ AC.RegisterEvent("ENCOUNTER_END", function(encounterID, encounterName, _, groupS
     end
 end)
 
--- Death location & level logging (honest empty killerName; PvP kills are tracked strictly in Profile.Rivals)
+-- Death location, exact outdoor (x, y) coordinates & level logging (honest empty killerName; PvP kills are tracked strictly in Profile.Rivals)
 AC.RegisterEvent("PLAYER_DEAD", function()
     if not AC.db then
         return
     end
     local mapID, zone, subzone = AC.GetPlayerMapInfo()
+    local isInst = false
+    if type(IsInInstance) == "function" then
+        local okI, inInst = pcall(IsInInstance)
+        if okI and inInst then isInst = true end
+    end
+    local px, py = nil, nil
+    if not isInst and AC.GetPlayerMapPositionSafe then
+        px, py = AC.GetPlayerMapPositionSafe(mapID)
+    end
 
     table.insert(AC.db.deathRecords, {
         id = AC.NextEventId(),
@@ -620,6 +647,9 @@ AC.RegisterEvent("PLAYER_DEAD", function()
         mapId = mapID,
         zone = zone,
         subzone = subzone,
+        x = px,
+        y = py,
+        inInstance = isInst,
         diedAt = AC.Now(),
         killerName = "",
         killingSpell = "",
@@ -1001,6 +1031,10 @@ AC.RegisterEvent("QUEST_TURNED_IN", function(questID, xpReward, moneyReward)
     AC.state.pendingQuestMoney = {
         amount = rewardCopper,
         untilMono = GetMono() + 2.0,
+        questId = questID,
+        questTitle = title,
+        xpReward = AC.SafeNumber(xpReward, 0),
+        acceptedAt = acceptedAt,
     }
     table.insert(AC.db.questEvents, {
         id = AC.NextEventId(),

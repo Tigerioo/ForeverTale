@@ -2,6 +2,34 @@
 
 All notable changes to **ForeverTale** will be documented in this file.
 
+## [1.5.0] - 2026-12-03
+
+### Added
+- **Living RPG Codex Visual Overhaul & 2-Level Accordion Sidebar (`1080×680`)**:
+  - Expanded main window to a spacious `1080×680` layout (`854×600` content canvas) and moved all secondary view sub-tabs into a clean collapsible **2-level left accordion sidebar**, freeing full vertical canvas space on every chapter.
+  - **Hero Codex 3D Cover (`行者小传`)**: Live 360° rotatable 3D character pedestal (`PlayerModel`), 3 wearable wax-seal slots, auto-narrated daily adventure chronicle, and a clickable Lv.1–60 Adventure Ribbon linking directly to each level's 3D gear snapshot.
+- **Time Mirror — Lv.1–60 Level Gear Snapshots (`时光试衣镜` / `/ft snap [level|now]`)**:
+  - Passively snapshots all 19 paperdoll slots, transmog appearance IDs, average iLvl (`C_Item`), and max HP on every level-up (plus debounced gear updates & transparent non-destructive historical backfill).
+  - Classic C-key 19-slot paperdoll with native Blizzard tooltips, `新` upgrade diff badges, live 3D `DressUpModel` try-on of past outfits, and an animated **1 → 60 Gear Transformation Replay**.
+- **Interactive 3D Transmog & Outfit Studio (`幻化试衣间` / `/ft studio`)**:
+  - Dedicated 14-slot clickable 3D dressing room with live `DressUpModel` (`MAINHANDSLOT` / `SECONDARYHANDSLOT` dual-wield & shield support) and 1-click Hide Helm / Hide Cloak toggles.
+  - **Floating Searchable Equipment Picker**: Click any slot to open a non-obstructive right-docked picker with real-time multi-keyword search, `All / Collected / Uncollected / Worn` filters, dynamic weapon sub-type filters, and instant live 3D try-on without covering your character.
+  - **1-Click Set Templates & Account-Wide Saved Outfits**: Try on full Blizzard `C_TransmogSets` templates or your own Lv.1–60 Time Mirror snapshots in one click, remix any individual slot, and save/load/overwrite/delete custom outfits in `ForeverTaleDB.savedOutfits`.
+- **Full-Page Weapon & Gear Evolution Lineage + Full-Page 3D Mount Museum (`武器进化谱系` / `3D 坐骑展馆`)**:
+  - Dedicated chronological Lv.1–60 slot evolution timeline merging `gearCatalog`, `levelSnapshots`, and `charSheet`, displaying generations, iLvl climb (`+Δ`), beloved Heirloom MVP, live 3D handheld weapon try-on, and 1-click jump to that level's Time Mirror snapshot.
+  - Dedicated full-page 4×4 (16 mounts/page) 3D Mount Museum with a `316×376` rotatable 3D pedestal and 1-click summon.
+- **Zoomable Native Blizzard Dual-Continent Atlas & Whole-Zone Geographic Heatmaps (`山河行纪` / `/ft deathmap`)**:
+  - Renders authentic Blizzard world/continent/zone map tiles (`C_Map.GetMapArtLayers` / `GetMapArtLayerTextures`) and live zone coordinates (`C_Map.GetMapRectOnMap`), including WoW Forever's 4 exclusive zones (`河林` / `海加尔山` / `辛德拉` / `泽风岛`).
+  - Smooth cursor-centered **mouse-wheel zoom (`100%–300%`)**, left-drag panning (drag-only `OnUpdate`, zero idle cost), right-click reset, and floating `- / 100% / +` controls.
+  - **3 Interactive Lenses**: Exploration Conquest (`探索制霸`), **Quest & Footprint Whole-Zone Heatmap** (`任务 & 足迹热力`), and **Death Heatmap** (`死亡修罗场`) shaded across real Blizzard zone polygons via `C_Map.GetMapHighlightInfoAtPosition`; click any zone in Death Heatmap to zoom into its real Blizzard zone map with additive hotspot clouds at exact outdoor `(x, y)` death coordinates.
+- **45-Line / 212-Tier 5-Tier Evolving Wax-Seal System (`45 枚五阶火漆印章簿` / `/ft stamps`)**:
+  - Replaced flat stamps with 45 multi-tier progression lines spanning 212 collectible stars across 5 metallic tiers (**Bronze → Silver → Gold → Amethyst → Legendary Ember-Gold**), each with bespoke evolving titles & flavor copy (e.g. Mount line: `初试鞍马 → 轻骑游侠 → 策马奔腾 → 皇家御马官 → 万骥之主`), Collector Mastery Ranks, clickable full-ladder Progression Dossiers, 1-click guild sharing, and silent Tier-Up celebration banners.
+- **Goblin Treasury Vault, Quest-ID Ledger Tooltips, Chinese Gold Formatting & In-Game Feedback**:
+  - Dynamic tilted brass balance scale, Mount Dream Fund chest, full Chinese `xx金xx银xx铜` currency formatting, Quest ID/title/XP capture with native `GameTooltip:SetHyperlink` in Gold Ledger (including retroactive matching), 6 Master Heritage Pillars with 65 real Blizzard achievement icons, 3D Campfire Warband roster, and 1-click copyable CurseForge / GitHub feedback links (`/ft feedback`).
+
+### Changed
+- **Professional 4-Layer Modular Architecture**: Reorganized the addon cleanly into `Core/`, `Locales/`, `Systems/`, `UI/` (`Shell.lua`, `Widgets/`, `Dialogs/`, `Views/`, `Drilldown/`), and `Tools/`, shrinking the main UI shell by 85% (`UI.lua` 4,530 lines → `UI/Shell.lua` 692 lines) and removing 446 lines of unreachable v1 legacy code with 100% SavedVariables compatibility.
+
 ## [1.4.0] - 2026-12-02
 
 ### Added

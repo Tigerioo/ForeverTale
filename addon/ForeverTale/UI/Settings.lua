@@ -83,7 +83,7 @@ local function BuildSettingsPanel()
     end)
 
     local content = CreateFrame("Frame", nil, scrollFrame)
-    content:SetSize(580, 856)
+    content:SetSize(580, 892)
     scrollFrame:SetScrollChild(content)
 
     local title = content:CreateFontString(nil, "OVERLAY", "GameFontNormalLarge")
@@ -212,6 +212,9 @@ local function BuildSettingsPanel()
         AC.SetSetting("onboardingDone", false)
         if AC.OpenTab then AC.OpenTab("overview") end
     end)
+    AddBtn(L["反馈与建议"], 378, -762, 108, function()
+        if AC.ShowFeedbackDialog then AC.ShowFeedbackDialog() end
+    end)
 
     local langLabel = content:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
     langLabel:SetPoint("TOPLEFT", 20, -802)
@@ -229,8 +232,15 @@ local function BuildSettingsPanel()
     AddBtn("English", 254, -796, 78, function() SwitchLang("en", "English") end)
 
     panel.perfText = content:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
-    panel.perfText:SetPoint("TOPLEFT", 378, -768)
+    panel.perfText:SetPoint("TOPLEFT", 350, -802)
     panel.perfText:SetTextColor(0.62, 0.72, 0.62)
+
+    local communityHint = content:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+    communityHint:SetPoint("TOPLEFT", 20, -840)
+    communityHint:SetWidth(520)
+    communityHint:SetJustifyH("LEFT")
+    communityHint:SetTextColor(0.64, 0.76, 0.74)
+    communityHint:SetText(L["社区与反馈：CurseForge #1844755 · GitHub Tigerioo/ForeverTale（点击上方「反馈与建议」或输入 /ft feedback 复制链接）"])
 
     panel:SetScript("OnShow", function(self)
         masterShotCb:SetChecked(AC.GetSetting("autoScreenshot") == true)

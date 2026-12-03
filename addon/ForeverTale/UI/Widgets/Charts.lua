@@ -77,7 +77,6 @@ end
 
 function Charts.CreatePillButton(parent, text, w, h, onClick, isAccent)
     local btn = CreateFrame("Button", nil, parent, BackdropTemplateMixin and "BackdropTemplate" or nil)
-    btn:SetSize(w, h)
     local baseBg = isAccent and { 0.24, 0.17, 0.08, 0.98 } or { 0.13, 0.11, 0.09, 0.95 }
     local baseBd = isAccent and { 0.88, 0.68, 0.30, 0.95 } or { 0.48, 0.39, 0.24, 0.85 }
     local baseTxt = isAccent and { 0.99, 0.91, 0.68 } or { 0.88, 0.82, 0.68 }
@@ -87,6 +86,11 @@ function Charts.CreatePillButton(parent, text, w, h, onClick, isAccent)
     btn.label:SetPoint("CENTER", 0, 0)
     btn.label:SetText(text)
     btn.label:SetTextColor(baseTxt[1], baseTxt[2], baseTxt[3])
+
+    -- Auto-fit Chinese/English text width so pill labels never clip or bleed outside borders
+    local measured = (btn.label.GetStringWidth and btn.label:GetStringWidth()) or 0
+    local finalW = math.max(w or 60, (measured > 0 and measured < 400) and math.ceil(measured + 20) or (w or 60))
+    btn:SetSize(finalW, h)
 
     btn.isActive = false
     function btn:SetActive(active)

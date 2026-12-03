@@ -8,10 +8,18 @@ _G.AzerothChronicle = AC
 AC.ADDON_NAME = ADDON_NAME
 AC.BRAND_ZH = "ForeverTale"
 AC.BRAND_EN = "ForeverTale"
-AC.VERSION = "1.4.0"
-AC.SCHEMA_VERSION = 6
+AC.VERSION = "1.5.0"
+AC.SCHEMA_VERSION = 7
 AC.MEDIA_PATH = "Interface\\AddOns\\" .. (ADDON_NAME or "ForeverTale") .. "\\Media\\"
 AC.LOGO_TEXTURE = AC.MEDIA_PATH .. "Logo.tga"
+
+-- Community & Feedback URLs (single source of truth; NGA slot reserved for upcoming post URL)
+AC.COMMUNITY_LINKS = {
+    curseforge = "https://wow.curseforge.com/projects/1844755",
+    github     = "https://github.com/Tigerioo/ForeverTale/issues",
+    repo       = "https://github.com/Tigerioo/ForeverTale",
+    nga        = "",
+}
 
 -- Default passthrough locale table (overridden by Locales.lua right after load)
 AC.L = setmetatable({}, {
@@ -121,12 +129,39 @@ function AC.FormatMoney(copper)
     local g = math.floor(absCopper / 10000)
     local s = math.floor((absCopper % 10000) / 100)
     local c = absCopper % 100
-    if g > 0 then
-        return string.format("%s%dg %ds", sign, g, s)
-    elseif s > 0 then
-        return string.format("%s%ds %dc", sign, s, c)
+    local isEn = (AC.IsEnglish and AC.IsEnglish()) == true
+    if isEn then
+        if g > 0 then
+            if s > 0 and c > 0 then
+                return string.format("%s%dg %ds %dc", sign, g, s, c)
+            elseif s > 0 then
+                return string.format("%s%dg %ds", sign, g, s)
+            elseif c > 0 then
+                return string.format("%s%dg %dc", sign, g, c)
+            else
+                return string.format("%s%dg", sign, g)
+            end
+        elseif s > 0 then
+            return c > 0 and string.format("%s%ds %dc", sign, s, c) or string.format("%s%ds", sign, s)
+        else
+            return string.format("%s%dc", sign, c)
+        end
     else
-        return string.format("%s%dc", sign, c)
+        if g > 0 then
+            if s > 0 and c > 0 then
+                return string.format("%s%d金%d银%d铜", sign, g, s, c)
+            elseif s > 0 then
+                return string.format("%s%d金%d银", sign, g, s)
+            elseif c > 0 then
+                return string.format("%s%d金%d铜", sign, g, c)
+            else
+                return string.format("%s%d金", sign, g)
+            end
+        elseif s > 0 then
+            return c > 0 and string.format("%s%d银%d铜", sign, s, c) or string.format("%s%d银", sign, s)
+        else
+            return string.format("%s%d铜", sign, c)
+        end
     end
 end
 
@@ -296,6 +331,31 @@ function AC.GetPlayerMapInfo()
         subzone = rawZone
     end
     return mapID, zone, subzone
+end
+
+-- Safely fetch normalized outdoor map coordinates (0..1, 0..1) via C_Map.GetPlayerMapPosition.
+-- Returns nil, nil inside instances where Blizzard restricts player position.
+function AC.GetPlayerMapPositionSafe(mapID)
+    if not mapID or mapID <= 0 then
+        return nil, nil
+    end
+    if not (C_Map and type(C_Map.GetPlayerMapPosition) == "function") then
+        return nil, nil
+    end
+    local pos = AC.SafeCall(C_Map.GetPlayerMapPosition, mapID, "player")
+    if type(pos) ~= "table" or type(pos.GetXY) ~= "function" then
+        return nil, nil
+    end
+    local ok, x, y = pcall(pos.GetXY, pos)
+    if not ok or not AC.IsSafeValue(x) or not AC.IsSafeValue(y) then
+        return nil, nil
+    end
+    x = tonumber(x)
+    y = tonumber(y)
+    if not x or not y or x <= 0 or x > 1 or y <= 0 or y > 1 then
+        return nil, nil
+    end
+    return math.floor(x * 10000 + 0.5) / 10000, math.floor(y * 10000 + 0.5) / 10000
 end
 
 function AC.GetQuestTitleSafe(questID)
