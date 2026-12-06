@@ -1,4 +1,4 @@
--- ForeverTale: View 04 — 45-Line 5-Tier Evolving Wax-Seal Stamp Book, Tavern Allies & Wanted Poster (艾泽浮生录)
+-- ForeverTale: View 04 — Wax-Seal Mastery 2.0 (66-Seal Classic, Hardcore Compound, Grand Meta-Tree & Secret Feats)
 
 local _, AC = ...
 local L = AC.L
@@ -6,13 +6,25 @@ local L = AC.L
 local VV = AC.VisualViews
 local CONTENT_W = VV.CONTENT_W
 local CONTENT_H = VV.CONTENT_H
-local ClearPool = VV.ClearPool
 local FormatShortDate = VV.FormatShortDate
 
 local function GetC()
     return AC.Charts
 end
 
+local function GetKindBadge(stamp)
+    if stamp.isSecret then
+        return "|cFFFF6E6E" .. L["隐藏光辉 · +150分"] .. "|r"
+    elseif stamp.isMeta then
+        return "|cFFF8D264" .. L["史诗总章 · 2.5x积分"] .. "|r"
+    elseif stamp.isCompound then
+        return "|cFF56E4DC" .. L["硬核复合 · 1.5x积分"] .. "|r"
+    end
+    return nil
+end
+
+-- ============================================================================
+-- Clickable Progression & Live Checklist Detail Dossier Modal (512 x 544)
 -- ============================================================================
 local function ShowStampProgressionDialog(stamp, charKey, onChanged)
     local C = GetC()
@@ -23,7 +35,7 @@ local function ShowStampProgressionDialog(stamp, charKey, onChanged)
     if not AC.stampDetailDialog then
         local d = CreateFrame("Frame", "ForeverTaleStampDetailDialog", UIParent,
             BackdropTemplateMixin and "BackdropTemplate" or nil)
-        d:SetSize(486, 474)
+        d:SetSize(512, 544)
         d:SetPoint("CENTER", UIParent, "CENTER", 0, 20)
         d:SetFrameStrata("DIALOG")
         d:EnableMouse(true)
@@ -37,96 +49,101 @@ local function ShowStampProgressionDialog(stamp, charKey, onChanged)
         local closeX = C.CreatePillButton(d, "×", 24, 24, function() d:Hide() end)
         closeX:SetPoint("TOPRIGHT", -12, -12)
 
-        -- Top Hero Header (454 x 106)
+        -- Top Hero Header (448 x 102)
         local hero = CreateFrame("Frame", nil, d, BackdropTemplateMixin and "BackdropTemplate" or nil)
         hero:SetPoint("TOPLEFT", 16, -14)
-        hero:SetSize(422, 106)
+        hero:SetSize(448, 102)
         C.ApplyBox(hero, { 0.085, 0.074, 0.060, 0.96 }, C.COLORS.borderGold, 1)
         d.hero = hero
 
         d.halo = hero:CreateTexture(nil, "BACKGROUND")
         d.halo:SetTexture(Atlas and Atlas.HALO_TEXTURE or "Interface\\Buttons\\WHITE8x8")
-        d.halo:SetSize(92, 92)
+        d.halo:SetSize(88, 88)
         d.halo:SetPoint("LEFT", 6, 0)
 
         d.wax = hero:CreateTexture(nil, "ARTWORK")
         d.wax:SetTexture(Atlas and Atlas.WAX_TEXTURE or "Interface\\Buttons\\WHITE8x8")
-        d.wax:SetSize(64, 64)
+        d.wax:SetSize(62, 62)
         d.wax:SetPoint("CENTER", d.halo, "CENTER", 0, 0)
 
         d.ico = hero:CreateTexture(nil, "OVERLAY")
-        d.ico:SetSize(32, 32)
+        d.ico:SetSize(30, 30)
         d.ico:SetPoint("CENTER", d.wax, "CENTER", 0, 0)
         d.ico:SetTexCoord(0.08, 0.92, 0.08, 0.92)
 
         d.seriesTxt = hero:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
-        d.seriesTxt:SetPoint("TOPLEFT", 104, -12)
+        d.seriesTxt:SetPoint("TOPLEFT", 100, -10)
+        d.seriesTxt:SetWidth(338)
+        d.seriesTxt:SetJustifyH("LEFT")
+        d.seriesTxt:SetWordWrap(false)
         d.seriesTxt:SetTextColor(0.68, 0.62, 0.52)
 
         d.titleTxt = hero:CreateFontString(nil, "OVERLAY", "GameFontNormalLarge")
-        d.titleTxt:SetPoint("TOPLEFT", 104, -29)
-        d.titleTxt:SetWidth(308)
+        d.titleTxt:SetPoint("TOPLEFT", 100, -26)
+        d.titleTxt:SetWidth(338)
         d.titleTxt:SetJustifyH("LEFT")
         d.titleTxt:SetWordWrap(false)
 
         d.starsTxt = hero:CreateFontString(nil, "OVERLAY", "GameFontNormal")
-        d.starsTxt:SetPoint("TOPLEFT", 104, -52)
+        d.starsTxt:SetPoint("TOPLEFT", 100, -48)
 
         d.quoteTxt = hero:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
-        d.quoteTxt:SetPoint("TOPLEFT", 104, -71)
-        d.quoteTxt:SetWidth(308)
+        d.quoteTxt:SetPoint("TOPLEFT", 100, -67)
+        d.quoteTxt:SetWidth(338)
         d.quoteTxt:SetJustifyH("LEFT")
         d.quoteTxt:SetWordWrap(false)
         d.quoteTxt:SetTextColor(0.84, 0.78, 0.66)
 
         d.curStatTxt = hero:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
-        d.curStatTxt:SetPoint("BOTTOMLEFT", 104, 8)
+        d.curStatTxt:SetPoint("BOTTOMLEFT", 100, 7)
+        d.curStatTxt:SetWidth(338)
+        d.curStatTxt:SetJustifyH("LEFT")
+        d.curStatTxt:SetWordWrap(false)
         d.curStatTxt:SetTextColor(0.54, 0.92, 0.86)
 
-        local ladHead = d:CreateFontString(nil, "OVERLAY", "GameFontNormal")
-        ladHead:SetPoint("TOPLEFT", 18, -129)
-        ladHead:SetText(L["全阶火漆进化阶梯"])
-        ladHead:SetTextColor(0.96, 0.82, 0.46)
+        d.ladHead = d:CreateFontString(nil, "OVERLAY", "GameFontNormal")
+        d.ladHead:SetPoint("TOPLEFT", 18, -124)
+        d.ladHead:SetTextColor(0.96, 0.82, 0.46)
 
         d.ladHint = d:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
-        d.ladHint:SetPoint("TOPRIGHT", -18, -130)
+        d.ladHint:SetPoint("TOPRIGHT", -18, -125)
         d.ladHint:SetTextColor(0.62, 0.58, 0.50)
 
-        -- 5 Tier Ladder Rows (each 454 x 50, spacing 54)
+        -- 5 Tier Ladder Rows (dynamically sized: 48px tall for standard, 33px compact for compound/meta)
         d.tierRows = {}
         for i = 1, 5 do
             local r = CreateFrame("Frame", nil, d, BackdropTemplateMixin and "BackdropTemplate" or nil)
-            r:SetSize(454, 48)
-            r:SetPoint("TOPLEFT", 16, -152 - (i - 1) * 53)
+            r:SetSize(480, 48)
+            r:SetPoint("TOPLEFT", 16, -146 - (i - 1) * 53)
             C.ApplyBox(r, { 0.070, 0.062, 0.052, 0.94 }, { 0.34, 0.28, 0.20, 0.65 }, 1)
 
             r.orb = r:CreateTexture(nil, "ARTWORK")
             r.orb:SetTexture(Atlas and Atlas.WAX_TEXTURE or "Interface\\Buttons\\WHITE8x8")
-            r.orb:SetSize(28, 28)
+            r.orb:SetSize(26, 26)
             r.orb:SetPoint("LEFT", 10, 0)
 
             r.roman = r:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
             r.roman:SetPoint("CENTER", r.orb, "CENTER", 0, 0)
 
             r.name = r:CreateFontString(nil, "OVERLAY", "GameFontNormal")
-            r.name:SetPoint("TOPLEFT", 46, -7)
-            r.name:SetWidth(240)
+            r.name:SetPoint("TOPLEFT", 44, -6)
+            r.name:SetWidth(274)
             r.name:SetJustifyH("LEFT")
             r.name:SetWordWrap(false)
 
             r.tag = r:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
-            r.tag:SetPoint("BOTTOMLEFT", 46, 7)
-            r.tag:SetWidth(264)
+            r.tag:SetPoint("BOTTOMLEFT", 44, 6)
+            r.tag:SetWidth(286)
             r.tag:SetJustifyH("LEFT")
             r.tag:SetWordWrap(false)
             r.tag:SetTextColor(0.74, 0.68, 0.58)
 
             r.status = r:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
-            r.status:SetPoint("TOPRIGHT", -10, -8)
+            r.status:SetPoint("TOPRIGHT", -10, -7)
 
             r.barTrack = r:CreateTexture(nil, "ARTWORK")
             r.barTrack:SetSize(124, 5)
-            r.barTrack:SetPoint("BOTTOMRIGHT", -10, 10)
+            r.barTrack:SetPoint("BOTTOMRIGHT", -10, 9)
             r.barTrack:SetColorTexture(0.18, 0.16, 0.13, 0.95)
             r.barFill = r:CreateTexture(nil, "OVERLAY")
             r.barFill:SetPoint("LEFT", r.barTrack, "LEFT", 0, 0)
@@ -135,31 +152,111 @@ local function ShowStampProgressionDialog(stamp, charKey, onChanged)
             d.tierRows[i] = r
         end
 
+        -- Live Multi-Requirement Checklist Card (shown below compact ladder for Compound & Meta seals!)
+        local chk = CreateFrame("Frame", nil, d, BackdropTemplateMixin and "BackdropTemplate" or nil)
+        chk:SetPoint("TOPLEFT", 16, -332)
+        chk:SetSize(480, 148)
+        C.ApplyBox(chk, { 0.062, 0.058, 0.050, 0.96 }, { 0.48, 0.40, 0.24, 0.85 }, 1)
+        d.checkCard = chk
+
+        chk.head = chk:CreateFontString(nil, "OVERLAY", "GameFontNormal")
+        chk.head:SetPoint("TOPLEFT", 12, -8)
+        chk.head:SetTextColor(0.56, 0.90, 0.86)
+
+        chk.summary = chk:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+        chk.summary:SetPoint("TOPRIGHT", -12, -9)
+        chk.summary:SetTextColor(0.96, 0.82, 0.46)
+
+        chk.rows = {}
+        for ci = 1, 6 do
+            local cr = CreateFrame("Button", nil, chk)
+            cr:SetSize(456, 19)
+            cr:SetPoint("TOPLEFT", 12, -26 - (ci - 1) * 20)
+
+            cr.bg = cr:CreateTexture(nil, "BACKGROUND")
+            cr.bg:SetAllPoints(cr)
+            cr.bg:SetColorTexture(0.11, 0.10, 0.08, 0.45)
+
+            cr.bullet = cr:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+            cr.bullet:SetPoint("LEFT", 4, 0)
+
+            cr.label = cr:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+            cr.label:SetPoint("LEFT", 20, 0)
+            cr.label:SetWidth(240)
+            cr.label:SetJustifyH("LEFT")
+            cr.label:SetWordWrap(false)
+
+            cr.val = cr:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+            cr.val:SetPoint("RIGHT", -76, 0)
+            cr.val:SetWidth(116)
+            cr.val:SetJustifyH("RIGHT")
+            cr.val:SetWordWrap(false)
+
+            cr.track = cr:CreateTexture(nil, "ARTWORK")
+            cr.track:SetSize(64, 5)
+            cr.track:SetPoint("RIGHT", -6, 0)
+            cr.track:SetColorTexture(0.18, 0.16, 0.13, 0.95)
+
+            cr.fill = cr:CreateTexture(nil, "OVERLAY")
+            cr.fill:SetPoint("LEFT", cr.track, "LEFT", 0, 0)
+            cr.fill:SetHeight(5)
+
+            chk.rows[ci] = cr
+        end
+
+        -- Secret Feat Showcase / Mystery Riddle Card (shown only for kind == "secret")
+        local sec = CreateFrame("Frame", nil, d, BackdropTemplateMixin and "BackdropTemplate" or nil)
+        sec:SetPoint("TOPLEFT", 16, -146)
+        sec:SetSize(480, 324)
+        C.ApplyBox(sec, { 0.11, 0.048, 0.052, 0.96 }, { 0.78, 0.26, 0.28, 0.90 }, 1)
+        d.secretCard = sec
+
+        sec.banner = sec:CreateFontString(nil, "OVERLAY", "GameFontNormal")
+        sec.banner:SetPoint("TOP", 0, -18)
+
+        sec.body = sec:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
+        sec.body:SetPoint("TOPLEFT", 24, -52)
+        sec.body:SetWidth(432)
+        sec.body:SetJustifyH("CENTER")
+        sec.body:SetSpacing(6)
+
+        sec.proofRows = {}
+        for pi = 1, 4 do
+            local pr = sec:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+            pr:SetPoint("TOPLEFT", 36, -126 - (pi - 1) * 26)
+            pr:SetWidth(408)
+            pr:SetJustifyH("CENTER")
+            sec.proofRows[pi] = pr
+        end
+
+        sec.foot = sec:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+        sec.foot:SetPoint("BOTTOMLEFT", 24, 18)
+        sec.foot:SetWidth(432)
+        sec.foot:SetJustifyH("CENTER")
+        sec.foot:SetSpacing(4)
+        sec.foot:SetTextColor(0.76, 0.68, 0.60)
+
         d.srcTxt = d:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
-        d.srcTxt:SetPoint("BOTTOMLEFT", 18, 48)
-        d.srcTxt:SetWidth(450)
+        d.srcTxt:SetPoint("BOTTOMLEFT", 18, 46)
+        d.srcTxt:SetWidth(476)
         d.srcTxt:SetJustifyH("LEFT")
         d.srcTxt:SetWordWrap(false)
         d.srcTxt:SetTextColor(0.56, 0.52, 0.44)
 
-        d.equipBtn = C.CreatePillButton(d, L["★ 佩戴至首页封面"], 140, 28, function()
+        d.equipBtn = C.CreatePillButton(d, L["★ 佩戴至首页封面"], 144, 28, function()
             if not d._stamp or not d._stamp.unlocked then return end
             local eq = Stamps.ToggleEquip(d._charKey, d._stamp.id)
+            if AC.Audio and AC.Audio.Play then AC.Audio.Play("ui_stamp") end
             AC.Print(eq and string.format(L["已将「%s」火漆印章佩戴至首页封面！"], d._stamp.name)
                 or string.format(L["已从首页封面卸下「%s」印章。"], d._stamp.name))
             if d._onChanged then d._onChanged() end
-            -- Re-evaluate fresh state to refresh button text cleanly
             local freshEval = Stamps.EvaluateAll(d._charKey)
-            for _, fs in ipairs(freshEval.stamps or {}) do
-                if fs.id == d._stamp.id then
-                    ShowStampProgressionDialog(fs, d._charKey, d._onChanged)
-                    return
-                end
-            end
+            local fs = freshEval.byId and freshEval.byId[d._stamp.id]
+            if fs then ShowStampProgressionDialog(fs, d._charKey, d._onChanged) end
         end, true)
         d.equipBtn:SetPoint("BOTTOMLEFT", 16, 12)
 
-        d.shareBtn = C.CreatePillButton(d, L["晒此印章到公会"], 114, 28, function()
+        d.shareBtn = C.CreatePillButton(d, L["晒此印章到公会"], 118, 28, function()
             if d._stamp and d._stamp.unlocked and Stamps.ShareStampToChat then
                 Stamps.ShareStampToChat(d._stamp)
             end
@@ -183,64 +280,211 @@ local function ShowStampProgressionDialog(stamp, charKey, onChanged)
     d.hero:SetBackdropBorderColor(bc[1], bc[2], bc[3], 0.92)
     d.ico:SetTexture(stamp.icon)
     if stamp.unlocked then
-        d.halo:SetVertexColor(hc[1], hc[2], hc[3], 0.55)
+        d.halo:SetVertexColor(hc[1], hc[2], hc[3], stamp.rank >= 5 and 0.64 or 0.52)
         d.halo:Show()
         d.wax:SetVertexColor(wc[1], wc[2], wc[3], 0.98)
         if type(d.ico.SetDesaturated) == "function" then d.ico:SetDesaturated(false) end
         d.ico:SetAlpha(1.0)
     else
         d.halo:Hide()
-        d.wax:SetVertexColor(0.22, 0.19, 0.16, 0.90)
+        d.wax:SetVertexColor(stamp.isSecret and 0.34 or 0.22, stamp.isSecret and 0.12 or 0.19, stamp.isSecret and 0.14 or 0.16, 0.92)
         if type(d.ico.SetDesaturated) == "function" then d.ico:SetDesaturated(true) end
         d.ico:SetAlpha(0.38)
     end
 
-    d.seriesTxt:SetText(string.format("%s · %s · %s", stamp.series or "", stamp.cat or "", stamp.rankLabel or ""))
+    local kBadge = GetKindBadge(stamp)
+    local sLine = string.format("%s · %s · %s", stamp.series or "", stamp.cat or "", stamp.rankLabel or "")
+    if kBadge then sLine = sLine .. " · " .. kBadge end
+    d.seriesTxt:SetText(sLine)
     d.titleTxt:SetText((stamp.hex or "|cFFF8D264") .. (stamp.name or "") .. "|r")
-    d.starsTxt:SetText(string.format("%s  |cFF9E9484(%d / %d)|r", stamp.starsText or "", stamp.tier or 0, stamp.maxTier or 5))
-    d.quoteTxt:SetText("“" .. (stamp.tagline or "") .. "”")
-    if stamp.isMaxed then
-        d.curStatTxt:SetText(string.format(L["当前实绩：%d %s · ★★★★★ 传世满阶！"], stamp.cur or 0, stamp.unit or ""))
+
+    if stamp.isSecret then
+        d.starsTxt:SetText(string.format("%s  |cFFF8D264(%s)|r",
+            stamp.starsText or "",
+            stamp.unlocked and ("+" .. tostring(stamp.score or 150) .. " " .. L["积分"]) or L["未启封"]))
     else
-        d.curStatTxt:SetText(string.format(L["当前实绩：%d %s · 距「%s」还差 %d"], stamp.cur or 0, stamp.unit or "", stamp.nextName or "", stamp.nextRemaining or 0))
+        d.starsTxt:SetText(string.format("%s  |cFF9E9484(%d / %d)|r  |cFFF8D264+%d / %d %s|r",
+            stamp.starsText or "", stamp.tier or 0, stamp.maxTier or 5, stamp.score or 0, stamp.maxScore or 180, L["积分"]))
     end
-    d.ladHint:SetText(string.format(L["共 %d 阶进化路线"], #(stamp.tiers or {})))
+    d.quoteTxt:SetText("“" .. (stamp.tagline or "") .. "”")
 
-    for i = 1, 5 do
-        local r = d.tierRows[i]
-        local td = stamp.tiers and stamp.tiers[i]
-        if td then
-            r.orb:SetVertexColor(td.done and td.wax[1] or 0.24, td.done and td.wax[2] or 0.21, td.done and td.wax[3] or 0.18, td.done and 0.98 or 0.82)
-            r.roman:SetText(td.roman)
-            r.roman:SetTextColor(td.done and 1.0 or 0.62, td.done and 0.96 or 0.56, td.done and 0.84 or 0.48)
-            r.name:SetText(string.format("%s%s|r  |cFF9E9484(%d %s)|r", td.hex or "|cFFF8D264", td.name, td.target, stamp.unit or ""))
-            r.tag:SetText(td.tagline)
-
-            if td.done then
-                C.ApplyBox(r, { 0.088, 0.082, 0.066, 0.96 }, { td.border[1], td.border[2], td.border[3], 0.85 }, 1)
-                r.status:SetText("|cFF68EB9A★ " .. L["已达成"] .. "|r")
-                r.barTrack:Hide()
-                r.barFill:Hide()
-            elseif td.isCurrentNext then
-                C.ApplyBox(r, { 0.095, 0.090, 0.072, 0.96 }, { 0.94, 0.78, 0.34, 0.95 }, 1)
-                r.status:SetText(string.format("|cFFF8D264%d / %d (%d%%)|r", stamp.cur or 0, td.target, stamp.pct or 0))
-                r.barTrack:Show()
-                r.barFill:SetColorTexture(td.border[1], td.border[2], td.border[3], 0.95)
-                r.barFill:SetWidth(math.max(2, math.floor(124 * (stamp.pct or 0) / 100)))
-                r.barFill:Show()
-            else
-                C.ApplyBox(r, { 0.055, 0.050, 0.044, 0.86 }, { 0.24, 0.21, 0.17, 0.55 }, 1)
-                r.status:SetText("|cFF7A7264" .. td.rankLabel .. "|r")
-                r.barTrack:Hide()
-                r.barFill:Hide()
-            end
-            r:Show()
+    if stamp.isSecret then
+        if stamp.unlocked then
+            d.curStatTxt:SetText(string.format(L["★ 隐藏光辉已启封！额外斩获 +%d 印章积分"], stamp.score or 150))
         else
-            r:Hide()
+            d.curStatTxt:SetText(L["达成谜语中的隐藏传奇条件后自动解印"])
+        end
+    elseif stamp.isCompound or stamp.isMeta then
+        if stamp.isMaxed then
+            d.curStatTxt:SetText(string.format(L["★★★★★ 传世满阶！已斩获 %d 印章积分"], stamp.score or 0))
+        else
+            d.curStatTxt:SetText(string.format(L["冲刺「%s」：当前达标 %d / %d 项（%d%%）"],
+                stamp.nextName or "", stamp.cur or 0, stamp.target or 1, stamp.pct or 0))
+        end
+    else
+        if stamp.isMaxed then
+            d.curStatTxt:SetText(string.format(L["当前实绩：%d %s · ★★★★★ 传世满阶！"], stamp.cur or 0, stamp.unit or ""))
+        else
+            d.curStatTxt:SetText(string.format(L["当前实绩：%d %s · 距「%s」还差 %d"],
+                stamp.cur or 0, stamp.unit or "", stamp.nextName or "", stamp.nextRemaining or 0))
         end
     end
 
-    d.srcTxt:SetText(L["数据来源："] .. (stamp.sourceDesc or ""))
+    -- Switch body layout by seal archetype
+    if stamp.isSecret then
+        d.ladHead:SetText(L["秘藏光辉封印档案"])
+        d.ladHint:SetText(L["不计普通分母 · 额外加冕"])
+        for i = 1, 5 do d.tierRows[i]:Hide() end
+        d.checkCard:Hide()
+        d.secretCard:Show()
+
+        if stamp.unlocked then
+            C.ApplyBox(d.secretCard, { 0.13, 0.060, 0.052, 0.96 }, { 1.00, 0.78, 0.32, 0.96 }, 1)
+            d.secretCard.banner:SetText("|cFFFFD464★ " .. L["秘藏光辉事迹 · 已启封"] .. "（+" .. tostring(stamp.score or 150) .. " " .. L["积分"] .. "）★|r")
+            d.secretCard.body:SetText("|cFFFFE8B0“" .. (stamp.tagline or "") .. "”|r")
+            local checks = stamp.checks or {}
+            for pi = 1, 4 do
+                local pr = d.secretCard.proofRows[pi]
+                local cItem = checks[pi]
+                if cItem then
+                    pr:SetText(string.format("|cFF68EB9A★ %s：%d / %d %s|r", cItem.label or "", cItem.cur or 0, cItem.target or 1, cItem.unit or ""))
+                    pr:Show()
+                else
+                    pr:Hide()
+                end
+            end
+            d.secretCard.foot:SetText(L["这枚传奇光辉印章可直接佩戴至首页 3D 封面，也可一键分享至公会频道！"])
+        else
+            C.ApplyBox(d.secretCard, { 0.10, 0.044, 0.048, 0.96 }, { 0.72, 0.24, 0.26, 0.88 }, 1)
+            d.secretCard.banner:SetText("|cFFFF7676— " .. L["隐藏光辉封印 · 谜语线索"] .. " —|r")
+            local clueTxt = (AC.Guide and AC.Guide.GetStampGuide and AC.Guide.GetStampGuide(stamp)) or stamp.mysteryHint or stamp.tagline or ""
+            d.secretCard.body:SetText("|cFFE6D2B8“" .. clueTxt .. "”|r")
+            for pi = 1, 4 do d.secretCard.proofRows[pi]:Hide() end
+            d.secretCard.foot:SetText(L["隐藏光辉事迹不计入普通印章收集率分母。\n一旦在冒险中达成隐藏条件，将自动破封并永久奖励 +150 印章积分！"])
+        end
+        d.srcTxt:SetText(stamp.unlocked and (L["数据来源："] .. (stamp.sourceDesc or "")) or L["数据来源：100% 基于暴雪官方统计与真实手账记录自动触发"])
+    else
+        d.secretCard:Hide()
+        local isComplex = (stamp.isCompound or stamp.isMeta)
+        d.ladHead:SetText(stamp.isMeta and L["史诗总章进阶树"] or (stamp.isCompound and L["硬核复合进化阶梯"] or L["全阶火漆进化阶梯"]))
+        d.ladHint:SetText(string.format(L["共 %d 阶进化路线"], #(stamp.tiers or {})))
+
+        local rowH = isComplex and 33 or 48
+        local rowStep = isComplex and 36 or 53
+        local startY = isComplex and -144 or -148
+
+        for i = 1, 5 do
+            local r = d.tierRows[i]
+            local td = stamp.tiers and stamp.tiers[i]
+            if td then
+                r:SetSize(480, rowH)
+                r:ClearAllPoints()
+                r:SetPoint("TOPLEFT", 16, startY - (i - 1) * rowStep)
+                r.orb:SetSize(isComplex and 22 or 26, isComplex and 22 or 26)
+                r.orb:SetVertexColor(td.done and td.wax[1] or 0.24, td.done and td.wax[2] or 0.21, td.done and td.wax[3] or 0.18, td.done and 0.98 or 0.82)
+                r.roman:SetText(td.roman)
+                r.roman:SetTextColor(td.done and 1.0 or 0.62, td.done and 0.96 or 0.56, td.done and 0.84 or 0.48)
+
+                local ptsTag = string.format("|cFFF8D264+%d%s|r", td.points or 0, L["分"])
+                if isComplex then
+                    r.name:ClearAllPoints()
+                    r.name:SetPoint("LEFT", 40, 0)
+                    r.name:SetText(string.format("%s%s|r  %s", td.hex or "|cFFF8D264", td.name, ptsTag))
+                    r.tag:Hide()
+                else
+                    r.name:ClearAllPoints()
+                    r.name:SetPoint("TOPLEFT", 44, -6)
+                    r.name:SetText(string.format("%s%s|r  |cFF9E9484(%d %s)|r  %s", td.hex or "|cFFF8D264", td.name, td.target, stamp.unit or "", ptsTag))
+                    r.tag:SetText(td.tagline)
+                    r.tag:Show()
+                end
+
+                if td.done then
+                    C.ApplyBox(r, { 0.088, 0.082, 0.066, 0.96 }, { td.border[1], td.border[2], td.border[3], 0.85 }, 1)
+                    r.status:SetText("|cFF68EB9A★ " .. L["已达成"] .. "|r")
+                    r.barTrack:Hide()
+                    r.barFill:Hide()
+                elseif td.isCurrentNext then
+                    C.ApplyBox(r, { 0.095, 0.090, 0.072, 0.96 }, { 0.94, 0.78, 0.34, 0.95 }, 1)
+                    local stCur = isComplex and (td.cur or 0) or (stamp.cur or 0)
+                    local stPct = isComplex and (td.pct or 0) or (stamp.pct or 0)
+                    r.status:SetText(string.format("|cFFF8D264%d / %d (%d%%)|r", stCur, td.target or 1, stPct))
+                    r.barTrack:Show()
+                    r.barFill:SetColorTexture(td.border[1], td.border[2], td.border[3], 0.95)
+                    r.barFill:SetWidth(math.max(2, math.floor(124 * stPct / 100)))
+                    r.barFill:Show()
+                else
+                    C.ApplyBox(r, { 0.055, 0.050, 0.044, 0.86 }, { 0.24, 0.21, 0.17, 0.55 }, 1)
+                    r.status:SetText("|cFF7A7264" .. td.rankLabel .. "|r")
+                    r.barTrack:Hide()
+                    r.barFill:Hide()
+                end
+                r:Show()
+            else
+                r:Hide()
+            end
+        end
+
+        -- Populate live multi-requirement checklist for Compound & Meta seals!
+        if isComplex and stamp.checks and #stamp.checks > 0 then
+            d.checkCard:Show()
+            local focusTitle = stamp.isMaxed and L["满阶全条件检核清单"] or string.format(L["当前冲刺「%s」检核清单"], stamp.nextName or stamp.name or "")
+            if stamp.isMeta then
+                focusTitle = focusTitle .. L["（点击前置可直达）"]
+            end
+            d.checkCard.head:SetText(focusTitle)
+            d.checkCard.summary:SetText(string.format(L["达标 %d / %d 项"], stamp.cur or 0, stamp.target or #stamp.checks))
+
+            local freshEval = stamp.isMeta and Stamps.EvaluateAll(charKey) or nil
+            for ci = 1, 6 do
+                local cr = d.checkCard.rows[ci]
+                local item = stamp.checks[ci]
+                if item then
+                    cr.bullet:SetText(item.done and "|cFF68EB9A★|r" or "|cFF7A7060·|r")
+                    cr.label:SetText(item.label or "")
+                    cr.label:SetTextColor(item.done and 0.88 or 0.78, item.done and 0.96 or 0.74, item.done and 0.86 or 0.64)
+                    cr.val:SetText(string.format("%d / %d %s", item.cur or 0, item.target or 1, item.unit or ""))
+                    if item.done then
+                        cr.val:SetTextColor(0.42, 0.92, 0.60)
+                        cr.fill:SetColorTexture(0.36, 0.86, 0.56, 0.95)
+                        cr.fill:SetWidth(64)
+                    else
+                        cr.val:SetTextColor(0.96, 0.82, 0.46)
+                        cr.fill:SetColorTexture(0.32, 0.84, 0.80, 0.92)
+                        cr.fill:SetWidth(math.max(2, math.floor(64 * (item.pct or 0) / 100)))
+                    end
+                    if item.prereqId and freshEval and freshEval.byId and freshEval.byId[item.prereqId] then
+                        local targetSeal = freshEval.byId[item.prereqId]
+                        cr:EnableMouse(true)
+                        cr:SetScript("OnClick", function()
+                            ShowStampProgressionDialog(targetSeal, charKey, onChanged)
+                        end)
+                        cr:SetScript("OnEnter", function(self) self.bg:SetColorTexture(0.20, 0.17, 0.12, 0.85) end)
+                        cr:SetScript("OnLeave", function(self) self.bg:SetColorTexture(0.11, 0.10, 0.08, 0.45) end)
+                    else
+                        cr:EnableMouse(false)
+                        cr:SetScript("OnClick", nil)
+                        cr.bg:SetColorTexture(0.11, 0.10, 0.08, 0.45)
+                    end
+                    cr:Show()
+                else
+                    cr:Hide()
+                end
+            end
+        else
+            d.checkCard:Hide()
+        end
+
+        local tip = (AC.Guide and AC.Guide.GetStampGuide) and AC.Guide.GetStampGuide(stamp) or nil
+        if tip and tip ~= "" then
+            d.srcTxt:SetText("|cFF56E4DC" .. L["攻略："] .. "|r" .. tip)
+            d.srcTxt:SetTextColor(0.84, 0.80, 0.72)
+        else
+            d.srcTxt:SetText(L["数据来源："] .. (stamp.sourceDesc or ""))
+            d.srcTxt:SetTextColor(0.56, 0.52, 0.44)
+        end
+    end
+
     if stamp.unlocked then
         d.equipBtn.label:SetText(stamp.equipped and L["从首页封面卸下"] or L["★ 佩戴至首页封面"])
         d.equipBtn:Show()
@@ -257,7 +501,7 @@ end
 AC.ShowStampDetail = ShowStampProgressionDialog
 
 -- ============================================================================
--- VIEW 04: 艾泽浮生录「45 枚多阶人生火漆印章簿 & 酒馆战友 / 猩红通缉令」(Spacious 854 x 600)
+-- VIEW 04: 艾泽浮生录「火漆印章 2.0 典藏簿 & 酒馆战友 / 猩红通缉令」(Spacious 854 x 600)
 -- ============================================================================
 function VV.BuildLifeStampsView(parent, ctx, legacyFallbackBuilder)
     local C = GetC()
@@ -267,7 +511,7 @@ function VV.BuildLifeStampsView(parent, ctx, legacyFallbackBuilder)
     v:SetAllPoints(parent)
 
     local subMode = "stamps" -- "stamps" | "classic"
-    local stampFilter = "all" -- "all" | "fun" | "journey" | "glory" | "wealth_social" | "sprint"
+    local stampFilter = "all" -- "all" | "fun" | "journey" | "glory" | "wealth_social" | "sprint" | "challenge" | "meta" | "secret"
     local stampPage = 1
 
     local stampsHost = CreateFrame("Frame", nil, v)
@@ -282,60 +526,69 @@ function VV.BuildLifeStampsView(parent, ctx, legacyFallbackBuilder)
         v.legacyView = legacyFallbackBuilder(classicHost)
     end
 
-    -- Left (518 x 600): 3x3 Spacious 5-Tier Evolving Wax-Seal Life Stamp Book
+    -- Left (518 x 600): 3x3 Spacious Wax-Seal 2.0 Album
     local album = C.CreateCard(stampsHost, 518, 600, C.COLORS.borderGold)
     album:SetPoint("TOPLEFT", 0, 0)
 
     v.albumTitle = album:CreateFontString(nil, "OVERLAY", "GameFontNormal")
-    v.albumTitle:SetPoint("TOPLEFT", 14, -11)
+    v.albumTitle:SetPoint("TOPLEFT", 14, -10)
     v.albumTitle:SetTextColor(0.96, 0.82, 0.46)
 
     v.collectorBadge = album:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
-    v.collectorBadge:SetPoint("TOPRIGHT", -14, -12)
+    v.collectorBadge:SetPoint("TOPRIGHT", -14, -11)
     v.collectorBadge:SetTextColor(0.56, 0.88, 0.84)
 
-    -- 6 Compact Theme & Sprint Filter Pills (auto-sized, fits comfortably inside 518px!)
+    -- Row 1: 6 Classic Theme & Sprint Filter Pills
     local sfBtns = {}
-    local sfAll = C.CreatePillButton(album, L["全部 45"],  56, 21, function() stampFilter = "all";           stampPage = 1; v:Refresh() end)
-    local sfFun = C.CreatePillButton(album, L["生活趣味"], 64, 21, function() stampFilter = "fun";           stampPage = 1; v:Refresh() end)
-    local sfJrn = C.CreatePillButton(album, L["山河行旅"], 64, 21, function() stampFilter = "journey";       stampPage = 1; v:Refresh() end)
-    local sfGlo = C.CreatePillButton(album, L["沙场荣耀"], 64, 21, function() stampFilter = "glory";         stampPage = 1; v:Refresh() end)
-    local sfWlt = C.CreatePillButton(album, L["财富江湖"], 64, 21, function() stampFilter = "wealth_social"; stampPage = 1; v:Refresh() end)
-    local sfSpr = C.CreatePillButton(album, L["可冲刺"],   54, 21, function() stampFilter = "sprint";        stampPage = 1; v:Refresh() end)
+    local sfAll = C.CreatePillButton(album, L["全部"],     50, 20, function() stampFilter = "all";           stampPage = 1; v:Refresh() end)
+    local sfFun = C.CreatePillButton(album, L["生活趣味"], 66, 20, function() stampFilter = "fun";           stampPage = 1; v:Refresh() end)
+    local sfJrn = C.CreatePillButton(album, L["山河行旅"], 66, 20, function() stampFilter = "journey";       stampPage = 1; v:Refresh() end)
+    local sfGlo = C.CreatePillButton(album, L["沙场荣耀"], 66, 20, function() stampFilter = "glory";         stampPage = 1; v:Refresh() end)
+    local sfWlt = C.CreatePillButton(album, L["财富江湖"], 66, 20, function() stampFilter = "wealth_social"; stampPage = 1; v:Refresh() end)
+    local sfSpr = C.CreatePillButton(album, L["可冲刺"],   56, 20, function() stampFilter = "sprint";        stampPage = 1; v:Refresh() end)
     sfBtns.all, sfBtns.fun, sfBtns.journey, sfBtns.glory, sfBtns.wealth_social, sfBtns.sprint = sfAll, sfFun, sfJrn, sfGlo, sfWlt, sfSpr
-    VV.LayoutPillRow({ sfAll, sfFun, sfJrn, sfGlo, sfWlt, sfSpr }, 14, -34, 5)
+    VV.LayoutPillRow({ sfAll, sfFun, sfJrn, sfGlo, sfWlt, sfSpr }, 14, -30, 5)
+
+    -- Row 2: 3 High-Prestige 2.0 Showcase Pills aligned cleanly with the 3x3 columns (158px each!)
+    local sfChg = C.CreatePillButton(album, L["★ 硬核试炼"], 158, 21, function() stampFilter = "challenge"; stampPage = 1; v:Refresh() end)
+    local sfMet = C.CreatePillButton(album, L["★ 史诗总章"], 158, 21, function() stampFilter = "meta";      stampPage = 1; v:Refresh() end)
+    local sfSec = C.CreatePillButton(album, L["★ 隐藏光辉"], 158, 21, function() stampFilter = "secret";    stampPage = 1; v:Refresh() end)
+    sfChg:SetPoint("TOPLEFT", 14, -54)
+    sfMet:SetPoint("TOPLEFT", 180, -54)
+    sfSec:SetPoint("TOPLEFT", 346, -54)
+    sfBtns.challenge, sfBtns.meta, sfBtns.secret = sfChg, sfMet, sfSec
 
     v.sealTiles = {}
     for idx = 1, 9 do
         local col = (idx - 1) % 3
         local row = math.floor((idx - 1) / 3)
         local tl = CreateFrame("Button", nil, album, BackdropTemplateMixin and "BackdropTemplate" or nil)
-        tl:SetSize(158, 156)
-        tl:SetPoint("TOPLEFT", 14 + col * 166, -64 - row * 164)
+        tl:SetSize(158, 150)
+        tl:SetPoint("TOPLEFT", 14 + col * 166, -81 - row * 156)
         tl:RegisterForClicks("LeftButtonUp", "RightButtonUp")
         C.ApplyBox(tl, { 0.095, 0.080, 0.064, 0.95 }, { 0.44, 0.35, 0.22, 0.78 }, 1)
 
         tl.rankTag = tl:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
-        tl.rankTag:SetPoint("TOPLEFT", 7, -6)
+        tl.rankTag:SetPoint("TOPLEFT", 7, -5)
         tl.rankTag:SetTextColor(0.68, 0.62, 0.52)
 
         tl.worn = tl:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
-        tl.worn:SetPoint("TOPRIGHT", -7, -6)
+        tl.worn:SetPoint("TOPRIGHT", -7, -5)
         tl.worn:SetTextColor(0.98, 0.84, 0.46)
         tl.worn:Hide()
 
         tl.halo = tl:CreateTexture(nil, "BACKGROUND")
         tl.halo:SetTexture(Atlas and Atlas.HALO_TEXTURE or "Interface\\Buttons\\WHITE8x8")
-        tl.halo:SetSize(72, 72)
+        tl.halo:SetSize(68, 68)
         tl.halo:SetPoint("TOP", 0, -10)
 
         tl.wax = tl:CreateTexture(nil, "ARTWORK")
         tl.wax:SetTexture(Atlas and Atlas.WAX_TEXTURE or "Interface\\Buttons\\WHITE8x8")
-        tl.wax:SetSize(50, 50)
-        tl.wax:SetPoint("TOP", 0, -20)
+        tl.wax:SetSize(48, 48)
+        tl.wax:SetPoint("TOP", 0, -19)
 
         tl.ico = tl:CreateTexture(nil, "OVERLAY")
-        tl.ico:SetSize(25, 25)
+        tl.ico:SetSize(24, 24)
         tl.ico:SetPoint("CENTER", tl.wax, "CENTER", 0, 0)
         tl.ico:SetTexCoord(0.08, 0.92, 0.08, 0.92)
 
@@ -349,14 +602,14 @@ function VV.BuildLifeStampsView(parent, ctx, legacyFallbackBuilder)
         tl.name:SetWordWrap(false)
 
         tl.cap = tl:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
-        tl.cap:SetPoint("BOTTOM", 0, 16)
+        tl.cap:SetPoint("BOTTOM", 0, 15)
         tl.cap:SetWidth(146)
         tl.cap:SetJustifyH("CENTER")
         tl.cap:SetWordWrap(false)
 
         tl.barTrack = tl:CreateTexture(nil, "ARTWORK")
         tl.barTrack:SetSize(124, 5)
-        tl.barTrack:SetPoint("BOTTOM", 0, 7)
+        tl.barTrack:SetPoint("BOTTOM", 0, 6)
         tl.barTrack:SetColorTexture(0.18, 0.16, 0.13, 0.95)
         tl.barFill = tl:CreateTexture(nil, "OVERLAY")
         tl.barFill:SetPoint("LEFT", tl.barTrack, "LEFT", 0, 0)
@@ -368,7 +621,7 @@ function VV.BuildLifeStampsView(parent, ctx, legacyFallbackBuilder)
 
     local albFoot = album:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
     albFoot:SetPoint("BOTTOMLEFT", 14, 12)
-    albFoot:SetText(L["左键看全阶进阶档案 · 右键快捷佩戴至首页"])
+    albFoot:SetText(L["左键看进阶与检核清单 · 右键佩戴至首页"])
     albFoot:SetTextColor(0.56, 0.84, 0.80)
 
     local prevS = C.CreatePillButton(album, "<", 26, 22, function()
@@ -513,15 +766,35 @@ function VV.BuildLifeStampsView(parent, ctx, legacyFallbackBuilder)
         local charKey = ctx.getCharKey()
         local db = select(1, AC.Analytics.GetCharacterDB(charKey))
 
-        local eval = Stamps and Stamps.EvaluateAll and Stamps.EvaluateAll(charKey) or { stamps = {}, unlocked = 0, total = 45, earnedStars = 0, totalStars = 212 }
+        local eval = Stamps and Stamps.EvaluateAll and Stamps.EvaluateAll(charKey)
+            or { stamps = {}, unlocked = 0, total = 58, secretUnlocked = 0, secretTotal = 8, earnedStars = 0, totalStars = 277, score = 0 }
+
+        -- Count live unlocks for the 3 prestige pills so players immediately see progress
+        local chgDone, chgTot, metDone, metTot = 0, 0, 0, 0
+        for _, s in ipairs(eval.stamps or {}) do
+            if s.theme == "challenge" then
+                chgTot = chgTot + 1
+                if s.unlocked then chgDone = chgDone + 1 end
+            elseif s.theme == "meta" then
+                metTot = metTot + 1
+                if s.unlocked then metDone = metDone + 1 end
+            end
+        end
+        sfChg.label:SetText(string.format(L["★ 硬核试炼 (%d/%d)"], chgDone, chgTot))
+        sfMet.label:SetText(string.format(L["★ 史诗总章 (%d/%d)"], metDone, metTot))
+        sfSec.label:SetText(string.format(L["★ 隐藏光辉 (%d/%d)"], eval.secretUnlocked or 0, eval.secretTotal or 8))
+
         local filteredStamps = {}
         for _, s in ipairs(eval.stamps or {}) do
-            if stampFilter == "all"
+            if (stampFilter == "all" and (not s.isSecret or s.unlocked))
                 or (stampFilter == "fun" and s.theme == "fun")
                 or (stampFilter == "journey" and s.theme == "journey")
                 or (stampFilter == "glory" and s.theme == "glory")
                 or (stampFilter == "wealth_social" and (s.theme == "wealth" or s.theme == "social"))
-                or (stampFilter == "sprint" and not s.isMaxed) then
+                or (stampFilter == "challenge" and s.theme == "challenge")
+                or (stampFilter == "meta" and s.theme == "meta")
+                or (stampFilter == "secret" and s.theme == "secret")
+                or (stampFilter == "sprint" and (not s.isMaxed) and (not s.isSecret)) then
                 table.insert(filteredStamps, s)
             end
         end
@@ -536,8 +809,12 @@ function VV.BuildLifeStampsView(parent, ctx, legacyFallbackBuilder)
         if stampPage > maxPages then stampPage = maxPages end
 
         local cr = eval.collectorRank or { title = L["初入艾泽集邮客"], hex = "|cFFD49664" }
-        self.albumTitle:SetText(string.format(L["人生火漆印章簿 · %d / %d 枚"], eval.unlocked or 0, eval.total or 45))
-        self.collectorBadge:SetText(string.format("%s★ %d / %d · %s|r", cr.hex or "|cFFF8D264", eval.earnedStars or 0, eval.totalStars or 212, cr.title or ""))
+        local secSuffix = ((eval.secretUnlocked or 0) > 0)
+            and string.format(" |cFFFF6E6E+%d%s|r", eval.secretUnlocked, L["光辉"])
+            or ""
+        self.albumTitle:SetText(string.format(L["火漆印章簿 · %d / %d 枚"], eval.unlocked or 0, eval.total or 58) .. secSuffix)
+        self.collectorBadge:SetText(string.format("%s★ %d/%d · %d%s · %s|r",
+            cr.hex or "|cFFF8D264", eval.earnedStars or 0, eval.totalStars or 277, eval.score or 0, L["分"], cr.title or ""))
         self.stampPageLbl:SetText(string.format("%d / %d", stampPage, maxPages))
 
         local startIdx = (stampPage - 1) * 9
@@ -552,7 +829,7 @@ function VV.BuildLifeStampsView(parent, ctx, legacyFallbackBuilder)
                     local wc = s.waxRGB or { 0.88, 0.67, 0.24 }
                     local hc = s.haloRGB or wc
                     local bc = s.borderRGB or { 0.58, 0.46, 0.26 }
-                    tl.halo:SetVertexColor(hc[1], hc[2], hc[3], s.rank >= 4 and 0.58 or 0.42)
+                    tl.halo:SetVertexColor(hc[1], hc[2], hc[3], s.rank >= 4 and 0.60 or 0.44)
                     tl.halo:Show()
                     tl.wax:SetVertexColor(wc[1], wc[2], wc[3], 0.98)
                     if type(tl.ico.SetDesaturated) == "function" then tl.ico:SetDesaturated(false) end
@@ -562,53 +839,99 @@ function VV.BuildLifeStampsView(parent, ctx, legacyFallbackBuilder)
                     if s.equipped then
                         tl.worn:SetText("|cFFF8D264★ " .. L["佩戴"] .. "|r")
                         tl.worn:Show()
+                    elseif s.isSecret then
+                        tl.worn:SetText("|cFFFF6E6E+" .. tostring(s.score or 150) .. L["分"] .. "|r")
+                        tl.worn:Show()
                     elseif s.isMaxed then
                         tl.worn:SetText("|cFFFFA242" .. L["满阶"] .. "|r")
                         tl.worn:Show()
                     else
-                        tl.worn:Hide()
+                        tl.worn:SetText("|cFFD8C288+" .. tostring(s.score or 0) .. L["分"] .. "|r")
+                        tl.worn:Show()
                     end
 
-                    if s.isMaxed then
-                        tl.cap:SetText(string.format("|cFFFFB866%d %s · %s|r", s.cur or 0, s.unit or "", L["传世圆满"]))
+                    if s.isSecret then
+                        tl.cap:SetText("|cFFFF8E78" .. L["秘藏光辉 · 传奇启封"] .. "|r")
+                        tl.barTrack:Show()
+                        tl.barFill:SetColorTexture(0.96, 0.34, 0.32, 0.96)
+                        tl.barFill:SetWidth(124)
+                        tl.barFill:Show()
+                    elseif s.isMaxed then
+                        local maxTxt = (s.isCompound or s.isMeta)
+                            and string.format("|cFFFFB866+%d%s · %s|r", s.score or 0, L["分"], L["传世圆满"])
+                            or string.format("|cFFFFB866%d %s · %s|r", s.cur or 0, s.unit or "", L["传世圆满"])
+                        tl.cap:SetText(maxTxt)
                         tl.barTrack:Show()
                         tl.barFill:SetColorTexture(1.0, 0.68, 0.24, 0.96)
                         tl.barFill:SetWidth(124)
                         tl.barFill:Show()
                     else
-                        tl.cap:SetText(string.format("%d / %d %s", s.cur or 0, s.target or 1, s.unit or ""))
+                        if s.isCompound or s.isMeta then
+                            tl.cap:SetText(string.format(L["达标 %d/%d 项 · %d%%"], s.cur or 0, s.target or 1, s.pct or 0))
+                        else
+                            tl.cap:SetText(string.format("%d / %d %s", s.cur or 0, s.target or 1, s.unit or ""))
+                        end
                         tl.cap:SetTextColor(0.80, 0.74, 0.62)
                         tl.barTrack:Show()
                         tl.barFill:SetColorTexture(bc[1], bc[2], bc[3], 0.95)
                         tl.barFill:SetWidth(math.max(3, math.floor(124 * (s.pct or 0) / 100)))
                         tl.barFill:Show()
                     end
-                    tl:SetBackdropBorderColor(s.equipped and 0.98 or bc[1], s.equipped and 0.84 or bc[2], s.equipped and 0.36 or bc[3], s.equipped and 1.0 or 0.82)
+                    tl:SetBackdropBorderColor(s.equipped and 0.98 or bc[1], s.equipped and 0.84 or bc[2], s.equipped and 0.36 or bc[3], s.equipped and 1.0 or 0.84)
                 else
                     tl.halo:Hide()
-                    tl.wax:SetVertexColor(0.22, 0.19, 0.16, 0.88)
-                    if type(tl.ico.SetDesaturated) == "function" then tl.ico:SetDesaturated(true) end
-                    tl.ico:SetAlpha(0.35)
-                    tl.rankTag:SetText("|cFF706658" .. (s.series or "") .. "|r")
-                    tl.name:SetTextColor(0.56, 0.50, 0.42)
-                    tl.cap:SetText(string.format("%d / %d %s", s.cur or 0, s.target or 1, s.unit or ""))
-                    tl.cap:SetTextColor(0.52, 0.47, 0.40)
-                    tl.barTrack:Show()
-                    tl.barFill:SetColorTexture(0.32, 0.84, 0.80, 0.88)
-                    tl.barFill:SetWidth(math.max(2, math.floor(124 * (s.pct or 0) / 100)))
-                    tl.barFill:Show()
-                    tl.worn:Hide()
-                    tl:SetBackdropBorderColor(0.28, 0.24, 0.19, 0.60)
+                    if s.isSecret then
+                        tl.wax:SetVertexColor(0.32, 0.12, 0.14, 0.90)
+                        if type(tl.ico.SetDesaturated) == "function" then tl.ico:SetDesaturated(true) end
+                        tl.ico:SetAlpha(0.35)
+                        tl.rankTag:SetText("|cFFA85454" .. L["隐藏光辉"] .. "|r")
+                        tl.name:SetTextColor(0.76, 0.48, 0.48)
+                        tl.cap:SetText(L["神秘封印 · 点击看线索"])
+                        tl.cap:SetTextColor(0.68, 0.46, 0.46)
+                        tl.barTrack:Hide()
+                        tl.barFill:Hide()
+                        tl.worn:Hide()
+                        tl:SetBackdropBorderColor(0.46, 0.18, 0.20, 0.70)
+                    else
+                        tl.wax:SetVertexColor(0.22, 0.19, 0.16, 0.88)
+                        if type(tl.ico.SetDesaturated) == "function" then tl.ico:SetDesaturated(true) end
+                        tl.ico:SetAlpha(0.35)
+                        if s.isMeta then
+                            tl.rankTag:SetText("|cFFB89848" .. L["史诗总章"] .. "|r")
+                        elseif s.isCompound then
+                            tl.rankTag:SetText("|cFF4A9E98" .. L["硬核复合"] .. "|r")
+                        else
+                            tl.rankTag:SetText("|cFF706658" .. (s.series or "") .. "|r")
+                        end
+                        tl.name:SetTextColor(0.56, 0.50, 0.42)
+                        if s.isCompound or s.isMeta then
+                            tl.cap:SetText(string.format(L["达标 %d/%d 项 · %d%%"], s.cur or 0, s.target or 1, s.pct or 0))
+                        else
+                            tl.cap:SetText(string.format("%d / %d %s", s.cur or 0, s.target or 1, s.unit or ""))
+                        end
+                        tl.cap:SetTextColor(0.52, 0.47, 0.40)
+                        tl.barTrack:Show()
+                        tl.barFill:SetColorTexture(0.32, 0.84, 0.80, 0.88)
+                        tl.barFill:SetWidth(math.max(2, math.floor(124 * (s.pct or 0) / 100)))
+                        tl.barFill:Show()
+                        tl.worn:Hide()
+                        tl:SetBackdropBorderColor(s.isMeta and 0.48 or 0.28, s.isMeta and 0.38 or 0.24, s.isMeta and 0.18 or 0.19, 0.65)
+                    end
                 end
 
                 local sRef = s
                 tl:SetScript("OnClick", function(_, mouseBtn)
                     if mouseBtn == "RightButton" then
                         if not sRef.unlocked then
-                            AC.Print(string.format(L["「%s」尚未启封（当前 %d / %d %s）。"], sRef.name, sRef.cur, sRef.target, sRef.unit))
+                            if sRef.isSecret then
+                                AC.Print(L["该隐藏光辉事迹尚未启封，左键点击可查看谜语线索。"])
+                            else
+                                AC.Print(string.format(L["「%s」尚未启封（当前进度 %d%%）。"], sRef.name, sRef.pct or 0))
+                            end
                             return
                         end
                         local eq = Stamps.ToggleEquip(charKey, sRef.id)
+                        if AC.Audio and AC.Audio.Play then AC.Audio.Play("ui_stamp") end
                         AC.Print(eq and string.format(L["已将「%s」火漆印章佩戴至首页封面！"], sRef.name)
                             or string.format(L["已从首页封面卸下「%s」印章。"], sRef.name))
                         v:Refresh()
@@ -621,13 +944,28 @@ function VV.BuildLifeStampsView(parent, ctx, legacyFallbackBuilder)
                         GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
                         GameTooltip:SetText(string.format("%s · %s (%s)", sRef.name, sRef.rankLabel or "", sRef.series or ""), 0.98, 0.84, 0.46)
                         GameTooltip:AddLine(sRef.starsText .. "  " .. sRef.tagline, 0.88, 0.82, 0.72, true)
-                        if sRef.isMaxed then
-                            GameTooltip:AddLine(string.format(L["实绩：%d %s · 已臻满阶传世！"], sRef.cur, sRef.unit), 1.0, 0.72, 0.30)
+                        if sRef.isSecret then
+                            if sRef.unlocked then
+                                GameTooltip:AddLine(string.format(L["秘藏光辉已启封！额外 +%d 印章积分"], sRef.score or 150), 1.0, 0.54, 0.48)
+                            else
+                                GameTooltip:AddLine(L["隐藏封印：不计入普通收集率分母，达成奖励 +150 积分"], 0.86, 0.56, 0.56, true)
+                            end
+                        elseif sRef.isCompound or sRef.isMeta then
+                            if sRef.isMaxed then
+                                GameTooltip:AddLine(string.format(L["已臻传世满阶！已斩获 +%d 印章积分"], sRef.score or 0), 1.0, 0.72, 0.30)
+                            else
+                                GameTooltip:AddLine(string.format(L["下一阶「%s」：当前达标 %d / %d 项条件（%d%%）"],
+                                    sRef.nextName or "", sRef.cur or 0, sRef.target or 1, sRef.pct or 0), 0.50, 0.92, 0.86)
+                            end
                         else
-                            GameTooltip:AddLine(string.format(L["当前 %d / %d %s · 下一阶「%s」（还差 %d）"],
-                                sRef.cur, sRef.target, sRef.unit, sRef.nextName or "", sRef.nextRemaining or 0), 0.50, 0.92, 0.86)
+                            if sRef.isMaxed then
+                                GameTooltip:AddLine(string.format(L["实绩：%d %s · 已臻满阶传世！（+%d 积分）"], sRef.cur, sRef.unit, sRef.score or 0), 1.0, 0.72, 0.30)
+                            else
+                                GameTooltip:AddLine(string.format(L["当前 %d / %d %s · 下一阶「%s」（还差 %d）"],
+                                    sRef.cur, sRef.target, sRef.unit, sRef.nextName or "", sRef.nextRemaining or 0), 0.50, 0.92, 0.86)
+                            end
                         end
-                        GameTooltip:AddLine(L["左键查看全阶进阶档案 · 右键快捷佩戴至首页"], 0.96, 0.84, 0.50)
+                        GameTooltip:AddLine(L["左键看进阶与检核清单 · 右键佩戴至首页"], 0.96, 0.84, 0.50)
                         GameTooltip:Show()
                     end
                 end)
@@ -646,7 +984,7 @@ function VV.BuildLifeStampsView(parent, ctx, legacyFallbackBuilder)
                 className = rec.className or "",
                 classToken = rec.classToken or "",
                 runs = runs,
-                lastAt = rec.lastAt or 0,
+                lastAt = rec.lastAt or rec.lastSeen or 0,
                 lastDungeon = rec.lastDungeon or rec.lastZone or "",
                 note = rec.note or "",
             })
@@ -722,5 +1060,3 @@ function VV.BuildLifeStampsView(parent, ctx, legacyFallbackBuilder)
 
     return v
 end
-
--- ============================================================================

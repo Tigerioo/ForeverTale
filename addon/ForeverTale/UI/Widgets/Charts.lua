@@ -351,8 +351,13 @@ function Charts.CreateVerticalBarChart(parent, w, h)
         end
         unitSuffix = unitSuffix or ""
         self.yLabels[1]:SetText("0")
-        self.yLabels[2]:SetText(string.format("%.1f%s", maxVal * 0.5, unitSuffix))
-        self.yLabels[3]:SetText(string.format("%.1f%s", maxVal, unitSuffix))
+        if unitSuffix == "h" and AC.FormatPlayTime then
+            self.yLabels[2]:SetText(AC.FormatPlayTime(maxVal * 0.5 * 3600))
+            self.yLabels[3]:SetText(AC.FormatPlayTime(maxVal * 3600))
+        else
+            self.yLabels[2]:SetText(string.format("%.1f%s", maxVal * 0.5, unitSuffix))
+            self.yLabels[3]:SetText(string.format("%.1f%s", maxVal, unitSuffix))
+        end
 
         local count = #items
         local slotW = plotW / math.max(1, count)

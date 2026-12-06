@@ -95,7 +95,8 @@ end
 local function ReadEnemyPlayerUnit(unit, allowUnflagged)
     if not Rivals.IsEnemyPlayerUnit(unit, allowUnflagged) then return nil end
 
-    local name = AC.SafeString(AC.SafeCall(UnitName, unit), "")
+    local fullNm = AC.GetUnitFullNameSafe and select(1, AC.GetUnitFullNameSafe(unit)) or ""
+    local name = (fullNm ~= "" and fullNm) or AC.SafeString(AC.SafeCall(UnitName, unit), "")
     if name == "" or name == "Unknown" or name == "未知目标" then return nil end
     local clsLoc, clsTok = AC.SafeCall(UnitClass, unit)
     local raceLoc = AC.SafeCall(UnitRace, unit)
@@ -268,9 +269,14 @@ function Rivals.OnHonorGain(msg)
     if AC.IsInOpenWorld and not AC.IsInOpenWorld() then return false end
 
     local victimName = nil
-    for i = 1, #HONOR_KILL_PATTERNS do
-        victimName = msg:match(HONOR_KILL_PATTERNS[i])
-        if victimName and victimName ~= "" then break end
+    if AC.PvP and AC.PvP.ParseHonorMessage then
+        victimName = AC.PvP.ParseHonorMessage(msg)
+    end
+    if not victimName or victimName == "" then
+        for i = 1, #HONOR_KILL_PATTERNS do
+            victimName = msg:match(HONOR_KILL_PATTERNS[i])
+            if victimName and victimName ~= "" then break end
+        end
     end
     if not victimName or victimName == "" then return false end
 

@@ -65,9 +65,16 @@ function VV.BuildAtlasJourneyView(parent, ctx, legacyFallbackBuilder)
     local nextX = VV.LayoutPillRow({ bEK, bKAL, bWORLD }, 0, 0, 5)
     VV.LayoutPillRow({ bExpLens, bFpLens, bDeathLens }, nextX + 10, 0, 5)
 
+    local expNavBtn = C.CreatePillButton(atlasHost, L["★ 顺路探索导航"], 114, 25, function()
+        if AC.Navigator and AC.Navigator.StartExplorationChain then
+            AC.Navigator.StartExplorationChain(zoomZoneKey or selectedZoneKey)
+        end
+    end, true)
+    expNavBtn:SetPoint("TOPRIGHT", 0, 0)
+
     local zoomTip = atlasHost:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
-    zoomTip:SetPoint("TOPRIGHT", 0, -6)
-    zoomTip:SetText(L["滚轮缩放 · 左键拖拽 · 右键还原"])
+    zoomTip:SetPoint("RIGHT", expNavBtn, "LEFT", -8, 0)
+    zoomTip:SetText(L["滚轮缩放 · 拖拽"])
     zoomTip:SetTextColor(0.58, 0.54, 0.46)
 
     -- Left Top (582 x 388 = exact 3:2 ratio matching Blizzard 1002x668 World Map tiles!)
@@ -456,7 +463,7 @@ function VV.BuildAtlasJourneyView(parent, ctx, legacyFallbackBuilder)
         end
 
         if (pin.activeSeconds or 0) >= 60 then
-            v.pcValTime:SetText(string.format("%.1fh", pin.activeSeconds / 3600))
+            v.pcValTime:SetText(AC.FormatPlayTime(pin.activeSeconds))
         elseif (pin.exploreCur or 0) > 0 then
             v.pcValTime:SetText(L["装插件前已踏足"])
         else
@@ -713,8 +720,8 @@ function VV.BuildAtlasJourneyView(parent, ctx, legacyFallbackBuilder)
                 local pctVis = (stats.total > 0) and math.min(1, (stats.visited or 0) / stats.total) or 0
                 self.contBarFill:SetColorTexture(0.96, 0.72, 0.24, 0.95)
                 self.contBarFill:SetWidth(math.max(4, math.floor(554 * pctVis)))
-                self.contStatLine:SetText(string.format(L["%s插件记录：完成任务 |cFFFAE09A%d 项|r   ·   野外停留 |cFF5EECE0%.1f 小时|r   ·   踏足 |cFFF4D386%d 图|r"],
-                    contName, stats.totalQuests or 0, (stats.totalActiveSec or 0) / 3600, stats.visited or 0))
+                self.contStatLine:SetText(string.format(L["%s插件记录：完成任务 |cFFFAE09A%d 项|r   ·   野外停留 |cFF5EECE0%s|r   ·   踏足 |cFFF4D386%d 图|r"],
+                    contName, stats.totalQuests or 0, AC.FormatPlayTime(stats.totalActiveSec or 0), stats.visited or 0))
             else
                 local dr = stats.deathReport or {}
                 self.lensBanner:SetText(contName .. " · " .. L["死亡修罗场全区域热力图（阵亡越惨区域越红）"])
@@ -974,7 +981,7 @@ function VV.BuildAtlasJourneyView(parent, ctx, legacyFallbackBuilder)
                     if (p.quests or 0) > 0 then
                         lbl = string.format(L["%s %d任"], p.name, p.quests)
                     elseif hrs >= 0.1 then
-                        lbl = string.format("%s %.1fh", p.name, hrs)
+                        lbl = string.format("%s %s", p.name, AC.FormatPlayTime(p.activeSeconds or 0))
                     end
                 elseif lensMode == "death" and (p.deaths or 0) > 0 then
                     lbl = string.format(L["%s %d亡"], p.name, p.deaths)
@@ -1032,7 +1039,7 @@ function VV.BuildAtlasJourneyView(parent, ctx, legacyFallbackBuilder)
                                     pinRef.exploreDone and L["（已制霸）"] or string.format(L["（差 %d 处）"], pinRef.exploreMissing or 0)), 0.54, 0.92, 0.86)
                             end
                             if (pinRef.activeSeconds or 0) >= 60 or (pinRef.quests or 0) > 0 then
-                                GameTooltip:AddLine(string.format(L["插件记录停留：%.1fh · 任务 %d · 阵亡 %d"], pinRef.activeSeconds / 3600, pinRef.quests or 0, pinRef.deaths or 0), 0.86, 0.80, 0.68)
+                                GameTooltip:AddLine(string.format(L["插件记录停留：%s · 任务 %d · 阵亡 %d"], AC.FormatPlayTime(pinRef.activeSeconds or 0), pinRef.quests or 0, pinRef.deaths or 0), 0.86, 0.80, 0.68)
                             end
                             GameTooltip:AddLine(L["点击固定到右侧旅行明信片"], 0.62, 0.58, 0.50)
                         end
@@ -1074,7 +1081,7 @@ function VV.BuildAtlasJourneyView(parent, ctx, legacyFallbackBuilder)
                     table.insert(listItems, {
                         key = p.key,
                         name = p.name,
-                        badge = string.format(L["%d任 · %.1fh"], p.quests or 0, (p.activeSeconds or 0) / 3600),
+                        badge = string.format(L["%d任 · %s"], p.quests or 0, AC.FormatPlayTime(p.activeSeconds or 0)),
                         theme = "gold",
                     })
                 end

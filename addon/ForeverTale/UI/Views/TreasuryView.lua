@@ -59,6 +59,35 @@ function VV.BuildTreasuryVaultView(parent, ctx, legacyFallbackBuilder)
         kx = kx + kd.w + 12
     end
 
+    -- Card 3 ("战网家族合库"): hover for per-character gold breakdown, click to open Warband tab
+    local famCard = v.vaultKpis[3]
+    if famCard then
+        famCard:EnableMouse(true)
+        famCard:SetScript("OnEnter", function(s)
+            s:SetBackdropBorderColor(0.94, 0.78, 0.36, 0.96)
+            if GameTooltip and AC.Analytics and AC.Analytics.AppendWarbandGoldTooltip then
+                GameTooltip:SetOwner(s, "ANCHOR_BOTTOM")
+                GameTooltip:ClearLines()
+                AC.Analytics.AppendWarbandGoldTooltip(GameTooltip, nil, {
+                    maxRows = 15,
+                    showPct = true,
+                    footerHint = L["点击前往战团总览 · 各角色登录一次自动同步随身金币"],
+                })
+                GameTooltip:Show()
+            end
+        end)
+        famCard:SetScript("OnLeave", function(s)
+            local b = C.COLORS.borderSubtle
+            s:SetBackdropBorderColor(b[1], b[2], b[3], b[4] or 1)
+            if GameTooltip then GameTooltip:Hide() end
+        end)
+        famCard:SetScript("OnMouseUp", function(_, btn)
+            if btn == "LeftButton" and AC.OpenTab then
+                AC.OpenTab("family")
+            end
+        end)
+    end
+
     -- Middle Left (510 x 326): Illustrated Tilted Brass RPG Balance Scale (ZERO text collision!)
     local scaleCard = C.CreateCard(vaultHost, 510, 326, C.COLORS.borderSubtle)
     scaleCard:SetPoint("TOPLEFT", 0, -90)
@@ -247,16 +276,16 @@ function VV.BuildTreasuryVaultView(parent, ctx, legacyFallbackBuilder)
 
         local curCopper = ov.moneyCopper or (db and db.summary and db.summary.lastMoney) or 0
         local peakCopper = math.max(curCopper, (db and db.summary and db.summary.peakMoneyCopper) or 0)
-        local familyCopper = 0
-        local chars = AC.Analytics.ListCharacters()
-        for _, ch in ipairs(chars) do familyCopper = familyCopper + (ch.moneyCopper or 0) end
+        local wb = (AC.Analytics.GetWarbandGoldSummary and AC.Analytics.GetWarbandGoldSummary()) or nil
+        local familyCopper = (wb and wb.totalCopper) or 0
+        local charCount = (wb and wb.charCount) or 0
 
         self.vaultKpis[1].val:SetText(AC.FormatMoney(curCopper))
         self.vaultKpis[1].right:SetText(string.format(L["净收支 %s"], (deep.net or 0) >= 0 and ("+" .. AC.FormatMoney(deep.net or 0)) or ("-" .. AC.FormatMoney(math.abs(deep.net or 0)))))
         self.vaultKpis[2].val:SetText(AC.FormatMoney(peakCopper))
         self.vaultKpis[2].right:SetText(string.format("Lv.%d", ov.level or 1))
         self.vaultKpis[3].val:SetText(AC.FormatMoney(familyCopper))
-        self.vaultKpis[3].right:SetText(string.format(L["%d 名角色"], #chars))
+        self.vaultKpis[3].right:SetText(string.format(L["%d 名角色 · 明细"], charCount))
 
         -- Draw Dynamic Tilted Balance Scale inside roomy 482 x 114 canvas!
         local totIn = math.max(0, deep.totalIn or ga.totalIn or 0)

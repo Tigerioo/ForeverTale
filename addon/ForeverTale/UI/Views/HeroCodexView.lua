@@ -104,7 +104,7 @@ function VV.BuildHeroCodexView(parent, ctx)
             if self._stamp and AC.ShowStampDetail then
                 AC.ShowStampDetail(self._stamp, ctx.getCharKey(), function() v:Refresh() end)
             elseif AC.OpenTab then
-                AC.OpenTab("profile")
+                AC.OpenTab("achievements", "stamps")
             end
         end)
         sb:SetScript("OnEnter", function(self)
@@ -239,9 +239,9 @@ function VV.BuildHeroCodexView(parent, ctx)
     -- Right Bottom (564 x 170): 3 Spacious Medallion Doors (180 x 170 each!)
     v.doors = {}
     local doorSpecs = {
-        { title = "人生火漆印章", go = "印章簿 >",   tab = "profile", accent = { 0.94, 0.78, 0.42 } },
-        { title = "双大陆探索",   go = "地图册 >",   tab = "journey", accent = { 0.48, 0.90, 0.86 } },
-        { title = "时光试衣镜",   go = "装备快照 >", tab = "armory",  accent = { 0.58, 0.78, 1.00 } },
+        { title = "人生火漆印章", go = "印章簿 >",   tab = "achievements", sub = "stamps", accent = { 0.94, 0.78, 0.42 } },
+        { title = "双大陆探索",   go = "地图册 >",   tab = "journey",      sub = "atlas",  accent = { 0.48, 0.90, 0.86 } },
+        { title = "时光试衣镜",   go = "装备快照 >", tab = "armory",       sub = "mirror", accent = { 0.58, 0.78, 1.00 } },
     }
     for i, ds in ipairs(doorSpecs) do
         local dc = CreateFrame("Button", nil, v, BackdropTemplateMixin and "BackdropTemplate" or nil)
@@ -283,14 +283,17 @@ function VV.BuildHeroCodexView(parent, ctx)
             if ds.tab == "armory" and AC.OpenLevelSnapshotView then
                 AC.OpenLevelSnapshotView()
             elseif AC.OpenTab then
-                AC.OpenTab(ds.tab)
+                AC.OpenTab(ds.tab, ds.sub)
             end
         end)
         v.doors[i] = dc
     end
 
     v:SetScript("OnHide", function(self)
-        if self.heroModel then self.heroModel:Hide() end
+        if self.heroModel then
+            self.heroModel._unitBound = false
+            self.heroModel:Hide()
+        end
     end)
 
     function v:Refresh()
@@ -309,9 +312,13 @@ function VV.BuildHeroCodexView(parent, ctx)
         if isLive and type(self.heroModel.SetUnit) == "function" then
             self.offlineCrest:Hide()
             self.heroModel:Show()
-            pcall(self.heroModel.SetUnit, self.heroModel, "player")
-            self.heroModel:ResetCamera(0.22, 1.0)
+            if not self.heroModel._unitBound then
+                pcall(self.heroModel.SetUnit, self.heroModel, "player")
+                self.heroModel._unitBound = true
+                self.heroModel:ResetCamera(0.22, 1.0)
+            end
         else
+            self.heroModel._unitBound = false
             self.heroModel:Hide()
             self.offlineCrest:SetText(string.format("%s\n|cFFA89A82Lv.%d %s|r\n|cFF786E5E%s|r",
                 meta.name or "", curLv, meta.className or "", L["（离线角色 · 请登录该角色观赏 3D）"]))
@@ -353,8 +360,8 @@ function VV.BuildHeroCodexView(parent, ctx)
             end
         end
 
-        self.microStats:SetText(string.format(L["旅途 %.1fh · 任务 %d · 击杀 %d"],
-            (ov.totalPlayedSec or 0) / 3600, ov.totalQuests or 0, ov.totalKills or 0))
+        self.microStats:SetText(string.format(L["旅途 %s · 任务 %d · 击杀 %d"],
+            AC.FormatPlayTime(ov.totalPlayedSec or 0), ov.totalQuests or 0, ov.totalKills or 0))
 
         if AC.Stamps and AC.Stamps.BuildDailyNarrative then
             self.storyText:SetText(AC.Stamps.BuildDailyNarrative(charKey))
@@ -372,8 +379,7 @@ function VV.BuildHeroCodexView(parent, ctx)
         ClearPool(self.ribbonLines)
         ClearPool(self.ribbonNodes)
         local curZone = (AC.GetPlayerMapInfo and select(2, AC.GetPlayerMapInfo())) or topZone
-        local lvHours = (ov.levelPlayedSec or 0) / 3600
-        self.nowCallout:SetText(string.format(L["★ 当前 Lv.%d · 本级已历 %.1fh · %s"], curLv, lvHours, curZone))
+        self.nowCallout:SetText(string.format(L["★ 当前 Lv.%d · 本级已历 %s · %s"], curLv, AC.FormatPlayTime(ov.levelPlayedSec or 0), curZone))
 
         local snapLevels = (AC.LevelSnapshots and select(1, AC.LevelSnapshots.GetAllSnapshots(charKey))) or {}
         local snapSet = {}
@@ -496,16 +502,18 @@ function VV.BuildHeroCodexView(parent, ctx)
             self.tickRightTxt:SetText(L["|cFF56E8DC◎|r 探索双大陆 43 处秘境 >"])
         end
 
-        self.doors[1].big:SetText(string.format("%d |cFF8A7E6A/ %d|r", eval.unlocked or 0, eval.total or 45))
+        local secTag = ((eval.secretUnlocked or 0) > 0) and string.format(" |cFFFF6E6E+%d|r", eval.secretUnlocked) or ""
+        self.doors[1].big:SetText(string.format("%d |cFF8A7E6A/ %d|r", eval.unlocked or 0, eval.total or 58) .. secTag)
         local nextSeal = nil
         for _, s in ipairs(eval.stamps or {}) do
-            if not s.isMaxed and (not nextSeal or (s.pct or 0) > (nextSeal.pct or 0)) then
+            if not s.isMaxed and not s.isSecret and (not nextSeal or (s.pct or 0) > (nextSeal.pct or 0)) then
                 nextSeal = s
             end
         end
         local cr = eval.collectorRank or { title = L["初入艾泽集邮客"], hex = "|cFFD49664" }
         self.doors[1].mid:SetText(nextSeal and string.format(L["冲刺：%s %d%%"], nextSeal.nextName or nextSeal.name, nextSeal.pct or 0) or L["全印章传世圆满！"])
-        self.doors[1].foot:SetText(string.format("%s★ %d/%d · %s|r", cr.hex or "|cFFF8D264", eval.earnedStars or 0, eval.totalStars or 212, cr.title or ""))
+        self.doors[1].foot:SetText(string.format("%s★ %d/%d · %d%s · %s|r",
+            cr.hex or "|cFFF8D264", eval.earnedStars or 0, eval.totalStars or 277, eval.score or 0, L["分"], cr.title or ""))
 
         local legSum = hp.summary or {}
         self.doors[2].big:SetText(string.format("%d |cFF8A7E6A/ %d|r", legSum.zoneExploreCompleted or 0, legSum.zoneExploreTotal or 43))

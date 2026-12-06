@@ -24,33 +24,96 @@ function VV.BuildCampfireWarbandView(parent, ctx)
 
     local inspectedCharKey = nil
     local rosterOffset = 0
+    local sortMode = "default" -- "default" | "rested" | "level" | "gold"
 
-    -- Top Campfire Alt Roster Strip (3 spacious 276 x 72 cards!)
+    -- Compact Warband Totals + Sort & Pager Strip at top (y = 0, h = 24)
+    local sortBar = CreateFrame("Frame", nil, v)
+    sortBar:SetPoint("TOPLEFT", 0, 0)
+    sortBar:SetSize(CONTENT_W, 24)
+
+    local summaryHit = CreateFrame("Frame", nil, sortBar)
+    summaryHit:SetPoint("LEFT", 0, 0)
+    summaryHit:SetSize(496, 22)
+    summaryHit:EnableMouse(true)
+    local sortTitle = summaryHit:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+    sortTitle:SetPoint("LEFT", 2, 0)
+    sortTitle:SetWidth(492)
+    sortTitle:SetJustifyH("LEFT")
+    sortTitle:SetWordWrap(false)
+    sortTitle:SetText(L["战团点将台 · 自动实时推算离线双倍经验"])
+    sortTitle:SetTextColor(0.84, 0.76, 0.60)
+    v.warbandSummary = sortTitle
+    summaryHit:SetScript("OnEnter", function(s)
+        if GameTooltip and AC.Analytics and AC.Analytics.AppendWarbandGoldTooltip then
+            GameTooltip:SetOwner(s, "ANCHOR_BOTTOMLEFT")
+            GameTooltip:ClearLines()
+            AC.Analytics.AppendWarbandGoldTooltip(GameTooltip, nil, {
+                maxRows = 15,
+                showPct = true,
+            })
+            GameTooltip:Show()
+        end
+    end)
+    summaryHit:SetScript("OnLeave", function()
+        if GameTooltip then GameTooltip:Hide() end
+    end)
+
+    v.sortBtns = {}
+    local sbDef  = C.CreatePillButton(sortBar, L["默认排序"], 68, 22, function() sortMode = "default"; rosterOffset = 0; v:Refresh() end)
+    local sbRes  = C.CreatePillButton(sortBar, L["双倍最多"], 68, 22, function() sortMode = "rested";  rosterOffset = 0; v:Refresh() end)
+    local sbLv   = C.CreatePillButton(sortBar, L["等级最高"], 68, 22, function() sortMode = "level";   rosterOffset = 0; v:Refresh() end)
+    local sbGold = C.CreatePillButton(sortBar, L["金币最多"], 68, 22, function() sortMode = "gold";    rosterOffset = 0; v:Refresh() end)
+    v.sortBtns.default, v.sortBtns.rested, v.sortBtns.level, v.sortBtns.gold = sbDef, sbRes, sbLv, sbGold
+    sbGold:SetPoint("RIGHT", 0, 0)
+    sbLv:SetPoint("RIGHT", sbGold, "LEFT", -5, 0)
+    sbRes:SetPoint("RIGHT", sbLv, "LEFT", -5, 0)
+    sbDef:SetPoint("RIGHT", sbRes, "LEFT", -5, 0)
+
+    v.btnNextPage = C.CreatePillButton(sortBar, ">", 22, 22, function()
+        rosterOffset = rosterOffset + 1
+        v:Refresh()
+    end)
+    v.btnPrevPage = C.CreatePillButton(sortBar, "<", 22, 22, function()
+        rosterOffset = math.max(0, rosterOffset - 1)
+        v:Refresh()
+    end)
+    v.btnNextPage:SetPoint("RIGHT", sbDef, "LEFT", -8, 0)
+    v.btnPrevPage:SetPoint("RIGHT", v.btnNextPage, "LEFT", -4, 0)
+    v.btnPrevPage:Hide()
+    v.btnNextPage:Hide()
+
+    -- Top Campfire Alt Roster Strip (3 spacious 276 x 76 cards, with live Rested XP bar!)
     v.rosterBtns = {}
     for i = 1, 3 do
         local rb = CreateFrame("Button", nil, v, BackdropTemplateMixin and "BackdropTemplate" or nil)
-        rb:SetSize(276, 72)
-        rb:SetPoint("TOPLEFT", (i - 1) * 289, 0)
+        rb:SetSize(276, 76)
+        rb:SetPoint("TOPLEFT", (i - 1) * 289, -28)
         C.ApplyBox(rb, { 0.095, 0.082, 0.068, 0.95 }, { 0.36, 0.30, 0.21, 0.78 }, 1)
 
         rb.name = rb:CreateFontString(nil, "OVERLAY", "GameFontNormal")
-        rb.name:SetPoint("TOPLEFT", 12, -10)
+        rb.name:SetPoint("TOPLEFT", 12, -8)
         rb.lv = rb:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
-        rb.lv:SetPoint("TOPRIGHT", -12, -11)
+        rb.lv:SetPoint("TOPRIGHT", -12, -9)
         rb.lv:SetTextColor(0.76, 0.70, 0.58)
+        rb.rested = rb:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+        rb.rested:SetPoint("TOPLEFT", 12, -29)
+        rb.rested:SetWidth(252)
+        rb.rested:SetJustifyH("LEFT")
+        rb.rested:SetWordWrap(false)
+        rb.rested:SetTextColor(0.46, 0.78, 1.0)
         rb.meta = rb:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
-        rb.meta:SetPoint("BOTTOMLEFT", 12, 11)
+        rb.meta:SetPoint("BOTTOMLEFT", 12, 9)
         rb.meta:SetTextColor(0.66, 0.60, 0.50)
         rb.cds = rb:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
-        rb.cds:SetPoint("BOTTOMRIGHT", -12, 11)
+        rb.cds:SetPoint("BOTTOMRIGHT", -12, 9)
         rb.cds:SetTextColor(0.52, 0.90, 0.66)
 
         v.rosterBtns[i] = rb
     end
 
-    -- Main Left (524 x 516): Classic C-Key 19-Slot Paperdoll (Live 3D for online char!)
-    local pdCard = C.CreateCard(v, 524, 516, C.COLORS.borderGold)
-    pdCard:SetPoint("TOPLEFT", 0, -84)
+    -- Main Left (524 x 488): Classic C-Key 19-Slot Paperdoll (Live 3D for online char!)
+    local pdCard = C.CreateCard(v, 524, 488, C.COLORS.borderGold)
+    pdCard:SetPoint("TOPLEFT", 0, -112)
 
     v.pdTitle = pdCard:CreateFontString(nil, "OVERLAY", "GameFontNormal")
     v.pdTitle:SetPoint("TOPLEFT", 12, -11)
@@ -63,24 +126,24 @@ function VV.BuildCampfireWarbandView(parent, ctx)
 
     v.altSlots = {}
     for i, def in ipairs(Snap.LEFT_SLOTS) do
-        local sb = VV.CreatePaperdollSlot(pdCard, 42)
-        sb:SetPoint("TOPLEFT", 12, -38 - (i - 1) * 51)
+        local sb = VV.CreatePaperdollSlot(pdCard, 40)
+        sb:SetPoint("TOPLEFT", 12, -36 - (i - 1) * 48)
         v.altSlots[def.id] = sb
     end
     for i, def in ipairs(Snap.RIGHT_SLOTS) do
-        local sb = VV.CreatePaperdollSlot(pdCard, 42)
-        sb:SetPoint("TOPRIGHT", -12, -38 - (i - 1) * 51)
+        local sb = VV.CreatePaperdollSlot(pdCard, 40)
+        sb:SetPoint("TOPRIGHT", -12, -36 - (i - 1) * 48)
         v.altSlots[def.id] = sb
     end
     for i, def in ipairs(Snap.WEAPON_SLOTS) do
-        local sb = VV.CreatePaperdollSlot(pdCard, 44)
-        sb:SetPoint("BOTTOMLEFT", 184 + (i - 1) * 56, 14)
+        local sb = VV.CreatePaperdollSlot(pdCard, 42)
+        sb:SetPoint("BOTTOMLEFT", 184 + (i - 1) * 56, 12)
         v.altSlots[def.id] = sb
     end
 
     local ctr = CreateFrame("Frame", nil, pdCard, BackdropTemplateMixin and "BackdropTemplate" or nil)
-    ctr:SetPoint("TOPLEFT", 64, -38)
-    ctr:SetSize(396, 404)
+    ctr:SetPoint("TOPLEFT", 62, -36)
+    ctr:SetSize(400, 384)
     C.ApplyBox(ctr, { 0.052, 0.048, 0.044, 0.96 }, { 0.36, 0.29, 0.20, 0.65 }, 1)
 
     v.ctrHalo = ctr:CreateTexture(nil, "BACKGROUND")
@@ -123,21 +186,21 @@ function VV.BuildCampfireWarbandView(parent, ctx)
     tipHint:SetText(L["鼠标悬停任意装备槽即可查阅暴雪原生属性面板"])
     tipHint:SetTextColor(0.52, 0.86, 0.82)
 
-    -- Main Right (318 x 516): Weekly Raid CD Seals + Dual Professions + Global Switch
-    local cdCard = C.CreateCard(v, 318, 274, C.COLORS.borderSubtle)
-    cdCard:SetPoint("TOPLEFT", 536, -84)
+    -- Main Right (318 x 488): Weekly Raid CD Seals + Dual Professions + Global Switch
+    local cdCard = C.CreateCard(v, 318, 252, C.COLORS.borderSubtle)
+    cdCard:SetPoint("TOPLEFT", 536, -112)
 
     local cdHead = cdCard:CreateFontString(nil, "OVERLAY", "GameFontNormal")
     cdHead:SetPoint("TOPLEFT", 12, -11)
     cdHead:SetText(L["本周团本 CD 印章"])
     cdHead:SetTextColor(0.95, 0.80, 0.46)
 
-    v.cdScroll = C.CreateScrollArea(cdCard, 294, 228)
+    v.cdScroll = C.CreateScrollArea(cdCard, 294, 206)
     v.cdScroll:SetPoint("TOPLEFT", 12, -36)
     v.cdPool = {}
 
-    local profCard = C.CreateCard(v, 318, 230, C.COLORS.borderSubtle)
-    profCard:SetPoint("TOPLEFT", 536, -370)
+    local profCard = C.CreateCard(v, 318, 224, C.COLORS.borderSubtle)
+    profCard:SetPoint("TOPLEFT", 536, -376)
 
     local prHead = profCard:CreateFontString(nil, "OVERLAY", "GameFontNormal")
     prHead:SetPoint("TOPLEFT", 12, -11)
@@ -177,13 +240,68 @@ function VV.BuildCampfireWarbandView(parent, ctx)
     end)
 
     function v:Refresh()
+        for k, b in pairs(self.sortBtns or {}) do b:SetActive(sortMode == k) end
         local chars = AC.Analytics.ListCharacters()
+        local wbSummary = AC.Analytics.GetWarbandGoldSummary and AC.Analytics.GetWarbandGoldSummary() or nil
+        if self.warbandSummary and wbSummary then
+            self.warbandSummary:SetText(string.format(
+                L["战网总资产 |cFFF8D670%s|r · 总时长 |cFF5EECE0%s|r · %d 名角色（悬停看明细）"],
+                AC.FormatMoney(wbSummary.totalCopper or 0),
+                AC.FormatPlayTime(wbSummary.totalPlayedSec or 0),
+                wbSummary.charCount or #chars
+            ))
+        end
+        if sortMode == "rested" then
+            table.sort(chars, function(a, b)
+                local ar, br = a.restedPct or 0, b.restedPct or 0
+                if ar ~= br then return ar > br end
+                if a.level ~= b.level then return (a.level or 1) > (b.level or 1) end
+                return (a.name or "") < (b.name or "")
+            end)
+        elseif sortMode == "level" then
+            table.sort(chars, function(a, b)
+                if (a.level or 1) ~= (b.level or 1) then return (a.level or 1) > (b.level or 1) end
+                return (a.totalPlayedSec or 0) > (b.totalPlayedSec or 0)
+            end)
+        elseif sortMode == "gold" then
+            table.sort(chars, function(a, b)
+                if (a.moneyCopper or 0) ~= (b.moneyCopper or 0) then return (a.moneyCopper or 0) > (b.moneyCopper or 0) end
+                if (a.level or 1) ~= (b.level or 1) then return (a.level or 1) > (b.level or 1) end
+                return (a.name or "") < (b.name or "")
+            end)
+        end
+        local maxOffset = math.max(0, #chars - 3)
+        if rosterOffset > maxOffset then rosterOffset = maxOffset end
+        if rosterOffset < 0 then rosterOffset = 0 end
+        local showPager = (#chars > 3)
+        if self.btnPrevPage and self.btnNextPage then
+            self.btnPrevPage:SetShown(showPager)
+            self.btnNextPage:SetShown(showPager)
+            if showPager then
+                self.btnPrevPage:SetAlpha(rosterOffset > 0 and 1.0 or 0.42)
+                self.btnNextPage:SetAlpha(rosterOffset < maxOffset and 1.0 or 0.42)
+            end
+        end
         if not inspectedCharKey then
             inspectedCharKey = ctx.getCharKey() or (chars[1] and chars[1].guid)
         end
         local found = false
         for _, ch in ipairs(chars) do if ch.guid == inspectedCharKey then found = true; break end end
         if not found and chars[1] then inspectedCharKey = chars[1].guid end
+
+        local function FormatRestedBadge(rested)
+            if not rested then return "" end
+            if rested.isMaxLevel then
+                return L["|cFFF0C96D已满级 · 专攻团本与传承|r"]
+            elseif rested.isCapped then
+                return L["|cFF4ADE80★ 双倍经验已满 (150%) · 推荐上线！|r"]
+            elseif (rested.pct or 0) > 0 then
+                local locTag = rested.isResting and L["旅店休整中"] or L["野外缓积"]
+                return string.format(L["|cFF60A5FA双倍 +%d%%|r · %s"], rested.pct, locTag)
+            else
+                return rested.isResting and L["|cFF94A3B8旅店休整中（双倍蓄能）|r"] or L["|cFF7C7466暂无双倍经验|r"]
+            end
+        end
 
         for i = 1, 3 do
             local rb = self.rosterBtns[i]
@@ -194,7 +312,8 @@ function VV.BuildCampfireWarbandView(parent, ctx)
                 rb.name:SetText(ch.name .. (isSel and " ★" or ""))
                 rb.name:SetTextColor(cr, cg, cb)
                 rb.lv:SetText(string.format("Lv.%d %s", ch.level or 1, ch.isLive and L["·在线"] or ""))
-                rb.meta:SetText(string.format("%.1fh · %s", (ch.totalPlayedSec or 0) / 3600, AC.FormatMoney(ch.moneyCopper or 0)))
+                rb.rested:SetText(FormatRestedBadge(ch.rested))
+                rb.meta:SetText(string.format("%s · %s", AC.FormatPlayTime(ch.totalPlayedSec or 0), AC.FormatMoney(ch.moneyCopper or 0)))
 
                 local db = select(1, AC.Analytics.GetCharacterDB(ch.guid))
                 local locks = (db and db.charSheet and db.charSheet.lockouts) or {}
@@ -236,10 +355,14 @@ function VV.BuildCampfireWarbandView(parent, ctx)
         if isLive and type(self.altLiveModel.SetUnit) == "function" then
             self.ctrWax:Hide()
             self.ctrClassIco:Hide()
-            self.altLiveModel:Show()
-            pcall(self.altLiveModel.SetUnit, self.altLiveModel, "player")
-            self.altLiveModel:ResetCamera(0.22, 1.0)
+            if not self.altLiveModel:IsShown() then self.altLiveModel:Show() end
+            if not self.altLiveModel._unitBound then
+                pcall(self.altLiveModel.SetUnit, self.altLiveModel, "player")
+                self.altLiveModel._unitBound = true
+                self.altLiveModel:ResetCamera(0.22, 1.0)
+            end
         else
+            self.altLiveModel._unitBound = false
             self.altLiveModel:Hide()
             self.ctrWax:SetVertexColor(cr * 0.85, cg * 0.85, cb * 0.85, 0.92)
             self.ctrWax:Show()
@@ -280,8 +403,15 @@ function VV.BuildCampfireWarbandView(parent, ctx)
 
         local avgIlvl = (ilvlCnt > 0) and (ilvlSum / ilvlCnt) or (sheet.avgItemLevel or sheet.avgIlvl or 0)
         self.pdIlvl:SetText(string.format(L["装等 %.1f"], avgIlvl))
-        self.ctrSummary:SetText(string.format(L["紫装 |cFFA335EE%d|r 件 · 蓝装 |cFF4DA6FF%d|r 件 · 均装等 |cFFFAE09A%.1f|r\n资产 %s"],
-            epicCnt, rareCnt, avgIlvl, AC.FormatMoney((db and db.summary and db.summary.lastMoney) or 0)))
+        local selRested = AC.Analytics.ProjectRestedXP and AC.Analytics.ProjectRestedXP(db, isLive, AC.Now()) or nil
+        local restedLine = ""
+        if selRested and not selRested.isMaxLevel and (selRested.pct or 0) > 0 then
+            restedLine = selRested.isCapped
+                and L[" · |cFF4ADE80双倍 150%(满)|r"]
+                or string.format(L[" · |cFF60A5FA双倍 +%d%%|r"], selRested.pct)
+        end
+        self.ctrSummary:SetText(string.format(L["紫装 |cFFA335EE%d|r 件 · 蓝装 |cFF4DA6FF%d|r 件 · 均装等 |cFFFAE09A%.1f|r\n资产 %s%s"],
+            epicCnt, rareCnt, avgIlvl, AC.FormatMoney((db and db.summary and db.summary.lastMoney) or 0), restedLine))
 
         ClearPool(self.cdPool)
         local locks = (sheet and sheet.lockouts) or {}
@@ -354,6 +484,13 @@ function VV.BuildCampfireWarbandView(parent, ctx)
             end
         end
     end
+
+    v:SetScript("OnHide", function(self)
+        if self.altLiveModel then
+            self.altLiveModel._unitBound = false
+            self.altLiveModel:Hide()
+        end
+    end)
 
     return v
 end

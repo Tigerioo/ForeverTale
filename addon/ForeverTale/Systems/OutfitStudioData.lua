@@ -123,10 +123,12 @@ local TMOG_SOURCE_LABELS = {
 }
 
 local catCache = {} -- [catId] = { catId, catName, items = {...} }
+local slotCatalogCache = {} -- [cacheKey] = merged item list
 local setTemplateCache = nil
 
 function Studio.InvalidateCache()
     catCache = {}
+    slotCatalogCache = {}
     setTemplateCache = nil
 end
 
@@ -269,6 +271,7 @@ local function ScanTransmogCategory(catId, force)
             if itemLink == "" and itemId > 0 then
                 itemLink = "item:" .. tostring(itemId)
             end
+            local srcLabel = L[TMOG_SOURCE_LABELS[srcType] or "其他途径"]
             out.items[#out.items + 1] = {
                 visualId = vid or 0,
                 sourceId = sourceId,
@@ -281,8 +284,9 @@ local function ScanTransmogCategory(catId, force)
                 quality = quality,
                 isCollected = col,
                 wasWorn = false,
-                sourceKey = L[TMOG_SOURCE_LABELS[srcType] or "其他途径"],
+                sourceKey = srcLabel,
                 isTwoHand = is2H,
+                _hay = (itemName .. " " .. srcLabel .. " " .. out.catName):lower(),
             }
         end
     end
@@ -291,21 +295,45 @@ local function ScanTransmogCategory(catId, force)
     return out
 end
 
+-- O(1) lightweight weapon sub-category lookup: NEVER scans 5,000 appearances just to render pill buttons!
 function Studio.GetSlotSubCategories(slotId)
     local cats = SLOT_TO_TMOG_CATS[slotId] or {}
     if #cats <= 1 then return {} end
+    local C = C_TransmogCollection
     local res = {}
     for _, cid in ipairs(cats) do
-        local c = ScanTransmogCategory(cid, false)
-        if #(c.items or {}) > 0 then
-            table.insert(res, { id = cid, name = c.catName, count = #c.items })
+        local total = 0
+        local cname = L[TMOG_CAT_FALLBACK_NAMES[cid] or "装备"]
+        if type(C) == "table" then
+            if type(C.GetCategoryInfo) == "function" then
+                local okN, nm = pcall(C.GetCategoryInfo, cid)
+                if okN and AC.IsSafeValue(nm) and type(nm) == "string" and nm ~= "" then
+                    cname = nm
+                end
+            end
+            if type(C.GetCategoryTotal) == "function" then
+                local okT, t = pcall(C.GetCategoryTotal, cid)
+                if okT and AC.IsSafeValue(t) then total = AC.SafeNumber(t, 0) end
+            end
+        end
+        if total == 0 and catCache[cid] then
+            total = #(catCache[cid].items or {})
+        end
+        if total > 0 or type(C) ~= "table" then
+            table.insert(res, { id = cid, name = cname, count = total })
         end
     end
     return res
 end
 
--- Build merged searchable catalog for a given slotId (Blizzard C_TransmogCollection + player's own worn gear!)
+-- Build merged searchable catalog for a given slotId (cached to eliminate per-keystroke table churn!)
 function Studio.GetSlotCatalog(slotId, subCatId, charKey, force)
+    local subKey = tonumber(subCatId) or 0
+    local cacheKey = tostring(slotId or 0) .. ":" .. tostring(subKey) .. ":" .. tostring(charKey or "")
+    if not force and slotCatalogCache[cacheKey] then
+        return slotCatalogCache[cacheKey]
+    end
+
     local cats = SLOT_TO_TMOG_CATS[slotId] or {}
     local merged = {}
     local byItemId = {}
@@ -330,6 +358,7 @@ function Studio.GetSlotCatalog(slotId, subCatId, charKey, force)
             copy.isCollected = true
             if copy.sourceKey == "" then copy.sourceKey = L["曾佩戴过"] end
         end
+        copy._hay = it._hay or ((copy.name or "") .. " " .. (copy.sourceKey or "") .. " " .. (copy.catName or "")):lower()
         merged[#merged + 1] = copy
         if iid > 0 then byItemId[iid] = copy end
         if sid > 0 then bySourceId[sid] = copy end
@@ -337,7 +366,7 @@ function Studio.GetSlotCatalog(slotId, subCatId, charKey, force)
 
     -- 1. Blizzard live Transmog Collection categories for this slot
     for _, cid in ipairs(cats) do
-        if (not subCatId) or (subCatId == 0) or (subCatId == cid) then
+        if subKey == 0 or subKey == cid then
             local catData = ScanTransmogCategory(cid, force)
             for _, it in ipairs(catData.items or {}) do
                 addItem(it, false)
@@ -346,7 +375,7 @@ function Studio.GetSlotCatalog(slotId, subCatId, charKey, force)
     end
 
     -- 2. Merge player's own worn gear (gearCatalog + levelSnapshots + charSheet)
-    if (not subCatId) or (subCatId == 0) then
+    if subKey == 0 then
         local lin = (AC.DeepData and AC.DeepData.GetSlotLineage) and AC.DeepData.GetSlotLineage(charKey, slotId) or nil
         for _, g in ipairs((lin and lin.items) or {}) do
             addItem({
@@ -371,6 +400,7 @@ function Studio.GetSlotCatalog(slotId, subCatId, charKey, force)
         return (a.name or "") < (b.name or "")
     end)
 
+    slotCatalogCache[cacheKey] = merged
     return merged
 end
 
@@ -395,7 +425,7 @@ function Studio.SearchSlotItems(slotId, opts)
         if okFilter then
             local okQuery = true
             if #tokens > 0 then
-                local hay = ((it.name or "") .. " " .. (it.sourceKey or "") .. " " .. (it.catName or "")):lower()
+                local hay = it._hay or ((it.name or "") .. " " .. (it.sourceKey or "") .. " " .. (it.catName or "")):lower()
                 for _, tok in ipairs(tokens) do
                     if not hay:find(tok, 1, true) then
                         okQuery = false
@@ -695,6 +725,9 @@ function Studio.SaveOutfit(name, slots, overwriteId)
         slots = savedSlots,
     }
     table.insert(list, 1, rec)
+    if AC.Stamps and AC.Stamps.ScheduleCheckTierUps then
+        AC.Stamps.ScheduleCheckTierUps(0.8)
+    end
     return rec
 end
 
@@ -710,65 +743,127 @@ function Studio.DeleteOutfit(outfitId)
 end
 
 -- ============================================================================
--- 5. Live 3D DressUpModel Application Engine (MainHand / OffHand Safe!)
+-- 5. Zero-Flicker Live 3D DressUpModel Application Engine (MainHand / OffHand Safe!)
 -- ============================================================================
 local studioApplySeq = 0
 
-function Studio.ApplyOutfitToModel(model, slots, hideHead, hideCloak)
-    if not model then return false end
+local function ComputeOutfitSignature(slots, hideHead, hideCloak)
+    local parts = { hideHead and "H0" or "H1", hideCloak and "C0" or "C1" }
+    if type(slots) == "table" then
+        for _, sid in ipairs(APPLY_ORDER) do
+            local it = slots[sid]
+            if it then
+                parts[#parts + 1] = tostring(sid) .. ":" .. tostring(it.sourceId or 0) .. ":" .. tostring(it.itemId or 0)
+            end
+        end
+    end
+    return table.concat(parts, "|")
+end
+
+local function TryOnSingleSlot(model, sid, it)
+    if not model or not it or type(model.TryOn) ~= "function" then return end
+    local handSlot = (sid == 16 and "MAINHANDSLOT") or (sid == 17 and "SECONDARYHANDSLOT") or nil
+    local applied = false
+    if it.sourceId and it.sourceId > 0 then
+        local okT, res = pcall(model.TryOn, model, it.sourceId, handSlot)
+        if okT and (res == nil or res == 0) then applied = true end
+    end
+    if not applied and type(it.link) == "string" and it.link ~= "" then
+        pcall(model.TryOn, model, it.link, handSlot)
+    elseif not applied and it.itemId and it.itemId > 0 then
+        pcall(model.TryOn, model, "item:" .. tostring(it.itemId), handSlot)
+    end
+end
+
+-- Fast single-slot hot-swap: tries on ONLY the changed piece without SetUnit() or Undress() flicker!
+function Studio.ApplySingleSlotToModel(model, slotId, item, allSlots, hideHead, hideCloak)
+    if not model or not model._unitBound or not model:IsShown() then
+        return Studio.ApplyOutfitToModel(model, allSlots, hideHead, hideCloak)
+    end
+    -- Clearing a slot, hiding head/cloak, or equipping a 2H weapon requires a clean Undress pass (still NO SetUnit reload!)
+    if not item or (slotId == 1 and hideHead) or (slotId == 15 and hideCloak) or (slotId == 16 and item.isTwoHand) then
+        return Studio.ApplyOutfitToModel(model, allSlots, hideHead, hideCloak)
+    end
+
     studioApplySeq = studioApplySeq + 1
     local mySeq = studioApplySeq
+    model._appliedSig = ComputeOutfitSignature(allSlots, hideHead, hideCloak)
 
-    local function dressNow()
-        if mySeq ~= studioApplySeq or not model:IsShown() then
-            return
+    TryOnSingleSlot(model, slotId, item)
+
+    -- If this item isn't cached yet, preload ONLY this item and retry TryOn without stripping the character!
+    if item.itemId and item.itemId > 0 and C_Item and type(C_Item.RequestLoadItemDataByID) == "function" then
+        local cached = type(GetItemInfo) == "function" and AC.SafeCall(GetItemInfo, item.itemId)
+        if not cached then
+            pcall(C_Item.RequestLoadItemDataByID, item.itemId)
+            if C_Timer and type(C_Timer.After) == "function" then
+                C_Timer.After(0.45, function()
+                    if mySeq == studioApplySeq and model:IsShown() then
+                        TryOnSingleSlot(model, slotId, item)
+                    end
+                end)
+            end
         end
-        if type(model.SetUnit) == "function" then
-            pcall(model.SetUnit, model, "player")
+    end
+    return true
+end
+
+function Studio.ApplyOutfitToModel(model, slots, hideHead, hideCloak, forceRebind)
+    if not model then return false end
+    local sig = ComputeOutfitSignature(slots, hideHead, hideCloak)
+    -- Skip completely when identical outfit is already rendered on the bound 3D model (eliminates 15s ticker & search flicker!)
+    if not forceRebind and model._unitBound and model._appliedSig == sig and model:IsShown() then
+        return true
+    end
+
+    studioApplySeq = studioApplySeq + 1
+    local mySeq = studioApplySeq
+    model._appliedSig = sig
+
+    -- Bind player mesh ONCE per show cycle (repeated SetUnit("player") causes full 3D skeleton reload blink!)
+    if (not model._unitBound or forceRebind) and type(model.SetUnit) == "function" then
+        if type(model.SetAutoDress) == "function" then
+            pcall(model.SetAutoDress, model, false)
         end
-        if type(model.Undress) == "function" then
-            pcall(model.Undress, model)
+        pcall(model.SetUnit, model, "player")
+        model._unitBound = true
+        if type(model.ResetCamera) == "function" then
+            model:ResetCamera(model._facing or 0.22, model._zoom or 1.0)
         end
-        if type(model.TryOn) ~= "function" or type(slots) ~= "table" then
-            return
-        end
+    end
+
+    if type(model.Undress) == "function" then
+        pcall(model.Undress, model)
+    end
+
+    local uncached = {}
+    if type(model.TryOn) == "function" and type(slots) == "table" then
         for _, sid in ipairs(APPLY_ORDER) do
             local skip = (sid == 1 and hideHead) or (sid == 15 and hideCloak)
             local it = (not skip) and slots[sid] or nil
             if it then
-                local handSlot = (sid == 16 and "MAINHANDSLOT") or (sid == 17 and "SECONDARYHANDSLOT") or nil
-                local applied = false
-                if it.sourceId and it.sourceId > 0 then
-                    local okT, res = pcall(model.TryOn, model, it.sourceId, handSlot)
-                    if okT and (res == nil or res == 0) then applied = true end
-                end
-                if not applied and type(it.link) == "string" and it.link ~= "" then
-                    pcall(model.TryOn, model, it.link, handSlot)
-                elseif not applied and it.itemId and it.itemId > 0 then
-                    pcall(model.TryOn, model, "item:" .. tostring(it.itemId), handSlot)
+                TryOnSingleSlot(model, sid, it)
+                if it.itemId and it.itemId > 0 and C_Item and type(C_Item.RequestLoadItemDataByID) == "function" then
+                    local cached = type(GetItemInfo) == "function" and AC.SafeCall(GetItemInfo, it.itemId)
+                    if not cached then
+                        pcall(C_Item.RequestLoadItemDataByID, it.itemId)
+                        uncached[#uncached + 1] = { sid = sid, item = it }
+                    end
                 end
             end
         end
     end
 
-    -- Async preload any uncached itemIDs so even uncollected raid drops render cleanly
-    local needWait = false
-    if type(slots) == "table" and C_Item and type(C_Item.RequestLoadItemDataByID) == "function" then
-        for _, sid in ipairs(APPLY_ORDER) do
-            local it = slots[sid]
-            if it and it.itemId and it.itemId > 0 then
-                local cached = type(GetItemInfo) == "function" and AC.SafeCall(GetItemInfo, it.itemId)
-                if not cached then
-                    needWait = true
-                    pcall(C_Item.RequestLoadItemDataByID, it.itemId)
-                end
+    -- Async retry ONLY the uncached items via TryOn — NEVER calls SetUnit() or Undress() again!
+    if #uncached > 0 and C_Timer and type(C_Timer.After) == "function" then
+        C_Timer.After(0.50, function()
+            if mySeq ~= studioApplySeq or not model:IsShown() then
+                return
             end
-        end
-    end
-
-    dressNow()
-    if needWait and C_Timer and type(C_Timer.After) == "function" then
-        C_Timer.After(0.55, dressNow)
+            for _, entry in ipairs(uncached) do
+                TryOnSingleSlot(model, entry.sid, entry.item)
+            end
+        end)
     end
     return true
 end

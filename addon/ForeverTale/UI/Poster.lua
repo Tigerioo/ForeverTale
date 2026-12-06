@@ -193,6 +193,7 @@ function AC.ShowPoster(charKey)
     local ls = leg.summary
 
     f.activeCharKey = charKey
+    if AC.Audio and AC.Audio.Play then AC.Audio.Play("ui_open") end
     if f.emblem then f.emblem:SetText(L["★  ForeverTale · 艾泽拉斯旅行手账  ★"]) end
     if f.zTitle then f.zTitle:SetText(L["艾泽拉斯最深足迹 TOP 3"]) end
     if f.shotBtn and f.shotBtn.label then f.shotBtn.label:SetText(L["纯净截图留念"]) end
@@ -216,7 +217,7 @@ function AC.ShowPoster(charKey)
 
     local ins = AC.Profile and AC.Profile.GetCareerInsights and AC.Profile.GetCareerInsights(charKey, "daily") or nil
 
-    f.tiles.played:SetData(string.format("%.1f h", (ov.totalPlayedSec or 0) / 3600),
+    f.tiles.played:SetData(AC.FormatPlayTime(ov.totalPlayedSec or 0),
         L["本级 "] .. AC.FormatShortDuration(ov.levelPlayedSec or 0))
     local mobCnt = ov.totalKills or 0
     f.tiles.mobs:SetData(tostring(mobCnt),

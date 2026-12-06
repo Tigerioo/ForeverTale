@@ -69,6 +69,7 @@ function VV.BuildArmoryAndMirrorView(parent, ctx, legacyFallbackBuilder)
             local s = Snap.Capture(nil, "manual", false)
             if s then
                 selectedSnapLv = s.level
+                if AC.Audio and AC.Audio.Play then AC.Audio.Play("ui_save") end
                 AC.Print(string.format(L["已定格 Lv.%d 全身装备快照（%d 件装备，均装等 %.1f）。"],
                     s.level, s.slotCount or 0, s.avgIlvl or 0))
                 v:Refresh()
@@ -500,37 +501,41 @@ function VV.BuildArmoryAndMirrorView(parent, ctx, legacyFallbackBuilder)
     v.mountDrillBtn:SetPoint("BOTTOMLEFT", 14, 14)
     v.mountDrillBtn:SetWidth(308)
 
-    -- SUB-VIEW E: 独立「自由幻化试衣间」(Full 854 x 600 — clickable slots + search + saved outfits + set templates!)
+    -- SUB-VIEW E: 独立「自由幻化试衣间」(Full 854 x 600 — lazily constructed on first visit!)
     local studioHost = CreateFrame("Frame", nil, v)
     studioHost:SetPoint("TOPLEFT", 0, 0)
     studioHost:SetSize(CONTENT_W, CONTENT_H)
     studioHost:Hide()
-    if VV.BuildOutfitStudioView then
-        v.studioView = VV.BuildOutfitStudioView(studioHost, ctx)
-    end
 
-    -- SUB-VIEW D: 百兵衣柜 & 套装雷达 (Full 854 x 600!)
+    -- SUB-VIEW D: 百兵衣柜 & 套装雷达 (Full 854 x 600 — lazily constructed on first visit!)
     local classicHost = CreateFrame("Frame", nil, v)
     classicHost:SetPoint("TOPLEFT", 0, 0)
     classicHost:SetSize(CONTENT_W, CONTENT_H)
     classicHost:Hide()
-    if type(legacyFallbackBuilder) == "function" then
-        v.legacyView = legacyFallbackBuilder(classicHost)
+
+    local function ResetModelBindings(self)
+        if self.mirrorModel then self.mirrorModel._unitBound = false; self.mirrorModel._snapSig = nil; self.mirrorModel:Hide() end
+        if self.linModel then self.linModel._unitBound = false; self.linModel._shownLinKey = nil; self.linModel:Hide() end
+        if self.mountModel then self.mountModel._shownDispId = nil; self.mountModel:Hide() end
+        if self.studioView and self.studioView.studioModel then
+            self.studioView.studioModel._unitBound = false
+            self.studioView.studioModel._appliedSig = nil
+            self.studioView.studioModel:Hide()
+        end
     end
 
     v:SetScript("OnHide", function(self)
         StopPlayback()
-        if self.mirrorModel then self.mirrorModel:Hide() end
-        if self.linModel then self.linModel:Hide() end
-        if self.mountModel then self.mountModel:Hide() end
-        if self.studioView and self.studioView.studioModel then self.studioView.studioModel:Hide() end
+        ResetModelBindings(self)
         if AC.studioPickerDialog and AC.studioPickerDialog:IsShown() then AC.studioPickerDialog:Hide() end
     end)
 
     function v:SetSubMode(mode, skipRefresh)
         StopPlayback()
         if mode == "classic" then mode = "wardrobe" end
-        if mode ~= "mirror" and mode ~= "studio" and mode ~= "lineage" and mode ~= "museum" and mode ~= "wardrobe" then
+        if mode == "mounts" then mode = "museum" end
+        if mode == "pets_toys" then mode = "collections" end
+        if mode ~= "mirror" and mode ~= "studio" and mode ~= "lineage" and mode ~= "museum" and mode ~= "wardrobe" and mode ~= "collections" then
             mode = "mirror"
         end
         subMode = mode
@@ -547,30 +552,50 @@ function VV.BuildArmoryAndMirrorView(parent, ctx, legacyFallbackBuilder)
         self:Refresh()
     end
 
-    function v:Refresh()
+    function v:Refresh(isHeartbeat)
+        local isClassicHost = (subMode == "wardrobe" or subMode == "collections")
         mirrorHost:SetShown(subMode == "mirror")
         studioHost:SetShown(subMode == "studio")
         lineageHost:SetShown(subMode == "lineage")
         museumHost:SetShown(subMode == "museum")
-        classicHost:SetShown(subMode == "wardrobe")
+        classicHost:SetShown(isClassicHost)
 
-        if subMode ~= "mirror" and self.mirrorModel then self.mirrorModel:Hide() end
+        if subMode ~= "mirror" and self.mirrorModel then
+            self.mirrorModel._unitBound = false; self.mirrorModel._snapSig = nil; self.mirrorModel:Hide()
+        end
         if subMode ~= "studio" then
-            if self.studioView and self.studioView.studioModel then self.studioView.studioModel:Hide() end
+            if self.studioView and self.studioView.studioModel then
+                self.studioView.studioModel._unitBound = false
+                self.studioView.studioModel._appliedSig = nil
+                self.studioView.studioModel:Hide()
+            end
             if AC.studioPickerDialog and AC.studioPickerDialog:IsShown() then AC.studioPickerDialog:Hide() end
         end
-        if subMode ~= "lineage" and self.linModel then self.linModel:Hide() end
-        if subMode ~= "museum" and self.mountModel then self.mountModel:Hide() end
+        if subMode ~= "lineage" and self.linModel then
+            self.linModel._unitBound = false; self.linModel._shownLinKey = nil; self.linModel:Hide()
+        end
+        if subMode ~= "museum" and self.mountModel then
+            self.mountModel._shownDispId = nil; self.mountModel:Hide()
+        end
 
         if subMode == "studio" then
-            if self.studioView and self.studioView.Refresh then self.studioView:Refresh() end
+            if not self.studioView and VV.BuildOutfitStudioView then
+                self.studioView = VV.BuildOutfitStudioView(studioHost, ctx)
+            end
+            if self.studioView and self.studioView.Refresh then self.studioView:Refresh(isHeartbeat) end
             return
         end
 
         local charKey = ctx.getCharKey()
         local db, isLive = AC.Analytics.GetCharacterDB(charKey)
 
-        if subMode == "wardrobe" then
+        if subMode == "wardrobe" or subMode == "collections" then
+            if not self.legacyView and type(legacyFallbackBuilder) == "function" then
+                self.legacyView = legacyFallbackBuilder(classicHost)
+            end
+            if self.legacyView and self.legacyView.SetViewMode then
+                self.legacyView:SetViewMode(subMode == "collections" and "collections" or "wardrobe")
+            end
             if self.legacyView and self.legacyView.Refresh then self.legacyView:Refresh() end
             return
         end
@@ -655,8 +680,8 @@ function VV.BuildArmoryAndMirrorView(parent, ctx, legacyFallbackBuilder)
             local liveDiff = (compareWithLive and liveSnap and liveSnap.level ~= snap.level)
                 and Snap.GetDiff(charKey, snap.level, liveSnap.level) or nil
 
-            self.scrubMeta:SetText(string.format(L["定格 |cFFFAE0A0Lv.%d|r · 拍摄于 %s（%s）· 累计 %.1fh · 已存档 %d 级"],
-                snap.level, FormatShortDate(snap.ts), snap.zone or L["艾泽拉斯"], (snap.playedSec or 0) / 3600, #self._snapLevels))
+            self.scrubMeta:SetText(string.format(L["定格 |cFFFAE0A0Lv.%d|r · 拍摄于 %s（%s）· 累计 %s · 已存档 %d 级"],
+                snap.level, FormatShortDate(snap.ts), snap.zone or L["艾泽拉斯"], AC.FormatPlayTime(snap.playedSec or 0), #self._snapLevels))
             self.pdHeader:SetText(string.format(L["Lv.%d 全身装备与 3D 实时试穿（%d 件）"], snap.level, snap.slotCount or 0))
             self.pdIlvlBadge:SetText(string.format(L["装等 %.1f"], snap.avgIlvl or 0))
             self.mirrorLvTag:SetText(string.format("%s · Lv.%d", (db and db.meta and db.meta.name) or "", snap.level))
@@ -681,7 +706,6 @@ function VV.BuildArmoryAndMirrorView(parent, ctx, legacyFallbackBuilder)
             end
 
             self.mirrorModel:Show()
-            self.mirrorModel:ResetCamera(0.22, 1.0)
             Snap.ApplyToDressUpModel(self.mirrorModel, snap, isLive)
 
             self.sliceTitle:SetText(diff.prevLevel and string.format(L["Lv.%d 定格档案（vs Lv.%d）"], snap.level, diff.prevLevel) or string.format(L["Lv.%d 定格档案"], snap.level))
@@ -769,7 +793,7 @@ function VV.BuildArmoryAndMirrorView(parent, ctx, legacyFallbackBuilder)
 
             -- 4 Hero KPI Summary Cards
             self.linKpis[1].val:SetText(string.format(L["%d 代神兵更迭"], lin.totalGenerations or #items))
-            self.linKpis[1].sub:SetText(string.format(L["累计征战 %.1fh · 斩敌 %d"], (lin.totalSec or 0) / 3600, lin.totalKills or 0))
+            self.linKpis[1].sub:SetText(string.format(L["累计征战 %s · 斩敌 %d"], AC.FormatPlayTime(lin.totalSec or 0), lin.totalKills or 0))
 
             if (lin.maxIlvl or 0) > 0 then
                 self.linKpis[2].val:SetText(string.format("iLvl %d -> %d", lin.minIlvl or 0, lin.maxIlvl or 0))
@@ -784,7 +808,7 @@ function VV.BuildArmoryAndMirrorView(parent, ctx, legacyFallbackBuilder)
                 local hr, hg, hb = AC.Armory.GetQualityColor(lin.heirloomItem.quality or 1)
                 self.linKpis[3].val:SetText(lin.heirloomItem.name or "")
                 self.linKpis[3].val:SetTextColor(hr, hg, hb)
-                self.linKpis[3].sub:SetText(string.format(L["陪伴 %.1fh · 击杀 %d 敌"], (lin.heirloomItem.wornSec or 0) / 3600, lin.heirloomItem.killsWith or 0))
+                self.linKpis[3].sub:SetText(string.format(L["陪伴 %s · 击杀 %d 敌"], AC.FormatPlayTime(lin.heirloomItem.wornSec or 0), lin.heirloomItem.killsWith or 0))
             else
                 self.linKpis[3].val:SetText("--")
                 self.linKpis[3].val:SetTextColor(0.68, 0.62, 0.52)
@@ -950,9 +974,9 @@ function VV.BuildArmoryAndMirrorView(parent, ctx, legacyFallbackBuilder)
                     card.meta:SetText(string.format("%s%s · %s · %s", slotPrefix, lvSpan, ilvlTxt,
                         (it.originZone and it.originZone ~= "") and it.originZone or L["艾泽拉斯"]))
 
-                    local hrs = (it.wornSec or 0) / 3600
-                    card.foot:SetText(string.format(L["陪伴 %.1fh · 击杀 %d 敌 · 初见 %s"],
-                        hrs, it.killsWith or 0, FormatShortDate(it.firstSeenAt)))
+                    local wornStr = AC.FormatPlayTime(it.wornSec or 0)
+                    card.foot:SetText(string.format(L["陪伴 %s · 击杀 %d 敌 · 初见 %s"],
+                        wornStr, it.killsWith or 0, FormatShortDate(it.firstSeenAt)))
 
                     local itRef = it
                     card:SetScript("OnClick", function()
@@ -972,8 +996,8 @@ function VV.BuildArmoryAndMirrorView(parent, ctx, legacyFallbackBuilder)
                             else
                                 GameTooltip:SetText(itRef.name or "", qr, qg, qb)
                             end
-                            GameTooltip:AddLine(string.format(L["第 %d 代服役 · %s · 陪伴 %.1fh · 击杀 %d 敌"],
-                                itRef.generation or idx, lvSpan, hrs, itRef.killsWith or 0), 0.56, 0.90, 0.86)
+                            GameTooltip:AddLine(string.format(L["第 %d 代服役 · %s · 陪伴 %s · 击杀 %d 敌"],
+                                itRef.generation or idx, lvSpan, wornStr, itRef.killsWith or 0), 0.56, 0.90, 0.86)
                             GameTooltip:AddLine(L["左键在右侧 3D 手持试穿 · Shift-点击发送聊天链接"], 0.96, 0.84, 0.48)
                             GameTooltip:Show()
                         end
@@ -999,7 +1023,7 @@ function VV.BuildArmoryAndMirrorView(parent, ctx, legacyFallbackBuilder)
                     string.format(L["装等规格：%s%s"],
                         (sel.itemLevel or 0) > 0 and ("iLvl " .. tostring(sel.itemLevel)) or L["待查询"],
                         (sel.ilvlDelta or 0) > 0 and string.format(L["（较上代 +%d）"], sel.ilvlDelta) or ""),
-                    string.format(L["陪伴时长：%.1f 小时 · 并肩斩敌 %d 次"], (sel.wornSec or 0) / 3600, sel.killsWith or 0),
+                    string.format(L["陪伴时长：%s · 并肩斩敌 %d 次"], AC.FormatPlayTime(sel.wornSec or 0), sel.killsWith or 0),
                     string.format(L["初遇坐标：%s · %s"], (sel.originZone and sel.originZone ~= "") and sel.originZone or L["艾泽拉斯"], FormatShortDate(sel.firstSeenAt)),
                     L["提示：悬停左侧任意武器卡片可看暴雪原生属性 Tooltip"],
                 }
@@ -1007,16 +1031,18 @@ function VV.BuildArmoryAndMirrorView(parent, ctx, legacyFallbackBuilder)
                 self.linJumpMirrorBtn:Show()
 
                 self.linModel:Show()
-                if isLive and type(self.linModel.SetUnit) == "function" then
-                    pcall(self.linModel.SetUnit, self.linModel, "player")
-                    self.linModel:ResetCamera(0.35, 1.0)
+                local linKey = tostring(charKey or "") .. ":" .. tostring(sel.itemId or 0)
+                if self.linModel._shownLinKey ~= linKey or not self.linModel._unitBound then
+                    self.linModel._shownLinKey = linKey
+                    if isLive and type(self.linModel.SetUnit) == "function" and not self.linModel._unitBound then
+                        pcall(self.linModel.SetUnit, self.linModel, "player")
+                        self.linModel._unitBound = true
+                        self.linModel:ResetCamera(0.35, 1.0)
+                    end
                     if type(self.linModel.TryOn) == "function" then
                         local arg = (sel.link and sel.link ~= "") and sel.link or sel.itemId
                         if arg then pcall(self.linModel.TryOn, self.linModel, arg) end
                     end
-                elseif type(self.linModel.TryOn) == "function" then
-                    local arg = (sel.link and sel.link ~= "") and sel.link or sel.itemId
-                    if arg then pcall(self.linModel.TryOn, self.linModel, arg) end
                 end
             else
                 self.linModel:Hide()
@@ -1117,9 +1143,13 @@ function VV.BuildArmoryAndMirrorView(parent, ctx, legacyFallbackBuilder)
             end
             if dispId > 0 and type(self.mountModel.SetDisplayInfo) == "function" then
                 self.mountModel:Show()
-                pcall(self.mountModel.SetDisplayInfo, self.mountModel, dispId)
-                self.mountModel:ResetCamera(0.45, 1.0)
+                if self.mountModel._shownDispId ~= dispId then
+                    self.mountModel._shownDispId = dispId
+                    pcall(self.mountModel.SetDisplayInfo, self.mountModel, dispId)
+                    self.mountModel:ResetCamera(0.45, 1.0)
+                end
             else
+                self.mountModel._shownDispId = nil
                 self.mountModel:Hide()
             end
         else

@@ -8,7 +8,7 @@ _G.AzerothChronicle = AC
 AC.ADDON_NAME = ADDON_NAME
 AC.BRAND_ZH = "ForeverTale"
 AC.BRAND_EN = "ForeverTale"
-AC.VERSION = "1.5.0"
+AC.VERSION = "1.6.0"
 AC.SCHEMA_VERSION = 7
 AC.MEDIA_PATH = "Interface\\AddOns\\" .. (ADDON_NAME or "ForeverTale") .. "\\Media\\"
 AC.LOGO_TEXTURE = AC.MEDIA_PATH .. "Logo.tga"
@@ -32,15 +32,26 @@ AC.L = setmetatable({}, {
 -- 1. Secret Value & API Safety Helpers (WoW Forever 1.60.1 / 12.x Engine)
 -- ============================================================================
 
-function AC.IsSafeValue(v)
+function AC.IsSecret(v)
     if v == nil then
-        return true
+        return false
     end
     if type(issecretvalue) == "function" then
         local ok, secret = pcall(issecretvalue, v)
-        return ok and not secret
+        return (not ok) or (secret == true)
     end
-    return true
+    return false
+end
+
+function AC.IsSafeValue(v)
+    return not AC.IsSecret(v)
+end
+
+function AC.Readable(v)
+    if AC.IsSecret(v) then
+        return nil
+    end
+    return v
 end
 
 local function ReturnIfOk(ok, ...)
@@ -97,6 +108,15 @@ end
 
 function AC.FormatDuration(seconds)
     seconds = math.max(0, math.floor(seconds or 0))
+    if seconds >= 86400 then
+        local isEn = (AC.IsEnglish and AC.IsEnglish()) == true
+        local d = math.floor(seconds / 86400)
+        local h = math.floor((seconds % 86400) / 3600)
+        if d >= 100 or h == 0 then
+            return isEn and string.format("%dd", d) or string.format("%d天", d)
+        end
+        return isEn and string.format("%dd %dh", d, h) or string.format("%d天%d小时", d, h)
+    end
     local h = math.floor(seconds / 3600)
     local m = math.floor((seconds % 3600) / 60)
     local s = seconds % 60
@@ -111,6 +131,15 @@ end
 
 function AC.FormatShortDuration(sec)
     sec = math.max(0, math.floor(sec or 0))
+    if sec >= 86400 then
+        local isEn = (AC.IsEnglish and AC.IsEnglish()) == true
+        local d = math.floor(sec / 86400)
+        local h = math.floor((sec % 86400) / 3600)
+        if d >= 30 or h == 0 then
+            return isEn and string.format("%dd", d) or string.format("%d天", d)
+        end
+        return isEn and string.format("%dd%dh", d, h) or string.format("%d天%dh", d, h)
+    end
     local h = math.floor(sec / 3600)
     local m = math.floor((sec % 3600) / 60)
     if h > 0 then
@@ -120,6 +149,39 @@ function AC.FormatShortDuration(sec)
     else
         return string.format("%ds", sec)
     end
+end
+
+-- Smart playtime formatter for UI stats, cards & badges:
+--   < 24h       -> "12.5h"
+--   1d .. < 30d -> "3天5h" / "3d 5h" (whole days: "2天" / "2d")
+--   30d .. <100 -> "42.5天" / "42.5d" (whole days: "30天" / "30d")
+--   >= 100d     -> "160天" / "160d"
+function AC.FormatPlayTime(seconds)
+    seconds = math.max(0, tonumber(seconds) or 0)
+    local hrs = seconds / 3600
+    if hrs < 23.95 then
+        return string.format("%.1fh", hrs)
+    end
+    local isEn = (AC.IsEnglish and AC.IsEnglish()) == true
+    local roundedHours = math.floor(hrs + 0.5)
+    local d = math.floor(roundedHours / 24)
+    local h = roundedHours % 24
+    if d < 30 then
+        if h > 0 then
+            return isEn and string.format("%dd %dh", d, h) or string.format("%d天%dh", d, h)
+        end
+        return isEn and string.format("%dd", d) or string.format("%d天", d)
+    end
+    local daysTenths = math.floor((seconds / 86400) * 10 + 0.5)
+    if daysTenths >= 1000 then
+        local wholeDays = math.floor(seconds / 86400 + 0.5)
+        return isEn and string.format("%dd", wholeDays) or string.format("%d天", wholeDays)
+    end
+    if daysTenths % 10 == 0 then
+        local wholeDays = math.floor(daysTenths / 10)
+        return isEn and string.format("%dd", wholeDays) or string.format("%d天", wholeDays)
+    end
+    return isEn and string.format("%.1fd", daysTenths / 10) or string.format("%.1f天", daysTenths / 10)
 end
 
 function AC.FormatMoney(copper)
@@ -225,6 +287,39 @@ function AC.GetRealmSafe()
         r = AC.SafeString(AC.SafeCall(GetNormalizedRealmName), "")
     end
     return r ~= "" and r or AC.L["无限服"]
+end
+
+-- WoW Forever 1.60.1 surname-aware & secret-safe unit name reader
+function AC.GetUnitFullNameSafe(unit)
+    if type(UnitName) ~= "function" then
+        return "", ""
+    end
+    local rawName, rawSecond = AC.SafeCall(UnitName, unit or "player")
+    if AC.IsSecret(rawName) or AC.IsSecret(rawSecond) then
+        return "", ""
+    end
+    local name = (type(rawName) == "string") and rawName or ""
+    if name == "" or name == UNKNOWNOBJECT then
+        return "", ""
+    end
+    local sep = " "
+    if Constants and Constants.CharacterNameSeparatorConsts and type(Constants.CharacterNameSeparatorConsts.CHARACTERNAME_SURNAME_SEPARATOR) == "string"
+        and Constants.CharacterNameSeparatorConsts.CHARACTERNAME_SURNAME_SEPARATOR ~= "" then
+        sep = Constants.CharacterNameSeparatorConsts.CHARACTERNAME_SURNAME_SEPARATOR
+    end
+    local sepPos = name:find(sep, 1, true)
+    if sepPos and sepPos > 1 then
+        return name, name:sub(1, sepPos - 1)
+    end
+    local second = (type(rawSecond) == "string") and rawSecond or ""
+    if second ~= "" then
+        -- On WoW Forever 1.60.1, UnitName's 2nd return for same-realm units can be a surname rather than realm
+        if AC.GetGameFlavor and AC.GetGameFlavor() == "forever" then
+            return name .. sep .. second, name
+        end
+        return name .. "-" .. second:gsub("[%s%-]", ""), name
+    end
+    return name, name
 end
 
 -- Capital cities excluded from wilderness adventure footprints
@@ -409,19 +504,30 @@ local DEFAULT_SETTINGS = {
     autoShotPvpRevenge = true,       -- Capture open-world revenge kill on a tracked rival (excludes BG/arena/instance)
     autoShotHeritage = true,         -- Capture Heritage / zone exploration achievements
     trackZoneIntervalSec = 15,
+    showMinimapButton = true,
     minimapAngle = 220,
     hudMode = "card",       -- "card" | "off"
     hudLocked = false,
     hudCombatFade = true,
+    hudOpacity = 1.0,       -- Normal non-combat HUD opacity (1.0 / 0.85 / 0.70)
+    hudDynamicMode = true,  -- Auto-switch HUD theme & metrics in Dungeon / Raid / Battleground / Flight Taxi
+    hudRunSummary = true,   -- Print concise chat recap when leaving Dungeon / Raid / Battleground
     alertCeremony = false,  -- Tier 1: Level-Up & Boss modal (opt-in so casual players aren't interrupted)
     alertBanner = true,     -- Tier 2: Heritage / Milestone celebration banner
     alertPill = true,       -- Tier 3: Login recommendation / Nearby exploration nudge
     alertExploreRadar = true, -- Tier 3: Nearby Exploration Radar when current zone >= 75%
     alertRivalRadar = true,   -- Full-screen crimson highlight when an enemy-faction PvP Rival appears nearby
     alertCompanionReunion = true, -- Warm toast & chat reminder when grouping again with a past dungeon/party teammate
-    alertSound = true,        -- Subtle Blizzard native sound on milestone
+    alertSound = true,        -- Master audio toggle
+    soundGlory = true,        -- Group 1: Achievements, Wax Seals, Heritage, Boss First-Kill, Level-Up
+    soundRadar = true,        -- Group 2: Rival Alert, Instance Cap Warning, Companion Reunion, Long Flight Landing
+    soundSubtle = true,       -- Group 3: Wardrobe +1, Exploration Radar, 90% Sprint, Run Recap
+    soundUI = true,           -- Group 4: Journal Book Open/Close, Tab Flip, Wax Seal Stamp, Outfit Try-On, Save
+    soundCombatMute = true,   -- Suppress non-urgent audio cues while in combat
+    soundChannel = "SFX",     -- "SFX" (respects SFX slider; urgent alerts escalate to Master) | "Master" | "Dialog"
     guildAnnounce = true,     -- Guild chat celebration on level-up / heritage / boss first-kill / goal / rival revenge (20s cooldown)
     showUpdatePopup = true,   -- Show once-per-version What's New popup after login
+    itemTooltipHistory = true,-- Show gear acquisition time & companionship stats in item tooltips
     lastSeenChangelogVersion = "",
     onboardingDone = false,   -- 3-step first-open guide
     locale = "auto",        -- "auto" | "zh" | "en"
@@ -598,7 +704,8 @@ function AC.InitDB()
     ForeverTaleDB.characters = ForeverTaleDB.characters or {}
 
     local guid = AC.SafeString(AC.SafeCall(UnitGUID, "player"), "")
-    local name = AC.SafeString(AC.SafeCall(UnitName, "player"), "Unknown")
+    local fullName = select(1, AC.GetUnitFullNameSafe("player"))
+    local name = (fullName ~= "" and fullName) or AC.SafeString(AC.SafeCall(UnitName, "player"), "Unknown")
     local realm = AC.GetRealmSafe()
     if guid == "" then
         guid = realm .. "-" .. name
@@ -648,6 +755,12 @@ function AC.InitDB()
                 legacyPointsCompleted = 0,
                 zoneExploreTotal = 0,
                 zoneExploreCompleted = 0,
+                restedXP = 0,
+                xpCur = 0,
+                xpMax = 0,
+                isResting = false,
+                restedSavedAt = 0,
+                lastLogoutAt = 0,
             },
             sessions = {},
             levelHistory = {},
@@ -668,6 +781,7 @@ function AC.InitDB()
             charSheet = {},
             goals = { active = nil, history = {}, hudDisplay = true },
             rivals = {},
+            pvpData = { kills = {}, matches = {}, duels = {}, duelStreak = 0, duelBestStreak = 0 },
         }
         ForeverTaleDB.characters[guid] = db
     else
@@ -699,6 +813,12 @@ function AC.InitDB()
         s.legacyPointsCompleted = s.legacyPointsCompleted or 0
         s.zoneExploreTotal = s.zoneExploreTotal or 0
         s.zoneExploreCompleted = s.zoneExploreCompleted or 0
+        s.restedXP = s.restedXP or 0
+        s.xpCur = s.xpCur or 0
+        s.xpMax = s.xpMax or 0
+        if s.isResting == nil then s.isResting = false end
+        s.restedSavedAt = s.restedSavedAt or 0
+        s.lastLogoutAt = s.lastLogoutAt or 0
         db.partyTime = db.partyTime or {}
         db.flightRecords = db.flightRecords or {}
         db.legacySnapshot = db.legacySnapshot or {}
@@ -712,6 +832,10 @@ function AC.InitDB()
         db.goals.history = db.goals.history or {}
         if db.goals.hudDisplay == nil then db.goals.hudDisplay = true end
         db.rivals = db.rivals or {}
+        db.pvpData = db.pvpData or { kills = {}, matches = {}, duels = {}, duelStreak = 0, duelBestStreak = 0 }
+        db.pvpData.kills = db.pvpData.kills or {}
+        db.pvpData.matches = db.pvpData.matches or {}
+        db.pvpData.duels = db.pvpData.duels or {}
     end
 
     AC.db = db

@@ -334,9 +334,13 @@ local function StartHeartbeat()
         if AC.Armory and AC.Armory.TickEquipped then
             AC.Armory.TickEquipped(dt)
         end
+        if AC.LiveScene and AC.LiveScene.OnHeartbeat then
+            AC.LiveScene.OnHeartbeat()
+        end
 
-        if AC.RefreshUI and AC.uiFrame and AC.uiFrame:IsShown() then
-            AC.RefreshUI()
+        local inCombat = (type(InCombatLockdown) == "function") and (AC.SafeBool(AC.SafeCall(InCombatLockdown)) == true)
+        if not inCombat and AC.RefreshUI and AC.uiFrame and AC.uiFrame:IsShown() then
+            AC.RefreshUI(true)
         end
         AC.ScheduleHUDRefresh()
     end)
@@ -478,6 +482,9 @@ local function RecordMoneyChange()
         table.insert(list, entry)
     end
 
+    if AC.LiveScene and AC.LiveScene.OnMoneyDelta then
+        AC.LiveScene.OnMoneyDelta(delta, category)
+    end
     AC.ScheduleHUDRefresh()
 end
 
@@ -508,6 +515,9 @@ local function RecordMobKill(npcId, npcName, rank)
 
     if AC.Armory and AC.Armory.OnKill then
         AC.Armory.OnKill()
+    end
+    if AC.LiveScene and AC.LiveScene.OnMobKill then
+        AC.LiveScene.OnMobKill()
     end
 
     AC.ScheduleHUDRefresh()
@@ -553,12 +563,18 @@ end)
 AC.RegisterEvent("ENCOUNTER_START", function(_, encounterName)
     AC.state.activeEncounterStart = AC.Now()
     AC.state.activeEncounterName = AC.SafeString(encounterName, "")
+    if AC.LiveScene and AC.LiveScene.OnEncounterStart then
+        AC.LiveScene.OnEncounterStart(AC.state.activeEncounterName)
+    end
 end)
 
 AC.RegisterEvent("ENCOUNTER_END", function(encounterID, encounterName, _, groupSize, success)
     local duration = AC.state.activeEncounterStart and math.max(1, AC.Now() - AC.state.activeEncounterStart) or 0
     AC.state.activeEncounterStart = nil
     AC.state.activeEncounterName = nil
+    if AC.LiveScene and AC.LiveScene.OnEncounterEnd then
+        AC.LiveScene.OnEncounterEnd(encounterName, success)
+    end
 
     if AC.IsSafeValue(success) and success == 1 then
         local eid = AC.SafeNumber(encounterID, 0)
@@ -658,6 +674,9 @@ AC.RegisterEvent("PLAYER_DEAD", function()
     AC.db.summary.totalDeaths = (AC.db.summary.totalDeaths or 0) + 1
     AC.db.summary.levelDeaths = (AC.db.summary.levelDeaths or 0) + 1
     AC.state.sessionDeaths = AC.state.sessionDeaths + 1
+    if AC.LiveScene and AC.LiveScene.OnDeath then
+        AC.LiveScene.OnDeath()
+    end
     AC.ScheduleHUDRefresh()
 end)
 
@@ -696,8 +715,132 @@ AC.RegisterEvent("PLAYER_EQUIPMENT_CHANGED", function(slot)
 end)
 
 -- ============================================================================
--- 6B. Flight Path / Taxi Tracking (Zero OnUpdate: PLAYER_CONTROL_LOST / GAINED)
+-- 6B. Flight Path / Taxi Tracking + Live Countdown (Zero OnUpdate, 1s Flight-Only Ticker)
 -- ============================================================================
+
+local flightTicker = nil
+local currentTaxiOrigin = nil
+
+-- Common Classic Era / WoW Forever route baseline durations (seconds); auto-calibrated by real flights!
+local SEED_FLIGHT_DURATIONS = {
+    -- Alliance Eastern Kingdoms (zhCN)
+    ["夜色镇|暴风城"] = 88,   ["暴风城|夜色镇"] = 86,
+    ["哨兵岭|暴风城"] = 78,   ["暴风城|哨兵岭"] = 78,
+    ["湖畔镇|暴风城"] = 113,  ["暴风城|湖畔镇"] = 113,
+    ["藏宝海湾|暴风城"] = 244, ["暴风城|藏宝海湾"] = 244,
+    ["铁炉堡|暴风城"] = 210,  ["暴风城|铁炉堡"] = 210,
+    ["夜色镇|哨兵岭"] = 62,   ["哨兵岭|夜色镇"] = 62,
+    ["夜色镇|湖畔镇"] = 60,   ["湖畔镇|夜色镇"] = 60,
+    ["夜色镇|藏宝海湾"] = 175, ["藏宝海湾|夜色镇"] = 175,
+    ["哨兵岭|湖畔镇"] = 128,  ["湖畔镇|哨兵岭"] = 128,
+    ["哨兵岭|藏宝海湾"] = 180, ["藏宝海湾|哨兵岭"] = 180,
+    ["铁炉堡|米奈希尔港"] = 114, ["米奈希尔港|铁炉堡"] = 114,
+    ["铁炉堡|塞尔萨玛"] = 110, ["塞尔萨玛|铁炉堡"] = 110,
+    ["铁炉堡|南海镇"] = 216,  ["南海镇|铁炉堡"] = 216,
+    ["铁炉堡|避难谷地"] = 235, ["避难谷地|铁炉堡"] = 235,
+    ["铁炉堡|鹰巢山"] = 250,  ["鹰巢山|铁炉堡"] = 250,
+    ["铁炉堡|寒风营地"] = 290, ["寒风营地|铁炉堡"] = 290,
+    ["米奈希尔港|南海镇"] = 118, ["南海镇|米奈希尔港"] = 118,
+    ["暴风城|守望堡"] = 178,  ["守望堡|暴风城"] = 178,
+    -- Horde Kalimdor & EK (zhCN)
+    ["奥格瑞玛|十字路口"] = 108, ["十字路口|奥格瑞玛"] = 108,
+    ["十字路口|棘齿城"] = 52,  ["棘齿城|十字路口"] = 52,
+    ["十字路口|雷霆崖"] = 158, ["雷霆崖|十字路口"] = 158,
+    ["奥格瑞玛|雷霆崖"] = 207, ["雷霆崖|奥格瑞玛"] = 207,
+    ["十字路口|陶拉祖营地"] = 74, ["陶拉祖营地|十字路口"] = 74,
+    ["十字路口|乱风岗"] = 186, ["乱风岗|十字路口"] = 186,
+    ["十字路口|加基森"] = 305, ["加基森|十字路口"] = 305,
+    ["奥格瑞玛|碎木哨岗"] = 96, ["碎木哨岗|奥格瑞玛"] = 96,
+    ["幽暗城|瑟伯切尔"] = 100, ["瑟伯切尔|幽暗城"] = 100,
+    ["幽暗城|塔伦米尔"] = 140, ["塔伦米尔|幽暗城"] = 140,
+    ["幽暗城|落锤镇"] = 240,  ["落锤镇|幽暗城"] = 240,
+    ["格罗姆高营地|藏宝海湾"] = 78, ["藏宝海湾|格罗姆高营地"] = 78,
+    -- English common routes (enUS)
+    ["Darkshire|Stormwind"] = 88,      ["Stormwind|Darkshire"] = 86,
+    ["Sentinel Hill|Stormwind"] = 78,  ["Stormwind|Sentinel Hill"] = 78,
+    ["Lakeshire|Stormwind"] = 113,     ["Stormwind|Lakeshire"] = 113,
+    ["Booty Bay|Stormwind"] = 244,     ["Stormwind|Booty Bay"] = 244,
+    ["Ironforge|Stormwind"] = 210,     ["Stormwind|Ironforge"] = 210,
+    ["Darkshire|Sentinel Hill"] = 62,  ["Sentinel Hill|Darkshire"] = 62,
+    ["Darkshire|Lakeshire"] = 60,      ["Lakeshire|Darkshire"] = 60,
+    ["Darkshire|Booty Bay"] = 175,     ["Booty Bay|Darkshire"] = 175,
+    ["Ironforge|Menethil Harbor"] = 114, ["Menethil Harbor|Ironforge"] = 114,
+    ["Ironforge|Thelsamar"] = 110,     ["Thelsamar|Ironforge"] = 110,
+    ["Orgrimmar|Crossroads"] = 108,    ["Crossroads|Orgrimmar"] = 108,
+    ["Crossroads|Ratchet"] = 52,       ["Ratchet|Crossroads"] = 52,
+    ["Crossroads|Thunder Bluff"] = 158, ["Thunder Bluff|Crossroads"] = 158,
+    ["Orgrimmar|Thunder Bluff"] = 207, ["Thunder Bluff|Orgrimmar"] = 207,
+    ["Undercity|Tarren Mill"] = 140,   ["Tarren Mill|Undercity"] = 140,
+}
+
+local function ShortTaxiNodeName(raw)
+    if type(raw) ~= "string" or raw == "" then return "" end
+    -- Strip ", ZoneName" or "，区域名" suffix cleanly
+    local s = raw:match("^(.-)，") or raw:match("^(.-),") or raw
+    return (s:match("^%s*(.-)%s*$")) or ""
+end
+
+local function LookupEstimatedFlightSec(fromNode, toNode)
+    if not fromNode or fromNode == "" or not toNode or toNode == "" then
+        return 0, "unknown"
+    end
+    local key = fromNode .. "|" .. toNode
+    if ForeverTaleDB and type(ForeverTaleDB.flightDurations) == "table" then
+        local learned = tonumber(ForeverTaleDB.flightDurations[key]) or 0
+        if learned >= 5 and learned <= 650 then
+            return math.floor(learned + 0.5), "learned"
+        end
+    end
+    local seeded = SEED_FLIGHT_DURATIONS[key]
+    if seeded and seeded > 0 then
+        return seeded, "seed"
+    end
+    return 0, "unknown"
+end
+
+-- Guard against learning corrupted flight times if player disconnected, hearthed, or got summoned mid-flight
+local function IsPlausibleLanding(fl, duration, toZone, toSubzone)
+    if duration < 5 or duration > 650 then
+        return false
+    end
+    if type(UnitIsDeadOrGhost) == "function" and AC.SafeBool(AC.SafeCall(UnitIsDeadOrGhost, "player")) == true then
+        return false
+    end
+    if type(IsInInstance) == "function" and AC.SafeBool(AC.SafeCall(IsInInstance)) == true then
+        return false
+    end
+    local est = tonumber(fl and fl.estimatedSec) or 0
+    if est >= 10 and (duration < est * 0.35 or duration > est * 2.2) then
+        return false
+    end
+    local raw = fl and fl.toNodeRaw or ""
+    local dest = fl and fl.toNode or ""
+    if raw ~= "" or dest ~= "" then
+        local hay = (raw .. " " .. dest):lower()
+        local z = (toZone or ""):lower()
+        local sz = (toSubzone or ""):lower()
+        local matched = (sz ~= "" and hay:find(sz, 1, true) ~= nil)
+            or (z ~= "" and hay:find(z, 1, true) ~= nil)
+            or (dest ~= "" and ((z ~= "" and z:find(dest:lower(), 1, true) ~= nil) or (sz ~= "" and sz:find(dest:lower(), 1, true) ~= nil)))
+        if not matched and z ~= "" and z ~= (AC.L["未知区域"]):lower() then
+            -- Allow if we don't know the node-to-zone mapping unless landed back at departure zone
+            local fromZ = (fl.fromZone or ""):lower()
+            if fromZ ~= "" and z == fromZ and (fl.fromNode or "") ~= dest then
+                return false
+            end
+        end
+    end
+    return true
+end
+
+local function StopFlightTicker()
+    if flightTicker and type(flightTicker.Cancel) == "function" then
+        pcall(flightTicker.Cancel, flightTicker)
+    end
+    flightTicker = nil
+end
+
+local FinishActiveFlight
 
 local function BeginFlightIfOnTaxi()
     if AC.state.activeFlight or not AC.db then
@@ -708,30 +851,92 @@ local function BeginFlightIfOnTaxi()
     end
     local now = AC.Now()
     local mapID, zone, subzone = AC.GetPlayerMapInfo()
-    local cost = ((now - (AC.state.pendingTaxiAt or 0)) <= 8) and (AC.state.pendingTaxiCost or 0) or 0
+    local pendingRoute = AC.state.pendingTaxiRoute
+    local useRoute = pendingRoute and ((now - (pendingRoute.at or 0)) <= 12)
+    local fromNode = (useRoute and pendingRoute.fromNode ~= "" and pendingRoute.fromNode)
+        or (subzone ~= "" and subzone) or zone
+    local toNode = (useRoute and pendingRoute.toNode) or ""
+    local cost = (useRoute and (pendingRoute.costCopper or 0) > 0 and pendingRoute.costCopper)
+        or (((now - (AC.state.pendingTaxiAt or 0)) <= 8) and (AC.state.pendingTaxiCost or 0) or 0)
     AC.state.pendingTaxiCost = 0
+    AC.state.pendingTaxiRoute = nil
+
+    local routeKey = (fromNode ~= "" and toNode ~= "") and (fromNode .. "|" .. toNode) or nil
+    local estSec, estSource = LookupEstimatedFlightSec(fromNode, toNode)
+
     AC.state.activeFlight = {
         startedAt = now,
         level = AC.SafeNumber(AC.SafeCall(UnitLevel, "player"), 1),
         fromMapId = mapID,
         fromZone = zone,
         fromSubzone = subzone,
+        fromNode = fromNode,
+        toNode = toNode,
+        toNodeRaw = (useRoute and pendingRoute.toNodeRaw) or "",
+        routeKey = routeKey,
+        estimatedSec = estSec,
+        durationSource = estSource,
         costCopper = cost,
     }
+
+    -- Start 1-second flight-only ticker for live countdown + reliable landing detection (cancelled on land!)
+    StopFlightTicker()
+    if C_Timer and type(C_Timer.NewTicker) == "function" then
+        flightTicker = C_Timer.NewTicker(1.0, function()
+            local fl = AC.state.activeFlight
+            if not fl then
+                StopFlightTicker()
+                return
+            end
+            if (AC.Now() - (fl.startedAt or 0)) >= 2 and AC.SafeBool(AC.SafeCall(UnitOnTaxi, "player")) ~= true then
+                FinishActiveFlight(false)
+                return
+            end
+            -- Alt-tab rescue chime: 10 seconds before landing on long flights (>= 60s)!
+            local est = tonumber(fl.estimatedSec) or 0
+            if est >= 60 and not fl.landingChimed then
+                local rem = est - (AC.Now() - (fl.startedAt or 0))
+                if rem <= 10 and rem > 0 then
+                    fl.landingChimed = true
+                    if AC.Audio and AC.Audio.Play then
+                        AC.Audio.Play("flight_landing")
+                    end
+                end
+            end
+            if AC.RefreshHUD then AC.RefreshHUD() end
+        end)
+    end
+    if AC.RefreshHUD then AC.RefreshHUD() else AC.ScheduleHUDRefresh() end
 end
 
-local function FinishActiveFlight(forceFlush)
+FinishActiveFlight = function(forceFlush)
     local fl = AC.state.activeFlight
     if not fl or not AC.db then
+        StopFlightTicker()
         return
     end
     if not forceFlush and AC.SafeBool(AC.SafeCall(UnitOnTaxi, "player")) == true then
         return
     end
+    StopFlightTicker()
     AC.state.activeFlight = nil
     local now = AC.Now()
     local duration = math.max(1, now - (fl.startedAt or now))
-    local toMapID, toZone, toSubzone = AC.GetPlayerMapInfo()
+    local toMapID, toZone, toSubzone = fl.fromMapId, fl.fromZone, fl.fromSubzone
+    if not forceFlush then
+        toMapID, toZone, toSubzone = AC.GetPlayerMapInfo()
+    end
+
+    -- Calibrate & persist exact real flight duration ONLY on verified normal landings!
+    if not forceFlush and IsPlausibleLanding(fl, duration, toZone, toSubzone) then
+        local destNode = (fl.toNode and fl.toNode ~= "") and fl.toNode or (toSubzone ~= "" and toSubzone or toZone)
+        local origNode = (fl.fromNode and fl.fromNode ~= "") and fl.fromNode or fl.fromZone
+        if origNode and origNode ~= "" and destNode and destNode ~= "" and origNode ~= destNode then
+            ForeverTaleDB = ForeverTaleDB or {}
+            ForeverTaleDB.flightDurations = ForeverTaleDB.flightDurations or {}
+            ForeverTaleDB.flightDurations[origNode .. "|" .. destNode] = duration
+        end
+    end
 
     table.insert(AC.db.flightRecords, {
         id = AC.NextEventId(),
@@ -742,15 +947,24 @@ local function FinishActiveFlight(forceFlush)
         fromMapId = fl.fromMapId,
         fromZone = fl.fromZone,
         fromSubzone = fl.fromSubzone,
+        fromNode = fl.fromNode,
         toMapId = toMapID,
         toZone = toZone,
         toSubzone = toSubzone,
+        toNode = fl.toNode,
         costCopper = fl.costCopper or 0,
     })
 
     AC.db.summary.totalFlights = (AC.db.summary.totalFlights or 0) + 1
     AC.db.summary.totalFlightSeconds = (AC.db.summary.totalFlightSeconds or 0) + duration
     AC.state.sessionFlights = (AC.state.sessionFlights or 0) + 1
+    -- If this was a first-time long flight (>= 60s) with no prior ETA, chime cleanly on landing!
+    if not forceFlush and not fl.landingChimed and duration >= 60 and (tonumber(fl.estimatedSec) or 0) == 0 then
+        if AC.Audio and AC.Audio.Play then
+            AC.Audio.Play("flight_landing")
+        end
+    end
+    if AC.RefreshHUD then AC.RefreshHUD() else AC.ScheduleHUDRefresh() end
 
     local totalF = AC.db.summary.totalFlights
     if totalF % 25 == 0 then
@@ -769,6 +983,44 @@ local function FinishActiveFlight(forceFlush)
     end
 end
 
+-- Taint-free capture of origin & destination taxi node names
+local function DetectCurrentTaxiOrigin()
+    if type(NumTaxiNodes) ~= "function" or type(TaxiNodeGetType) ~= "function" or type(TaxiNodeName) ~= "function" then
+        return nil
+    end
+    local n = AC.SafeNumber(AC.SafeCall(NumTaxiNodes), 0)
+    for i = 1, n do
+        if AC.SafeCall(TaxiNodeGetType, i) == "CURRENT" then
+            local raw = AC.SafeString(AC.SafeCall(TaxiNodeName, i), "")
+            if raw ~= "" then
+                return ShortTaxiNodeName(raw)
+            end
+        end
+    end
+    return nil
+end
+
+AC.RegisterEvent("TAXIMAP_OPENED", function()
+    currentTaxiOrigin = DetectCurrentTaxiOrigin()
+end)
+
+if type(hooksecurefunc) == "function" and type(TakeTaxiNode) == "function" then
+    pcall(hooksecurefunc, "TakeTaxiNode", function(slotIndex)
+        if type(slotIndex) ~= "number" then return end
+        local orig = DetectCurrentTaxiOrigin() or currentTaxiOrigin or ""
+        local rawDest = (type(TaxiNodeName) == "function") and AC.SafeString(AC.SafeCall(TaxiNodeName, slotIndex), "") or ""
+        local dest = ShortTaxiNodeName(rawDest)
+        local cost = (type(TaxiNodeCost) == "function") and AC.SafeNumber(AC.SafeCall(TaxiNodeCost, slotIndex), 0) or 0
+        AC.state.pendingTaxiRoute = {
+            fromNode = orig,
+            toNode = dest,
+            toNodeRaw = rawDest,
+            costCopper = cost,
+            at = AC.Now(),
+        }
+    end)
+end
+
 AC.RegisterEvent("PLAYER_CONTROL_LOST", function()
     BeginFlightIfOnTaxi()
     -- Some clients toggle UnitOnTaxi one frame after PLAYER_CONTROL_LOST; check once 0.3s later.
@@ -784,6 +1036,32 @@ end)
 -- ============================================================================
 -- 7. Lifecycle, Quests, Level-Up & SavedVariables Prune
 -- ============================================================================
+
+-- Capture Rested XP & Resting state ONLY during live world gameplay (never during PLAYER_LOGOUT teardown!)
+local function CaptureRestedSnapshot()
+    if not AC.db or not AC.db.summary then return end
+    local s = AC.db.summary
+    local xpMax = AC.SafeNumber(AC.SafeCall(UnitXPMax, "player"), 0)
+    local xpCur = AC.SafeNumber(AC.SafeCall(UnitXP, "player"), -1)
+    if xpMax > 0 then
+        s.xpMax = xpMax
+        if xpCur >= 0 then s.xpCur = xpCur end
+    end
+    if type(GetXPExhaustion) == "function" then
+        local rawEx = AC.SafeCall(GetXPExhaustion)
+        if AC.IsSafeValue(rawEx) then
+            s.restedXP = (type(rawEx) == "number" and rawEx > 0) and rawEx or 0
+        end
+    end
+    if type(IsResting) == "function" then
+        local resting = AC.SafeBool(AC.SafeCall(IsResting))
+        if resting ~= nil then
+            s.isResting = resting
+        end
+    end
+    s.restedSavedAt = AC.Now()
+end
+AC.CaptureRestedSnapshot = CaptureRestedSnapshot
 
 AC.RegisterEvent("PLAYER_LOGIN", function()
     AC.InitDB()
@@ -809,6 +1087,7 @@ AC.RegisterEvent("PLAYER_LOGIN", function()
     AC.db.summary.lastMoney = AC.state.lastMoney
     AC.state.lastXp = AC.SafeNumber(AC.SafeCall(UnitXP, "player"), 0)
     AC.state.lastXpMax = math.max(1, AC.SafeNumber(AC.SafeCall(UnitXPMax, "player"), 1))
+    CaptureRestedSnapshot()
 
     SwitchZoneIfNeeded(now)
     StartHeartbeat()
@@ -829,6 +1108,11 @@ AC.RegisterEvent("PLAYER_ENTERING_WORLD", function()
     end
 end)
 
+AC.RegisterEvent("PLAYER_UPDATE_RESTING", CaptureRestedSnapshot)
+AC.RegisterEvent("UPDATE_EXHAUSTION", CaptureRestedSnapshot)
+AC.RegisterEvent("PLAYER_CAMPING", CaptureRestedSnapshot)
+AC.RegisterEvent("PLAYER_QUITING", CaptureRestedSnapshot)
+
 AC.RegisterEvent("PLAYER_LOGOUT", function()
     if not AC.db then
         return
@@ -839,9 +1123,12 @@ AC.RegisterEvent("PLAYER_LOGOUT", function()
     local totalLive, lvlLive = AC.GetLivePlayedSeconds()
     AC.db.summary.totalPlayedSec = totalLive
     AC.db.summary.levelPlayedSec = lvlLive
+    -- Never blindly overwrite resting/gold/level from Forever 1.60.1 teardown APIs; only stamp logout time!
+    AC.db.summary.lastLogoutAt = now
     if AC.state.session then
         AC.state.session.logoutAt = now
-        AC.state.session.endLevel = AC.SafeNumber(AC.SafeCall(UnitLevel, "player"), AC.state.session.endLevel)
+        local cachedLv = AC.db.summary.currentLevel or AC.state.session.endLevel or 1
+        AC.state.session.endLevel = cachedLv
     end
 end)
 
@@ -877,11 +1164,15 @@ AC.RegisterEvent("PLAYER_XP_UPDATE", function()
     local gain = (cur >= AC.state.lastXp) and (cur - AC.state.lastXp) or ((AC.state.lastXpMax - AC.state.lastXp) + cur)
     AC.state.lastXp = cur
     AC.state.lastXpMax = maxXp
+    CaptureRestedSnapshot()
     if gain > 0 then
         AC.state.sessionXpGained = AC.state.sessionXpGained + gain
         table.insert(AC.state.xpSamples, { ts = AC.Now(), gain = gain })
         if AC.state.session then
             AC.state.session.xpGained = (AC.state.session.xpGained or 0) + gain
+        end
+        if AC.LiveScene and AC.LiveScene.OnXpGain then
+            AC.LiveScene.OnXpGain(gain)
         end
     end
 

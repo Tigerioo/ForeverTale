@@ -57,6 +57,7 @@ local function ShowSaveOutfitDialog(defaultName, slots, onSaved)
             local nm = eb:GetText()
             local saved, err = Studio.SaveOutfit(nm, d._slots, nil)
             if saved then
+                if AC.Audio and AC.Audio.Play then AC.Audio.Play("ui_save") end
                 AC.Print(string.format(L["已保存幻化方案「%s」（全战网共享，可随时一键换装）。"], saved.name))
                 d:Hide()
                 if d._onSaved then d._onSaved(saved) end
@@ -169,12 +170,23 @@ local function ShowSlotEquipmentPicker(slotId, studioCtx)
         end)
         clearBtn:SetPoint("LEFT", sb, "RIGHT", 8, 0)
 
+        local pickerSearchSeq = 0
         sb:SetScript("OnTextChanged", function(self)
             local txt = self:GetText() or ""
             placeholder:SetShown(txt == "")
             d._query = txt
             d._page = 1
-            d:RefreshList()
+            pickerSearchSeq = pickerSearchSeq + 1
+            local mySeq = pickerSearchSeq
+            if C_Timer and type(C_Timer.After) == "function" then
+                C_Timer.After(0.18, function()
+                    if mySeq == pickerSearchSeq and d:IsShown() then
+                        d:RefreshList()
+                    end
+                end)
+            else
+                d:RefreshList()
+            end
         end)
         sb:SetScript("OnEscapePressed", function(self) self:ClearFocus() end)
         sb:SetScript("OnEnterPressed", function(self) self:ClearFocus() end)
@@ -488,12 +500,12 @@ if VV then
         local bSyncCur = C.CreatePillButton(stageCard, L["同步当前穿搭"], 96, 23, function()
             outfitSlots = Studio.ReadCurrentPlayerOutfit(ctx.getCharKey())
             currentLabel = L["角色当前穿搭"]
-            v:Refresh()
+            v:RefreshStageOnly()
         end)
         local bStrip = C.CreatePillButton(stageCard, L["全部脱下"], 74, 23, function()
             outfitSlots = {}
             currentLabel = L["空白搭配"]
-            v:Refresh()
+            v:RefreshStageOnly()
         end)
         local bSaveSet = C.CreatePillButton(stageCard, L["★ 保存整套穿搭"], 114, 23, function()
             local defName = currentLabel ~= L["空白搭配"] and currentLabel ~= L["角色当前穿搭"]
@@ -501,7 +513,8 @@ if VV then
             ShowSaveOutfitDialog(defName, outfitSlots, function(saved)
                 currentLabel = saved.name
                 drawerTab = "saved"
-                v:Refresh()
+                v.activeLookLbl:SetText(L["当前搭配："] .. (currentLabel or L["自定义穿搭"]))
+                v:RefreshDrawerOnly()
             end)
         end, true)
         VV.LayoutPillRow({ bSyncCur, bStrip, bSaveSet }, 14, -34, 8)
@@ -549,11 +562,11 @@ if VV then
                 if sid == 16 and cloned.isTwoHand then
                     outfitSlots[17] = nil
                 end
-                v:Refresh()
+                v:RefreshStageOnly(sid, cloned)
             end,
             onClearSlot = function(sid)
                 outfitSlots[sid] = nil
-                v:Refresh()
+                v:RefreshStageOnly()
             end,
             onSlotHighlighted = function(sid)
                 activePickerSlot = sid
@@ -572,7 +585,7 @@ if VV then
             btn:SetScript("OnClick", function(self, mouseBtn)
                 if mouseBtn == "RightButton" then
                     outfitSlots[sid] = nil
-                    v:Refresh()
+                    v:RefreshStageOnly()
                     if AC.studioPickerDialog and AC.studioPickerDialog:IsShown() and AC.studioPickerDialog._slotId == sid then
                         AC.studioPickerDialog:RefreshList()
                     end
@@ -615,14 +628,14 @@ if VV then
         -- Two quick hide toggles beneath the right 4 armor slots!
         v.hideHeadBtn = C.CreatePillButton(stageCard, L["隐头"], 44, 24, function()
             hideHead = not hideHead
-            v:Refresh()
+            v:RefreshStageOnly()
         end)
         v.hideHeadBtn:SetPoint("TOPRIGHT", -12, -338)
         v.hideHeadBtn:SetWidth(44)
 
         v.hideCloakBtn = C.CreatePillButton(stageCard, L["隐披"], 44, 24, function()
             hideCloak = not hideCloak
-            v:Refresh()
+            v:RefreshStageOnly()
         end)
         v.hideCloakBtn:SetPoint("TOPRIGHT", -12, -370)
         v.hideCloakBtn:SetWidth(44)
@@ -635,11 +648,11 @@ if VV then
 
         local bTabTpl = C.CreatePillButton(drawer, L["★ 套装模板"], 114, 25, function()
             drawerTab = "templates"
-            v:Refresh()
+            v:RefreshDrawerOnly()
         end, true)
         local bTabSav = C.CreatePillButton(drawer, L["我的穿搭方案"], 136, 25, function()
             drawerTab = "saved"
-            v:Refresh()
+            v:RefreshDrawerOnly()
         end)
         VV.LayoutPillRow({ bTabTpl, bTabSav }, 12, -12, 8)
         v.bTabTpl, v.bTabSav = bTabTpl, bTabSav
@@ -649,9 +662,9 @@ if VV then
         tplHost:SetPoint("TOPLEFT", 12, -44)
         tplHost:SetSize(316, 544)
 
-        local tsSets = C.CreatePillButton(tplHost, L["经典套装"], 78, 22, function() tplSource = "sets";      tplPage = 1; v:Refresh() end)
-        local tsSnap = C.CreatePillButton(tplHost, L["历史快照"], 78, 22, function() tplSource = "snapshots"; tplPage = 1; v:Refresh() end)
-        local tsNear = C.CreatePillButton(tplHost, L["已收/近齐"], 82, 22, function() tplSource = "near";      tplPage = 1; v:Refresh() end)
+        local tsSets = C.CreatePillButton(tplHost, L["经典套装"], 78, 22, function() tplSource = "sets";      tplPage = 1; v:RefreshDrawerOnly() end)
+        local tsSnap = C.CreatePillButton(tplHost, L["历史快照"], 78, 22, function() tplSource = "snapshots"; tplPage = 1; v:RefreshDrawerOnly() end)
+        local tsNear = C.CreatePillButton(tplHost, L["已收/近齐"], 82, 22, function() tplSource = "near";      tplPage = 1; v:RefreshDrawerOnly() end)
         VV.LayoutPillRow({ tsSets, tsSnap, tsNear }, 0, 0, 6)
         local tplSrcBtns = { sets = tsSets, snapshots = tsSnap, near = tsNear }
 
@@ -672,16 +685,27 @@ if VV then
             tSearch:SetText("")
             tplQuery = ""
             tplPage = 1
-            v:Refresh()
+            v:RefreshDrawerOnly()
         end)
         tClear:SetPoint("LEFT", tSearch, "RIGHT", 6, 0)
 
+        local tplSearchSeq = 0
         tSearch:SetScript("OnTextChanged", function(self)
             local tx = self:GetText() or ""
             tPlace:SetShown(tx == "")
             tplQuery = tx
             tplPage = 1
-            v:Refresh()
+            tplSearchSeq = tplSearchSeq + 1
+            local mySeq = tplSearchSeq
+            if C_Timer and type(C_Timer.After) == "function" then
+                C_Timer.After(0.18, function()
+                    if mySeq == tplSearchSeq and v:IsShown() then
+                        v:RefreshDrawerOnly()
+                    end
+                end)
+            else
+                v:RefreshDrawerOnly()
+            end
         end)
         tSearch:SetScript("OnEscapePressed", function(self) self:ClearFocus() end)
         tSearch:SetScript("OnEnterPressed", function(self) self:ClearFocus() end)
@@ -692,14 +716,14 @@ if VV then
         v.tplEmpty = nil
 
         local tplPrev = C.CreatePillButton(tplHost, "<", 26, 22, function()
-            if tplPage > 1 then tplPage = tplPage - 1; v:Refresh() end
+            if tplPage > 1 then tplPage = tplPage - 1; v:RefreshDrawerOnly() end
         end)
         tplPrev:SetPoint("BOTTOMLEFT", 0, 6)
         v.tplPageTxt = tplHost:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
         v.tplPageTxt:SetPoint("LEFT", tplPrev, "RIGHT", 10, 0)
         v.tplPageTxt:SetTextColor(0.92, 0.80, 0.48)
         local tplNext = C.CreatePillButton(tplHost, ">", 26, 22, function()
-            if tplPage < (v._tplMaxPages or 1) then tplPage = tplPage + 1; v:Refresh() end
+            if tplPage < (v._tplMaxPages or 1) then tplPage = tplPage + 1; v:RefreshDrawerOnly() end
         end)
         tplNext:SetPoint("LEFT", v.tplPageTxt, "RIGHT", 10, 0)
 
@@ -769,13 +793,7 @@ if VV then
             return outfitSlots
         end
 
-        function v:Refresh()
-            local charKey = ctx.getCharKey()
-            if not initialized then
-                initialized = true
-                outfitSlots = Studio.ReadCurrentPlayerOutfit(charKey)
-            end
-
+        function v:RefreshStageOnly(changedSlotId, changedItem)
             self:RefreshSlotFramesOnly()
             self.hideHeadBtn:SetActive(hideHead)
             self.hideCloakBtn:SetActive(hideCloak)
@@ -784,10 +802,19 @@ if VV then
             self.outfitBadge:SetText(string.format(L["已搭 %d/14 件 · 已收 %d 件"], totPieces, colPieces))
             self.activeLookLbl:SetText(L["当前搭配："] .. (currentLabel or L["自定义穿搭"]))
 
-            self.studioModel:Show()
-            self.studioModel:ResetCamera(0.22, 1.0)
-            Studio.ApplyOutfitToModel(self.studioModel, outfitSlots, hideHead, hideCloak)
+            if not self.studioModel:IsShown() then
+                self.studioModel:Show()
+            end
+            if changedSlotId and Studio.ApplySingleSlotToModel then
+                Studio.ApplySingleSlotToModel(self.studioModel, changedSlotId, changedItem, outfitSlots, hideHead, hideCloak)
+                if AC.Audio and AC.Audio.Play then AC.Audio.Play("ui_equip") end
+            else
+                Studio.ApplyOutfitToModel(self.studioModel, outfitSlots, hideHead, hideCloak)
+            end
+        end
 
+        function v:RefreshDrawerOnly()
+            local charKey = ctx.getCharKey()
             local savedList = Studio.ListSavedOutfits()
             self.bTabTpl:SetActive(drawerTab == "templates")
             self.bTabSav:SetActive(drawerTab == "saved")
@@ -1042,7 +1069,7 @@ if VV then
                             local okO, err = Studio.SaveOutfit(recRef.name, outfitSlots, recRef.id)
                             if okO then
                                 AC.Print(string.format(L["已用当前试衣间搭配覆盖更新「%s」。"], recRef.name or ""))
-                                v:Refresh()
+                                v:RefreshDrawerOnly()
                             elseif err then
                                 AC.Print(err)
                             end
@@ -1050,7 +1077,7 @@ if VV then
                         card.delBtn:SetScript("OnClick", function()
                             Studio.DeleteOutfit(recRef.id)
                             AC.Print(string.format(L["已删除幻化方案「%s」。"], recRef.name or ""))
-                            v:Refresh()
+                            v:RefreshDrawerOnly()
                         end)
                         card:Show()
                         sy = sy + 94
@@ -1060,8 +1087,28 @@ if VV then
             end
         end
 
+        function v:Refresh(isHeartbeat)
+            local charKey = ctx.getCharKey()
+            -- Heartbeat 15s ticker never alters Transmog Studio state: skip completely for 0 CPU & 0 3D flicker!
+            if isHeartbeat and initialized and self._lastCharKey == charKey
+                and self.studioModel and self.studioModel._unitBound and self.studioModel:IsShown() then
+                return
+            end
+            self._lastCharKey = charKey
+            if not initialized then
+                initialized = true
+                outfitSlots = Studio.ReadCurrentPlayerOutfit(charKey)
+            end
+            self:RefreshStageOnly()
+            self:RefreshDrawerOnly()
+        end
+
         v:SetScript("OnHide", function(self)
-            if self.studioModel then self.studioModel:Hide() end
+            if self.studioModel then
+                self.studioModel._unitBound = false
+                self.studioModel._appliedSig = nil
+                self.studioModel:Hide()
+            end
             if AC.studioPickerDialog and AC.studioPickerDialog:IsShown() then
                 AC.studioPickerDialog:Hide()
             end

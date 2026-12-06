@@ -36,6 +36,13 @@ function VV.BuildHeritageStoneTabletView(parent, ctx, legacyFallbackBuilder)
     catalogHost:Hide()
     if type(legacyFallbackBuilder) == "function" then
         v.legacyView = legacyFallbackBuilder(catalogHost)
+        if v.legacyView and v.legacyView.tabletBackBtn then
+            v.legacyView.tabletBackBtn:SetScript("OnClick", function()
+                subMode = "tablet"
+                selectedPillarKey = nil
+                v:Refresh()
+            end)
+        end
     end
 
     -- Top 6 Master Heritage Pillars (exact 65-point rollup! 135 x 68 each across 854px)
@@ -81,16 +88,27 @@ function VV.BuildHeritageStoneTabletView(parent, ctx, legacyFallbackBuilder)
     v.stoneTitle:SetWordWrap(false)
     v.stoneTitle:SetTextColor(0.96, 0.82, 0.46)
 
-    v.resetPillarBtn = C.CreatePillButton(stoneCard, L["< 全部 65 徽章"], 110, 22, function()
+    v.openCatalogBtn = C.CreatePillButton(stoneCard, L["目录搜索 >"], 86, 22, function()
+        subMode = "classic"
+        v:Refresh()
+    end, true)
+    v.openCatalogBtn:SetPoint("TOPRIGHT", -12, -9)
+
+    v.openGuideBtn = C.CreatePillButton(stoneCard, L["★ 推荐攻略"], 86, 22, function()
+        if AC.Drill then AC.Drill.Push("adventure_guide", { tab = "heritage" }, L["冒险指引中心"]) end
+    end)
+    v.openGuideBtn:SetPoint("RIGHT", v.openCatalogBtn, "LEFT", -6, 0)
+
+    v.resetPillarBtn = C.CreatePillButton(stoneCard, L["< 全部 65 徽章"], 108, 22, function()
         selectedPillarKey = nil
         v:Refresh()
     end)
-    v.resetPillarBtn:SetPoint("TOPRIGHT", -12, -9)
+    v.resetPillarBtn:SetPoint("RIGHT", v.openGuideBtn, "LEFT", -6, 0)
     v.resetPillarBtn:Hide()
 
     v.sHint = stoneCard:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
-    v.sHint:SetPoint("TOPRIGHT", -14, -13)
-    v.sHint:SetText(L["点上方支柱展开中文名卡片"])
+    v.sHint:SetPoint("RIGHT", v.openGuideBtn, "LEFT", -8, 0)
+    v.sHint:SetText(L["点上方支柱展开"])
     v.sHint:SetTextColor(0.54, 0.88, 0.84)
 
     -- Mode A: 65 Real Blizzard Achievement Icon Medallions (13 cols x 5 rows = 65!)

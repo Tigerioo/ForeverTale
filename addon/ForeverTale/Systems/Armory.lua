@@ -77,6 +77,9 @@ local activeSlots = {} -- [slotId] = itemId
 local activeItemSet = {} -- [itemId] = true (O(1) equipped lookup for UI)
 local tmogRefreshTimer = nil
 local SELF_LOOT_PREFIXES = {}
+local SELF_CRAFT_PREFIXES = {}
+local lastQuestTurnInAt = 0
+local lastBossKill = nil -- { name, at }
 
 local function RebuildActiveItemSet()
     activeItemSet = {}
@@ -89,6 +92,10 @@ end
 
 function Armory.IsItemEquipped(itemId)
     return itemId ~= nil and activeItemSet[itemId] == true
+end
+
+function Armory.InvalidateDetailsCache()
+    tmogCache.detailsCache = {}
 end
 
 local function InitSelfLootPrefixes()
@@ -113,8 +120,51 @@ local function InitSelfLootPrefixes()
     if #SELF_LOOT_PREFIXES == 0 then
         SELF_LOOT_PREFIXES = { "你获得了", "你制造了", "You receive loot:", "You receive item:", "You create:" }
     end
+    SELF_CRAFT_PREFIXES = { "你制造了", "You create:" }
+    if type(_G.LOOT_ITEM_CREATED_SELF) == "string" and _G.LOOT_ITEM_CREATED_SELF ~= "" then
+        local cp = _G.LOOT_ITEM_CREATED_SELF:match("^(.-)%%")
+        if cp and #cp >= 4 then
+            table.insert(SELF_CRAFT_PREFIXES, 1, cp)
+        end
+    end
 end
 InitSelfLootPrefixes()
+
+local function IsCraftLootMessage(msg)
+    if not AC.IsSafeValue(msg) or type(msg) ~= "string" or msg == "" then
+        return false
+    end
+    for i = 1, #SELF_CRAFT_PREFIXES do
+        local p = SELF_CRAFT_PREFIXES[i]
+        if msg:sub(1, #p) == p then
+            return true
+        end
+    end
+    return false
+end
+
+local function IsEquippableGearItem(itemId)
+    if not itemId or itemId <= 0 then return false end
+    local fn = (C_Item and type(C_Item.GetItemInfoInstant) == "function" and C_Item.GetItemInfoInstant)
+        or (type(GetItemInfoInstant) == "function" and GetItemInfoInstant)
+    if fn then
+        local ok, _, _, _, equipLoc, _, classID = pcall(fn, itemId)
+        if ok and AC.IsSafeValue(equipLoc) then
+            if type(equipLoc) == "string" and equipLoc ~= "" and equipLoc ~= "INVTYPE_BAG" and equipLoc ~= "INVTYPE_QUIVER" then
+                return true
+            end
+            if classID == 2 or classID == 4 then
+                return true
+            end
+            return false
+        end
+    end
+    local info = SafeGetItemInfo(itemId)
+    if info and (info.itemType == "武器" or info.itemType == "护甲" or info.itemType == "Weapon" or info.itemType == "Armor") then
+        return true
+    end
+    return false
+end
 
 local function IsSelfLootMessage(msg)
     if not AC.IsSafeValue(msg) or type(msg) ~= "string" or msg == "" then
@@ -229,23 +279,73 @@ function Armory.OnLootMessage(msg)
     local _, zone = AC.GetPlayerMapInfo()
     local lv = AC.SafeNumber(AC.SafeCall(UnitLevel, "player"), (db.summary and db.summary.currentLevel) or 1)
     local now = AC.Now()
-    db.recentLootOrigins[itemId] = {
-        zone = zone or L["艾泽拉斯"],
-        level = lv,
-        at = now,
-    }
-    -- Keep recentLootOrigins bounded to at most 80 recent items
+    local isGear = IsEquippableGearItem(itemId)
+    local srcKind = "loot"
+    local bossNm = nil
+    if IsCraftLootMessage(msg) then
+        srcKind = "craft"
+    elseif (now - lastQuestTurnInAt) <= 3 then
+        srcKind = "quest"
+    elseif lastBossKill and (now - (lastBossKill.at or 0)) <= 90 then
+        srcKind = "boss"
+        bossNm = lastBossKill.name
+    end
+
+    local prev = db.recentLootOrigins[itemId]
+    if prev and isGear and (prev.at or 0) > 0 then
+        -- Preserve earliest acquisition timestamp for gear already looted earlier
+        prev.lastAt = now
+        prev.isGear = true
+    else
+        db.recentLootOrigins[itemId] = {
+            zone = zone or L["艾泽拉斯"],
+            level = lv,
+            at = now,
+            source = srcKind,
+            bossName = bossNm,
+            isGear = isGear,
+        }
+    end
+    -- Keep recentLootOrigins bounded to 250 items, always evicting non-gear items first so bag/bank gear keeps its date!
     local n = 0
-    local oldestId, oldestAt = nil, now + 1
+    local oldestNonGearId, oldestNonGearAt = nil, now + 1
+    local oldestAnyId, oldestAnyAt = nil, now + 1
     for id, entry in pairs(db.recentLootOrigins) do
         n = n + 1
-        if (entry.at or 0) < oldestAt then
-            oldestAt = entry.at or 0
-            oldestId = id
+        local eat = entry.at or 0
+        if not entry.isGear and eat < oldestNonGearAt then
+            oldestNonGearAt = eat
+            oldestNonGearId = id
+        end
+        if eat < oldestAnyAt then
+            oldestAnyAt = eat
+            oldestAnyId = id
         end
     end
-    if n > 80 and oldestId then
-        db.recentLootOrigins[oldestId] = nil
+    if n > 250 then
+        local dropId = oldestNonGearId or oldestAnyId
+        if dropId then
+            db.recentLootOrigins[dropId] = nil
+        end
+    end
+    if AC.LiveScene and AC.LiveScene.OnSelfLoot then
+        local q = 0
+        if type(msg) == "string" then
+            if msg:find("|cffa335ee", 1, true) or msg:find("|cFFA335EE", 1, true) then
+                q = 4
+            elseif msg:find("|cffff8000", 1, true) or msg:find("|cFFFF8000", 1, true) then
+                q = 5
+            elseif msg:find("|cff0070dd", 1, true) or msg:find("|cFF0070DD", 1, true) then
+                q = 3
+            end
+        end
+        if q == 0 and type(GetItemInfo) == "function" then
+            local _, _, iq = AC.SafeCall(GetItemInfo, itemId)
+            q = AC.SafeNumber(iq, 0)
+        end
+        if q >= 3 then
+            AC.LiveScene.OnSelfLoot(q)
+        end
     end
     return true
 end
@@ -482,13 +582,17 @@ local function RecordGearItem(slotId, itemLink, isSwap)
         local originType = isSwap and "equip" or "baseline"
         local originZone = zone or L["艾泽拉斯"]
         local originLevel = lv
+        local originAt = now
+        local originBoss = nil
         if isSwap and db.recentLootOrigins and db.recentLootOrigins[itemId] then
             local loot = db.recentLootOrigins[itemId]
-            -- Match freshly looted gear within 7 days so equipping back in town still credits the real drop zone
-            if (now - (loot.at or 0)) <= 7 * 86400 then
-                originType = "loot"
+            -- Match looted/crafted/quested gear (up to 90 days in bags/bank) so real acquisition time & zone are preserved!
+            if (now - (loot.at or 0)) <= 90 * 86400 then
+                originType = loot.source or "loot"
                 originZone = loot.zone or originZone
                 originLevel = loot.level or originLevel
+                originAt = math.min(now, loot.at or now)
+                originBoss = loot.bossName
             end
         end
         rec = {
@@ -502,8 +606,9 @@ local function RecordGearItem(slotId, itemLink, isSwap)
             slotName = slotName,
             equipType = (info and info.itemSubType ~= "" and info.itemSubType) or slotName,
             isWeapon = isWeapon,
-            originType = originType, -- "baseline" | "loot" | "equip"
-            firstSeenAt = now,
+            originType = originType, -- "baseline" | "loot" | "boss" | "quest" | "craft" | "equip"
+            bossName = originBoss,
+            firstSeenAt = originAt,
             lastSeenAt = now,
             firstLevel = originLevel,
             minLevel = lv,
@@ -745,7 +850,251 @@ AC.RegisterEvent("CHAT_MSG_LOOT", function(msg)
     Armory.OnLootMessage(msg)
 end)
 
+AC.RegisterEvent("QUEST_TURNED_IN", function()
+    lastQuestTurnInAt = AC.Now()
+end)
+
+AC.RegisterEvent("ENCOUNTER_END", function(_, encounterName, _, _, success)
+    if success == 1 and AC.IsSafeValue(encounterName) and type(encounterName) == "string" and encounterName ~= "" then
+        lastBossKill = { name = encounterName, at = AC.Now() }
+    end
+end)
+
+-- ============================================================================
+-- 5. Item Tooltip Chronicle Hook (Zero Taint, Forever 1.60.1 TooltipDataProcessor + Classic Fallback)
+-- Shows when, where, and at what level any hovered gear was obtained + companionship lifetime!
+-- ============================================================================
+
+local ORIGIN_LABEL_KEYS = {
+    loot     = "拾取时间：",
+    boss     = "首领掉落：",
+    quest    = "任务获得：",
+    craft    = "打造时间：",
+    equip    = "获取时间：",
+    baseline = "首次记录：",
+}
+
+local function FormatAcquiredTime(ts)
+    if not ts or ts <= 0 then return "" end
+    return date("%Y-%m-%d %H:%M", ts)
+end
+
+-- Query acquisition & lifetime chronicle for any itemId (current char -> bag loot -> Warband alts)
+function Armory.GetItemChronicle(itemId)
+    itemId = tonumber(itemId) or 0
+    if itemId <= 0 then return nil end
+
+    -- 1. Current character equipped/worn gearCatalog
+    local db = AC.db
+    if db and db.gearCatalog and db.gearCatalog[itemId] then
+        local r = db.gearCatalog[itemId]
+        return {
+            scope = "self_gear",
+            originType = r.originType or "equip",
+            at = r.firstSeenAt or 0,
+            level = r.firstLevel or r.minLevel or 1,
+            minLevel = r.minLevel or r.firstLevel or 1,
+            maxLevel = r.maxLevel or r.firstLevel or 1,
+            zone = r.firstZone or "",
+            bossName = r.bossName,
+            equippedSec = r.equippedSec or 0,
+            killsWith = r.killsWith or 0,
+            isEquipped = Armory.IsItemEquipped(itemId),
+        }
+    end
+
+    -- 2. Current character looted/crafted/quested item sitting in bags/bank (not yet equipped)
+    if db and db.recentLootOrigins and db.recentLootOrigins[itemId] then
+        local lt = db.recentLootOrigins[itemId]
+        if lt.isGear or IsEquippableGearItem(itemId) then
+            return {
+                scope = "self_bag",
+                originType = lt.source or "loot",
+                at = lt.at or 0,
+                level = lt.level or 1,
+                zone = lt.zone or "",
+                bossName = lt.bossName,
+                equippedSec = 0,
+                killsWith = 0,
+                isEquipped = false,
+            }
+        end
+    end
+
+    -- 3. Cross-character Warband history (another alt on this account obtained it!)
+    if ForeverTaleDB and type(ForeverTaleDB.characters) == "table" then
+        local bestAlt, bestAt = nil, math.huge
+        for guid, cdb in pairs(ForeverTaleDB.characters) do
+            if guid ~= AC.charKey and type(cdb) == "table" then
+                local hit = (cdb.gearCatalog and cdb.gearCatalog[itemId])
+                    or (cdb.recentLootOrigins and cdb.recentLootOrigins[itemId] and cdb.recentLootOrigins[itemId].isGear and cdb.recentLootOrigins[itemId])
+                if hit then
+                    local at = hit.firstSeenAt or hit.at or 0
+                    if at > 0 and at < bestAt then
+                        bestAt = at
+                        bestAlt = {
+                            scope = "warband_alt",
+                            altName = (cdb.meta and cdb.meta.name) or L["小号"],
+                            altClass = (cdb.meta and cdb.meta.classToken) or "",
+                            originType = hit.originType or hit.source or "equip",
+                            at = at,
+                            level = hit.firstLevel or hit.level or 1,
+                            zone = hit.firstZone or hit.zone or "",
+                            equippedSec = hit.equippedSec or 0,
+                        }
+                    end
+                end
+            end
+        end
+        if bestAlt then return bestAlt end
+    end
+
+    return nil
+end
+
+function Armory.AttachTooltipChronicle(tooltip, itemId)
+    if AC.GetSetting and AC.GetSetting("itemTooltipHistory") == false then return false end
+    if not tooltip or not itemId or itemId <= 0 then return false end
+    if type(tooltip.IsForbidden) == "function" then
+        local okF, forb = pcall(tooltip.IsForbidden, tooltip)
+        if not okF or forb == true then return false end
+    end
+    if type(tooltip.AddLine) ~= "function" or type(tooltip.AddDoubleLine) ~= "function" then
+        return false
+    end
+
+    -- Per-tooltip dedup guard (prevents duplicate lines if multiple tooltip hooks or refreshes fire)
+    local curLines = (type(tooltip.NumLines) == "function" and AC.SafeNumber(AC.SafeCall(tooltip.NumLines, tooltip), 0)) or 0
+    if tooltip._ftTipItemId == itemId and tooltip._ftTipLineCount and curLines >= tooltip._ftTipLineCount then
+        return false
+    end
+
+    local chron = Armory.GetItemChronicle(itemId)
+    if not chron then
+        return false
+    end
+
+    local timeStr = FormatAcquiredTime(chron.at)
+    local placePart = (chron.zone and chron.zone ~= "")
+        and string.format("Lv.%d · %s", chron.level or 1, chron.zone)
+        or string.format("Lv.%d", chron.level or 1)
+    local whenVal = (timeStr ~= "") and string.format("%s（%s）", timeStr, placePart) or placePart
+
+    tooltip:AddLine(" ")
+    if chron.scope == "warband_alt" then
+        tooltip:AddLine("|cFFC89B3C★ ForeverTale|r |cFF9E9484· " .. L["战团装备履历"] .. "|r")
+        local r, g, b = AC.GetClassColorRGB(chron.altClass)
+        tooltip:AddDoubleLine(L["战团成员："], chron.altName or L["小号"], 0.72, 0.68, 0.60, r, g, b)
+        tooltip:AddDoubleLine(L[ORIGIN_LABEL_KEYS[chron.originType] or "获取时间："], whenVal, 0.72, 0.68, 0.60, 0.98, 0.88, 0.56)
+    else
+        tooltip:AddLine("|cFFC89B3C★ ForeverTale|r |cFF9E9484· " .. L["装备履历"] .. "|r")
+        local lblKey = ORIGIN_LABEL_KEYS[chron.originType] or "获取时间："
+        tooltip:AddDoubleLine(L[lblKey], whenVal, 0.72, 0.68, 0.60, 0.98, 0.88, 0.56)
+        if chron.bossName and chron.bossName ~= "" then
+            tooltip:AddDoubleLine(L["击败首领："], chron.bossName, 0.72, 0.68, 0.60, 0.50, 0.92, 0.86)
+        end
+        if chron.scope == "self_bag" then
+            tooltip:AddDoubleLine(L["当前状态："], L["收藏于行囊（尚未佩戴）"], 0.72, 0.68, 0.60, 0.50, 0.88, 0.84)
+        else
+            local parts = {}
+            if chron.isEquipped then
+                parts[#parts + 1] = L["佩戴中"]
+            end
+            if (chron.maxLevel or 0) > (chron.minLevel or 0) then
+                parts[#parts + 1] = string.format("Lv.%d→%d", chron.minLevel, chron.maxLevel)
+            end
+            if (chron.equippedSec or 0) >= 60 then
+                parts[#parts + 1] = AC.FormatShortDuration(chron.equippedSec)
+            end
+            if (chron.killsWith or 0) > 0 then
+                parts[#parts + 1] = string.format(L["斩敌 %d"], chron.killsWith)
+            end
+            if #parts > 0 then
+                tooltip:AddDoubleLine(L["陪伴历程："], table.concat(parts, " · "), 0.72, 0.68, 0.60, 0.46, 0.92, 0.64)
+            end
+        end
+    end
+
+    tooltip._ftTipItemId = itemId
+    tooltip._ftTipLineCount = (type(tooltip.NumLines) == "function" and AC.SafeNumber(AC.SafeCall(tooltip.NumLines, tooltip), 0)) or (curLines + 3)
+    return true
+end
+
+local function ExtractTooltipItemId(tooltip, data)
+    if type(data) == "table" and AC.IsSafeValue(data.id) then
+        local n = tonumber(data.id)
+        if n and n > 0 then return n end
+    end
+    if tooltip and type(tooltip.GetItem) == "function" then
+        local ok, _, link = pcall(tooltip.GetItem, tooltip)
+        if ok and AC.IsSafeValue(link) and type(link) == "string" then
+            local id = ParseItemIdFromLink(link)
+            if id > 0 then return id end
+        end
+    end
+    return 0
+end
+
+local tooltipHookInstalled = false
+local function ResetTooltipStamp(tt)
+    if tt then
+        tt._ftTipItemId = nil
+        tt._ftTipLineCount = nil
+    end
+end
+
+local function HookClearScripts(tt)
+    if not tt or tt._ftClearHooked or type(tt.HookScript) ~= "function" then return end
+    tt._ftClearHooked = true
+    if type(tt.HasScript) ~= "function" or tt:HasScript("OnTooltipCleared") then
+        pcall(tt.HookScript, tt, "OnTooltipCleared", ResetTooltipStamp)
+    end
+    if type(tt.HasScript) ~= "function" or tt:HasScript("OnHide") then
+        pcall(tt.HookScript, tt, "OnHide", ResetTooltipStamp)
+    end
+end
+
+function Armory.InstallItemTooltipHook()
+    if tooltipHookInstalled then return end
+    tooltipHookInstalled = true
+
+    for _, tt in ipairs({ _G.GameTooltip, _G.ItemRefTooltip, _G.ShoppingTooltip1, _G.ShoppingTooltip2 }) do
+        if tt then HookClearScripts(tt) end
+    end
+
+    -- 1. Primary: WoW Forever 1.60.1 / Modern native TooltipDataProcessor (zero taint, covers ALL item tooltips!)
+    if TooltipDataProcessor and type(TooltipDataProcessor.AddTooltipPostCall) == "function"
+        and Enum and Enum.TooltipDataType and Enum.TooltipDataType.Item then
+        pcall(TooltipDataProcessor.AddTooltipPostCall, Enum.TooltipDataType.Item, function(tooltip, data)
+            HookClearScripts(tooltip)
+            local iid = ExtractTooltipItemId(tooltip, data)
+            if iid > 0 then
+                Armory.AttachTooltipChronicle(tooltip, iid)
+            end
+        end)
+        return
+    end
+
+    -- 2. Classic Era Fallback: OnTooltipSetItem script hook
+    for _, tt in ipairs({ _G.GameTooltip, _G.ItemRefTooltip, _G.ShoppingTooltip1, _G.ShoppingTooltip2 }) do
+        if tt and type(tt.HookScript) == "function" and (type(tt.HasScript) ~= "function" or tt:HasScript("OnTooltipSetItem")) then
+            pcall(tt.HookScript, tt, "OnTooltipSetItem", function(self)
+                local iid = ExtractTooltipItemId(self, nil)
+                if iid > 0 then
+                    Armory.AttachTooltipChronicle(self, iid)
+                end
+            end)
+        end
+    end
+end
+
+Armory.InstallItemTooltipHook()
+
+local lastAddedSourceId = nil
 AC.RegisterEvent("TRANSMOG_COLLECTION_SOURCE_ADDED", function(sourceID)
+    if sourceID then
+        lastAddedSourceId = sourceID
+    end
     if tmogRefreshTimer then
         return
     end
@@ -753,17 +1102,43 @@ AC.RegisterEvent("TRANSMOG_COLLECTION_SOURCE_ADDED", function(sourceID)
         tmogRefreshTimer = true
         C_Timer.After(1.5, function()
             tmogRefreshTimer = nil
+            local srcId = lastAddedSourceId
+            lastAddedSourceId = nil
             Armory.ScanTransmogCollection(true)
             if AC.Alerts and AC.GetSetting("alertPill") then
-                local itemName = nil
-                if C_TransmogCollection and C_TransmogCollection.GetSourceInfo and sourceID then
-                    local ok, info = pcall(C_TransmogCollection.GetSourceInfo, sourceID)
-                    if ok and type(info) == "table" and AC.IsSafeValue(info.name) then
-                        itemName = info.name
+                local itemName, itemIcon = nil, nil
+                if C_TransmogCollection and C_TransmogCollection.GetSourceInfo and srcId then
+                    local ok, info = pcall(C_TransmogCollection.GetSourceInfo, srcId)
+                    if ok and type(info) == "table" then
+                        if AC.IsSafeValue(info.name) and type(info.name) == "string" and info.name ~= "" then
+                            itemName = info.name
+                        end
+                        local iid = AC.SafeNumber(info.itemID, 0)
+                        if iid > 0 then
+                            if C_Item and type(C_Item.GetItemIconByID) == "function" then
+                                itemIcon = AC.SafeCall(C_Item.GetItemIconByID, iid)
+                            elseif type(GetItemIcon) == "function" then
+                                itemIcon = AC.SafeCall(GetItemIcon, iid)
+                            end
+                        end
                     end
                 end
-                local msg = itemName and (L["兵器谱 +1：收录外观《"] .. itemName .. "》") or L["兵器谱 +1：解锁了新的装备外观！"]
-                AC.Alerts.NotifyPill("tmog_add", "Interface\\Icons\\INV_Sword_04", msg)
+                local col = (tmogCache.weaponCollected or 0) + (tmogCache.armorCollected or 0)
+                local tot = (tmogCache.weaponTotal or 0) + (tmogCache.armorTotal or 0)
+                local countTail = ""
+                if tot > 0 then
+                    local pct = (col / tot) * 100
+                    countTail = string.format(L[" · 已解锁 %d/%d (%.1f%%)"], col, tot, pct)
+                elseif col > 0 then
+                    countTail = string.format(L[" · 已解锁 %d 件"], col)
+                end
+                local baseMsg = itemName
+                    and (L["兵器谱 +1：收录外观《"] .. itemName .. "》")
+                    or L["兵器谱 +1：解锁了新的装备外观！"]
+                AC.Alerts.NotifyPill("tmog_add", itemIcon or "Interface\\Icons\\INV_Sword_04", baseMsg .. countTail)
+            end
+            if AC.Stamps and AC.Stamps.ScheduleCheckTierUps then
+                AC.Stamps.ScheduleCheckTierUps(1.0)
             end
             if AC.RefreshUI then AC.RefreshUI() end
         end)

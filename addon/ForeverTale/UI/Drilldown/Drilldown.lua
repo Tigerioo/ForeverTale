@@ -256,7 +256,8 @@ function Drill.Pop()
     Drill.Refresh()
 end
 
-function Drill.Clear()
+function Drill.Clear(silent)
+    local wasActive = (#stack > 0) or (hostFrame and hostFrame:IsShown()) or (activeView ~= nil)
     stack = {}
     if hostFrame then
         hostFrame:Hide()
@@ -265,7 +266,9 @@ function Drill.Clear()
         activeView:Hide()
         activeView = nil
     end
-    if onVisibilityChange then onVisibilityChange(false) end
+    if not silent and wasActive and onVisibilityChange then
+        onVisibilityChange(false)
+    end
 end
 
 -- ============================================================================
@@ -446,6 +449,15 @@ Drill.RegisterView("mounts", function(parent, H)
             row.src:SetText(m.sourceText ~= "" and m.sourceText or (L[m.sourceKey] or m.sourceKey))
 
             local snap = m
+            local mNav = (not snap.isCollected and AC.Guide and AC.Guide.FindWaypointFromText)
+                and AC.Guide.FindWaypointFromText(snap.sourceText, AC.db and AC.db.meta and AC.db.meta.faction) or nil
+            if not snap.isCollected and mNav then
+                row.tag:SetText(L["右键导航"])
+                row.tag:SetTextColor(0.46, 0.92, 0.86)
+            end
+            if type(row.RegisterForClicks) == "function" then
+                row:RegisterForClicks("LeftButtonUp", "RightButtonUp")
+            end
             row:SetScript("OnEnter", function(s)
                 if not GameTooltip then return end
                 GameTooltip:SetOwner(s, "ANCHOR_RIGHT")
@@ -460,12 +472,16 @@ Drill.RegisterView("mounts", function(parent, H)
                 end
                 if snap.isCollected then
                     GameTooltip:AddLine(L["左键：非战斗下一键召唤坐骑"], 0.46, 0.92, 0.64)
+                elseif mNav then
+                    GameTooltip:AddLine(string.format(L["右键：一键 3D 导航至「%s」"], mNav.title or ""), 0.46, 0.92, 0.86)
                 end
                 GameTooltip:Show()
             end)
             row:SetScript("OnLeave", function() if GameTooltip then GameTooltip:Hide() end end)
-            row:SetScript("OnClick", function()
-                if snap.isCollected and AC.DeepData then
+            row:SetScript("OnClick", function(_, btn)
+                if btn == "RightButton" and mNav and AC.Navigator then
+                    AC.Navigator.SetWaypoint(mNav.mapId, mNav.x, mNav.y, mNav.title or snap.name, { zoneKey = mNav.zone })
+                elseif snap.isCollected and AC.DeepData then
                     AC.DeepData.SummonMount(snap.mountID)
                 end
             end)
@@ -611,6 +627,15 @@ Drill.RegisterView("wardrobe_cat", function(parent, H)
             row.name:SetTextColor(qr, qg, qb)
 
             local snap = it
+            local srcInfo = (not snap.isCollected and AC.Guide and AC.Guide.ResolveItemSource)
+                and AC.Guide.ResolveItemSource(snap.sourceId, snap.itemId, snap.sourceType) or nil
+            if not snap.isCollected and srcInfo and srcInfo.text and srcInfo.text ~= "" then
+                row.tag:SetText(srcInfo.nav and (L["掉落·右键导航"]) or srcInfo.text)
+                row.tag:SetTextColor(srcInfo.nav and 0.46 or 0.78, srcInfo.nav and 0.92 or 0.72, srcInfo.nav and 0.86 or 0.58)
+            end
+            if type(row.RegisterForClicks) == "function" then
+                row:RegisterForClicks("LeftButtonUp", "RightButtonUp")
+            end
             row:SetScript("OnEnter", function(s)
                 if not GameTooltip then return end
                 GameTooltip:SetOwner(s, "ANCHOR_RIGHT")
@@ -621,11 +646,29 @@ Drill.RegisterView("wardrobe_cat", function(parent, H)
                 else
                     GameTooltip:AddLine(snap.name, qr, qg, qb)
                 end
+                local resolved = srcInfo or (AC.Guide and AC.Guide.ResolveItemSource and AC.Guide.ResolveItemSource(snap.sourceId, snap.itemId, snap.sourceType))
+                if resolved and resolved.text and resolved.text ~= "" then
+                    GameTooltip:AddLine(" ")
+                    GameTooltip:AddLine(L["获取出处："] .. resolved.text, 0.98, 0.86, 0.48, true)
+                    if resolved.bossKills ~= nil then
+                        GameTooltip:AddLine(string.format(L["首领墙战绩：已击败 ×%d"], resolved.bossKills), 0.50, 0.90, 0.84)
+                    end
+                    if resolved.nav then
+                        GameTooltip:AddLine(string.format(L["右键：一键 3D 导航至「%s」"], resolved.nav.title or ""), 0.46, 0.92, 0.64)
+                    end
+                end
                 GameTooltip:AddLine(L["左键：在暴雪试衣间预览 | Shift+左键：发聊天链接"], 0.48, 0.90, 0.84)
                 GameTooltip:Show()
             end)
             row:SetScript("OnLeave", function() if GameTooltip then GameTooltip:Hide() end end)
-            row:SetScript("OnClick", function()
+            row:SetScript("OnClick", function(_, btn)
+                if btn == "RightButton" then
+                    local resolved = srcInfo or (AC.Guide and AC.Guide.ResolveItemSource and AC.Guide.ResolveItemSource(snap.sourceId, snap.itemId, snap.sourceType))
+                    if resolved and resolved.nav and AC.Navigator then
+                        AC.Navigator.SetWaypoint(resolved.nav.mapId, resolved.nav.x, resolved.nav.y, resolved.nav.title or snap.name, { zoneKey = resolved.nav.zone })
+                        return
+                    end
+                end
                 if type(IsShiftKeyDown) == "function" and IsShiftKeyDown() and snap.link ~= "" then
                     AC.DeepData.TryInsertChatLink(snap.link)
                 elseif AC.DeepData then
@@ -685,6 +728,10 @@ Drill.RegisterView("transmog_sets", function(parent, H)
             self.setScroll:SetContentHeight(84)
             return
         end
+
+        Drill.SetRightAction(L["★ 阶段神兵指引"], function()
+            Drill.Push("adventure_guide", { tab = "gear" }, L["冒险指引中心"])
+        end, true)
 
         self.leftHint:SetText(string.format(L["近集齐 %d · 已集齐 %d/%d"], data.nearComplete, data.completed, data.total))
         local chosen = nil
@@ -752,8 +799,42 @@ Drill.RegisterView("transmog_sets", function(parent, H)
                 row.icon:SetTexture(pc.icon)
                 row.name:SetText(pc.name)
                 local snap = pc
-                row:SetScript("OnClick", function()
-                    if AC.DeepData then AC.DeepData.TryDressUp(snap.link, snap.sourceId) end
+                local pcSrc = (not snap.collected and AC.Guide and AC.Guide.ResolveItemSource)
+                    and AC.Guide.ResolveItemSource(snap.sourceId, snap.itemId, 0) or nil
+                if not snap.collected and pcSrc and pcSrc.nav then
+                    row.tag:SetText(L["○ 缺件·右键导航"])
+                    row.tag:SetTextColor(0.46, 0.92, 0.86)
+                end
+                if type(row.RegisterForClicks) == "function" then
+                    row:RegisterForClicks("LeftButtonUp", "RightButtonUp")
+                end
+                row:SetScript("OnEnter", function(s)
+                    if not GameTooltip then return end
+                    GameTooltip:SetOwner(s, "ANCHOR_RIGHT")
+                    if snap.link and snap.link ~= "" then
+                        pcall(GameTooltip.SetHyperlink, GameTooltip, snap.link)
+                    elseif snap.itemId and snap.itemId > 0 then
+                        pcall(GameTooltip.SetItemByID, GameTooltip, snap.itemId)
+                    else
+                        GameTooltip:AddLine(snap.name, 0.98, 0.86, 0.48)
+                    end
+                    if pcSrc and pcSrc.text and pcSrc.text ~= "" then
+                        GameTooltip:AddLine(" ")
+                        GameTooltip:AddLine(L["获取出处："] .. pcSrc.text, 0.98, 0.86, 0.48, true)
+                        if pcSrc.nav then
+                            GameTooltip:AddLine(string.format(L["右键：一键 3D 导航至「%s」"], pcSrc.nav.title or ""), 0.46, 0.92, 0.64)
+                        end
+                    end
+                    GameTooltip:AddLine(L["左键：在暴雪试衣间预览"], 0.48, 0.90, 0.84)
+                    GameTooltip:Show()
+                end)
+                row:SetScript("OnLeave", function() if GameTooltip then GameTooltip:Hide() end end)
+                row:SetScript("OnClick", function(_, btn)
+                    if btn == "RightButton" and pcSrc and pcSrc.nav and AC.Navigator then
+                        AC.Navigator.SetWaypoint(pcSrc.nav.mapId, pcSrc.nav.x, pcSrc.nav.y, pcSrc.nav.title or snap.name, { zoneKey = pcSrc.nav.zone })
+                    elseif AC.DeepData then
+                        AC.DeepData.TryDressUp(snap.link, snap.sourceId)
+                    end
                 end)
                 row:Show()
                 py = py + 38

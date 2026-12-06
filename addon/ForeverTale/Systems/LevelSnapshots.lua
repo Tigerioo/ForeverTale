@@ -169,6 +169,11 @@ function Snap.Capture(targetLevel, reason, preserveExisting)
         end
     end
 
+    -- Guard against Forever 1.60.1 logout/loading teardown returning 0 slots and clobbering a good snapshot
+    if slotCount == 0 and snaps[lv] and snaps[lv].source == "live" and (snaps[lv].slotCount or 0) > 0 then
+        return snaps[lv]
+    end
+
     local _, zone = AC.GetPlayerMapInfo()
     local totalPlayed = 0
     if AC.GetLivePlayedSeconds then
@@ -380,61 +385,87 @@ function Snap.GetDiff(charKey, targetLevel, compareLevel)
     }
 end
 
--- Apply a snapshot cleanly to a native WoW DressUpModel (async item-cache safe!)
+-- Apply a snapshot cleanly to a native WoW DressUpModel (zero-flicker bind-once + uncached-only async TryOn!)
 local modelApplySeq = 0
 
-function Snap.ApplyToDressUpModel(model, snapshot, isLiveChar)
+local function ComputeSnapSignature(snapshot)
+    local parts = { tostring(snapshot.level or 0), tostring(snapshot.ts or 0) }
+    local slots = snapshot.slots or {}
+    for _, sid in ipairs(VISIBLE_DRESSUP_ORDER) do
+        local it = slots[sid]
+        if it then
+            parts[#parts + 1] = tostring(sid) .. ":" .. tostring(it.transmogId or 0) .. ":" .. tostring(it.itemId or 0)
+        end
+    end
+    return table.concat(parts, "|")
+end
+
+local function TryOnSnapshotSlot(model, item)
+    if not model or not item or type(model.TryOn) ~= "function" then return end
+    local okT = false
+    if item.transmogId and item.transmogId > 0 then
+        okT = pcall(model.TryOn, model, item.transmogId)
+    end
+    if not okT and type(item.link) == "string" and item.link ~= "" then
+        pcall(model.TryOn, model, item.link)
+    elseif not okT and item.itemId and item.itemId > 0 then
+        pcall(model.TryOn, model, "item:" .. tostring(item.itemId))
+    end
+end
+
+function Snap.ApplyToDressUpModel(model, snapshot, isLiveChar, forceRebind)
     if not model or not snapshot then return false end
+    local sig = ComputeSnapSignature(snapshot)
+    if not forceRebind and model._unitBound and model._snapSig == sig and model:IsShown() then
+        return true
+    end
+
     modelApplySeq = modelApplySeq + 1
     local mySeq = modelApplySeq
+    model._snapSig = sig
 
-    local function dressNow()
-        if mySeq ~= modelApplySeq or not model:IsShown() then
-            return
+    if (not model._unitBound or forceRebind) and type(model.SetUnit) == "function" then
+        if type(model.SetAutoDress) == "function" then
+            pcall(model.SetAutoDress, model, false)
         end
-        if isLiveChar and type(model.SetUnit) == "function" then
-            pcall(model.SetUnit, model, "player")
-        elseif type(model.SetUnit) == "function" then
-            pcall(model.SetUnit, model, "player")
-        end
-        if type(model.Undress) == "function" then
-            pcall(model.Undress, model)
-        end
-        local slots = snapshot.slots or {}
-        if type(model.TryOn) == "function" then
-            for _, sid in ipairs(VISIBLE_DRESSUP_ORDER) do
-                local item = slots[sid]
-                if item then
-                    local okT = false
-                    if item.transmogId and item.transmogId > 0 then
-                        okT = pcall(model.TryOn, model, item.transmogId)
-                    end
-                    if not okT and type(item.link) == "string" and item.link ~= "" then
-                        pcall(model.TryOn, model, item.link)
-                    end
-                end
-            end
+        pcall(model.SetUnit, model, "player")
+        model._unitBound = true
+        if type(model.ResetCamera) == "function" then
+            model:ResetCamera(model._facing or 0.22, model._zoom or 1.0)
         end
     end
 
-    -- Pre-request any uncached item IDs so TryOn renders even long-vendored leveling gear
-    local needWait = false
-    if C_Item and type(C_Item.RequestLoadItemDataByID) == "function" then
+    if type(model.Undress) == "function" then
+        pcall(model.Undress, model)
+    end
+
+    local slots = snapshot.slots or {}
+    local uncached = {}
+    if type(model.TryOn) == "function" then
         for _, sid in ipairs(VISIBLE_DRESSUP_ORDER) do
-            local item = snapshot.slots and snapshot.slots[sid]
-            if item and item.itemId and item.itemId > 0 then
-                local cached = type(GetItemInfo) == "function" and AC.SafeCall(GetItemInfo, item.itemId)
-                if not cached then
-                    needWait = true
-                    pcall(C_Item.RequestLoadItemDataByID, item.itemId)
+            local item = slots[sid]
+            if item then
+                TryOnSnapshotSlot(model, item)
+                if item.itemId and item.itemId > 0 and C_Item and type(C_Item.RequestLoadItemDataByID) == "function" then
+                    local cached = type(GetItemInfo) == "function" and AC.SafeCall(GetItemInfo, item.itemId)
+                    if not cached then
+                        pcall(C_Item.RequestLoadItemDataByID, item.itemId)
+                        uncached[#uncached + 1] = item
+                    end
                 end
             end
         end
     end
 
-    dressNow()
-    if needWait and C_Timer and type(C_Timer.After) == "function" then
-        C_Timer.After(0.55, dressNow)
+    if #uncached > 0 and C_Timer and type(C_Timer.After) == "function" then
+        C_Timer.After(0.50, function()
+            if mySeq ~= modelApplySeq or not model:IsShown() then
+                return
+            end
+            for _, item in ipairs(uncached) do
+                TryOnSnapshotSlot(model, item)
+            end
+        end)
     end
     return true
 end
@@ -484,6 +515,10 @@ AC.RegisterEvent("PLAYER_LEVEL_UP", function(newLevel)
 end)
 
 AC.RegisterEvent("PLAYER_EQUIPMENT_CHANGED", ScheduleEquipRefresh)
-AC.RegisterEvent("PLAYER_LOGOUT", function()
-    Snap.Capture(nil, "logout", false)
+-- Capture cleanly when player initiates camp/quit while world state is still live (never read blank gear on PLAYER_LOGOUT)
+AC.RegisterEvent("PLAYER_CAMPING", function()
+    Snap.Capture(nil, "camp", false)
+end)
+AC.RegisterEvent("PLAYER_QUITING", function()
+    Snap.Capture(nil, "quit", false)
 end)

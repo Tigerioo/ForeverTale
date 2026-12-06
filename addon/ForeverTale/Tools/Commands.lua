@@ -47,6 +47,27 @@ SlashCmdList["FOREVERTALE"] = function(msg)
         if AC.OpenTab then AC.OpenTab("profile") end
     elseif cmd == "bosses" or cmd == "boss" then
         if AC.OpenTab then AC.OpenTab("bosses") end
+    elseif cmd == "guide" or cmd == "guides" or cmd == "quests" then
+        local gTab = "quests"
+        local sub = rest and rest:lower() or ""
+        if sub == "gear" or sub == "weapon" or sub == "loot" then gTab = "gear"
+        elseif sub == "heritage" or sub == "legacy" or sub == "ach" then gTab = "heritage" end
+        if AC.OpenTab then AC.OpenTab("dungeons", "bosses") end
+        if AC.Drill then AC.Drill.Push("adventure_guide", { tab = gTab }, L["冒险指引中心"]) end
+    elseif cmd == "explore" or cmd == "nav" then
+        if AC.Navigator and AC.Navigator.StartExplorationChain then
+            AC.Navigator.StartExplorationChain(rest ~= "" and rest or nil, { openMap = false })
+        end
+    elseif cmd == "clearnav" or cmd == "unnav" then
+        if AC.Navigator and AC.Navigator.ClearWaypoint then
+            AC.Navigator.ClearWaypoint()
+        end
+    elseif cmd == "tooltip" or cmd == "tip" then
+        local sub = rest and rest:lower() or ""
+        local cur = AC.GetSetting("itemTooltipHistory") ~= false
+        local nxt = (sub == "on" or sub == "1") and true or ((sub == "off" or sub == "0") and false or (not cur))
+        AC.SetSetting("itemTooltipHistory", nxt)
+        AC.Print(nxt and L["装备鼠标提示（获取时间与陪伴履历）已|cFF4ADE80开启|r。"] or L["装备鼠标提示已|cFFF87171关闭|r。"])
     elseif cmd == "rival" or cmd == "rivals" then
         if rest == "" then
             local hasHostilePlayer = (AC.Rivals and AC.Rivals.IsEnemyPlayerUnit and AC.Rivals.IsEnemyPlayerUnit("target", true)) == true
@@ -155,7 +176,8 @@ SlashCmdList["FOREVERTALE"] = function(msg)
         AC.AddMilestone("custom_note", rest, { author = "player" }, false)
         AC.Print(L["已写入旅途随笔：|cFFFFE8A3"] .. rest .. "|r")
     elseif cmd == "hud" then
-        local sub = rest:lower()
+        local firstTok, tail = rest:match("^(%S+)%s*(.-)$")
+        local sub = firstTok and firstTok:lower() or ""
         if sub == "" then
             if AC.ToggleHUD then AC.ToggleHUD() end
         elseif sub == "on" or sub == "card" or sub == "off" then
@@ -164,8 +186,47 @@ SlashCmdList["FOREVERTALE"] = function(msg)
             if AC.ToggleHUDLock then AC.ToggleHUDLock() end
         elseif sub == "fade" then
             if AC.ToggleHUDCombatFade then AC.ToggleHUDCombatFade() end
+        elseif sub == "dynamic" or sub == "auto" or sub == "scene" then
+            if AC.ToggleHUDDynamicMode then AC.ToggleHUDDynamicMode() end
+        elseif sub == "summary" or sub == "recap" then
+            if AC.ToggleHUDRunSummary then AC.ToggleHUDRunSummary() end
+        elseif sub == "demo" or sub == "preview" then
+            local modeArg = (tail or ""):match("^(%S+)") or ""
+            if AC.LiveScene and AC.LiveScene.SetDemoMode then
+                if modeArg == "" then
+                    -- Cycle cleanly: party -> raid -> pvp -> taxi -> off
+                    local order = { party = "raid", raid = "pvp", pvp = "taxi", taxi = "off" }
+                    local cur = AC.LiveScene.GetDemoMode()
+                    modeArg = cur and (order[cur] or "off") or "party"
+                end
+                if AC.LiveScene.SetDemoMode(modeArg) then
+                    local active = AC.LiveScene.GetDemoMode()
+                    if active then
+                        AC.Print(string.format(L["HUD 场景预览已切换至 |cFFFFD100%s|r（输入 /ft hud demo off 恢复实时状态）。"], active))
+                    else
+                        AC.Print(L["HUD 场景预览已关闭，已恢复实时状态。"])
+                    end
+                else
+                    AC.Print(L["用法：|cFFFFD100/ft hud demo [party|raid|pvp|taxi|off]|r"])
+                end
+            end
         else
-            AC.Print(L["用法：|cFFFFD100/ft hud [on|off|lock|fade]|r"])
+            AC.Print(L["用法：|cFFFFD100/ft hud [on|off|lock|fade|dynamic|summary|demo]|r"])
+        end
+    elseif cmd == "minimap" or cmd == "mm" then
+        local sub = rest and rest:lower() or ""
+        if sub == "" then
+            if AC.ToggleMinimapButton then AC.ToggleMinimapButton() end
+        elseif sub == "on" or sub == "show" then
+            if AC.SetMinimapButtonShown then AC.SetMinimapButtonShown(true) end
+        elseif sub == "off" or sub == "hide" then
+            if AC.SetMinimapButtonShown then AC.SetMinimapButtonShown(false) end
+        elseif sub == "reset" then
+            AC.SetSetting("minimapAngle", 220)
+            if AC.SetMinimapButtonShown then AC.SetMinimapButtonShown(true) end
+            AC.Print(L["小地图快捷按钮位置已重置到默认角度。"])
+        else
+            AC.Print(L["用法：|cFFFFD100/ft minimap [on|off|reset]|r"])
         end
     elseif cmd == "alert" then
         local map = {
@@ -185,6 +246,45 @@ SlashCmdList["FOREVERTALE"] = function(msg)
         local nextVal = not AC.GetSetting(target.key)
         AC.SetSetting(target.key, nextVal)
         AC.Print(target.label .. L["已"] .. (nextVal and L["|cFF4ADE80开启|r"] or L["|cFFF87171关闭|r"]))
+    elseif cmd == "sound" or cmd == "audio" then
+        local sub = rest:lower()
+        if sub == "on" then
+            AC.SetSetting("alertSound", true)
+            if AC.Audio and AC.Audio.Play then AC.Audio.Play("ui_save", { force = true }) end
+            AC.Print(L["全局音效已|cFF4ADE80开启|r。"])
+        elseif sub == "off" or sub == "mute" then
+            AC.SetSetting("alertSound", false)
+            AC.Print(L["全局音效已|cFFF87171静音|r。"])
+        elseif sub == "test" or sub == "preview" then
+            if AC.Audio and AC.Audio.PreviewCycle then AC.Audio.PreviewCycle() end
+        elseif sub == "sfx" or sub == "master" or sub == "dialog" then
+            if AC.Audio and AC.Audio.SetChannel then
+                local ok, resolved = AC.Audio.SetChannel(sub)
+                if ok then
+                    AC.Audio.Play("ui_save", { force = true, channel = resolved })
+                    AC.Print(string.format(L["音效通道已切换为 |cFFF0CB7E%s|r。"], resolved))
+                end
+            end
+        elseif sub == "glory" or sub == "radar" or sub == "subtle" or sub == "ui" or sub == "combat" then
+            local gMap = {
+                glory  = { key = "soundGlory",      label = L["荣耀与成就音效"] },
+                radar  = { key = "soundRadar",      label = L["雷达与安全音效"] },
+                subtle = { key = "soundSubtle",     label = L["轻提示反馈音效"] },
+                ui     = { key = "soundUI",         label = L["手账界面触感音效"] },
+                combat = { key = "soundCombatMute", label = L["战斗中静默非紧急音效"] },
+            }
+            local t = gMap[sub]
+            local nextVal = not (AC.GetSetting(t.key) == true)
+            AC.SetSetting(t.key, nextVal)
+            AC.Print(t.label .. L["已"] .. (nextVal and L["|cFF4ADE80开启|r"] or L["|cFFF87171关闭|r"]))
+        elseif sub == "" then
+            local nextVal = not (AC.GetSetting("alertSound") == true)
+            AC.SetSetting("alertSound", nextVal)
+            if nextVal and AC.Audio and AC.Audio.Play then AC.Audio.Play("ui_save", { force = true }) end
+            AC.Print(L["全局音效已"] .. (nextVal and L["|cFF4ADE80开启|r"] or L["|cFFF87171静音|r"]))
+        else
+            AC.Print(L["用法：|cFFFFD100/ft sound [on|off|test|sfx|master|dialog|glory|radar|subtle|ui|combat]|r"])
+        end
     elseif cmd == "test" then
         if rest:lower() == "changelog" or rest:lower() == "whatsnew" then
             if AC.ShowChangelog then AC.ShowChangelog(true) end
@@ -301,12 +401,13 @@ SlashCmdList["FOREVERTALE"] = function(msg)
         AC.Print(L["  |cFFFFD100/ft rival [<玩家名> [备注]|test]|r — 江湖恩怨录（敌对玩家宿敌 + 现身全屏预警）"])
         AC.Print(L["  |cFFFFD100/ft snap [等级|now]|r — 打开「时光试衣镜」查看任意等级 3D 全身装备快照"])
         AC.Print(L["  |cFFFFD100/ft studio|r — 打开「幻化试衣间」自由换装搜索、套装一键试衣与保存方案"])
-        AC.Print(L["  |cFFFFD100/ft stamps|r — 打开 45 枚艾泽拉斯人生火漆印章簿与酒馆/通缉令"])
+        AC.Print(L["  |cFFFFD100/ft stamps|r — 打开艾泽拉斯火漆印章典藏簿与酒馆/通缉令"])
         AC.Print(L["  |cFFFFD100/ft deathmap|r — 打开「山河行纪 · 死亡修罗场」热力图与单图精确坐标"])
         AC.Print(L["  |cFFFFD100/ft feedback|r — 打开反馈建议与社区链接弹窗（CurseForge / GitHub）"])
         AC.Print(L["  |cFFFFD100/ft allies [note <玩家名> <备注>|test]|r — 同行战友录（副本队友档案 + 故人重逢提醒）"])
         AC.Print("  |cFFFFD100/ft journey|r / |cFFFFD100/ft gold|r / |cFFFFD100/ft armory|r / |cFFFFD100/ft profile|r / |cFFFFD100/ft bosses|r / |cFFFFD100/ft legacy|r")
-        AC.Print(L["  |cFFFFD100/ft hud [on|off|lock|fade]|r — 屏幕小卡片开关 / 锁定 / 战斗淡出"])
+        AC.Print(L["  |cFFFFD100/ft hud [on|off|lock|fade|dynamic|demo]|r — 屏幕小卡片开关 / 锁定 / 场景切换 / 主题预览"])
+        AC.Print(L["  |cFFFFD100/ft minimap [on|off|reset]|r — 小地图快捷按钮开关 / 重置位置"])
         AC.Print(L["  |cFFFFD100/ft screenshot [on|off|status]|r — 开关关键时刻自动截图（升级/副本/野外PvP/复仇）"])
         AC.Print(L["  |cFFFFD100/ft changelog|r — 查看插件内历代版本更新日志"])
         AC.Print(L["  |cFFFFD100/ft audit|r — 生成客户端接口与数据一致性只读审计报告"])

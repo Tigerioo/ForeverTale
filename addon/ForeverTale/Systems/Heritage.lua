@@ -741,19 +741,36 @@ function Heritage.OnAchievementEarned(achievementID)
         local sub = entry.isExplore and zoneSec > 60
             and string.format(L["在%s冒险 %s 后完成探索传承"], zone, AC.FormatDuration(zoneSec))
             or string.format(L["Lv.%d · %s · 已收入传承图鉴"], lv, zone)
+        local shareMsg = string.format(
+            L["[ForeverTale] 达成传承「%s」！（总进度 %d/%d）"],
+            entry.name, cache.completed, cache.total
+        )
+        local scoreLbl = (cache.legacyPointsTotal or 0) > 0
+            and string.format(L["传承点 %d/%d"], cache.legacyPointsCompleted or 0, cache.legacyPointsTotal)
+            or string.format(L["传承 %d/%d"], cache.completed or 0, cache.total or 0)
         AC.Alerts.NotifyBanner({
+            style = "ceremony",
+            isGrand = (not entry.isExplore),
+            tag = entry.isExplore and L["★ 薪火传承 · 全图探索制霸 ★"] or L["★ 薪火传承 · 挑战达成 ★"],
+            scoreText = scoreLbl,
             icon = entry.icon or "Interface\\Icons\\INV_Misc_Map_01",
-            title = L["★ 达成传承："] .. entry.name .. "！",
+            title = string.format("【%s】", entry.name),
             subtitle = sub,
+            starsText = string.format("◆ %s", entry.catName or L["薪火传承"]),
             accent = entry.isExplore and "teal" or "gold",
+            openTab = "catalog",
+            openSubTab = "tablet",
+            onShare = function()
+                if AC.Alerts and AC.Alerts.BroadcastToGuild then
+                    AC.Alerts.BroadcastToGuild(shareMsg, true)
+                end
+            end,
             allowNote = true,
             allowPoster = true,
+            duration = 9.5,
         })
         if AC.Alerts.BroadcastToGuild then
-            AC.Alerts.BroadcastToGuild(string.format(
-                L["[ForeverTale] 达成传承「%s」！（总进度 %d/%d）"],
-                entry.name, cache.completed, cache.total
-            ), false)
+            AC.Alerts.BroadcastToGuild(shareMsg, false)
         end
     end
 

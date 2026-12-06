@@ -246,7 +246,13 @@ Drill.RegisterView("zone_dossier", function(parent, H)
         if ex then
             self.kpis.exp:SetData(ex.completed and L["★ 全图制霸"] or string.format("%d / %d (%d%%)", ex.cur, ex.max, ex.pct),
                 ex.completed and L["已完成该图探索"] or string.format(L["还差 %d 处未探索"], math.max(0, ex.max - ex.cur)))
-            if not ex.completed and AC.Heritage and AC.Heritage.SetPinnedChallenge then
+            if not ex.completed and AC.Navigator and AC.Navigator.StartExplorationChain then
+                local zArg = d.zone
+                Drill.SetRightAction(L["★ 顺路探索导航"], function()
+                    AC.Navigator.StartExplorationChain(zArg)
+                    v:Refresh(params)
+                end, true)
+            elseif not ex.completed and AC.Heritage and AC.Heritage.SetPinnedChallenge then
                 local pinned = (AC.charDB and AC.charDB.pinnedHeritageId == ex.id)
                 Drill.SetRightAction(pinned and L["取消 HUD 钉选"] or L["★ 钉选探索到 HUD"], function()
                     AC.Heritage.SetPinnedChallenge(ex.id)
@@ -261,17 +267,40 @@ Drill.RegisterView("zone_dossier", function(parent, H)
         local ey = 0
         if ex then
             local list = {}
-            for _, m in ipairs(ex.missing or {}) do list[#list + 1] = { name = m, done = false } end
+            for idxM, m in ipairs(ex.missing or {}) do list[#list + 1] = { name = m, done = false, mIdx = idxM } end
             for _, dn in ipairs(ex.doneNames or {}) do list[#list + 1] = { name = dn, done = true } end
-            self.expHint:SetText(string.format("%d / %d", ex.cur, ex.max))
+            self.expHint:SetText(ex.completed and string.format("%d / %d", ex.cur, ex.max) or string.format(L["%d/%d · 点未探索插标"], ex.cur, ex.max))
+            local zMapId = d.mapId or (AC.AtlasData and AC.AtlasData.ResolveZoneMapID and AC.AtlasData.ResolveZoneMapID(d.zone, H.GetCharKey()))
             for idx, item in ipairs(list) do
                 local row = MakeTextRow(self.expPool, idx, self.expScroll.content, 276, 22)
                 row:ClearAllPoints()
                 row:SetPoint("TOPLEFT", 0, -ey)
                 row.left:SetText((item.done and "|cFF6EE39B★|r " or "|cFFF2CC73○|r ") .. item.name)
                 row.left:SetTextColor(item.done and 0.62 or 0.96, item.done and 0.74 or 0.90, item.done and 0.62 or 0.76)
-                row.right:SetText(item.done and L["已探索"] or L["待前往"])
-                row.right:SetTextColor(item.done and 0.46 or 0.92, item.done and 0.86 or 0.76, item.done and 0.58 or 0.40)
+                if item.done then
+                    row.right:SetText(L["已探索"])
+                    row.right:SetTextColor(0.46, 0.86, 0.58)
+                    row:SetScript("OnClick", nil)
+                else
+                    local rMid, rx, ry, prec = nil, nil, nil, "none"
+                    if AC.Navigator and AC.Navigator.ResolveExploreCoord then
+                        rMid, rx, ry, prec = AC.Navigator.ResolveExploreCoord(d.zone, item.name, zMapId, item.mIdx)
+                    end
+                    if rMid and rMid > 0 then
+                        row.right:SetText(prec == "exact" and string.format("(%.0f,%.0f) %s", rx, ry, L["导航"]) or L["迷雾导航"])
+                        row.right:SetTextColor(0.46, 0.92, 0.86)
+                        local subNm, zoneNm, achId = item.name, d.zone, ex.id
+                        row:SetScript("OnClick", function()
+                            if AC.Navigator then
+                                AC.Navigator.SetWaypoint(rMid, rx, ry, subNm, { zoneKey = zoneNm, subzone = subNm, achId = achId })
+                            end
+                        end)
+                    else
+                        row.right:SetText(L["待前往"])
+                        row.right:SetTextColor(0.92, 0.76, 0.40)
+                        row:SetScript("OnClick", nil)
+                    end
+                end
                 row:Show()
                 ey = ey + 23
             end
@@ -621,17 +650,32 @@ Drill.RegisterView("boss_dossier", function(parent, H)
     v.bKills:SetPoint("RIGHT", -16, 0)
     v.bKills:SetTextColor(0.46, 0.92, 0.64)
 
-    local leftCard = C.CreateCard(v, 336, 378)
-    leftCard:SetPoint("TOPLEFT", 0, -74)
-    _, v.eHint = H.AddSectionHeader(leftCard, L["插件记录的历次讨伐流水"], "", C.COLORS.textGold)
-    v.eScroll = C.CreateScrollArea(leftCard, 316, 334)
+    local guideCard = C.CreateCard(v, CONTENT_W, 56, { 0.26, 0.62, 0.58, 0.82 })
+    guideCard:SetPoint("TOPLEFT", 0, -72)
+    v.gBadge = guideCard:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+    v.gBadge:SetPoint("TOPLEFT", 12, -8)
+    v.gBadge:SetTextColor(0.50, 0.92, 0.86)
+    v.gTip = guideCard:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+    v.gTip:SetPoint("TOPLEFT", 12, -26)
+    v.gTip:SetWidth(CONTENT_W - 140)
+    v.gTip:SetJustifyH("LEFT")
+    v.gTip:SetWordWrap(true)
+    v.gTip:SetTextColor(0.84, 0.80, 0.72)
+    v.gNavBtn = C.CreatePillButton(guideCard, L["★ 导航去副本"], 108, 24, function() end, true)
+    v.gNavBtn:SetPoint("RIGHT", -12, 0)
+    v.gNavBtn:Hide()
+
+    local leftCard = C.CreateCard(v, 336, 318)
+    leftCard:SetPoint("TOPLEFT", 0, -134)
+    _, v.eHint = H.AddSectionHeader(leftCard, L["副本任务链 & 讨伐流水"], "", C.COLORS.textGold)
+    v.eScroll = C.CreateScrollArea(leftCard, 316, 274)
     v.eScroll:SetPoint("TOPLEFT", 10, -34)
     v.ePool = {}
 
-    local rightCard = C.CreateCard(v, 338, 378, { 0.26, 0.62, 0.58, 0.88 })
-    rightCard:SetPoint("TOPLEFT", 344, -74)
+    local rightCard = C.CreateCard(v, 338, 318, { 0.26, 0.62, 0.58, 0.88 })
+    rightCard:SetPoint("TOPLEFT", 344, -134)
     _, v.aHint = H.AddSectionHeader(rightCard, L["曾与你并肩攻克该本的战友"], "", C.COLORS.textTeal)
-    v.aScroll = C.CreateScrollArea(rightCard, 318, 334)
+    v.aScroll = C.CreateScrollArea(rightCard, 318, 274)
     v.aScroll:SetPoint("TOPLEFT", 10, -34)
     v.aPool = {}
 
@@ -645,6 +689,29 @@ Drill.RegisterView("boss_dossier", function(parent, H)
         self.bKills:SetText((d.kills or 0) > 0 and string.format(L["累计击败 ×%d"], d.kills) or L["尚未击败"])
         self.bKills:SetTextColor((d.kills or 0) > 0 and 0.46 or 0.72, (d.kills or 0) > 0 and 0.92 or 0.68, (d.kills or 0) > 0 and 0.64 or 0.58)
 
+        -- Dungeon Entrance & Strategy Guide + 1-Click 3D Waypoint
+        local dg = AC.Guide and AC.Guide.FindDungeonGuide and (AC.Guide.FindDungeonGuide(d.dungeon) or AC.Guide.FindDungeonGuide(d.boss)) or nil
+        if dg then
+            self.gBadge:SetText(string.format(L["副本指引 · 推荐 %s · %s (%.1f, %.1f)"], dg.lv or "", L[dg.zone] or dg.zone or "", dg.x or 50, dg.y or 50))
+            self.gTip:SetText(L[dg.tip] or dg.tip or "")
+            local navMap = dg.mapId
+            if (not navMap or navMap == 0) and AC.AtlasData and AC.AtlasData.ResolveZoneMapID then
+                navMap = AC.AtlasData.ResolveZoneMapID(dg.zone) or 0
+            end
+            if navMap and navMap > 0 and AC.Navigator then
+                self.gNavBtn:SetScript("OnClick", function()
+                    AC.Navigator.SetWaypoint(navMap, dg.x, dg.y, L[dg.name] or dg.name, { zoneKey = dg.zone })
+                end)
+                self.gNavBtn:Show()
+            else
+                self.gNavBtn:Hide()
+            end
+        else
+            self.gBadge:SetText(L["副本指引"])
+            self.gTip:SetText(L["通关该副本首领将自动留存战斗时长、战友与掉落实绩。"])
+            self.gNavBtn:Hide()
+        end
+
         if (d.kills or 0) == 0 and AC.Goals and AC.Goals.SetGoal then
             Drill.SetRightAction(L["★ 设为首领目标"], function()
                 local ins = AC.Profile and AC.Profile.GetCareerInsights(AC.charKey, "daily")
@@ -653,11 +720,45 @@ Drill.RegisterView("boss_dossier", function(parent, H)
             end, true)
         end
 
-        self.eHint:SetText(string.format(L["共 %d 次记录"], #d.encounters))
+        -- Combine Dungeon Quest Chains (live IsQuestFlaggedCompleted) + Encounter History
+        local chains = (AC.Guide and AC.Guide.GetQuestChains and d.dungeon and d.dungeon ~= "")
+            and AC.Guide.GetQuestChains(H.GetCharKey(), nil, d.dungeon) or {}
+        self.eHint:SetText(string.format(L["%d 项任务 · %d 次讨伐"], #chains, #d.encounters))
         H.ClearPool(self.ePool)
-        local ey = 0
-        for idx, m in ipairs(d.encounters) do
-            local row = MakeTextRow(self.ePool, idx, self.eScroll.content, 302, 28)
+        local ey, poolIdx = 0, 0
+        for _, ch in ipairs(chains) do
+            poolIdx = poolIdx + 1
+            local row = MakeTextRow(self.ePool, poolIdx, self.eScroll.content, 302, 30)
+            row:ClearAllPoints()
+            row:SetPoint("TOPLEFT", 0, -ey)
+            local doneAll = (ch.status == "done")
+            C.ApplyBox(row,
+                doneAll and { 0.08, 0.13, 0.095, 0.92 } or { 0.09, 0.11, 0.12, 0.94 },
+                doneAll and { 0.30, 0.72, 0.46, 0.75 } or { 0.30, 0.72, 0.68, 0.85 }, 1)
+            row.left:SetText((doneAll and "|cFF4ADE80★|r " or "|cFF56E4DC[任务]|r ") .. ch.name)
+            row.left:SetTextColor(doneAll and 0.64 or 0.94, doneAll and 0.88 or 0.92, doneAll and 0.70 or 0.82)
+            local nxt = ch.nextStep
+            if doneAll then
+                row.right:SetText(L["已完成"])
+                row.right:SetTextColor(0.46, 0.92, 0.64)
+                row:SetScript("OnClick", nil)
+            elseif nxt and nxt.mapId and AC.Navigator then
+                row.right:SetText(string.format("%d/%d · %s", ch.doneCnt, ch.totalSteps, L["导航"]))
+                row.right:SetTextColor(0.48, 0.92, 0.86)
+                row:SetScript("OnClick", function()
+                    AC.Navigator.SetWaypoint(nxt.mapId, nxt.x, nxt.y, nxt.name)
+                end)
+            else
+                row.right:SetText(string.format("%d/%d", ch.doneCnt, ch.totalSteps))
+                row.right:SetTextColor(0.84, 0.76, 0.56)
+                row:SetScript("OnClick", nil)
+            end
+            row:Show()
+            ey = ey + 33
+        end
+        for _, m in ipairs(d.encounters) do
+            poolIdx = poolIdx + 1
+            local row = MakeTextRow(self.ePool, poolIdx, self.eScroll.content, 302, 28)
             row:ClearAllPoints()
             row:SetPoint("TOPLEFT", 0, -ey)
             C.ApplyBox(row, { 0.10, 0.09, 0.075, 0.88 }, { 0.36, 0.28, 0.18, 0.65 }, 1)
@@ -668,15 +769,17 @@ Drill.RegisterView("boss_dossier", function(parent, H)
             row.left:SetTextColor(det.firstKill and 0.98 or 0.88, det.firstKill and 0.86 or 0.84, det.firstKill and 0.48 or 0.76)
             row.right:SetText(H.FormatDate(m.occurredAt))
             row.right:SetTextColor(0.58, 0.54, 0.46)
+            row:SetScript("OnClick", nil)
             row:Show()
             ey = ey + 30
         end
-        if #d.encounters == 0 then
+        if poolIdx == 0 then
             local row = MakeTextRow(self.ePool, 1, self.eScroll.content, 302, 42)
             row:SetPoint("TOPLEFT", 0, 0)
             row.left:SetText(d.kills > 0 and L["该首领击杀来自暴雪官方历史统计，装插件后再次击败将记录耗时与战友。"] or L["暂未击杀记录，通关后将自动留存战斗时长与队伍人数。"])
             row.left:SetTextColor(0.60, 0.56, 0.48)
             row.right:SetText("")
+            row:SetScript("OnClick", nil)
             row:Show()
             ey = 44
         end
@@ -1128,8 +1231,26 @@ Drill.RegisterView("heritage_detail", function(parent, H)
     v.bar = C.CreateHorizontalBarRow(card, CONTENT_W - 36, false)
     v.bar:SetPoint("TOPLEFT", 18, -64)
 
-    v.scroll = C.CreateScrollArea(card, CONTENT_W - 24, 340)
-    v.scroll:SetPoint("TOPLEFT", 12, -100)
+    -- In-Context Heritage Strategy & Navigation Guide Card
+    local gBox = CreateFrame("Frame", nil, card, BackdropTemplateMixin and "BackdropTemplate" or nil)
+    gBox:SetSize(CONTENT_W - 36, 54)
+    gBox:SetPoint("TOPLEFT", 18, -98)
+    C.ApplyBox(gBox, { 0.11, 0.095, 0.064, 0.95 }, { 0.68, 0.54, 0.24, 0.85 }, 1)
+    v.gHdr = gBox:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+    v.gHdr:SetPoint("TOPLEFT", 10, -7)
+    v.gHdr:SetTextColor(0.98, 0.84, 0.44)
+    v.gTip = gBox:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+    v.gTip:SetPoint("TOPLEFT", 10, -23)
+    v.gTip:SetWidth(CONTENT_W - 168)
+    v.gTip:SetJustifyH("LEFT")
+    v.gTip:SetWordWrap(true)
+    v.gTip:SetTextColor(0.86, 0.82, 0.74)
+    v.gNavBtn = C.CreatePillButton(gBox, L["★ 一键导航"], 98, 24, function() end, true)
+    v.gNavBtn:SetPoint("RIGHT", -10, 0)
+    v.gNavBtn:Hide()
+
+    v.scroll = C.CreateScrollArea(card, CONTENT_W - 24, 282)
+    v.scroll:SetPoint("TOPLEFT", 12, -160)
     v.pool = {}
 
     function v:Refresh(params)
@@ -1149,6 +1270,33 @@ Drill.RegisterView("heritage_detail", function(parent, H)
             string.format("%d / %d (%d%%)", ch.cur, ch.max, ch.pct),
             ch.pct / 100, ch.completed and "gold" or "teal")
 
+        local gd = AC.Guide and AC.Guide.GetHeritageGuide and AC.Guide.GetHeritageGuide(ch) or nil
+        if gd then
+            self.gHdr:SetText(string.format(L["★ 达成攻略指引（推荐：%s）"], gd.lv or L["任意"]))
+            self.gTip:SetText(gd.tip or "")
+            if gd.isExplore and not ch.completed and AC.Navigator and AC.Navigator.StartExplorationChain then
+                self.gNavBtn.label:SetText(L["★ 顺路连跑"])
+                local zKey = gd.zoneKey or ch.zoneKey
+                self.gNavBtn:SetScript("OnClick", function()
+                    AC.Navigator.StartExplorationChain(zKey)
+                end)
+                self.gNavBtn:Show()
+            elseif gd.nav and gd.nav.mapId and AC.Navigator then
+                self.gNavBtn.label:SetText(L["★ 一键导航"])
+                local nv = gd.nav
+                self.gNavBtn:SetScript("OnClick", function()
+                    AC.Navigator.SetWaypoint(nv.mapId, nv.x, nv.y, L[nv.title] or nv.title or ch.name)
+                end)
+                self.gNavBtn:Show()
+            else
+                self.gNavBtn:Hide()
+            end
+        else
+            self.gHdr:SetText(L["★ 达成攻略指引"])
+            self.gTip:SetText(ch.desc or "")
+            self.gNavBtn:Hide()
+        end
+
         if not ch.completed and AC.Heritage and AC.Heritage.SetPinnedChallenge then
             local pinned = (AC.charDB and AC.charDB.pinnedHeritageId == ch.id)
             Drill.SetRightAction(pinned and L["取消 HUD 钉选"] or L["★ 钉选到屏幕"], function()
@@ -1163,18 +1311,50 @@ Drill.RegisterView("heritage_detail", function(parent, H)
         end
 
         local items = {}
-        for _, m in ipairs(ch.missing or {}) do items[#items + 1] = { txt = m, done = false } end
+        for idxM, m in ipairs(ch.missing or {}) do items[#items + 1] = { txt = m, done = false, mIdx = idxM } end
         for _, dn in ipairs(ch.doneNames or {}) do items[#items + 1] = { txt = dn, done = true } end
         H.ClearPool(self.pool)
         local y = 0
+        local zMapId = (ch.isZoneExplore and AC.AtlasData and AC.AtlasData.ResolveZoneMapID)
+            and AC.AtlasData.ResolveZoneMapID(ch.zoneKey or ch.name) or nil
         for idx, it in ipairs(items) do
             local row = MakeTextRow(self.pool, idx, self.scroll.content, CONTENT_W - 40, 24)
             row:ClearAllPoints()
             row:SetPoint("TOPLEFT", 0, -y)
             row.left:SetText((it.done and "|cFF6EE39B★|r " or "|cFFF2CC73○|r ") .. it.txt)
             row.left:SetTextColor(it.done and 0.62 or 0.96, it.done and 0.74 or 0.90, it.done and 0.62 or 0.76)
-            row.right:SetText(it.done and L["已达成"] or L["待完成"])
-            row.right:SetTextColor(it.done and 0.46 or 0.92, it.done and 0.88 or 0.76, it.done and 0.60 or 0.40)
+            if not it.done and ch.isZoneExplore and AC.Navigator and AC.Navigator.ResolveExploreCoord then
+                local rMid, rx, ry, prec = AC.Navigator.ResolveExploreCoord(ch.zoneKey, it.txt, zMapId, it.mIdx)
+                if rMid and rMid > 0 then
+                    row.right:SetText(prec == "exact" and string.format("(%.0f,%.0f) %s", rx, ry, L["导航"]) or L["迷雾导航"])
+                    row.right:SetTextColor(0.46, 0.92, 0.86)
+                    local subNm, zKey, aid = it.txt, ch.zoneKey, ch.id
+                    row:SetScript("OnClick", function()
+                        AC.Navigator.SetWaypoint(rMid, rx, ry, subNm, { zoneKey = zKey, subzone = subNm, achId = aid })
+                    end)
+                else
+                    row.right:SetText(L["待完成"])
+                    row.right:SetTextColor(0.92, 0.76, 0.40)
+                    row:SetScript("OnClick", nil)
+                end
+            elseif not it.done and AC.Guide and AC.Guide.FindDungeonGuide and AC.Navigator then
+                local dg = AC.Guide.FindDungeonGuide(it.txt)
+                if dg and dg.mapId then
+                    row.right:SetText(L["导航去副本"])
+                    row.right:SetTextColor(0.46, 0.92, 0.86)
+                    row:SetScript("OnClick", function()
+                        AC.Navigator.SetWaypoint(dg.mapId, dg.x, dg.y, L[dg.name] or dg.name, { zoneKey = dg.zone })
+                    end)
+                else
+                    row.right:SetText(L["待完成"])
+                    row.right:SetTextColor(0.92, 0.76, 0.40)
+                    row:SetScript("OnClick", nil)
+                end
+            else
+                row.right:SetText(it.done and L["已达成"] or L["待完成"])
+                row.right:SetTextColor(it.done and 0.46 or 0.92, it.done and 0.88 or 0.76, it.done and 0.60 or 0.40)
+                row:SetScript("OnClick", nil)
+            end
             row:Show()
             y = y + 25
         end
@@ -1228,7 +1408,7 @@ Drill.RegisterView("alt_inspector", function(parent, H)
         end, true)
 
         self.kpis.info:SetData(string.format("Lv.%d %s", d.level, d.meta.className or ""),
-            string.format(L["累计 %.1fh · 均装 %.1f"], (d.totalPlayedSec or 0) / 3600, d.avgItemLevel or 0))
+            string.format(L["累计 %s · 均装 %.1f"], AC.FormatPlayTime(d.totalPlayedSec or 0), d.avgItemLevel or 0))
         local bagSub = (d.bags.total or 0) > 0 and string.format(L["背包空位 %d / %d"], d.bags.free or 0, d.bags.total) or L["下次登录自动记录背包"]
         self.kpis.gold:SetData(AC.FormatMoney(d.moneyCopper or 0), bagSub)
         self.kpis.lock:SetData(string.format(L["%d 个锁定"], #d.lockouts),
@@ -1474,6 +1654,258 @@ Drill.RegisterView("chronicle_archive", function(parent, H)
             end
             row:Show()
             y = y + 46
+        end
+        self.scroll:SetContentHeight(math.max(10, y))
+    end
+    return v
+end)
+
+-- ============================================================================
+-- 12. 冒险指引中心 (必做任务链实时进度 / 阶段神兵推荐 / 最易拿传承点)
+-- ============================================================================
+Drill.RegisterView("adventure_guide", function(parent, H)
+    local C = H.GetC()
+    local v = CreateFrame("Frame", nil, parent)
+    v:SetAllPoints(parent)
+
+    local tabMode = "quests" -- "quests" | "gear" | "heritage"
+    local qCatFilter = "all" -- "all" | "class" | "dungeon" | "raid"
+
+    v.tabBtns = {}
+    local tDefs = {
+        { key = "quests",   label = L["必做任务链"],   w = 104 },
+        { key = "gear",     label = L["阶段神兵推荐"], w = 112 },
+        { key = "heritage", label = L["最易拿传承点"], w = 112 },
+    }
+    local tx = 0
+    for _, td in ipairs(tDefs) do
+        local tb = C.CreatePillButton(v, td.label, td.w, 26, function()
+            tabMode = td.key
+            v:Refresh()
+        end)
+        tb:SetPoint("TOPLEFT", tx, 0)
+        v.tabBtns[td.key] = tb
+        tx = tx + td.w + 6
+    end
+
+    v.qFilterBtns = {}
+    local qfDefs = {
+        { key = "all",     label = L["全部"],   w = 48 },
+        { key = "class",   label = L["职业"],   w = 48 },
+        { key = "dungeon", label = L["副本"],   w = 48 },
+        { key = "raid",    label = L["门任务"], w = 62 },
+    }
+    local qfx = 0
+    for i = #qfDefs, 1, -1 do
+        local fd = qfDefs[i]
+        local fb = C.CreatePillButton(v, fd.label, fd.w, 22, function()
+            qCatFilter = fd.key
+            v:Refresh()
+        end)
+        fb:SetPoint("TOPRIGHT", -qfx, -2)
+        qfx = qfx + fd.w + 5
+        v.qFilterBtns[fd.key] = fb
+    end
+
+    local bodyCard = C.CreateCard(v, CONTENT_W, H.BODY_H - 34, C.COLORS.borderGold)
+    bodyCard:SetPoint("TOPLEFT", 0, -34)
+    v.bodyTitle, v.bodyHint = H.AddSectionHeader(bodyCard, L["必做任务链实时进度"], "", C.COLORS.textGold)
+    v.scroll = C.CreateScrollArea(bodyCard, CONTENT_W - 20, H.BODY_H - 76)
+    v.scroll:SetPoint("TOPLEFT", 10, -34)
+    v.qPool, v.gPool, v.hPool = {}, {}, {}
+
+    function v:Refresh(params)
+        if params and params.tab then
+            tabMode = params.tab
+        end
+        for k, b in pairs(self.tabBtns) do b:SetActive(k == tabMode) end
+        for k, b in pairs(self.qFilterBtns) do
+            b:SetShown(tabMode == "quests")
+            b:SetActive(k == qCatFilter)
+        end
+
+        if AC.Navigator and AC.Navigator.StartExplorationChain then
+            Drill.SetRightAction(L["★ 当前图顺路探索"], function()
+                AC.Navigator.StartExplorationChain()
+            end, true)
+        end
+
+        H.ClearPool(self.qPool)
+        H.ClearPool(self.gPool)
+        H.ClearPool(self.hPool)
+        local ck = H.GetCharKey()
+        local y = 0
+
+        if tabMode == "quests" then
+            local list = AC.Guide and AC.Guide.GetQuestChains and AC.Guide.GetQuestChains(ck, qCatFilter) or {}
+            self.bodyTitle:SetText(L["必做任务链实时进度（原生校验完成状态）"])
+            self.bodyHint:SetText(string.format(L["共 %d 条精选任务链"], #list))
+            for idx, ch in ipairs(list) do
+                local row = self.qPool[idx]
+                if not row then
+                    row = CreateFrame("Frame", nil, self.scroll.content, BackdropTemplateMixin and "BackdropTemplate" or nil)
+                    row:SetSize(CONTENT_W - 36, 58)
+                    row.title = row:CreateFontString(nil, "OVERLAY", "GameFontNormal")
+                    row.title:SetPoint("TOPLEFT", 10, -7)
+                    row.title:SetWidth(420)
+                    row.title:SetJustifyH("LEFT")
+                    row.title:SetWordWrap(false)
+                    row.reward = row:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+                    row.reward:SetPoint("TOPLEFT", 10, -25)
+                    row.reward:SetWidth(460)
+                    row.reward:SetJustifyH("LEFT")
+                    row.reward:SetWordWrap(false)
+                    row.reward:SetTextColor(0.94, 0.80, 0.44)
+                    row.step = row:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+                    row.step:SetPoint("BOTTOMLEFT", 10, 6)
+                    row.step:SetWidth(460)
+                    row.step:SetJustifyH("LEFT")
+                    row.step:SetWordWrap(false)
+                    row.step:SetTextColor(0.64, 0.78, 0.76)
+                    row.status = row:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+                    row.status:SetPoint("TOPRIGHT", -10, -8)
+                    row.navBtn = C.CreatePillButton(row, L["导航接取"], 76, 22, function() end, true)
+                    row.navBtn:SetPoint("BOTTOMRIGHT", -10, 7)
+                    self.qPool[idx] = row
+                end
+                row:ClearAllPoints()
+                row:SetPoint("TOPLEFT", 0, -y)
+                local done = (ch.status == "done")
+                local active = (ch.status == "active")
+                C.ApplyBox(row,
+                    done and { 0.08, 0.13, 0.095, 0.92 } or (active and { 0.10, 0.12, 0.14, 0.96 } or { 0.09, 0.082, 0.070, 0.92 }),
+                    done and { 0.30, 0.76, 0.48, 0.75 } or (active and { 0.36, 0.84, 0.80, 0.92 } or { 0.36, 0.28, 0.20, 0.76 }), 1)
+                row.title:SetText(string.format("%s  |cFF9E9484(Lv.%s)|r", ch.name, ch.recLv or ""))
+                row.title:SetTextColor(done and 0.56 or 0.98, done and 0.90 or 0.92, done and 0.66 or 0.78)
+                row.reward:SetText(L["奖励："] .. (ch.reward or ""))
+                local stLabel = done and L["★ 已完成"] or (active and L["◆ 进行中"] or (ch.status == "locked" and L["等级未到"] or L["○ 可接取"]))
+                row.status:SetText(string.format("%s (%d/%d)", stLabel, ch.doneCnt or 0, ch.totalSteps or 1))
+                row.status:SetTextColor(done and 0.46 or (active and 0.48 or 0.94), done and 0.92 or (active and 0.90 or 0.78), done and 0.64 or (active and 0.86 or 0.44))
+                local nxt = ch.nextStep
+                if not done and nxt then
+                    row.step:SetText(string.format(L["下一步：%s · %s"], nxt.name or "", nxt.npc or ""))
+                    if nxt.mapId and AC.Navigator then
+                        row.navBtn:SetScript("OnClick", function()
+                            AC.Navigator.SetWaypoint(nxt.mapId, nxt.x, nxt.y, nxt.name)
+                        end)
+                        row.navBtn:Show()
+                    else
+                        row.navBtn:Hide()
+                    end
+                else
+                    row.step:SetText(L["该精选任务链已全部达成！"])
+                    row.navBtn:Hide()
+                end
+                row:Show()
+                y = y + 62
+            end
+
+        elseif tabMode == "gear" then
+            local list = AC.Guide and AC.Guide.GetGearMilestones and AC.Guide.GetGearMilestones(ck) or {}
+            self.bodyTitle:SetText(L["阶段必拿神兵 & 核心蓝装指引（按当前职业自动筛选）"])
+            self.bodyHint:SetText(string.format(L["共 %d 件阶段里程碑"], #list))
+            for idx, gm in ipairs(list) do
+                local row = self.gPool[idx]
+                if not row then
+                    row = CreateFrame("Frame", nil, self.scroll.content, BackdropTemplateMixin and "BackdropTemplate" or nil)
+                    row:SetSize(CONTENT_W - 36, 54)
+                    row.title = row:CreateFontString(nil, "OVERLAY", "GameFontNormal")
+                    row.title:SetPoint("TOPLEFT", 10, -7)
+                    row.title:SetWidth(400)
+                    row.title:SetJustifyH("LEFT")
+                    row.title:SetWordWrap(false)
+                    row.src = row:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+                    row.src:SetPoint("TOPLEFT", 10, -24)
+                    row.src:SetWidth(450)
+                    row.src:SetJustifyH("LEFT")
+                    row.src:SetWordWrap(false)
+                    row.src:SetTextColor(0.50, 0.88, 0.84)
+                    row.tip = row:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+                    row.tip:SetPoint("BOTTOMLEFT", 10, 6)
+                    row.tip:SetWidth(470)
+                    row.tip:SetJustifyH("LEFT")
+                    row.tip:SetWordWrap(false)
+                    row.tip:SetTextColor(0.76, 0.72, 0.64)
+                    row.badge = row:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+                    row.badge:SetPoint("TOPRIGHT", -10, -8)
+                    row.navBtn = C.CreatePillButton(row, L["导航去刷"], 76, 22, function() end, true)
+                    row.navBtn:SetPoint("BOTTOMRIGHT", -10, 6)
+                    self.gPool[idx] = row
+                end
+                row:ClearAllPoints()
+                row:SetPoint("TOPLEFT", 0, -y)
+                C.ApplyBox(row,
+                    gm.owned and { 0.08, 0.13, 0.095, 0.92 } or (gm.inBand and { 0.14, 0.11, 0.068, 0.96 } or { 0.088, 0.080, 0.070, 0.90 }),
+                    gm.owned and { 0.30, 0.76, 0.48, 0.75 } or (gm.inBand and C.COLORS.borderGold or { 0.30, 0.24, 0.18, 0.72 }), 1)
+                row.title:SetText(string.format("%s  |cFF9E9484(%s)|r", gm.name, gm.lvText or ""))
+                row.title:SetTextColor(gm.owned and 0.56 or (gm.inBand and 0.98 or 0.86), gm.owned and 0.90 or (gm.inBand and 0.86 or 0.82), gm.owned and 0.66 or (gm.inBand and 0.48 or 0.74))
+                row.src:SetText(L["来源："] .. (gm.source or ""))
+                row.tip:SetText(gm.tip or "")
+                row.badge:SetText(gm.owned and L["★ 已入手"] or (gm.inBand and L["★ 当前推荐"] or gm.lvText))
+                row.badge:SetTextColor(gm.owned and 0.46 or (gm.inBand and 0.98 or 0.68), gm.owned and 0.92 or (gm.inBand and 0.84 or 0.64), gm.owned and 0.64 or (gm.inBand and 0.44 or 0.56))
+                if gm.nav and gm.nav.mapId and AC.Navigator then
+                    local nv = gm.nav
+                    row.navBtn:SetScript("OnClick", function()
+                        AC.Navigator.SetWaypoint(nv.mapId, nv.x, nv.y, nv.title or gm.name, { zoneKey = nv.zone })
+                    end)
+                    row.navBtn:Show()
+                else
+                    row.navBtn:Hide()
+                end
+                row:Show()
+                y = y + 58
+            end
+
+        else -- heritage top recommendations
+            local list = AC.Guide and AC.Guide.GetRecommendedHeritage and AC.Guide.GetRecommendedHeritage(ck, 10) or {}
+            self.bodyTitle:SetText(L["当下最易拿的薪火传承点 TOP 推荐"])
+            self.bodyHint:SetText(string.format(L["结合当前职业、专业与进度精选 %d 项"], #list))
+            for idx, rec in ipairs(list) do
+                local ch = rec.ch
+                local gd = rec.guide or {}
+                local row = self.hPool[idx]
+                if not row then
+                    row = CreateFrame("Button", nil, self.scroll.content, BackdropTemplateMixin and "BackdropTemplate" or nil)
+                    row:SetSize(CONTENT_W - 36, 54)
+                    row.ico = row:CreateTexture(nil, "ARTWORK")
+                    row.ico:SetSize(30, 30)
+                    row.ico:SetPoint("LEFT", 10, 0)
+                    row.ico:SetTexCoord(0.08, 0.92, 0.08, 0.92)
+                    row.title = row:CreateFontString(nil, "OVERLAY", "GameFontNormal")
+                    row.title:SetPoint("TOPLEFT", 48, -7)
+                    row.title:SetWidth(380)
+                    row.title:SetJustifyH("LEFT")
+                    row.title:SetWordWrap(false)
+                    row.tip = row:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+                    row.tip:SetPoint("BOTTOMLEFT", 48, 7)
+                    row.tip:SetWidth(430)
+                    row.tip:SetJustifyH("LEFT")
+                    row.tip:SetWordWrap(false)
+                    row.tip:SetTextColor(0.76, 0.72, 0.64)
+                    row.prog = row:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+                    row.prog:SetPoint("TOPRIGHT", -10, -8)
+                    row.prog:SetTextColor(0.50, 0.92, 0.86)
+                    row.navBtn = C.CreatePillButton(row, L["查看攻略 >"], 78, 22, function() end)
+                    row.navBtn:SetPoint("BOTTOMRIGHT", -10, 6)
+                    self.hPool[idx] = row
+                end
+                row:ClearAllPoints()
+                row:SetPoint("TOPLEFT", 0, -y)
+                C.ApplyBox(row, { 0.095, 0.086, 0.072, 0.94 }, { 0.44, 0.36, 0.22, 0.80 }, 1)
+                row.ico:SetTexture(ch.icon or "Interface\\Icons\\Achievement_General")
+                row.title:SetText(string.format("%s  |cFF50E3D4[%s]|r", ch.name or "", rec.reason or ""))
+                row.title:SetTextColor(0.98, 0.86, 0.48)
+                row.tip:SetText(gd.tip or ch.desc or "")
+                row.prog:SetText(string.format("%d / %d (%d%%)", ch.cur or 0, ch.max or 1, ch.pct or 0))
+                local cid, cname = ch.id, ch.name
+                local openDet = function()
+                    Drill.Push("heritage_detail", { id = cid }, cname)
+                end
+                row:SetScript("OnClick", openDet)
+                row.navBtn:SetScript("OnClick", openDet)
+                row:Show()
+                y = y + 58
+            end
         end
         self.scroll:SetContentHeight(math.max(10, y))
     end

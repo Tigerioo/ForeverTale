@@ -15,18 +15,51 @@ local CONTENT_H = PANEL_H - 80             -- 600
 
 local activeTab = "overview"
 local activeSubTabs = {
-    journey = "atlas",
-    armory  = "mirror",
-    profile = "stamps",
-    gold    = "vault",
-    catalog = "tablet",
+    journey      = "atlas",
+    dungeons     = "bosses",
+    pvp          = "world",
+    armory       = "studio",
+    collections  = "museum",
+    gold         = "vault",
+    achievements = "stamps",
 }
+-- Share lazy views cleanly across MECE 10-item sidebar (zero duplicate frames/RAM!)
+local function ResolveViewKey(tabKey, subKey)
+    if tabKey == "dungeons" or tabKey == "reputation" then
+        return "records"
+    elseif tabKey == "collections" then
+        return "armory"
+    elseif tabKey == "achievements" then
+        local sk = subKey or activeSubTabs.achievements or "stamps"
+        if sk == "heritage" then return "catalog" end
+        if sk == "life" or sk == "allstats" then return "records" end
+        return "stamps"
+    end
+    return tabKey
+end
+
 local selectedCharKey = nil
 local views = {}
+local viewBuilders = nil
 local navButtons = {}
 local subNavButtons = {}
+local navDividers = {}
 local navTreeDefs = nil
 local charDropdown = nil
+local idleCleanSeq = 0
+
+local function EnsureView(tabKey, subKey)
+    local vKey = ResolveViewKey(tabKey, subKey)
+    if views[vKey] then return views[vKey] end
+    local builder = viewBuilders and viewBuilders[vKey]
+    if type(builder) ~= "function" then return nil end
+    local vw = builder()
+    if vw then
+        vw:Hide()
+        views[vKey] = vw
+    end
+    return vw
+end
 
 local function GetC()
     return AC.Charts
@@ -206,48 +239,68 @@ local function CreateMainPanel()
 
     charBtn:SetScript("OnClick", function(s) ToggleCharacterDropdown(s) end)
 
-    -- Primary + Accordion Secondary Navigation (moves sub-tabs into sidebar, freeing full 854x600 right canvas!)
+    -- Golden 10-Item MECE Whole-Game Navigation Tree (3 groups with hairline dividers, max 2 levels, zero scroll!)
     navTreeDefs = {
-        { key = "overview", labelKey = "行者小传",   icon = AC.LOGO_TEXTURE },
-        { key = "journey",  labelKey = "山河行纪",   icon = "Interface\\Icons\\INV_Misc_Map_01", children = {
-            { key = "atlas",   labelKey = "双大陆实景地图" },
-            { key = "classic", labelKey = "等级切片与列表" },
+        -- Group 1: Adventure & Combat
+        { key = "overview",     labelKey = "总览", icon = AC.LOGO_TEXTURE },
+        { key = "journey",      labelKey = "旅程", icon = "Interface\\Icons\\INV_Misc_Map_01", children = {
+            { key = "atlas",   labelKey = "足迹地图" },
+            { key = "classic", labelKey = "升级与航旅" },
         } },
-        { key = "armory",   labelKey = "兵器与藏品", icon = "Interface\\Icons\\INV_Chest_Plate06", children = {
-            { key = "mirror",   labelKey = "时光试衣镜" },
-            { key = "studio",   labelKey = "幻化试衣间" },
-            { key = "lineage",  labelKey = "武器进化谱系" },
-            { key = "museum",   labelKey = "3D 坐骑展馆" },
-            { key = "wardrobe", labelKey = "百兵衣柜与套装" },
+        { key = "dungeons",     labelKey = "副本", icon = "Interface\\Icons\\INV_Misc_Head_Dragon_01", children = {
+            { key = "bosses",     labelKey = "首领墙" },
+            { key = "companions", labelKey = "战友录" },
         } },
-        { key = "profile",  labelKey = "艾泽浮生录", icon = "Interface\\Icons\\INV_Misc_Note_01", children = {
-            { key = "stamps",  labelKey = "45 枚五阶印章簿" },
-            { key = "classic", labelKey = "官方统计与声望" },
+        { key = "pvp",          labelKey = "PvP",  icon = "Interface\\Icons\\INV_Sword_04", children = {
+            { key = "world", labelKey = "野外" },
+            { key = "bg",    labelKey = "战场" },
+            { key = "duel",  labelKey = "插旗" },
         } },
-        { key = "gold",     labelKey = "地精宝库",   icon = "Interface\\Icons\\INV_Misc_Coin_02", children = {
-            { key = "vault",   labelKey = "盈亏天平与宝箱" },
-            { key = "classic", labelKey = "收支流水与目标" },
+        -- Group 2: Gear, Collections & Economy
+        { key = "armory",       labelKey = "装备", icon = "Interface\\Icons\\INV_Chest_Plate06", dividerBefore = true, children = {
+            { key = "studio",   labelKey = "试衣间" },
+            { key = "mirror",   labelKey = "等级快照" },
+            { key = "lineage",  labelKey = "武器谱系" },
+            { key = "wardrobe", labelKey = "外观衣柜" },
         } },
-        { key = "catalog",  labelKey = "薪火传承",   icon = "Interface\\Icons\\Achievement_General", children = {
-            { key = "tablet",  labelKey = "6 大支柱星盘" },
-            { key = "classic", labelKey = "传承目录与搜索" },
+        { key = "collections",  labelKey = "藏品", icon = "Interface\\Icons\\Ability_Mount_RidingHorse", children = {
+            { key = "museum",      labelKey = "坐骑" },
+            { key = "collections", labelKey = "宠物与玩具" },
         } },
-        { key = "family",   labelKey = "群英族谱",   icon = "Interface\\Icons\\INV_Banner_03" },
+        { key = "reputation",   labelKey = "声望", icon = "Interface\\Icons\\Achievement_Reputation_01" },
+        { key = "gold",         labelKey = "金币", icon = "Interface\\Icons\\INV_Misc_Coin_02", children = {
+            { key = "vault",   labelKey = "资产总览" },
+            { key = "classic", labelKey = "流水与目标" },
+        } },
+        -- Group 3: Achievements & Warband
+        { key = "achievements", labelKey = "成就", icon = "Interface\\Icons\\Achievement_General", dividerBefore = true, children = {
+            { key = "stamps",   labelKey = "火漆印章" },
+            { key = "heritage", labelKey = "无限传承" },
+            { key = "life",     labelKey = "生活统计" },
+        } },
+        { key = "family",       labelKey = "战团", icon = "Interface\\Icons\\INV_Banner_03" },
     }
+    navDividers = {}
     for _, nd in ipairs(navTreeDefs) do
+        if nd.dividerBefore then
+            local div = sidebar:CreateTexture(nil, "ARTWORK")
+            div:SetSize(SIDEBAR_W - 28, 1)
+            div:SetColorTexture(0.42, 0.34, 0.22, 0.42)
+            navDividers[nd.key] = div
+        end
         local nb = CreateFrame("Button", nil, sidebar, BackdropTemplateMixin and "BackdropTemplate" or nil)
-        nb:SetSize(SIDEBAR_W - 20, 30)
+        nb:SetSize(SIDEBAR_W - 20, 26)
         C.ApplyBox(nb, { 0.08, 0.07, 0.06, 0.0 }, { 0.30, 0.24, 0.16, 0.0 }, 1)
 
         nb.bar = nb:CreateTexture(nil, "OVERLAY")
         nb.bar:SetPoint("LEFT", 0, 0)
-        nb.bar:SetSize(3, 22)
+        nb.bar:SetSize(3, 18)
         nb.bar:SetColorTexture(0.95, 0.78, 0.38, 1)
         nb.bar:Hide()
 
         nb.icon = nb:CreateTexture(nil, "ARTWORK")
-        nb.icon:SetSize(16, 16)
-        nb.icon:SetPoint("LEFT", 10, 0)
+        nb.icon:SetSize(15, 15)
+        nb.icon:SetPoint("LEFT", 9, 0)
         nb.icon:SetTexture(nd.icon)
         nb.icon:SetTexCoord(0.08, 0.92, 0.08, 0.92)
 
@@ -257,12 +310,20 @@ local function CreateMainPanel()
         nb.label:SetText(L[nd.labelKey])
         nb.label:SetTextColor(0.78, 0.72, 0.62)
 
-        if nd.children and #nd.children > 0 then
+        local hasChildren = nd.children and #nd.children > 0
+        if hasChildren then
             nb.chev = nb:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
             nb.chev:SetPoint("RIGHT", -8, 0)
             nb.chev:SetText(">")
             nb.chev:SetTextColor(0.56, 0.50, 0.42)
         end
+
+        -- Lightweight progress badge (Polestar-inspired scannable micro-counters)
+        nb.badge = nb:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+        nb.badge:SetPoint("RIGHT", hasChildren and -20 or -10, 0)
+        nb.badge:SetJustifyH("RIGHT")
+        nb.badge:SetTextColor(0.60, 0.54, 0.44)
+        nb.badge:SetText("")
 
         nb:SetScript("OnEnter", function(s)
             if activeTab ~= nd.key then
@@ -277,6 +338,7 @@ local function CreateMainPanel()
             end
         end)
         nb:SetScript("OnClick", function()
+            if AC.Audio and AC.Audio.Play then AC.Audio.Play("ui_tab") end
             AC.OpenTab(nd.key, activeSubTabs[nd.key])
         end)
         navButtons[nd.key] = nb
@@ -285,7 +347,7 @@ local function CreateMainPanel()
             subNavButtons[nd.key] = {}
             for _, ch in ipairs(nd.children) do
                 local sb = CreateFrame("Button", nil, sidebar, BackdropTemplateMixin and "BackdropTemplate" or nil)
-                sb:SetSize(SIDEBAR_W - 32, 24)
+                sb:SetSize(SIDEBAR_W - 32, 22)
                 C.ApplyBox(sb, { 0.07, 0.062, 0.052, 0.0 }, { 0.34, 0.27, 0.16, 0.0 }, 1)
 
                 sb.dot = sb:CreateTexture(nil, "OVERLAY")
@@ -317,6 +379,7 @@ local function CreateMainPanel()
                     end
                 end)
                 sb:SetScript("OnClick", function()
+                    if AC.Audio and AC.Audio.Play then AC.Audio.Play("ui_tab") end
                     AC.OpenTab(pKey, cKey)
                 end)
                 sb:Hide()
@@ -428,17 +491,48 @@ local function CreateMainPanel()
         setCharKey = function(k) selectedCharKey = k; AC.SetSelectedCharKey(k) end,
     }
     local VV = AC.VisualViews
-    views.overview = VV.BuildHeroCodexView(contentHost, vvCtx)
-    views.journey  = (VV and VV.BuildAtlasJourneyView) and VV.BuildAtlasJourneyView(contentHost, vvCtx, AC.ClassicViews.BuildJourneyView) or AC.ClassicViews.BuildJourneyView(contentHost)
-    views.armory   = (VV and VV.BuildArmoryAndMirrorView) and VV.BuildArmoryAndMirrorView(contentHost, vvCtx, AC.ClassicViews.BuildArmoryView) or AC.ClassicViews.BuildArmoryView(contentHost)
-    views.profile  = (VV and VV.BuildLifeStampsView) and VV.BuildLifeStampsView(contentHost, vvCtx, AC.ClassicViews.BuildProfileView) or AC.ClassicViews.BuildProfileView(contentHost)
-    views.gold     = (VV and VV.BuildTreasuryVaultView) and VV.BuildTreasuryVaultView(contentHost, vvCtx, AC.ClassicViews.BuildGoldView) or AC.ClassicViews.BuildGoldView(contentHost)
-    views.catalog  = (VV and VV.BuildHeritageStoneTabletView) and VV.BuildHeritageStoneTabletView(contentHost, vvCtx, AC.ClassicViews.BuildCatalogView) or AC.ClassicViews.BuildCatalogView(contentHost)
-    views.family   = VV.BuildCampfireWarbandView(contentHost, vvCtx)
-
-    for _, vw in pairs(views) do
-        vw:Hide()
-    end
+    -- Lazy tab builders: each view (and its 3D model viewports) is only instantiated on first visit!
+    viewBuilders = {
+        overview = function()
+            return VV.BuildHeroCodexView(contentHost, vvCtx)
+        end,
+        journey = function()
+            return (VV and VV.BuildAtlasJourneyView)
+                and VV.BuildAtlasJourneyView(contentHost, vvCtx, AC.ClassicViews.BuildJourneyView)
+                or AC.ClassicViews.BuildJourneyView(contentHost)
+        end,
+        armory = function()
+            return (VV and VV.BuildArmoryAndMirrorView)
+                and VV.BuildArmoryAndMirrorView(contentHost, vvCtx, AC.ClassicViews.BuildArmoryView)
+                or AC.ClassicViews.BuildArmoryView(contentHost)
+        end,
+        stamps = function()
+            return (VV and VV.BuildLifeStampsView)
+                and VV.BuildLifeStampsView(contentHost, vvCtx)
+                or AC.ClassicViews.BuildProfileView(contentHost)
+        end,
+        records = function()
+            return AC.ClassicViews.BuildProfileView(contentHost)
+        end,
+        pvp = function()
+            return (VV and VV.BuildPvPView)
+                and VV.BuildPvPView(contentHost, vvCtx)
+                or AC.ClassicViews.BuildProfileView(contentHost)
+        end,
+        gold = function()
+            return (VV and VV.BuildTreasuryVaultView)
+                and VV.BuildTreasuryVaultView(contentHost, vvCtx, AC.ClassicViews.BuildGoldView)
+                or AC.ClassicViews.BuildGoldView(contentHost)
+        end,
+        catalog = function()
+            return (VV and VV.BuildHeritageStoneTabletView)
+                and VV.BuildHeritageStoneTabletView(contentHost, vvCtx, AC.ClassicViews.BuildCatalogView)
+                or AC.ClassicViews.BuildCatalogView(contentHost)
+        end,
+        family = function()
+            return VV.BuildCampfireWarbandView(contentHost, vvCtx)
+        end,
+    }
 
     if AC.Drill and AC.Drill.Attach then
         AC.Drill.Attach(contentHost, {
@@ -448,21 +542,49 @@ local function CreateMainPanel()
                 if drillActive then
                     for _, vw in pairs(views) do vw:Hide() end
                 else
+                    local activeVKey = ResolveViewKey(activeTab, activeSubTabs[activeTab])
+                    local activeVw = EnsureView(activeTab, activeSubTabs[activeTab])
                     for key, vw in pairs(views) do
-                        if key == activeTab then
-                            vw:Show()
-                            if vw.Refresh then vw:Refresh() end
-                        else
-                            vw:Hide()
-                        end
+                        if key ~= activeVKey then vw:Hide() end
+                    end
+                    if activeVw then
+                        activeVw:Show()
+                        if activeVw.Refresh then activeVw:Refresh() end
                     end
                 end
             end,
         })
     end
 
+    f:SetScript("OnShow", function()
+        idleCleanSeq = idleCleanSeq + 1
+        if AC.Audio and AC.Audio.Play then AC.Audio.Play("ui_open") end
+    end)
+
+    -- Reclaim heavy browsing caches (transmog catalogs, collection scans, stamp eval) 30s after closing UI
     f:SetScript("OnHide", function()
+        if AC.Audio and AC.Audio.Play then AC.Audio.Play("ui_close") end
         if charDropdown then charDropdown:Hide() end
+        idleCleanSeq = idleCleanSeq + 1
+        local mySeq = idleCleanSeq
+        if C_Timer and type(C_Timer.After) == "function" then
+            C_Timer.After(30, function()
+                if mySeq ~= idleCleanSeq then return end
+                if AC.uiFrame and AC.uiFrame:IsShown() then return end
+                if AC.OutfitStudio and AC.OutfitStudio.InvalidateCache then
+                    AC.OutfitStudio.InvalidateCache()
+                end
+                if AC.DeepData and AC.DeepData.InvalidateCollectionCaches then
+                    AC.DeepData.InvalidateCollectionCaches()
+                end
+                if AC.Stamps and AC.Stamps.InvalidateCache then
+                    AC.Stamps.InvalidateCache()
+                end
+                if AC.Armory and AC.Armory.InvalidateDetailsCache then
+                    AC.Armory.InvalidateDetailsCache()
+                end
+            end)
+        end
     end)
 
     f:Hide()
@@ -489,10 +611,11 @@ local function UpdateShellVisuals()
         local cr, cg, cb = AC.GetClassColorRGB(ov.meta.classToken)
         AC.uiFrame.charNameText:SetText(ov.meta.name or L["艾泽拉斯旅人"])
         AC.uiFrame.charNameText:SetTextColor(cr, cg, cb)
-        AC.uiFrame.charMetaText:SetText(string.format("Lv.%d %s · %.1fh",
-            ov.level or 1, ov.meta.className or "", (ov.totalPlayedSec or 0) / 3600))
+        local playedStr = AC.FormatPlayTime(ov.totalPlayedSec or 0)
+        AC.uiFrame.charMetaText:SetText(string.format("Lv.%d %s · %s",
+            ov.level or 1, ov.meta.className or "", playedStr))
         AC.uiFrame.rankSubText:SetText("v" .. AC.VERSION)
-        AC.uiFrame.statPlayed:SetText(string.format("★ Lv.%d · %.1fh", ov.level or 1, (ov.totalPlayedSec or 0) / 3600))
+        AC.uiFrame.statPlayed:SetText(string.format("★ Lv.%d · %s", ov.level or 1, playedStr))
         AC.uiFrame.statFootprint:SetText(string.format(L["◎ %d 图 · %d 航次"], ov.zonesVisited or 0, ov.totalFlights or 0))
     end
 
@@ -510,9 +633,46 @@ local function UpdateShellVisuals()
         AC.uiFrame.statLegacy:SetText(legStr)
     end
 
-    local navY = -116
+    -- Lightweight sidebar micro-badges (uses already-cached summaries; zero extra scan!)
+    local badges = {}
+    if #chars > 1 then
+        badges.family = tostring(#chars)
+    end
+    local selDb = select(1, AC.Analytics.GetCharacterDB(selectedCharKey))
+    if selDb and selDb.serverProfile and selDb.serverProfile.collections then
+        local c = selDb.serverProfile.collections
+        local colSum = ((c.mounts and c.mounts.collected) or 0) + ((c.pets and c.pets.collected) or 0) + ((c.toys and c.toys.collected) or 0)
+        if colSum > 0 then badges.collections = tostring(colSum) end
+    end
+    if AC.Profile and AC.Profile.GetCareerInsights then
+        local ins = AC.Profile.GetCareerInsights(selectedCharKey, "daily")
+        if ins and (ins.bossTotal or 0) > 0 then
+            badges.dungeons = string.format("%d/%d", ins.bossCleared or 0, ins.bossTotal)
+        end
+    end
+    if AC.PvP and AC.PvP.GetSummary then
+        local pvpSum = AC.PvP.GetSummary(selectedCharKey)
+        if pvpSum and (pvpSum.lifetimeHK or 0) > 0 then
+            badges.pvp = tostring(pvpSum.lifetimeHK)
+        end
+    end
+    if AC.Stamps and AC.Stamps.EvaluateAll then
+        local stEval = AC.Stamps.EvaluateAll(selectedCharKey)
+        if stEval and (stEval.total or 0) > 0 then
+            badges.achievements = string.format("%d/%d", stEval.unlocked or 0, stEval.total)
+        end
+    end
+
+    local navY = -114
     for _, nd in ipairs(navTreeDefs or {}) do
         local key = nd.key
+        local div = navDividers[key]
+        if div then
+            div:ClearAllPoints()
+            div:SetPoint("TOPLEFT", 14, navY - 3)
+            div:Show()
+            navY = navY - 8
+        end
         local nb = navButtons[key]
         if nb then
             nb:ClearAllPoints()
@@ -520,12 +680,16 @@ local function UpdateShellVisuals()
             if nb.labelKey and nb.label then
                 nb.label:SetText(L[nb.labelKey])
             end
+            if nb.badge then
+                nb.badge:SetText(badges[key] or "")
+            end
             local isAct = (key == activeTab)
             if isAct then
                 nb:SetBackdropColor(0.19, 0.14, 0.08, 0.98)
                 nb:SetBackdropBorderColor(0.86, 0.66, 0.28, 0.92)
                 nb.bar:Show()
                 nb.label:SetTextColor(0.99, 0.91, 0.68)
+                if nb.badge then nb.badge:SetTextColor(0.94, 0.80, 0.44) end
                 if nb.chev then
                     nb.chev:SetText("v")
                     nb.chev:SetTextColor(0.96, 0.80, 0.42)
@@ -535,12 +699,13 @@ local function UpdateShellVisuals()
                 nb:SetBackdropBorderColor(0.30, 0.24, 0.16, 0.0)
                 nb.bar:Hide()
                 nb.label:SetTextColor(0.78, 0.72, 0.62)
+                if nb.badge then nb.badge:SetTextColor(0.56, 0.52, 0.44) end
                 if nb.chev then
                     nb.chev:SetText(">")
                     nb.chev:SetTextColor(0.56, 0.50, 0.42)
                 end
             end
-            navY = navY - 33
+            navY = navY - 27
 
             local subs = subNavButtons[key]
             if subs then
@@ -564,20 +729,36 @@ local function UpdateShellVisuals()
                             sb.label:SetTextColor(0.68, 0.64, 0.56)
                         end
                         sb:Show()
-                        navY = navY - 26
+                        navY = navY - 22
                     else
                         sb:Hide()
                     end
                 end
                 if isAct then
-                    navY = navY - 4
+                    navY = navY - 3
                 end
             end
         end
     end
 end
 
-function AC.RefreshUI()
+local function SyncActiveSubMode(tabKey, vw)
+    if not vw or not vw.SetSubMode then return end
+    if tabKey == "reputation" then
+        vw:SetSubMode("reprof", true)
+    elseif tabKey == "achievements" then
+        local sk = activeSubTabs.achievements or "stamps"
+        if sk == "life" or sk == "allstats" then
+            vw:SetSubMode(sk, true)
+        elseif sk == "heritage" then
+            vw:SetSubMode("tablet", true)
+        end
+    elseif activeSubTabs[tabKey] then
+        vw:SetSubMode(activeSubTabs[tabKey], true)
+    end
+end
+
+function AC.RefreshUI(isHeartbeat)
     if not AC.uiFrame or not AC.uiFrame:IsShown() then
         return
     end
@@ -590,49 +771,124 @@ function AC.RefreshUI()
         AC.Drill.Refresh()
         return
     end
+    local activeVKey = ResolveViewKey(activeTab, activeSubTabs[activeTab])
+    local activeVw = EnsureView(activeTab, activeSubTabs[activeTab])
     for key, vw in pairs(views) do
-        if key == activeTab then
-            vw:Show()
-            if vw.Refresh then
-                vw:Refresh()
-            end
-        else
+        if key ~= activeVKey then
             vw:Hide()
+        end
+    end
+    if activeVw then
+        SyncActiveSubMode(activeTab, activeVw)
+        if not activeVw:IsShown() then activeVw:Show() end
+        if activeVw.Refresh then
+            activeVw:Refresh(isHeartbeat)
         end
     end
 end
 
+local VALID_TABS = {
+    overview = true, journey = true, dungeons = true, pvp = true,
+    armory = true, collections = true, reputation = true, gold = true,
+    achievements = true, family = true,
+}
+
 function AC.OpenTab(tabKey, subKey)
     if AC.Drill and AC.Drill.Clear then
-        AC.Drill.Clear()
+        AC.Drill.Clear(true)
     end
-    if tabKey == "footprint" or tabKey == "zones" or tabKey == "chronicle" then
+    if tabKey == "footprint" or tabKey == "zones" or tabKey == "atlas" then
+        subKey = subKey or "atlas"
         tabKey = "journey"
-    elseif tabKey == "heritage" or tabKey == "legacy" or tabKey == "heritage_home" then
-        tabKey = "catalog"
-    elseif tabKey == "gear" or tabKey == "weapons" or tabKey == "lineage" or tabKey == "studio" or tabKey == "dress" or tabKey == "transmog" then
+    elseif tabKey == "leveling" or tabKey == "chronicle" then
+        subKey = subKey or "classic"
+        tabKey = "journey"
+    elseif tabKey == "catalog" or tabKey == "heritage" or tabKey == "legacy" or tabKey == "heritage_home" then
+        local wantClassicCatalog = (subKey == "classic")
+        tabKey = "achievements"
+        subKey = "heritage"
+        activeTab = tabKey
+        activeSubTabs.achievements = "heritage"
+        local f = CreateMainPanel()
+        if not selectedCharKey then
+            selectedCharKey = AC.charKey; AC.SetSelectedCharKey(AC.charKey)
+        end
+        local vw = EnsureView("achievements", "heritage")
+        if vw and vw.SetSubMode then
+            vw:SetSubMode(wantClassicCatalog and "classic" or "tablet", true)
+        end
+        f:Show()
+        AC.RefreshUI()
+        if wantClassicCatalog and vw and vw.SetSubMode then
+            vw:SetSubMode("classic", false)
+        end
+        if not AC.GetSetting("onboardingDone") then
+            AC.Dialogs.ShowOnboarding(1)
+        end
+        return
+    elseif tabKey == "mounts" or tabKey == "pets" or tabKey == "toys" or tabKey == "museum" then
+        subKey = (tabKey == "pets" or tabKey == "toys") and "collections" or "museum"
+        tabKey = "collections"
+    elseif tabKey == "gear" or tabKey == "weapons" or tabKey == "lineage" or tabKey == "studio" or tabKey == "dress" or tabKey == "transmog" or tabKey == "mirror" then
         if tabKey == "studio" or tabKey == "dress" or tabKey == "transmog" then
             subKey = subKey or "studio"
         elseif tabKey == "lineage" or tabKey == "weapons" then
             subKey = subKey or "lineage"
+        elseif tabKey == "mirror" then
+            subKey = subKey or "mirror"
         end
         tabKey = "armory"
-    elseif tabKey == "bosses" or tabKey == "boss" then
-        if AC.ClassicViews then AC.ClassicViews.SetProfileSubTab("bosses") end
-        tabKey = "profile"
-    elseif tabKey == "rivals" or tabKey == "rival" or tabKey == "nemesis" or tabKey == "pvp" then
-        if AC.ClassicViews then AC.ClassicViews.SetProfileSubTab("rivals") end
-        tabKey = "profile"
+    elseif tabKey == "armory" and (subKey == "museum" or subKey == "mounts" or subKey == "collections") then
+        tabKey = "collections"
+        subKey = (subKey == "collections") and "collections" or "museum"
+    elseif tabKey == "bosses" or tabKey == "boss" or tabKey == "dungeon" then
+        subKey = subKey or "bosses"
+        tabKey = "dungeons"
     elseif tabKey == "companions" or tabKey == "allies" or tabKey == "ally" or tabKey == "party" or tabKey == "teammates" or tabKey == "friends" then
-        if AC.ClassicViews then AC.ClassicViews.SetProfileSubTab("companions") end
-        tabKey = "profile"
-    elseif tabKey == "career" or tabKey == "rep" then
-        tabKey = "profile"
+        subKey = "companions"
+        tabKey = "dungeons"
+    elseif tabKey == "rivals" or tabKey == "rival" or tabKey == "nemesis" then
+        subKey = "world"
+        tabKey = "pvp"
+    elseif tabKey == "bg" or tabKey == "battleground" or tabKey == "battlegrounds" then
+        subKey = "bg"
+        tabKey = "pvp"
+    elseif tabKey == "duel" or tabKey == "duels" then
+        subKey = "duel"
+        tabKey = "pvp"
+    elseif tabKey == "stamps" or tabKey == "stamp" or tabKey == "seals" then
+        tabKey = "achievements"
+        subKey = "stamps"
+    elseif tabKey == "profile" then
+        if subKey == "reprof" or subKey == "classic" then
+            tabKey = "reputation"
+            subKey = nil
+        elseif subKey == "life" or subKey == "allstats" then
+            tabKey = "achievements"
+            subKey = "life"
+        elseif subKey == "bosses" or subKey == "companions" then
+            tabKey = "dungeons"
+        elseif subKey == "rivals" then
+            tabKey = "pvp"
+            subKey = nil
+        else
+            tabKey = "achievements"
+            subKey = "stamps"
+        end
+    elseif tabKey == "life" or tabKey == "allstats" or tabKey == "stats" or tabKey == "career" then
+        tabKey = "achievements"
+        subKey = "life"
+    elseif tabKey == "rep" or tabKey == "professions" then
+        tabKey = "reputation"
+        subKey = nil
+    elseif tabKey == "wealth" then
+        tabKey = "gold"
+    elseif tabKey == "alts" or tabKey == "characters" or tabKey == "warband" then
+        tabKey = "family"
     elseif tabKey == "notes" or tabKey == "more" then
         tabKey = "overview"
     end
-    if not views[tabKey] and tabKey ~= "overview" and tabKey ~= "journey"
-        and tabKey ~= "gold" and tabKey ~= "armory" and tabKey ~= "profile" and tabKey ~= "catalog" and tabKey ~= "family" then
+    if not VALID_TABS[tabKey] then
         tabKey = "overview"
     end
     activeTab = tabKey
@@ -643,10 +899,8 @@ function AC.OpenTab(tabKey, subKey)
     if not selectedCharKey then
         selectedCharKey = AC.charKey; AC.SetSelectedCharKey(AC.charKey)
     end
-    local vw = views[tabKey]
-    if vw and vw.SetSubMode and activeSubTabs[tabKey] then
-        vw:SetSubMode(activeSubTabs[tabKey], true)
-    end
+    local vw = EnsureView(tabKey, activeSubTabs[tabKey])
+    SyncActiveSubMode(tabKey, vw)
     f:Show()
     AC.RefreshUI()
     if not AC.GetSetting("onboardingDone") then

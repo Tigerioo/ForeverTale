@@ -58,11 +58,80 @@ function Analytics.GetCharacterDB(charKey)
     return db, (key == AC.charKey)
 end
 
+-- Classic / WoW Forever offline Rested XP real-time projection:
+-- 5% of a level per 8 hours in an inn/city (1.25% outdoors), capped at 150% (1.5 levels).
+local REST_PER_8H = 0.05
+local REST_AWAY_FACTOR = 0.25
+local REST_CAP_LEVELS = 1.5
+local MAX_CLASSIC_LEVEL = 60
+
+function Analytics.ProjectRestedXP(db, isLive, now)
+    now = now or AC.Now()
+    local s = (db and db.summary) or {}
+    local lv = s.currentLevel or 1
+    if isLive then
+        lv = AC.SafeNumber(AC.SafeCall(UnitLevel, "player"), lv)
+    end
+    local capLv = (type(GetMaxPlayerLevel) == "function" and AC.SafeNumber(AC.SafeCall(GetMaxPlayerLevel), MAX_CLASSIC_LEVEL)) or MAX_CLASSIC_LEVEL
+    if capLv <= 0 then capLv = MAX_CLASSIC_LEVEL end
+    if lv >= capLv then
+        return {
+            isMaxLevel = true,
+            current = 0,
+            xpMax = 0,
+            pct = 0,
+            isCapped = false,
+            isResting = false,
+            isLive = isLive == true,
+            lastSeenAt = s.lastLogoutAt or s.restedSavedAt or 0,
+        }
+    end
+
+    local xpMax = tonumber(s.xpMax) or 0
+    local rested = tonumber(s.restedXP) or 0
+    local isResting = (s.isResting == true)
+    local savedAt = math.max(tonumber(s.restedSavedAt) or 0, tonumber(s.lastLogoutAt) or 0)
+
+    if isLive then
+        local liveMax = AC.SafeNumber(AC.SafeCall(UnitXPMax, "player"), 0)
+        if liveMax > 0 then xpMax = liveMax end
+        if type(GetXPExhaustion) == "function" then
+            local rawEx = AC.SafeCall(GetXPExhaustion)
+            if AC.IsSafeValue(rawEx) then
+                rested = (type(rawEx) == "number" and rawEx > 0) and rawEx or 0
+            end
+        end
+        if type(IsResting) == "function" then
+            local r = AC.SafeBool(AC.SafeCall(IsResting))
+            if r ~= nil then isResting = r end
+        end
+    elseif xpMax > 0 and savedAt > 0 and now > savedAt then
+        local elapsedHours = (now - savedAt) / 3600
+        local ratePerHour = (REST_PER_8H / 8) * (isResting and 1.0 or REST_AWAY_FACTOR)
+        local gained = xpMax * ratePerHour * elapsedHours
+        rested = math.min(xpMax * REST_CAP_LEVELS, rested + gained)
+    end
+
+    local capXP = xpMax * REST_CAP_LEVELS
+    local pct = (xpMax > 0) and math.min(150, math.floor((rested / xpMax) * 100 + 0.5)) or 0
+    return {
+        isMaxLevel = false,
+        current = math.floor(rested + 0.5),
+        xpMax = xpMax,
+        pct = pct,
+        isCapped = (xpMax > 0 and rested >= capXP - 1),
+        isResting = isResting,
+        isLive = isLive == true,
+        lastSeenAt = savedAt,
+    }
+end
+
 function Analytics.ListCharacters()
     local list = {}
     if not ForeverTaleDB or not ForeverTaleDB.characters then
         return list
     end
+    local now = AC.Now()
     for guid, db in pairs(ForeverTaleDB.characters) do
         local isLive = (guid == AC.charKey)
         local meta = db.meta or {}
@@ -73,6 +142,7 @@ function Analytics.ListCharacters()
             totalPlayed = select(1, AC.GetLivePlayedSeconds())
             level = AC.SafeNumber(AC.SafeCall(UnitLevel, "player"), level)
         end
+        local rested = Analytics.ProjectRestedXP(db, isLive, now)
         table.insert(list, {
             guid = guid,
             isLive = isLive,
@@ -85,6 +155,9 @@ function Analytics.ListCharacters()
             level = level,
             totalPlayedSec = totalPlayed,
             moneyCopper = isLive and AC.SafeNumber(AC.SafeCall(GetMoney), s.lastMoney or 0) or (s.lastMoney or 0),
+            rested = rested,
+            restedPct = rested and rested.pct or 0,
+            lastSeenAt = isLive and now or (s.lastLogoutAt or s.restedSavedAt or 0),
         })
     end
     table.sort(list, function(a, b)
@@ -97,6 +170,124 @@ function Analytics.ListCharacters()
         return a.name < b.name
     end)
     return list
+end
+
+function Analytics.GetWarbandGoldSummary()
+    local chars = Analytics.ListCharacters()
+    local totalCopper = 0
+    local totalPlayedSec = 0
+    local realms = {}
+    local realmCount = 0
+    for _, ch in ipairs(chars) do
+        totalCopper = totalCopper + (ch.moneyCopper or 0)
+        totalPlayedSec = totalPlayedSec + (ch.totalPlayedSec or 0)
+        local rm = ch.realm or ""
+        if rm ~= "" and not realms[rm] then
+            realms[rm] = true
+            realmCount = realmCount + 1
+        end
+    end
+
+    local rows = {}
+    for _, ch in ipairs(chars) do
+        local copper = ch.moneyCopper or 0
+        local pct = (totalCopper > 0) and math.floor((copper / totalCopper) * 100 + 0.5) or 0
+        table.insert(rows, {
+            guid = ch.guid,
+            name = ch.name,
+            realm = ch.realm or "",
+            level = ch.level or 1,
+            classToken = ch.classToken or "",
+            className = ch.className or "",
+            isLive = ch.isLive == true,
+            moneyCopper = copper,
+            pct = pct,
+            totalPlayedSec = ch.totalPlayedSec or 0,
+        })
+    end
+    table.sort(rows, function(a, b)
+        if a.moneyCopper ~= b.moneyCopper then
+            return a.moneyCopper > b.moneyCopper
+        end
+        if a.isLive ~= b.isLive then
+            return a.isLive
+        end
+        if a.level ~= b.level then
+            return a.level > b.level
+        end
+        return (a.name or "") < (b.name or "")
+    end)
+
+    return {
+        totalCopper = totalCopper,
+        totalPlayedSec = totalPlayedSec,
+        charCount = #rows,
+        multiRealm = realmCount > 1,
+        rows = rows,
+    }
+end
+
+function Analytics.AppendWarbandGoldTooltip(tooltip, summary, opts)
+    if not tooltip then return end
+    summary = summary or Analytics.GetWarbandGoldSummary()
+    if not summary or summary.charCount <= 0 then return end
+    opts = opts or {}
+
+    local maxRows = opts.maxRows or 12
+    local showPct = opts.showPct ~= false
+    local compact = opts.compact == true
+
+    if compact then
+        tooltip:AddDoubleLine(
+            string.format(L["战网总金币（%d 角色）："], summary.charCount),
+            AC.FormatMoney(summary.totalCopper or 0),
+            0.78, 0.75, 0.70, 0.99, 0.88, 0.50
+        )
+        if summary.charCount < 2 then
+            return
+        end
+    else
+        tooltip:SetText(L["战网家族合库明细"], 0.98, 0.84, 0.44)
+        tooltip:AddDoubleLine(
+            string.format(L["全账号总计（%d 名角色）："], summary.charCount),
+            AC.FormatMoney(summary.totalCopper or 0),
+            0.78, 0.75, 0.70, 0.99, 0.88, 0.50
+        )
+        tooltip:AddLine(" ")
+    end
+
+    local shown = math.min(#summary.rows, maxRows)
+    for i = 1, shown do
+        local r = summary.rows[i]
+        local cr, cg, cb = AC.GetClassColorRGB(r.classToken)
+        local realmPart = (summary.multiRealm and r.realm ~= "") and (" · " .. r.realm) or ""
+        local prefix = compact and "  " or ""
+        local leftTxt = string.format("%s%s%s  |cFF9E9484Lv.%d%s|r",
+            prefix, r.name or L["未知角色"], r.isLive and " ★" or "", r.level or 1, realmPart)
+        local rightTxt = AC.FormatMoney(r.moneyCopper or 0)
+        if showPct and (summary.totalCopper or 0) > 0 then
+            rightTxt = string.format("%s  |cFF9E9484(%d%%)|r", rightTxt, r.pct or 0)
+        end
+        tooltip:AddDoubleLine(leftTxt, rightTxt, cr, cg, cb, 0.96, 0.86, 0.54)
+    end
+
+    if #summary.rows > shown then
+        local restCopper = 0
+        for i = shown + 1, #summary.rows do
+            restCopper = restCopper + (summary.rows[i].moneyCopper or 0)
+        end
+        local prefix = compact and "  " or ""
+        tooltip:AddDoubleLine(
+            prefix .. string.format(L["+ 其他 %d 名角色"], #summary.rows - shown),
+            AC.FormatMoney(restCopper),
+            0.66, 0.62, 0.54, 0.86, 0.76, 0.46
+        )
+    end
+
+    if not compact then
+        tooltip:AddLine(" ")
+        tooltip:AddLine(opts.footerHint or L["各角色登录一次后自动同步最新随身金币"], 0.56, 0.90, 0.86)
+    end
 end
 
 local function CollectZonesMap(db, isLive)

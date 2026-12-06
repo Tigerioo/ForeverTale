@@ -2,6 +2,39 @@
 
 All notable changes to **ForeverTale** will be documented in this file.
 
+## [1.6.0] - 2026-12-06
+
+### Added
+- **Adventure Guidance Hub (`/ft guide`) & Floating 360° Compass Arrow (`Systems/GuideData.lua`, `Systems/Navigator.lua`, `Media/NavArrow.tga`)**:
+  - **34-Boss Wall**: Added the 4 missing WoW Forever `1.60.1` 5-man dungeons (`挖掘场：湿地`, `沉没之城`, `克罗多克要塞`, `黑喉要塞`) with Delver achievement auto-clear, an `无限新本` filter pill, and 33 Classic + Forever dungeon/raid entrance pins.
+  - **All-In-One Guidance Engine**: Live `C_QuestLog.IsQuestFlaggedCompleted` key quest-chain progress, class-filtered leveling gear milestones, `C_TransmogCollection.GetAppearanceSourceDrops` appearance source resolution, 65 Heritage guides with Top-5 recommender, and 66 Wax-Seal strategy tips + 8 Secret Feat clues.
+  - **Floating Rotating Compass Arrow & Exploration Chain (`/ft explore`, `/ft clearnav`)**: Pairs Blizzard's native `C_Map.SetUserWaypoint` with a draggable on-screen 360° compass arrow (`NavArrow.tga` + `MinimapArrow` fallback), live yards/ETA, proximity color shifts, auto-arrival, 43-zone landmark coordinates, and an event-driven fog-gap solver (`C_MapExplorationInfo.GetExploredMapTextures`) that advances automatically as you discover subzones.
+- **3-Pillar PvP Combat Center (`Systems/PvP.lua`, `UI/Views/PvPView.lua`)**:
+  - Dedicated **PvP** chapter organized into **Open World (`野外`)**, **Battlegrounds (`战场`)**, and **1v1 Duels (`插旗`)**.
+  - Universal Honor Kill attribution across World & Battlegrounds, live Battleground match archive with win/loss detection and WSG/AB/AV mastery tracking, and 1v1 duel history with a 9-class matchup table and win streaks.
+- **Wax-Seal Mastery 2.0 (`66` Seals in `Systems/Stamps.lua`, `UI/Views/LifeStampsView.lua`)**:
+  - Expanded to **45 retuned 5-tier classic seals**, **7 multi-dimensional compound trials** (`1.5x` score weight with live AND-logic checklists), **6 Grand Meta-Seals** (`2.5x` score weight dependency trees), and **8 Secret Feats of Strength** (Rank 6 Mythic Crimson-Gold, `+150` bonus score).
+- **Dynamic Context HUD, Instance Cap Guard & Standalone Minimap Button (`Systems/LiveScene.lua`, `UI/HUD.lua`)**:
+  - Automatically adapts HUD colors and telemetry across **5-Man Dungeons**, **Raids**, **Battlegrounds**, and **Flight Master Taxis** (with plausibility & overtime guards), tracks rolling **5/hr & 30/24h Instance Lockout Windows**, and prints concise exit chat recaps (`/ft hud [on|off|lock|fade|dynamic|summary|demo]`).
+  - Added a **standalone draggable Minimap Button** (`/ft minimap [on|off|reset]`, Settings toggle) that remains accessible even when HUD is hidden — supports round & square minimaps, zero idle `OnUpdate`, hover summary with **Warband Total Gold**, left-click main window, Shift+left-click HUD toggle, and right-click quick menu (with Note, Postcard & dynamic Show/Hide HUD).
+- **Item Tooltip Gear Chronicle (`Systems/Armory.lua` / `/ft tooltip`)**:
+  - Zero-taint `TooltipDataProcessor.AddTooltipPostCall` (with Classic fallback) appends acquisition date/level/zone, source (Boss Drop / Quest / Crafted / Looted), companionship time & kills, bag status, and cross-alt Warband history when hovering gear in bags, paperdoll, or chat links.
+- **Warband Total Gold Breakdown & Offline Rested XP Projection (`Core/Analytics.lua`, `UI/Views/TreasuryView.lua`, `UI/Views/WarbandView.lua`)**:
+  - Added hoverable per-character gold distribution tooltips (with percentage share & multi-realm labels) on Treasury Vault's Warband Gold card, Warband top summary strip, HUD tooltip, and Minimap button tooltip, plus `Most Gold` / `Most Rested` sorting and multi-alt pagination (`<` / `>`) in Warband.
+- **Global Grouped Audio Engine (`Systems/Audio.lua`)**:
+  - 4 configurable Blizzard native sound groups (Glory / Radar / Subtle / UI) with cooldowns, combat mute (preserving urgent Rival / Cap / Achievement alerts), SFX-to-Master escalation, and in-Settings preview.
+
+### Changed
+- **Smart Days-Based Duration Formatting (`AC.FormatPlayTime`, `AC.FormatDuration`, `AC.FormatShortDuration`)**:
+  - All playtime and duration readouts `>= 24h` automatically convert into **Days** (`3天5h` / `3d 5h`, `42.5天` / `42.5d`, `160天` / `160d`) across the entire UI (including sidebar, top bar, HUD, Minimap, Postcard, Atlas, Armory, Warband, daily narrative, guild shares, and level-journey bar chart Y-axes) instead of displaying hundreds or thousands of hours.
+- **10-Tab Streamlined Primary Sidebar (`UI/Shell.lua`)**:
+  - Reorganized navigation into 10 clear top-level chapters (`Overview / Journey / Dungeons / PvP / Armory / Collections / Reputation / Gold / Achievements / Warband`) with full backward-compatible slash/alias support.
+
+### Fixed
+- **Multi-PC Merger & SavedVariables Safety (`backend/azeroth_chronicle/merger.py`, `Core/Core.lua`, `Systems/Tracker.lua`)**:
+  - Preserved all v1.2.6–v1.6.0 fields with forward pass-through and rolling backups during multi-PC merges; hardened secret-value handling and logout flush safety.
+  - Shortened the `爆本窗口` KPI label on the Boss Wall to eliminate overlap with the `安全` badge.
+
 ## [1.5.0] - 2026-12-03
 
 ### Added

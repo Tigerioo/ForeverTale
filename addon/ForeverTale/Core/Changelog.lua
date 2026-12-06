@@ -7,6 +7,26 @@ local L = AC.L
 
 AC.CHANGELOG = {
     {
+        version = "1.6.0",
+        date = "2026-12-06",
+        titleZh = "全维度冒险指引与 3D 罗盘导航、三支柱 PvP 中心、66 枚火漆印章 2.0、装备鼠标履历 & 小地图按钮",
+        titleEn = "Adventure Guidance & 3D Compass, 3-Pillar PvP Center, 66 Wax Seals 2.0, Gear Tooltips & Minimap Button",
+        itemsZh = {
+            "【34 首领墙 + 全维度冒险指引 & 3D 导航罗盘箭头】首领墙补全无限服 4 座新 5 人本（挖掘场：湿地 / 沉没之城 / 克罗多克要塞 / 黑喉要塞，支持探地者成就自动点亮与「无限新本」筛选）；新增「冒险指引中心」（/ft guide）涵盖必做任务链实时进度、按职业筛选的阶段神兵、65 项传承推荐与 66 枚印章攻略，并配备原生路标 + 可拖动 360° 旋转罗盘箭头与顺路开雾连点（/ft explore）！",
+            "【三支柱 PvP 作战中心（野外 / 战场 / 插旗）】新增独立 PvP 一级模块，完整整合野外荣誉击杀与江湖宿敌、战场对局战绩与声望进度（阿拉希/战歌/奥山实时结算入档），以及 1v1 插旗切磋全九职业胜率克制榜与连胜记录！",
+            "【火漆印章 2.0（66 枚体系）& 10 栏清爽左侧导航】升级为 45 枚五阶经典印章 + 7 枚多维复合试炼（1.5 倍积分）+ 6 枚史诗成就总章（2.5 倍积分）+ 8 枚秘藏光辉隐藏彩蛋；左侧一级菜单重构为 10 大直观入口，一键直达无嵌套迷路。",
+            "【动态场景 HUD + 独立小地图快捷按钮 + 战网合库金明细】HUD 自动识别 5 人本/团本/战场/坐鸟并切换主题、战报与 5本/小时及 30本/24小时爆本预警；新增独立可拖拽小地图快捷按钮（关掉 HUD 也能随时一键打开，悬停直查战网全角色总金币与分布，支持 /ft minimap）；地精宝库合库卡片与战团顶栏均支持悬停看各小号金币占比与按「金币最多」排序！",
+            "【装备鼠标提示履历（/ft tooltip）& 全局天数换算 & 全局音效引擎】悬停背包、角色栏或聊天链接装备时，自动附带获取时间/出处/陪伴时长及跨小号战团履历；全插件满 24 小时自动换算为「天」（如 77h → 3天5h、1020h → 42.5天），并上线 4 分组防刷屏全局音效引擎与离线双倍经验实时推算。",
+        },
+        itemsEn = {
+            "[34-Boss Wall, Adventure Guidance Hub & 3D Compass Arrow] Added all 4 missing WoW Forever 5-man dungeons (Excavation Site: Wetlands, Drowned City, Kroldok Keep, Blackmaw Hold) with Delver auto-clear; added Adventure Guide (/ft guide) for live quest chains, class-filtered gear milestones, 65 Heritage tips & 66 Seal guides, plus native waypoints & a draggable 360° rotating Compass Arrow with fog-gap exploration chains (/ft explore)!",
+            "[3-Pillar PvP Combat Center (World / Battlegrounds / Duels)] Dedicated PvP chapter uniting universal World & BG Honor Kills with Rivals Ledger, Battleground match archives & faction mastery, and 1v1 Duel records with 9-class matchup winrates & streaks!",
+            "[Wax-Seal Mastery 2.0 (66 Seals) & 10-Tab Sidebar] Expanded to 45 retuned classic seals + 7 compound multi-metric trials (1.5x) + 6 Grand Meta-Seals (2.5x) + 8 Secret Feats of Strength, alongside a crisp 10-tab primary sidebar.",
+            "[Dynamic Context HUD, Standalone Minimap Button & Warband Gold Breakdown] Auto-adapting HUD for Dungeons/Raids/BGs/Flights with 5/hr & 30/day instance cap guard; new standalone draggable Minimap Button (/ft minimap) independent of HUD with hover Warband Gold split & dynamic Quick Menu; hoverable per-alt gold share breakdown in Treasury & Warband + 'Most Gold' sort!",
+            "[Gear Tooltip Chronicle (/ft tooltip), Days Duration Formatting & Global Audio] Hovering gear shows acquisition date, source, companionship lifetime & cross-alt history; all durations >= 24h cleanly convert to Days (e.g. 77h -> 3d 5h, 1020h -> 42.5d); added 4-group native audio engine & offline Rested XP projection.",
+        },
+    },
+    {
         version = "1.5.0",
         date = "2026-12-03",
         titleZh = "「一页一景」活体 RPG 手账大改版 & 时光试衣镜（1–60 等级装备快照）",

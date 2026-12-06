@@ -53,6 +53,7 @@ local function ShowNoteDialog()
             local text = (eb:GetText() or ""):match("^%s*(.-)%s*$")
             if text ~= "" then
                 AC.AddMilestone("custom_note", text, { author = "player" }, false)
+                if AC.Audio and AC.Audio.Play then AC.Audio.Play("ui_save") end
                 AC.Print(L["已保存随笔：|cFFFFE8A3"] .. text .. "|r")
                 if AC.RefreshUI then AC.RefreshUI() end
             end

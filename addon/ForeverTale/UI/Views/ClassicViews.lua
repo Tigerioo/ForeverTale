@@ -108,6 +108,12 @@ local function BuildCatalogView(parent)
         fx = fx + bw + 6
     end
 
+    local tabletBackBtn = C.CreatePillButton(v, L["< 传承星盘"], 88, 24, function()
+        if AC.OpenTab then AC.OpenTab("achievements", "heritage") end
+    end, true)
+    tabletBackBtn:SetPoint("TOPLEFT", fx + 6, -40)
+    v.tabletBackBtn = tabletBackBtn
+
     local searchBox = CreateFrame("EditBox", nil, v, BackdropTemplateMixin and "BackdropTemplate" or nil)
     searchBox:SetSize(150, 24)
     searchBox:SetPoint("TOPRIGHT", -142, -40)
@@ -648,13 +654,74 @@ local function BuildGoldView(parent)
     v.kpis.exp:SetPoint("TOPLEFT", 344, 0)
     v.kpis.net:SetPoint("TOPLEFT", 516, 0)
 
-    -- Left: Category Breakdown
+    -- Left: Category Breakdown + Official Blizzard Wealth Structure (migrated from Life Saga!)
+    local goldLeftMode = "ledger" -- "ledger" | "official"
     local catCard = C.CreateCard(v, 356, 414)
     catCard:SetPoint("TOPLEFT", 0, -76)
-    _, v.catHint = AddCardHeader(catCard, L["收支来源分类"], "")
-    v.catScroll = C.CreateScrollArea(catCard, 336, 368)
-    v.catScroll:SetPoint("TOPLEFT", 10, -34)
+    v.catTitle, v.catHint = AddCardHeader(catCard, L["收支来源分类"], "")
+    v.catHint:ClearAllPoints()
+    v.catHint:SetPoint("TOPLEFT", 12, -26)
+
+    v.goldModeBtns = {}
+    local gmLedger = C.CreatePillButton(catCard, L["收支归因"], 68, 20, function()
+        goldLeftMode = "ledger"
+        v:Refresh()
+    end)
+    gmLedger:SetPoint("TOPRIGHT", -82, -7)
+    local gmOfficial = C.CreatePillButton(catCard, L["官方财富"], 68, 20, function()
+        goldLeftMode = "official"
+        v:Refresh()
+    end)
+    gmOfficial:SetPoint("TOPRIGHT", -10, -7)
+    v.goldModeBtns.ledger, v.goldModeBtns.official = gmLedger, gmOfficial
+
+    v.catScroll = C.CreateScrollArea(catCard, 336, 358)
+    v.catScroll:SetPoint("TOPLEFT", 10, -44)
     v.catPool = {}
+
+    -- Official Blizzard Lifetime Wealth Structure sub-panel (nested cleanly inside Gold!)
+    local offWealthPanel = CreateFrame("Frame", nil, catCard)
+    offWealthPanel:SetPoint("TOPLEFT", 0, -42)
+    offWealthPanel:SetSize(356, 368)
+    offWealthPanel:Hide()
+    v.offWealthPanel = offWealthPanel
+
+    v.offWealthBars = {}
+    for i = 1, 4 do
+        local bar = C.CreateHorizontalBarRow(offWealthPanel, 332, false)
+        bar:SetPoint("TOPLEFT", 12, -4 - (i - 1) * 42)
+        v.offWealthBars[i] = bar
+    end
+    local owDiv = offWealthPanel:CreateTexture(nil, "ARTWORK")
+    owDiv:SetPoint("TOPLEFT", 12, -176)
+    owDiv:SetPoint("TOPRIGHT", -12, -176)
+    owDiv:SetHeight(1)
+    owDiv:SetColorTexture(0.32, 0.26, 0.18, 0.70)
+
+    v.offWealthKVs = {}
+    local owCoords = {
+        { 12, -188 }, { 182, -188 },
+        { 12, -274 }, { 182, -274 },
+    }
+    for i = 1, 4 do
+        local box = CreateFrame("Frame", nil, offWealthPanel, BackdropTemplateMixin and "BackdropTemplate" or nil)
+        box:SetSize(162, 76)
+        box:SetPoint("TOPLEFT", owCoords[i][1], owCoords[i][2])
+        C.ApplyBox(box, { 0.075, 0.068, 0.058, 0.96 }, { 0.26, 0.21, 0.15, 0.85 }, 1)
+        box.k = box:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+        box.k:SetPoint("TOPLEFT", 10, -10)
+        box.k:SetWidth(142)
+        box.k:SetJustifyH("LEFT")
+        box.k:SetWordWrap(false)
+        box.k:SetTextColor(0.58, 0.53, 0.45)
+        box.v = box:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+        box.v:SetPoint("BOTTOMLEFT", 10, 14)
+        box.v:SetWidth(142)
+        box.v:SetJustifyH("LEFT")
+        box.v:SetWordWrap(false)
+        box.v:SetTextColor(0.95, 0.82, 0.48)
+        v.offWealthKVs[i] = box
+    end
 
     -- Right Top: Balance by Level Chart
     local balCard = C.CreateCard(v, 318, 196)
@@ -697,36 +764,78 @@ local function BuildGoldView(parent)
         self.kpis.exp:SetData("-" .. AC.FormatMoney(ga.totalOut), L["修理/训练/飞行等"])
         self.kpis.net:SetData(AC.FormatSignedMoney(ga.netCopper), (ga.netCopper or 0) >= 0 and L["收支盈余"] or L["重金投入"])
 
-        ClearPool(self.catPool)
-        local gy = 0
-        local maxAmt = 1
-        for _, c in ipairs(ga.categories or {}) do
-            maxAmt = math.max(maxAmt, c.income or 0, c.expense or 0)
-        end
-        self.catHint:SetText(string.format(L["%d 个分类 · 点击查流水"], #(ga.categories or {})))
-        for idx, c in ipairs(ga.categories or {}) do
-            local bar = self.catPool[idx]
-            if not bar then
-                bar = C.CreateHorizontalBarRow(self.catScroll.content, 320, false)
-                self.catPool[idx] = bar
-            end
-            bar:ClearAllPoints()
-            bar:SetPoint("TOPLEFT", 0, -gy)
-            local net = (c.income or 0) - (c.expense or 0)
-            bar:SetRow(c.label or c.category or L["其他"], AC.FormatSignedMoney(net),
-                math.max(c.income or 0, c.expense or 0) / maxAmt, net >= 0 and "teal" or "red",
-                nil, c.label,
-                { L["收入：+"] .. AC.FormatMoney(c.income or 0), L["支出：-"] .. AC.FormatMoney(c.expense or 0) })
-            local catKey, catLbl = c.category or "other", c.label or L["其他"]
-            bar:SetScript("OnClick", function()
-                if AC.Drill then
-                    AC.Drill.Push("gold_ledger", { category = catKey, direction = "all", resetLevel = true }, catLbl)
+        self.goldModeBtns.ledger:SetActive(goldLeftMode == "ledger")
+        self.goldModeBtns.official:SetActive(goldLeftMode == "official")
+        self.catScroll:SetShown(goldLeftMode == "ledger")
+        self.offWealthPanel:SetShown(goldLeftMode == "official")
+
+        if goldLeftMode == "official" then
+            self.catTitle:SetText(L["暴雪官方财富结构"])
+            local ins = (AC.Profile and AC.Profile.GetCareerInsights) and AC.Profile.GetCareerInsights(AC.GetSelectedCharKey(), "daily") or {}
+            self.catHint:SetText(L["累计获取 "] .. AC.FormatMoney(ins.goldTotal or 0))
+            local wRows = ins.wealthRows or {}
+            local maxW = math.max(1, (wRows[1] and wRows[1].copper) or 1)
+            for i = 1, 4 do
+                local wr = wRows[i]
+                local bar = self.offWealthBars[i]
+                if wr then
+                    bar:SetRow(wr.label,
+                        string.format("%s (%d%%)", AC.FormatMoney(wr.copper or 0), wr.pct or 0),
+                        (wr.copper or 0) / maxW, wr.accent)
+                    bar:Show()
+                else
+                    bar:Hide()
                 end
-            end)
-            bar:Show()
-            gy = gy + 33
+            end
+            local kvData = {
+                { L["最高随身金币"], AC.FormatMoney(ins.goldMaxHeld or 0), true },
+                { L["平均每日赚金"], AC.FormatMoney(ins.goldAvgDay or 0) .. L[" / 天"], true },
+                { L["拍卖行交易"],   string.format(L["卖 %d · 买 %d"], ins.ahSold or 0, ins.ahBought or 0), false },
+                { L["旅行与邮费"],   string.format(L["车 %s / 邮 %s"], AC.FormatMoney(ins.goldTravel or 0), AC.FormatMoney(ins.goldMail or 0)), false },
+            }
+            for i = 1, 4 do
+                local box = self.offWealthKVs[i]
+                box.k:SetText(kvData[i][1])
+                box.v:SetText(kvData[i][2])
+                if kvData[i][3] then
+                    box.v:SetTextColor(0.95, 0.80, 0.45)
+                else
+                    box.v:SetTextColor(0.88, 0.85, 0.78)
+                end
+            end
+        else
+            self.catTitle:SetText(L["收支来源分类"])
+            ClearPool(self.catPool)
+            local gy = 0
+            local maxAmt = 1
+            for _, c in ipairs(ga.categories or {}) do
+                maxAmt = math.max(maxAmt, c.income or 0, c.expense or 0)
+            end
+            self.catHint:SetText(string.format(L["%d 个分类 · 点击查流水"], #(ga.categories or {})))
+            for idx, c in ipairs(ga.categories or {}) do
+                local bar = self.catPool[idx]
+                if not bar then
+                    bar = C.CreateHorizontalBarRow(self.catScroll.content, 320, false)
+                    self.catPool[idx] = bar
+                end
+                bar:ClearAllPoints()
+                bar:SetPoint("TOPLEFT", 0, -gy)
+                local net = (c.income or 0) - (c.expense or 0)
+                bar:SetRow(c.label or c.category or L["其他"], AC.FormatSignedMoney(net),
+                    math.max(c.income or 0, c.expense or 0) / maxAmt, net >= 0 and "teal" or "red",
+                    nil, c.label,
+                    { L["收入：+"] .. AC.FormatMoney(c.income or 0), L["支出：-"] .. AC.FormatMoney(c.expense or 0) })
+                local catKey, catLbl = c.category or "other", c.label or L["其他"]
+                bar:SetScript("OnClick", function()
+                    if AC.Drill then
+                        AC.Drill.Push("gold_ledger", { category = catKey, direction = "all", resetLevel = true }, catLbl)
+                    end
+                end)
+                bar:Show()
+                gy = gy + 33
+            end
+            self.catScroll:SetContentHeight(math.max(10, gy))
         end
-        self.catScroll:SetContentHeight(math.max(10, gy))
 
         self.balChart:SetData(ga.levelBars or {}, "g", L["冒险途中自动记录资产快照"])
 
@@ -802,13 +911,13 @@ local function BuildArmoryView(parent)
     v.kpis.owned:SetPoint("TOPLEFT", 344, 0)
     v.kpis.bestWep:SetPoint("TOPLEFT", 516, 0)
 
-    -- Sub-tab & Filter Row (y = -72, h = 26)
+    -- Sub-tab & Filter Row (y = -72, h = 26) — Collections moved cleanly to its own top-level "藏品" tab!
+    local armoryHostMode = "wardrobe" -- "wardrobe" | "collections"
     v.subBtns = {}
     local subDefs = {
-        { key = "codex",       label = L["百兵图鉴"],   w = 82 },
-        { key = "lifetime",    label = L["传家宝寿命"], w = 90 },
-        { key = "history",     label = L["换装进化史"], w = 90 },
-        { key = "collections", label = L["坐骑与藏品"], w = 90 },
+        { key = "codex",    label = L["外观图鉴"],   w = 82 },
+        { key = "lifetime", label = L["传家宝寿命"], w = 90 },
+        { key = "history",  label = L["换装进化史"], w = 90 },
     }
     local sx = 0
     for _, sd in ipairs(subDefs) do
@@ -943,14 +1052,30 @@ local function BuildArmoryView(parent)
         if AC.Drill then AC.Drill.Push("slot_lineage", { slotId = 16 }, L["主手武器进化链"]) end
     end, L["点击查看主手武器 1–60 级换装进化链 >"])
 
-    local colCard = C.CreateCard(pCol, CONTENT_W, 314)
-    colCard:SetPoint("TOPLEFT", 0, -72)
-    _, v.colHint = AddCardHeader(colCard, L["已收藏坐骑 / 宠物 / 玩具清单"], L["跟随战网账号永久保存"])
-    v.colScroll = C.CreateScrollArea(colCard, CONTENT_W - 20, 270)
+    local colCard = C.CreateCard(pCol, CONTENT_W, 520)
+    colCard:SetPoint("TOPLEFT", 0, -76)
+    _, v.colHint = AddCardHeader(colCard, L["已收藏坐骑 / 小宠物 / 玩具箱清单"], L["跟随战网账号永久保存"])
+    v.colScroll = C.CreateScrollArea(colCard, CONTENT_W - 20, 476)
     v.colScroll:SetPoint("TOPLEFT", 10, -34)
     v.colPool = {}
 
     v.subPanels = { codex = pCodex, lifetime = pLife, history = pHist, collections = pCol }
+    v.pCol = pCol
+
+    function v:SetViewMode(mode)
+        if mode == "collections" then
+            armoryHostMode = "collections"
+            armorySubTab = "collections"
+            pCol:ClearAllPoints()
+            pCol:SetPoint("TOPLEFT", 0, 0)
+            pCol:SetSize(CONTENT_W, CONTENT_H)
+        else
+            armoryHostMode = "wardrobe"
+            if armorySubTab == "collections" then
+                armorySubTab = "codex"
+            end
+        end
+    end
 
     function v:RefreshCodexDetail(catObj, data)
         ClearPool(self.itemPool)
@@ -1111,9 +1236,14 @@ local function BuildArmoryView(parent)
             self.kpis.bestWep:SetData(L["记录中"], L["装备武器后自动累计"])
         end
 
-        for k, b in pairs(self.subBtns) do b:SetActive(k == armorySubTab) end
+        local isColOnly = (armoryHostMode == "collections")
+        for _, kc in pairs(self.kpis) do kc:SetShown(not isColOnly) end
+        for k, b in pairs(self.subBtns) do
+            b:SetShown(not isColOnly)
+            b:SetActive(k == armorySubTab)
+        end
         for k, p in pairs(self.subPanels) do p:SetShown(k == armorySubTab) end
-        self.filterBar:SetShown(armorySubTab == "codex")
+        self.filterBar:SetShown((not isColOnly) and (armorySubTab == "codex"))
 
         if armorySubTab == "codex" then
             for k, fb in pairs(self.filterBtns) do fb:SetActive(k == armoryCatFilter) end
@@ -1482,26 +1612,32 @@ local function BuildProfileView(parent)
     AttachKPIBadge(v.kpis.k3)
     AttachKPIBadge(v.kpis.k4)
 
-    -- Primary Sub-Tabs (6 tabs cleanly fitted in 431px with >= 15px gap to every right bar)
+    -- Left Section Title + Inline Switcher for Achievements > Life Stats (生活细节墙 | 官方全统计)
     v.subBtns = {}
-    local subDefs = {
-        { key = "life",       label = L["生活志"],   w = 56 },
-        { key = "bosses",     label = L["首领墙"],   w = 82 },
-        { key = "companions", label = L["战友"],     w = 68 },
-        { key = "rivals",     label = L["恩怨"],     w = 66 },
-        { key = "reprof",     label = L["声望专业"], w = 68 },
-        { key = "allstats",   label = L["全部"],     w = 76 },
-    }
-    local sx = 0
-    for _, sd in ipairs(subDefs) do
-        local b = C.CreatePillButton(v, sd.label, sd.w, 24, function()
-            profileSubTab = sd.key
-            v:Refresh()
-        end)
-        b:SetPoint("TOPLEFT", sx, -72)
-        v.subBtns[sd.key] = b
-        sx = sx + sd.w + 3
-    end
+    v.sectionTitle = v:CreateFontString(nil, "OVERLAY", "GameFontNormal")
+    v.sectionTitle:SetPoint("TOPLEFT", 2, -77)
+    v.sectionTitle:SetWidth(380)
+    v.sectionTitle:SetJustifyH("LEFT")
+    v.sectionTitle:SetWordWrap(false)
+    v.sectionTitle:SetTextColor(0.98, 0.84, 0.46)
+
+    v.statsSwitchBar = CreateFrame("Frame", nil, v)
+    v.statsSwitchBar:SetSize(210, 24)
+    v.statsSwitchBar:SetPoint("TOPLEFT", 0, -72)
+    v.statsSwitchBtns = {}
+    local sbLife = C.CreatePillButton(v.statsSwitchBar, L["生活细节墙"], 92, 24, function()
+        profileSubTab = "life"
+        v:Refresh()
+    end)
+    sbLife:SetPoint("LEFT", 0, 0)
+    local sbAll = C.CreatePillButton(v.statsSwitchBar, L["暴雪官方统计"], 104, 24, function()
+        profileSubTab = "allstats"
+        v:Refresh()
+    end)
+    sbAll:SetPoint("LEFT", 98, 0)
+    v.statsSwitchBtns.life = sbLife
+    v.statsSwitchBtns.allstats = sbAll
+    v.statsSwitchBar:Hide()
 
     -- Right Bar A: Delta Mode + Refresh (for Life & AllStats)
     v.deltaBar = CreateFrame("Frame", nil, v)
@@ -1526,15 +1662,16 @@ local function BuildProfileView(parent)
     end)
     refBtn1:SetPoint("RIGHT", 0, 0)
 
-    -- Right Bar B: Boss Wall Filter
+    -- Right Bar B: Boss Wall Filter (All / Forever New / Cleared / Pending + Guide Entry)
     v.bossFilterBar = CreateFrame("Frame", nil, v)
-    v.bossFilterBar:SetSize(228, 24)
+    v.bossFilterBar:SetSize(436, 24)
     v.bossFilterBar:SetPoint("TOPRIGHT", 0, -72)
     v.bossFilterBtns = {}
     local bfDefs = {
-        { key = "all",  label = L["全部"],   w = 68 },
-        { key = "done", label = L["已通关"], w = 74 },
-        { key = "todo", label = L["待征战"], w = 74 },
+        { key = "all",     label = L["全部"],     w = 66 },
+        { key = "forever", label = L["无限新本"], w = 90 },
+        { key = "done",    label = L["已通关"],   w = 74 },
+        { key = "todo",    label = L["待征战"],   w = 74 },
     }
     local bfx = 0
     for _, bf in ipairs(bfDefs) do
@@ -1546,6 +1683,10 @@ local function BuildProfileView(parent)
         v.bossFilterBtns[bf.key] = fb
         bfx = bfx + bf.w + 6
     end
+    local bossGuideBtn = C.CreatePillButton(v.bossFilterBar, L["★ 副本与任务指引"], 108, 24, function()
+        if AC.Drill then AC.Drill.Push("adventure_guide", { tab = "quests" }, L["冒险指引中心"]) end
+    end, true)
+    bossGuideBtn:SetPoint("RIGHT", 0, 0)
 
     -- Right Bar C: Reputation Filter + Refresh
     v.repFilterBar = CreateFrame("Frame", nil, v)
@@ -1616,14 +1757,14 @@ local function BuildProfileView(parent)
     end)
     compTestBtn:SetPoint("RIGHT", 0, 0)
 
-    -- SUB 1: 生活志 (Left 288px: Wealth Breakdown, Right 386px: Life Details Wall)
+    -- SUB 1: 生活志 (Left 288px: Career Combat & Survival Overview — Official Wealth moved to Gold!; Right 386px: Life Details Wall)
     local pLife = CreateFrame("Frame", nil, v)
     pLife:SetPoint("TOPLEFT", 0, -104)
     pLife:SetSize(CONTENT_W, 386)
 
     local wealthCard = C.CreateCard(pLife, 288, 386)
     wealthCard:SetPoint("TOPLEFT", 0, 0)
-    _, v.wealthHint = AddCardHeader(wealthCard, L["官方财富结构"], "", C.COLORS.textGold)
+    _, v.wealthHint = AddCardHeader(wealthCard, L["生涯生存与战斗概览"], "", C.COLORS.textGold)
     v.wealthBars = {}
     for i = 1, 4 do
         local bar = C.CreateHorizontalBarRow(wealthCard, 264, false)
@@ -1715,7 +1856,7 @@ local function BuildProfileView(parent)
     v.pvpMiniTitle = pvpMini:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
     v.pvpMiniTitle:SetPoint("TOPLEFT", 10, -8)
     v.pvpMiniTitle:SetTextColor(0.95, 0.80, 0.45)
-    v.pvpMiniTitle:SetText(L["荣誉军衔与副业彩蛋"])
+    v.pvpMiniTitle:SetText(L["副业采集与分解彩蛋"])
     v.pvpMiniLine1 = pvpMini:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
     v.pvpMiniLine1:SetPoint("TOPLEFT", 10, -30)
     v.pvpMiniLine1:SetWidth(276)
@@ -1781,49 +1922,76 @@ local function BuildProfileView(parent)
 
     v.subPanels = { life = pLife, bosses = pBosses, companions = pCompanions, rivals = pRivals, reprof = pReprof, allstats = pAll }
 
+    function v:SetSubMode(mode, skipRefresh)
+        if mode and v.subPanels[mode] then
+            profileSubTab = mode
+        end
+        if not skipRefresh then
+            self:Refresh()
+        end
+    end
+
     function v:Refresh()
         if not AC.Profile then return end
         local data = AC.Profile.GetSummary(AC.GetSelectedCharKey())
         local ins = AC.Profile.GetCareerInsights(AC.GetSelectedCharKey(), profileDeltaMode)
         local dPrefix = (profileDeltaMode == "level") and L["本级 +"] or L["今日 +"]
 
-        -- Update Sub-tab labels with live counts
-        if self.subBtns.bosses and self.subBtns.bosses.label then
-            local bTag = (ins.bossTotal or 0) > 0 and string.format(" %d/%d", ins.bossCleared or 0, ins.bossTotal) or ""
-            self.subBtns.bosses.label:SetText(L["首领墙"] .. bTag)
-        end
         local compSummary = (AC.Companions and AC.Companions.GetList)
             and AC.Companions.GetList(AC.GetSelectedCharKey(), profileCompFilter)
             or { list = {}, totalCount = 0, dungeonAllyCount = 0, totalRuns = 0, totalBosses = 0 }
-        if self.subBtns.companions and self.subBtns.companions.label then
-            self.subBtns.companions.label:SetText(compSummary.totalCount > 0
-                and string.format("%s %d", L["战友"], compSummary.totalCount)
-                or L["战友"])
-        end
         local rivalList, rivalAvenged = {}, 0
         if AC.Rivals and AC.Rivals.GetList then
             rivalList, rivalAvenged = AC.Rivals.GetList(AC.GetSelectedCharKey())
         end
-        if self.subBtns.rivals and self.subBtns.rivals.label then
-            self.subBtns.rivals.label:SetText(#rivalList > 0
-                and string.format("%s %d", L["恩怨"], #rivalList)
-                or L["恩怨"])
+        local isStatsTab = (profileSubTab == "life" or profileSubTab == "allstats")
+        if self.statsSwitchBar then
+            self.statsSwitchBar:SetShown(isStatsTab)
+            if self.statsSwitchBtns.life then self.statsSwitchBtns.life:SetActive(profileSubTab == "life") end
+            if self.statsSwitchBtns.allstats then self.statsSwitchBtns.allstats:SetActive(profileSubTab == "allstats") end
         end
-        if self.subBtns.allstats and self.subBtns.allstats.label then
-            self.subBtns.allstats.label:SetText(string.format("%s(%d)", L["全部"], #(ins.statistics or {})))
+        if self.sectionTitle then
+            self.sectionTitle:SetShown(not isStatsTab)
+            if profileSubTab == "bosses" then
+                local bTag = (ins.bossTotal or 0) > 0 and string.format(" (%d/%d)", ins.bossCleared or 0, ins.bossTotal) or ""
+                self.sectionTitle:SetText(L["◆ 副本首领打卡墙"] .. bTag)
+            elseif profileSubTab == "companions" then
+                self.sectionTitle:SetText(compSummary.totalCount > 0
+                    and string.format(L["◆ 同行副本战友录 (%d)"], compSummary.totalCount)
+                    or L["◆ 同行副本战友录"])
+            elseif profileSubTab == "rivals" then
+                self.sectionTitle:SetText(#rivalList > 0
+                    and string.format(L["◆ PvP 江湖恩怨录 (%d)"], #rivalList)
+                    or L["◆ PvP 江湖恩怨录"])
+            elseif profileSubTab == "reprof" then
+                self.sectionTitle:SetText(L["◆ 阵营声望与商业专业"])
+            end
         end
 
-        -- Contextual Top 4 KPIs (Boss Wall vs Companions vs PvP Rivals vs Career Life)
+        -- Contextual Top 4 KPIs (Boss Wall + Lockout Window | Companions | PvP Rivals | Reputation & Professions | Career Life)
         if profileSubTab == "bosses" then
             local pct = (ins.bossTotal or 0) > 0 and math.floor(((ins.bossCleared or 0) / ins.bossTotal) * 100 + 0.5) or 0
             self.kpis.k1.title:SetText(L["副本首领通关"])
             self.kpis.k1:SetData(string.format("%d / %d", ins.bossCleared or 0, ins.bossTotal or 0), L["经典 + 无限服新本"])
             self.kpis.k1:SetBadge(string.format("%d%%", pct), false)
 
-            self.kpis.k2.title:SetText(L["5人本进入次数"])
-            self.kpis.k2:SetData(string.format(L["%d 次"], ins.dungEnters or 0),
-                string.format(L["副本阵亡 %d 次"], ins.dungDeaths or 0))
-            self.kpis.k2:SetBadge(nil)
+            local win = (AC.LiveScene and AC.LiveScene.GetInstanceWindow) and AC.LiveScene.GetInstanceWindow() or nil
+            self.kpis.k2.title:SetText(L["爆本窗口"])
+            if win then
+                self.kpis.k2:SetData(string.format("%d/%d · %d/%d", win.inHour, win.maxHour, win.inDay, win.maxDay),
+                    string.format(L["5人本 %d次 · 阵亡 %d次"], ins.dungEnters or 0, ins.dungDeaths or 0))
+                if win.isLocked then
+                    self.kpis.k2:SetBadge(L["等 "] .. AC.FormatShortDuration(win.waitSec), true)
+                elseif win.isWarning then
+                    self.kpis.k2:SetBadge(L["剩1席"], true)
+                else
+                    self.kpis.k2:SetBadge(L["安全"], false)
+                end
+            else
+                self.kpis.k2:SetData(string.format(L["%d 次"], ins.dungEnters or 0),
+                    string.format(L["副本阵亡 %d 次"], ins.dungDeaths or 0))
+                self.kpis.k2:SetBadge(nil)
+            end
 
             self.kpis.k3.title:SetText(L["经典老本首领"])
             self.kpis.k3:SetData(string.format("%d / %d", ins.classicCleared or 0, ins.classicTotal or 0),
@@ -1832,7 +2000,41 @@ local function BuildProfileView(parent)
 
             self.kpis.k4.title:SetText(L["无限服新首领"])
             self.kpis.k4:SetData(string.format("%d / %d", ins.foreverCleared or 0, ins.foreverTotal or 0),
-                L["达拉然 / 海加尔等"])
+                L["9 座新 5 人本 + 2 团本"])
+            self.kpis.k4:SetBadge(nil)
+        elseif profileSubTab == "reprof" then
+            local reps = data.reputations or {}
+            local exaltedCnt, reveredCnt = 0, 0
+            for _, r in ipairs(reps) do
+                if (r.standing or 0) >= 8 then exaltedCnt = exaltedCnt + 1
+                elseif (r.standing or 0) >= 7 then reveredCnt = reveredCnt + 1 end
+            end
+            local profs = data.professions or {}
+            local primaryNames, totalRecipes = {}, 0
+            for _, pr in ipairs(profs) do
+                totalRecipes = totalRecipes + (pr.recipesKnown or 0)
+                if pr.isPrimary then
+                    table.insert(primaryNames, string.format("%s %d", pr.name or "", pr.rank or 0))
+                end
+            end
+
+            self.kpis.k1.title:SetText(L["阵营声望建档"])
+            self.kpis.k1:SetData(string.format(L["%d 阵营"], #reps),
+                string.format(L["崇拜 %d · 崇敬 %d"], exaltedCnt, reveredCnt))
+            self.kpis.k1:SetBadge(nil)
+
+            self.kpis.k2.title:SetText(L["崇拜满级"])
+            self.kpis.k2:SetData(string.format(L["%d 个"], exaltedCnt), L["声望崇拜最高荣耀"])
+            self.kpis.k2:SetBadge(exaltedCnt > 0 and "★" or nil, true)
+
+            self.kpis.k3.title:SetText(L["商业专业"])
+            self.kpis.k3:SetData(string.format(L["%d 项技能"], #profs),
+                #primaryNames > 0 and table.concat(primaryNames, " · ") or L["主副商业技能追踪"])
+            self.kpis.k3:SetBadge(nil)
+
+            self.kpis.k4.title:SetText(L["配方与副业"])
+            self.kpis.k4:SetData(string.format(L["%d 配方"], totalRecipes),
+                string.format(L["分解 %d · 钓鱼 %d"], ins.disenchantCount or 0, ins.fishCaught or 0))
             self.kpis.k4:SetBadge(nil)
         elseif profileSubTab == "rivals" then
             local pendingCnt, totalRevKills = 0, 0
@@ -1931,40 +2133,26 @@ local function BuildProfileView(parent)
         for k, db in pairs(self.deltaBtns) do db:SetActive(k == profileDeltaMode) end
 
         if profileSubTab == "life" then
-            self.wealthHint:SetText(AC.FormatMoney(ins.goldTotal or 0))
-            local maxW = math.max(1, (ins.wealthRows[1] and ins.wealthRows[1].copper) or 1)
+            self.wealthHint:SetText(L["官方财富已迁至「金币」"])
+            local lifeBarsData = {
+                { label = L["累计斩怪"], val = ins.mobsKilled or 0, unit = L[" 只"], accent = "gold" },
+                { label = L["食物与饮水"], val = (ins.food or 0) + (ins.healPots or 0), unit = L[" 次"], accent = "teal" },
+                { label = L["绷带与露营"], val = (ins.bandages or 0) + (ins.camps or 0), unit = L[" 次"], accent = "blue" },
+                { label = L["冒险阵亡"], val = ins.deathsTotal or 0, unit = L[" 次"], accent = "red" },
+            }
+            local maxB = 1
+            for _, lb in ipairs(lifeBarsData) do maxB = math.max(maxB, lb.val or 0) end
             for i = 1, 4 do
-                local wr = ins.wealthRows[i]
+                local lb = lifeBarsData[i]
                 local bar = self.wealthBars[i]
-                if wr then
-                    bar:SetRow(wr.label,
-                        string.format("%s (%d%%)", AC.FormatMoney(wr.copper or 0), wr.pct or 0),
-                        (wr.copper or 0) / maxW, wr.accent)
-                    bar:Show()
-                else
-                    bar:Hide()
-                end
-            end
-            local function ShortMoney(c)
-                c = math.floor(c or 0)
-                local g = math.floor(c / 10000)
-                local s = math.floor((c % 10000) / 100)
-                local cp = c % 100
-                if AC.IsEnglish and AC.IsEnglish() then
-                    if g > 0 then return s > 0 and string.format("%dg%ds", g, s) or string.format("%dg", g) end
-                    if s > 0 then return string.format("%ds", s) end
-                    return string.format("%dc", cp)
-                else
-                    if g > 0 then return s > 0 and string.format("%d金%d银", g, s) or string.format("%d金", g) end
-                    if s > 0 then return cp > 0 and string.format("%d银%d铜", s, cp) or string.format("%d银", s) end
-                    return string.format("%d铜", cp)
-                end
+                bar:SetRow(lb.label, tostring(lb.val) .. lb.unit, math.min(1, (lb.val or 0) / maxB), lb.accent)
+                bar:Show()
             end
             local kvData = {
-                { L["最高随身金币"], AC.FormatMoney(ins.goldMaxHeld or 0), true },
-                { L["平均每日赚金"], AC.FormatMoney(ins.goldAvgDay or 0) .. L[" / 天"], true },
-                { L["拍卖行交易"],   string.format(L["卖 %d · 买 %d"], ins.ahSold or 0, ins.ahBought or 0), false },
-                { L["旅行与邮费"],   string.format(L["车%s / 邮%s"], ShortMoney(ins.goldTravel), ShortMoney(ins.goldMail)), false },
+                { L["最常斩杀生物"], (ins.topMobType and ins.topMobType ~= "") and ins.topMobType or L["统计中"], true },
+                { L["炉石与航旅"],   string.format(L["炉石 %d · 坐鸟 %d"], ins.hearth or 0, ins.flights or 0), false },
+                { L["小动物与溺水"], string.format(L["小动物 %d · 溺水 %d"], ins.critters or 0, ins.drownDeaths or 0), false },
+                { L["副本与首领"],   string.format(L["5人本 %d · 首领 %d"], ins.dungEnters or 0, ins.bossCleared or 0), true },
             }
             for i = 1, 4 do
                 local box = self.wealthKVs[i]
@@ -2035,8 +2223,12 @@ local function BuildProfileView(parent)
             local allB = ins.bosses or {}
             local doneCnt = ins.bossCleared or 0
             local todoCnt = math.max(0, #allB - doneCnt)
+            local fCnt = ins.foreverTotal or 0
             if self.bossFilterBtns.all and self.bossFilterBtns.all.label then
                 self.bossFilterBtns.all.label:SetText(string.format("%s (%d)", L["全部"], #allB))
+            end
+            if self.bossFilterBtns.forever and self.bossFilterBtns.forever.label then
+                self.bossFilterBtns.forever.label:SetText(string.format("%s (%d)", L["无限新本"], fCnt))
             end
             if self.bossFilterBtns.done and self.bossFilterBtns.done.label then
                 self.bossFilterBtns.done.label:SetText(string.format("%s (%d)", L["已通关"], doneCnt))
@@ -2053,6 +2245,7 @@ local function BuildProfileView(parent)
             for _, b in ipairs(allB) do
                 local isDone = (b.kills or 0) > 0
                 if profileBossFilter == "all"
+                    or (profileBossFilter == "forever" and b.isForever == true)
                     or (profileBossFilter == "done" and isDone)
                     or (profileBossFilter == "todo" and not isDone) then
                     table.insert(filtered, b)
@@ -2163,10 +2356,12 @@ local function BuildProfileView(parent)
             self.repScroll:SetContentHeight(math.max(10, ry))
 
             local profs = data.professions or {}
+            local profRecipeSum = 0
             self.profHint:SetText(string.format(L["已学习 %d 项专业"], #profs))
             ClearPool(self.profPool)
             local py = 0
             for idx, pr in ipairs(profs) do
+                profRecipeSum = profRecipeSum + (pr.recipesKnown or 0)
                 local bar = self.profPool[idx]
                 if not bar then
                     bar = C.CreateHorizontalBarRow(self.profScroll.content, 284, false)
@@ -2189,11 +2384,10 @@ local function BuildProfileView(parent)
             end
             self.profScroll:SetContentHeight(math.max(10, py))
 
-            local pvp = data.pvp or {}
-            local pvpRankDisp = (pvp.rankName and pvp.rankName ~= "" and pvp.rankName ~= "无军衔" and pvp.rankName ~= "Unranked") and pvp.rankName or L["无军衔"]
-            self.pvpMiniLine1:SetText(string.format(L["军衔：%s  ·  荣誉击杀：%d"], pvpRankDisp, pvp.lifetimeHK or 0))
-            self.pvpMiniLine2:SetText(string.format(L["附魔分解 %d 件 (%d 材料)  ·  钓鱼 %d 条"],
-                ins.disenchantCount or 0, ins.disenchantMats or 0, ins.fishCaught or 0))
+            self.pvpMiniLine1:SetText(string.format(L["附魔分解：%d 件（产 %d 材料）"],
+                ins.disenchantCount or 0, ins.disenchantMats or 0))
+            self.pvpMiniLine2:SetText(string.format(L["钓鱼收获：%d 条 · 配方总计 %d 个"],
+                ins.fishCaught or 0, profRecipeSum))
 
         elseif profileSubTab == "allstats" then
             local cats = ins.categories or {}

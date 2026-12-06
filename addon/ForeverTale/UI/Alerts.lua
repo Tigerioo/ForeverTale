@@ -44,11 +44,13 @@ local function AddGoldCorners(parent, len, color)
         { "BOTTOMLEFT", 0, 0, len, thick }, { "BOTTOMLEFT", 0, 0, thick, len },
         { "BOTTOMRIGHT", 0, 0, len, thick }, { "BOTTOMRIGHT", 0, 0, thick, len },
     }
+    parent._corners = {}
     for _, s in ipairs(specs) do
         local t = parent:CreateTexture(nil, "OVERLAY")
         t:SetPoint(s[1], parent, s[1], s[2], s[3])
         t:SetSize(s[4], s[5])
         t:SetColorTexture(c[1], c[2], c[3], c[4])
+        table.insert(parent._corners, t)
     end
 end
 
@@ -88,16 +90,24 @@ local function CreateActionBtn(parent, label, w, h, primary, onClick)
     return btn
 end
 
-local function PlaySubtleSound()
-    if not AC.GetSetting("alertSound") then
-        return
+local function PlayAudioCue(cueKey, opts)
+    if AC.Audio and AC.Audio.Play then
+        AC.Audio.Play(cueKey, opts)
     end
-    if type(PlaySound) == "function" and SOUNDKIT then
-        local id = SOUNDKIT.UI_EPICLOOT_TOAST or SOUNDKIT.IG_QUEST_LIST_COMPLETE or SOUNDKIT.READY_CHECK
-        if id then
-            pcall(PlaySound, id, "Master")
-        end
+end
+
+local function ResolvePillAudioCue(key)
+    if type(key) ~= "string" then return nil end
+    if key == "armory_unlock" or key == "transmog_unlock" or key == "test_pill" then
+        return "wardrobe_unlock"
+    elseif key == "sprint_90" then
+        return "sprint_90"
+    elseif key:find("reunion", 1, true) then
+        return "companion_reunion"
+    elseif key:find("explore", 1, true) then
+        return "explore_radar"
     end
+    return nil
 end
 
 local function IsInCombatNow()
@@ -105,8 +115,20 @@ local function IsInCombatNow()
 end
 
 -- ============================================================================
--- Tier 3: Subtle Micro-Pill (docked above Option B Companion Card HUD)
+-- Tier 3: Top-Center Companion Pill (impossible to miss, click-through, auto-stacks below banners!)
 -- ============================================================================
+
+local function AnchorPillTopCenter(p)
+    if not p then return end
+    p:ClearAllPoints()
+    if Alerts.bannerFrame and Alerts.bannerFrame:IsShown() then
+        p:SetPoint("TOP", Alerts.bannerFrame, "BOTTOM", 0, -10)
+    elseif Alerts.rivalBanner and Alerts.rivalBanner:IsShown() then
+        p:SetPoint("TOP", Alerts.rivalBanner, "BOTTOM", 0, -10)
+    else
+        p:SetPoint("TOP", UIParent, "TOP", 0, -192)
+    end
+end
 
 function Alerts.NotifyPill(key, iconPath, text, cooldownSec)
     if not AC.GetSetting("alertPill") then
@@ -124,23 +146,25 @@ function Alerts.NotifyPill(key, iconPath, text, cooldownSec)
         pillCooldowns[key] = now
     end
 
-    local anchor = (AC.hudCard and AC.hudCard:IsShown()) and AC.hudCard or UIParent
-
     if not Alerts.pillFrame then
         local p = CreateFrame("Frame", "ForeverTaleCompanionPill", UIParent,
             BackdropTemplateMixin and "BackdropTemplate" or nil)
-        p:SetHeight(28)
-        p:SetFrameStrata("MEDIUM")
-        ApplyBox(p, { 0.11, 0.095, 0.075, 0.95 }, { 0.84, 0.66, 0.30, 0.95 }, 1)
+        p:SetHeight(34)
+        p:SetFrameStrata("HIGH")
+        p:EnableMouse(false)
+        ApplyBox(p, { 0.095, 0.084, 0.068, 0.95 }, { 0.86, 0.68, 0.30, 0.96 }, 1)
+        AddGoldCorners(p, 7)
 
         p.icon = p:CreateTexture(nil, "ARTWORK")
-        p.icon:SetSize(16, 16)
-        p.icon:SetPoint("LEFT", p, "LEFT", 10, 0)
+        p.icon:SetSize(20, 20)
+        p.icon:SetPoint("LEFT", p, "LEFT", 12, 0)
         p.icon:SetTexCoord(0.08, 0.92, 0.08, 0.92)
 
-        p.text = p:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
-        p.text:SetPoint("LEFT", p.icon, "RIGHT", 7, 0)
-        p.text:SetTextColor(0.98, 0.87, 0.56)
+        p.text = p:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
+        p.text:SetPoint("LEFT", p.icon, "RIGHT", 9, 0)
+        p.text:SetJustifyH("LEFT")
+        p.text:SetWordWrap(false)
+        p.text:SetTextColor(0.99, 0.88, 0.56)
         p:Hide()
         Alerts.pillFrame = p
     end
@@ -148,21 +172,22 @@ function Alerts.NotifyPill(key, iconPath, text, cooldownSec)
     local p = Alerts.pillFrame
     p.icon:SetTexture(iconPath or AC.LOGO_TEXTURE)
     p.text:SetText(text)
-    local w = math.max(180, math.min(360, (p.text:GetStringWidth() or 160) + 42))
+    local strW = (p.text.GetUnboundedStringWidth and p.text:GetUnboundedStringWidth()) or p.text:GetStringWidth() or 180
+    local w = math.max(240, math.min(540, math.ceil(strW) + 54))
     p:SetWidth(w)
-    p:ClearAllPoints()
-    if anchor == UIParent then
-        p:SetPoint("TOP", UIParent, "TOP", 0, -140)
-    else
-        p:SetPoint("BOTTOMRIGHT", anchor, "TOPRIGHT", 0, 8)
-    end
-    p:SetAlpha(IsInCombatNow() and 0.45 or 1.0)
+    AnchorPillTopCenter(p)
+    p:SetAlpha(IsInCombatNow() and 0.62 or 0.98)
     p:Show()
+
+    local pillCue = ResolvePillAudioCue(key)
+    if pillCue then
+        PlayAudioCue(pillCue)
+    end
 
     if pillTimer and pillTimer.Cancel then
         pillTimer:Cancel()
     end
-    pillTimer = C_Timer.NewTimer(5.0, function()
+    pillTimer = C_Timer.NewTimer(6.0, function()
         if Alerts.pillFrame then
             Alerts.pillFrame:Hide()
         end
@@ -170,8 +195,79 @@ function Alerts.NotifyPill(key, iconPath, text, cooldownSec)
 end
 
 -- ============================================================================
--- Tier 2: Milestone Banner (8s countdown, hover-pause, 0 idle OnUpdate!)
+-- Tier 2: Milestone & Ceremonial Unlock Toast (Wax Seals / Heritage / Milestones)
+-- Features: 6 rank palettes, circular glowing wax-seal medallion, smooth drop-in
+-- + luminous sheen sweep, native fanfare sound, hover-pause, 0 idle OnUpdate!
 -- ============================================================================
+
+local BANNER_PALETTES = {
+    gold = {
+        bg      = { 0.095, 0.084, 0.068, 0.97 },
+        border  = { 0.88,  0.68,  0.30,  0.98 },
+        corner  = { 1.00,  0.84,  0.44,  1.00 },
+        ribbon  = { 0.20,  0.15,  0.07,  0.96 },
+        ring    = { 0.98,  0.80,  0.34,  1.00 },
+        bar     = { 0.95,  0.74,  0.28 },
+        title   = { 1.00,  0.88,  0.54 },
+        tag     = { 0.98,  0.82,  0.44 },
+        sheen   = { 1.00,  0.92,  0.62 },
+    },
+    teal = {
+        bg      = { 0.056, 0.092, 0.096, 0.97 },
+        border  = { 0.28,  0.76,  0.72,  0.98 },
+        corner  = { 0.46,  0.94,  0.90,  1.00 },
+        ribbon  = { 0.07,  0.18,  0.19,  0.96 },
+        ring    = { 0.34,  0.92,  0.88,  1.00 },
+        bar     = { 0.30,  0.82,  0.78 },
+        title   = { 0.66,  0.98,  0.94 },
+        tag     = { 0.48,  0.94,  0.88 },
+        sheen   = { 0.70,  1.00,  0.96 },
+    },
+    bronze = {
+        bg      = { 0.105, 0.076, 0.058, 0.97 },
+        border  = { 0.80,  0.52,  0.30,  0.96 },
+        corner  = { 0.94,  0.66,  0.42,  1.00 },
+        ribbon  = { 0.20,  0.12,  0.07,  0.96 },
+        ring    = { 0.86,  0.56,  0.32,  1.00 },
+        bar     = { 0.86,  0.56,  0.32 },
+        title   = { 0.98,  0.80,  0.60 },
+        tag     = { 0.94,  0.68,  0.44 },
+        sheen   = { 1.00,  0.84,  0.66 },
+    },
+    silver = {
+        bg      = { 0.078, 0.088, 0.105, 0.97 },
+        border  = { 0.68,  0.76,  0.86,  0.96 },
+        corner  = { 0.88,  0.93,  1.00,  1.00 },
+        ribbon  = { 0.13,  0.16,  0.22,  0.96 },
+        ring    = { 0.78,  0.86,  0.96,  1.00 },
+        bar     = { 0.74,  0.82,  0.94 },
+        title   = { 0.92,  0.96,  1.00 },
+        tag     = { 0.80,  0.88,  0.98 },
+        sheen   = { 0.94,  0.98,  1.00 },
+    },
+    purple = {
+        bg      = { 0.095, 0.060, 0.125, 0.97 },
+        border  = { 0.72,  0.44,  0.96,  0.98 },
+        corner  = { 0.90,  0.72,  1.00,  1.00 },
+        ribbon  = { 0.18,  0.09,  0.26,  0.96 },
+        ring    = { 0.80,  0.50,  1.00,  1.00 },
+        bar     = { 0.78,  0.48,  0.98 },
+        title   = { 0.94,  0.80,  1.00 },
+        tag     = { 0.98,  0.82,  0.48 },
+        sheen   = { 0.94,  0.78,  1.00 },
+    },
+    crimson = {
+        bg      = { 0.125, 0.048, 0.052, 0.98 },
+        border  = { 0.92,  0.30,  0.28,  0.98 },
+        corner  = { 1.00,  0.76,  0.38,  1.00 },
+        ribbon  = { 0.24,  0.07,  0.08,  0.96 },
+        ring    = { 0.98,  0.34,  0.30,  1.00 },
+        bar     = { 0.96,  0.36,  0.30 },
+        title   = { 1.00,  0.86,  0.64 },
+        tag     = { 1.00,  0.52,  0.44 },
+        sheen   = { 1.00,  0.72,  0.48 },
+    },
+}
 
 local function DrainBannerQueue()
     if activeBanner or #bannerQueue == 0 then
@@ -183,17 +279,54 @@ local function DrainBannerQueue()
     if not Alerts.bannerFrame then
         local b = CreateFrame("Frame", "ForeverTaleMilestoneBanner", UIParent,
             BackdropTemplateMixin and "BackdropTemplate" or nil)
-        b:SetSize(468, 76)
-        b:SetPoint("TOP", UIParent, "TOP", 0, -112)
+        b:SetSize(496, 94)
+        b:SetPoint("TOP", UIParent, "TOP", 0, -172)
         b:SetFrameStrata("HIGH")
         b:EnableMouse(true)
-        ApplyBox(b, { 0.095, 0.086, 0.075, 0.96 }, { 0.78, 0.60, 0.28, 0.95 }, 1)
-        AddGoldCorners(b, 10)
+        if b.SetClipsChildren then b:SetClipsChildren(true) end
+        ApplyBox(b, BANNER_PALETTES.gold.bg, BANNER_PALETTES.gold.border, 2)
+        AddGoldCorners(b, 12)
 
-        local iconBox = CreateFrame("Frame", nil, b, BackdropTemplateMixin and "BackdropTemplate" or nil)
-        iconBox:SetSize(44, 44)
-        iconBox:SetPoint("LEFT", b, "LEFT", 14, 2)
-        ApplyBox(iconBox, { 0.14, 0.11, 0.08, 1 }, { 0.82, 0.64, 0.30, 0.90 }, 1)
+        -- Subtle top ceremonial header ribbon (shown in ceremony style)
+        local ribbon = CreateFrame("Frame", nil, b, BackdropTemplateMixin and "BackdropTemplate" or nil)
+        ribbon:SetPoint("TOPLEFT", b, "TOPLEFT", 2, -2)
+        ribbon:SetPoint("TOPRIGHT", b, "TOPRIGHT", -2, -2)
+        ribbon:SetHeight(22)
+        ApplyBox(ribbon, BANNER_PALETTES.gold.ribbon, { 0.45, 0.36, 0.22, 0.45 }, 1)
+        b.ribbon = ribbon
+
+        b.tagText = ribbon:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+        b.tagText:SetPoint("LEFT", ribbon, "LEFT", 14, 0)
+        b.tagText:SetJustifyH("LEFT")
+        b.tagText:SetWordWrap(false)
+
+        b.scoreText = ribbon:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+        b.scoreText:SetPoint("RIGHT", ribbon, "RIGHT", -28, 0)
+        b.scoreText:SetJustifyH("RIGHT")
+        b.scoreText:SetWordWrap(false)
+
+        -- Left Glowing Medallion (circular ring + emblem icon)
+        local med = CreateFrame("Frame", nil, b)
+        med:SetSize(56, 56)
+        med:SetPoint("LEFT", b, "LEFT", 14, -9)
+        b.medallion = med
+
+        b.medTrack = med:CreateTexture(nil, "BACKGROUND")
+        b.medTrack:SetAllPoints(med)
+        b.medTrack:SetTexture(MEDIA .. "RingTrack.tga")
+
+        b.medRingL = med:CreateTexture(nil, "OVERLAY")
+        b.medRingL:SetAllPoints(med)
+        b.medRingL:SetTexture(MEDIA .. "RingLeftHalfWhite.tga")
+
+        b.medRingR = med:CreateTexture(nil, "OVERLAY")
+        b.medRingR:SetAllPoints(med)
+        b.medRingR:SetTexture(MEDIA .. "RingRightHalfWhite.tga")
+
+        local iconBox = CreateFrame("Frame", nil, med, BackdropTemplateMixin and "BackdropTemplate" or nil)
+        iconBox:SetSize(38, 38)
+        iconBox:SetPoint("CENTER", med, "CENTER", 0, 0)
+        ApplyBox(iconBox, { 0.12, 0.10, 0.08, 1 }, { 0.82, 0.64, 0.30, 0.90 }, 1)
         b.iconBox = iconBox
 
         b.icon = iconBox:CreateTexture(nil, "ARTWORK")
@@ -202,44 +335,71 @@ local function DrainBannerQueue()
         b.icon:SetTexCoord(0.08, 0.92, 0.08, 0.92)
 
         b.title = b:CreateFontString(nil, "OVERLAY", "GameFontNormal")
-        b.title:SetPoint("TOPLEFT", iconBox, "TOPRIGHT", 12, -2)
-        b.title:SetPoint("RIGHT", b, "RIGHT", -148, 0)
+        b.title:SetPoint("TOPLEFT", med, "TOPRIGHT", 12, -2)
+        b.title:SetPoint("RIGHT", b, "RIGHT", -142, 0)
         b.title:SetJustifyH("LEFT")
         b.title:SetWordWrap(false)
 
         b.subtitle = b:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
-        b.subtitle:SetPoint("TOPLEFT", b.title, "BOTTOMLEFT", 0, -6)
-        b.subtitle:SetPoint("RIGHT", b, "RIGHT", -148, 0)
+        b.subtitle:SetPoint("TOPLEFT", b.title, "BOTTOMLEFT", 0, -5)
+        b.subtitle:SetPoint("RIGHT", b, "RIGHT", -142, 0)
         b.subtitle:SetJustifyH("LEFT")
         b.subtitle:SetWordWrap(false)
-        b.subtitle:SetTextColor(0.82, 0.78, 0.70)
+        b.subtitle:SetTextColor(0.84, 0.80, 0.72)
+
+        b.metaLine = b:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+        b.metaLine:SetPoint("TOPLEFT", b.subtitle, "BOTTOMLEFT", 0, -4)
+        b.metaLine:SetPoint("RIGHT", b, "RIGHT", -142, 0)
+        b.metaLine:SetJustifyH("LEFT")
+        b.metaLine:SetWordWrap(false)
+        b.metaLine:SetTextColor(0.95, 0.82, 0.48)
+
+        -- Luminous entrance sheen flash (sweeps smoothly left -> right on pop!)
+        local sheen = b:CreateTexture(nil, "OVERLAY")
+        sheen:SetTexture("Interface\\Buttons\\WHITE8x8")
+        sheen:SetSize(64, 108)
+        sheen:SetPoint("LEFT", b, "LEFT", -70, 0)
+        sheen:SetBlendMode("ADD")
+        sheen:SetAlpha(0)
+        b.sheen = sheen
 
         local closeBtn = CreateFrame("Button", nil, b)
         closeBtn:SetSize(20, 20)
-        closeBtn:SetPoint("TOPRIGHT", b, "TOPRIGHT", -6, -6)
+        closeBtn:SetPoint("TOPRIGHT", b, "TOPRIGHT", -5, -3)
+        closeBtn:SetFrameLevel(b:GetFrameLevel() + 5)
         local xTxt = closeBtn:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
         xTxt:SetPoint("CENTER")
         xTxt:SetText("×")
-        xTxt:SetTextColor(0.70, 0.65, 0.58)
+        xTxt:SetTextColor(0.75, 0.70, 0.62)
         closeBtn:SetScript("OnClick", function()
             Alerts.HideBanner()
         end)
 
-        b.posterBtn = CreateActionBtn(b, L["生成战报"], 68, 22, true, function()
+        -- Right action buttons (context-aware: View / Share / Poster / Note)
+        b.primaryBtn = CreateActionBtn(b, L["查看"], 56, 22, true, function()
+            local p = activeBanner
             Alerts.HideBanner()
-            if AC.ShowPoster then
+            if p and p.openTab and AC.OpenTab then
+                AC.OpenTab(p.openTab, p.openSubTab)
+            elseif AC.ShowPoster then
                 AC.ShowPoster()
             end
         end)
-        b.posterBtn:SetPoint("RIGHT", b, "RIGHT", -22, 0)
+        b.primaryBtn:SetPoint("RIGHT", b, "RIGHT", -16, -9)
 
-        b.noteBtn = CreateActionBtn(b, L["记一笔"], 52, 22, false, function()
-            Alerts.HideBanner()
-            if AC.OpenQuickNoteDialog then
-                AC.OpenQuickNoteDialog()
+        b.secondaryBtn = CreateActionBtn(b, L["晒公会"], 58, 22, false, function()
+            local p = activeBanner
+            if p and type(p.onShare) == "function" then
+                p.onShare()
+                Alerts.HideBanner()
+            else
+                Alerts.HideBanner()
+                if AC.OpenQuickNoteDialog then
+                    AC.OpenQuickNoteDialog()
+                end
             end
         end)
-        b.noteBtn:SetPoint("RIGHT", b.posterBtn, "LEFT", -6, 0)
+        b.secondaryBtn:SetPoint("RIGHT", b.primaryBtn, "LEFT", -6, 0)
 
         b.progressBar = CreateFrame("StatusBar", nil, b)
         b.progressBar:SetHeight(3)
@@ -256,36 +416,159 @@ local function DrainBannerQueue()
     end
 
     local b = Alerts.bannerFrame
-    local isTeal = (payload.accent == "teal")
-    local borderCol = isTeal and { 0.26, 0.68, 0.64, 0.95 } or { 0.82, 0.64, 0.30, 0.95 }
-    local barCol = isTeal and { 0.28, 0.72, 0.68 } or { 0.92, 0.70, 0.26 }
-    local titleCol = isTeal and { 0.56, 0.92, 0.88 } or { 0.96, 0.82, 0.48 }
+    local isCeremony = (payload.style == "ceremony")
+    local pal = BANNER_PALETTES[payload.accent or "gold"] or BANNER_PALETTES.gold
+    local ringCol = payload.ringRGB or pal.ring
 
-    b:SetBackdropBorderColor(borderCol[1], borderCol[2], borderCol[3], borderCol[4])
-    b.icon:SetTexture(payload.icon or AC.LOGO_TEXTURE)
-    b.title:SetText(payload.title or L["重要里程碑"])
-    b.title:SetTextColor(titleCol[1], titleCol[2], titleCol[3])
-    b.subtitle:SetText(payload.subtitle or "")
-    b.posterBtn:SetShown(payload.allowPoster == true)
-    b.noteBtn:ClearAllPoints()
-    if payload.allowPoster then
-        b.noteBtn:SetPoint("RIGHT", b.posterBtn, "LEFT", -6, 0)
-    else
-        b.noteBtn:SetPoint("RIGHT", b, "RIGHT", -22, 0)
+    b:SetSize(isCeremony and 508 or 468, isCeremony and 98 or 76)
+    b:SetBackdropColor(pal.bg[1], pal.bg[2], pal.bg[3], pal.bg[4])
+    b:SetBackdropBorderColor(pal.border[1], pal.border[2], pal.border[3], pal.border[4])
+    if b._corners then
+        for i = 1, #b._corners do
+            b._corners[i]:SetColorTexture(pal.corner[1], pal.corner[2], pal.corner[3], pal.corner[4])
+        end
     end
-    b.noteBtn:SetShown(payload.allowNote == true)
-    b.progressBar:SetStatusBarColor(barCol[1], barCol[2], barCol[3], 0.95)
+
+    b.medRingL:SetVertexColor(ringCol[1], ringCol[2], ringCol[3], ringCol[4] or 1)
+    b.medRingR:SetVertexColor(ringCol[1], ringCol[2], ringCol[3], ringCol[4] or 1)
+    b.iconBox:SetBackdropBorderColor(pal.border[1], pal.border[2], pal.border[3], 0.92)
+    b.icon:SetTexture(payload.icon or AC.LOGO_TEXTURE)
+
+    if isCeremony then
+        b.ribbon:SetBackdropColor(pal.ribbon[1], pal.ribbon[2], pal.ribbon[3], pal.ribbon[4])
+        b.ribbon:SetBackdropBorderColor(pal.border[1], pal.border[2], pal.border[3], 0.45)
+        b.ribbon:Show()
+        b.tagText:SetText(payload.tag or L["★ 荣耀里程碑 ★"])
+        b.tagText:SetTextColor(pal.tag[1], pal.tag[2], pal.tag[3])
+        b.scoreText:SetText(payload.scoreText or "")
+        b.scoreText:SetTextColor(pal.corner[1], pal.corner[2], pal.corner[3])
+
+        b.medallion:ClearAllPoints()
+        b.medallion:SetPoint("LEFT", b, "LEFT", 14, -10)
+        b.medTrack:Show()
+        b.medRingL:Show()
+        b.medRingR:Show()
+        b.title:ClearAllPoints()
+        b.title:SetPoint("TOPLEFT", b.medallion, "TOPRIGHT", 12, -2)
+        b.title:SetPoint("RIGHT", b, "RIGHT", -144, 0)
+        b.metaLine:SetText(payload.starsText or "")
+        b.metaLine:SetShown((payload.starsText or "") ~= "")
+    else
+        b.ribbon:Hide()
+        b.medallion:ClearAllPoints()
+        b.medallion:SetPoint("LEFT", b, "LEFT", 12, 1)
+        b.medTrack:Hide()
+        b.medRingL:Hide()
+        b.medRingR:Hide()
+        b.title:ClearAllPoints()
+        b.title:SetPoint("TOPLEFT", b.medallion, "TOPRIGHT", 10, -8)
+        b.title:SetPoint("RIGHT", b, "RIGHT", -144, 0)
+        b.metaLine:Hide()
+    end
+
+    b.title:SetText(payload.title or L["重要里程碑"])
+    b.title:SetTextColor(pal.title[1], pal.title[2], pal.title[3])
+    b.subtitle:SetText(payload.subtitle or "")
+
+    -- Configure right-side action buttons cleanly
+    local showPrimary, showSecondary = false, false
+    if payload.openTab then
+        b.primaryBtn.label:SetText(L["查看"])
+        b.primaryBtn:SetWidth(54)
+        showPrimary = true
+    elseif payload.allowPoster then
+        b.primaryBtn.label:SetText(L["生成战报"])
+        b.primaryBtn:SetWidth(68)
+        showPrimary = true
+    end
+    if type(payload.onShare) == "function" then
+        b.secondaryBtn.label:SetText(L["晒公会"])
+        b.secondaryBtn:SetWidth(56)
+        showSecondary = true
+    elseif payload.allowNote then
+        b.secondaryBtn.label:SetText(L["记一笔"])
+        b.secondaryBtn:SetWidth(52)
+        showSecondary = true
+    end
+
+    local btnY = isCeremony and -10 or 0
+    b.primaryBtn:ClearAllPoints()
+    b.primaryBtn:SetPoint("RIGHT", b, "RIGHT", -16, btnY)
+    b.primaryBtn:SetShown(showPrimary)
+    b.secondaryBtn:ClearAllPoints()
+    if showPrimary then
+        b.secondaryBtn:SetPoint("RIGHT", b.primaryBtn, "LEFT", -6, 0)
+    else
+        b.secondaryBtn:SetPoint("RIGHT", b, "RIGHT", -16, btnY)
+    end
+    b.secondaryBtn:SetShown(showSecondary)
+
+    b.progressBar:SetStatusBarColor(pal.bar[1], pal.bar[2], pal.bar[3], 0.96)
     b.progressBar:SetValue(1)
 
-    local duration = payload.duration or 8.0
-    local remaining = duration
-    local accum = 0
-    b.paused = false
-    b:SetAlpha(IsInCombatNow() and 0.55 or 1.0)
-    b:Show()
+    -- Play tiered Blizzard native fanfare via unified Audio engine!
+    local bannerCue = payload.soundCue
+    if not bannerCue then
+        if payload.isGrand == true or payload.isSecret == true or payload.accent == "purple" then
+            bannerCue = "glory_epic"
+        elseif payload.accent == "crimson" and not isCeremony then
+            bannerCue = "glory_revenge"
+        elseif payload.accent == "crimson" then
+            bannerCue = "glory_epic"
+        else
+            bannerCue = "glory_achieve"
+        end
+    end
+    PlayAudioCue(bannerCue, payload.isTest and { force = true } or nil)
 
-    -- Attach throttled 20Hz OnUpdate ONLY while banner is visible; detached immediately on hide!
+    local duration = payload.duration or (isCeremony and 9.0 or 8.0)
+    local remaining = duration
+    local age = 0
+    local accum = 0
+    local targetAlpha = IsInCombatNow() and 0.62 or 1.0
+    local baseY = -172
+    local cardW = b:GetWidth() or 496
+
+    b.paused = false
+    b:ClearAllPoints()
+    b:SetPoint("TOP", UIParent, "TOP", 0, baseY + 26)
+    b:SetAlpha(0.05)
+    b.sheen:SetVertexColor(pal.sheen[1], pal.sheen[2], pal.sheen[3])
+    b.sheen:SetAlpha(0)
+    b:Show()
+    if Alerts.pillFrame and Alerts.pillFrame:IsShown() then
+        AnchorPillTopCenter(Alerts.pillFrame)
+    end
+
+    -- Temporary animation + countdown OnUpdate (detached immediately on Hide -> 0 idle OnUpdate!)
     b:SetScript("OnUpdate", function(self, elapsed)
+        age = age + elapsed
+        -- Smooth 0.30s ease-out drop-in + fade-in
+        if age <= 0.32 then
+            local t = math.min(1, age / 0.30)
+            local ease = 1 - ((1 - t) * (1 - t) * (1 - t))
+            self:ClearAllPoints()
+            self:SetPoint("TOP", UIParent, "TOP", 0, baseY + 26 * (1 - ease))
+            self:SetAlpha(targetAlpha * ease)
+        elseif not self._settled then
+            self._settled = true
+            self:ClearAllPoints()
+            self:SetPoint("TOP", UIParent, "TOP", 0, baseY)
+            self:SetAlpha(targetAlpha)
+        end
+
+        -- Luminous diagonal/horizontal sheen sweep from 0.08s -> 0.68s
+        if age >= 0.08 and age <= 0.70 then
+            local st = (age - 0.08) / 0.60
+            local sx = -70 + (cardW + 140) * math.min(1, st)
+            local sa = math.sin(math.min(1, st) * math.pi) * (isCeremony and 0.32 or 0.20)
+            self.sheen:ClearAllPoints()
+            self.sheen:SetPoint("LEFT", self, "LEFT", sx, 0)
+            self.sheen:SetAlpha(sa)
+        elseif self.sheen:GetAlpha() > 0 then
+            self.sheen:SetAlpha(0)
+        end
+
         if self.paused then
             return
         end
@@ -301,14 +584,19 @@ local function DrainBannerQueue()
             self.progressBar:SetValue(remaining / duration)
         end
     end)
+    b._settled = false
 end
 
 function Alerts.HideBanner()
     if Alerts.bannerFrame then
         Alerts.bannerFrame:SetScript("OnUpdate", nil)
+        if Alerts.bannerFrame.sheen then Alerts.bannerFrame.sheen:SetAlpha(0) end
         Alerts.bannerFrame:Hide()
     end
     activeBanner = nil
+    if Alerts.pillFrame and Alerts.pillFrame:IsShown() then
+        AnchorPillTopCenter(Alerts.pillFrame)
+    end
     if #bannerQueue > 0 then
         C_Timer.After(0.4, DrainBannerQueue)
     end
@@ -321,6 +609,9 @@ function Alerts.NotifyBanner(payload)
     table.insert(bannerQueue, payload)
     DrainBannerQueue()
 end
+
+-- Backward-compatible alias so ShowBanner callers also route to the unified ceremony toast
+Alerts.ShowBanner = Alerts.NotifyBanner
 
 -- ============================================================================
 -- Tier 1: Combat-Safe Ceremony Confirmation Modal (Level-Up & Boss First-Kill)
@@ -538,7 +829,8 @@ function Alerts.TryShowNextCeremony()
 
     f.moodInput:SetText("")
     f:Show()
-    PlaySubtleSound()
+    local cerCue = (payload.isEpic == true or payload.kind == "boss") and "glory_epic" or "glory_achieve"
+    PlayAudioCue(cerCue, payload.isTest and { force = true } or nil)
 end
 
 function Alerts.NotifyCeremony(payload)
@@ -629,12 +921,66 @@ function Alerts.RunTest(kind)
             deaths = 2,
             note = L["荆棘谷守尸偷袭"],
         }, true)
+    elseif kind == "stamp" or kind == "seal" then
+        Alerts.NotifyBanner({
+            style = "ceremony",
+            isGrand = true,
+            tag = L["★ 火漆印章进阶 · IV 阶史诗 ★"],
+            scoreText = L["+60 印章分"],
+            icon = "Interface\\Icons\\Achievement_Dungeon_GloryoftheRaider",
+            title = L["【千锤百炼之刃】· 兵器传家（预览）"],
+            subtitle = L["同一把武器陪伴征战超 20 小时、跨越 15 级并斩敌 800 次"],
+            starsText = "|cFFA864FF★★★★|r|cFF4A4236☆|r  " .. L["史诗"],
+            accent = "purple",
+            openTab = "profile",
+            openSubTab = "stamps",
+            onShare = function()
+                AC.Print(L["（预览模式）已体验一键分享火漆印章到公会！"])
+            end,
+            duration = 9.5,
+        })
+    elseif kind == "secret" or kind == "feat" then
+        Alerts.NotifyBanner({
+            style = "ceremony",
+            isGrand = true,
+            tag = L["★ 秘藏光辉启封 · 隐藏事迹 ★"],
+            scoreText = L["+150 印章分"],
+            icon = "Interface\\Icons\\INV_Misc_MonsterClaw_03",
+            title = L["【艾尔文复仇者】· 隐藏光辉（预览）"],
+            subtitle = L["曾被霍格击倒，又亲手将其踩在脚下完成雪耻"],
+            starsText = "|cFFFF5A4A★ " .. L["秘藏光辉"] .. "|r",
+            accent = "crimson",
+            openTab = "profile",
+            openSubTab = "stamps",
+            onShare = function()
+                AC.Print(L["（预览模式）已体验一键分享秘藏光辉事迹！"])
+            end,
+            duration = 10.0,
+        })
+    elseif kind == "heritage" or kind == "legacy" then
+        Alerts.NotifyBanner({
+            style = "ceremony",
+            isGrand = true,
+            tag = L["★ 薪火传承 · 全图探索制霸 ★"],
+            scoreText = L["传承点 24/120"],
+            icon = "Interface\\Icons\\INV_Misc_Map_01",
+            title = L["【探索西部荒野】（预览）"],
+            subtitle = string.format(L["在%s冒险 2h 27m 后完成探索传承"], zone),
+            starsText = "◆ " .. L["艾泽拉斯探索"],
+            accent = "teal",
+            openTab = "catalog",
+            openSubTab = "tablet",
+            onShare = function()
+                AC.Print(L["（预览模式）已体验一键分享薪火传承到公会！"])
+            end,
+            duration = 9.5,
+        })
     elseif kind == "reunion" or kind == "ally" or kind == "companion" then
         if AC.Companions and AC.Companions.PreviewReunion then
             AC.Companions.PreviewReunion()
         end
     else
-        AC.Print(L["预览命令：|cFFFFD100/ft test levelup|r | |cFFFFD100boss|r | |cFFFFD100banner|r | |cFFFFD100pill|r | |cFFFFD100rival|r | |cFFFFD100reunion|r"])
+        AC.Print(L["预览命令：|cFFFFD100/ft test stamp|r | |cFFFFD100secret|r | |cFFFFD100heritage|r | |cFFFFD100levelup|r | |cFFFFD100boss|r | |cFFFFD100banner|r | |cFFFFD100pill|r | |cFFFFD100rival|r | |cFFFFD100reunion|r"])
     end
 end
 
@@ -765,10 +1111,7 @@ function Alerts.TriggerRivalAlert(rival, isTest)
     local notePart = (rival.note and rival.note ~= "") and (L[" · 备注："] .. rival.note) or ""
     b.meta:SetText(string.format(L["交手战绩：%d胜 %d负%s"], rival.kills or 0, rival.deaths or 0, notePart))
 
-    if AC.GetSetting("alertSound") and type(PlaySound) == "function" and SOUNDKIT then
-        local sid = SOUNDKIT.RAID_WARNING or SOUNDKIT.ALARM_CLOCK_WARNING_3 or SOUNDKIT.UI_EPICLOOT_TOAST
-        if sid then pcall(PlaySound, sid, "Master") end
-    end
+    PlayAudioCue("rival_alert", isTest and { force = true } or nil)
 
     local duration = 4.6
     local elapsedTotal = 0
@@ -872,7 +1215,7 @@ function Alerts.BuildShareSummary(charKey)
 
     local name = (ov.meta and ov.meta.name) or L["艾泽拉斯旅人"]
     local cls = (ov.meta and ov.meta.className) or ""
-    local hrs = (ov.totalPlayedSec or 0) / 3600
+    local playedStr = AC.FormatPlayTime(ov.totalPlayedSec or 0)
     local mobs = (ins and (ins.mobsKilled or 0) > 0) and ins.mobsKilled or (ov.totalKills or 0)
     local camps = (ins and ins.camps) or 0
     local bClr = (ins and ins.bossCleared) or 0
@@ -892,8 +1235,8 @@ function Alerts.BuildShareSummary(charKey)
     if hTot > 0 then
         table.insert(parts, string.format(L["传承 %d/%d"], hDone, hTot))
     end
-    return string.format(L["[ForeverTale] %s Lv.%d %s · 冒险 %.1fh | %s"],
-        name, ov.level or 1, cls, hrs, table.concat(parts, " · "))
+    return string.format(L["[ForeverTale] %s Lv.%d %s · 冒险 %s | %s"],
+        name, ov.level or 1, cls, playedStr, table.concat(parts, " · "))
 end
 
 function Alerts.ShareSummaryToChat(channel, charKey)

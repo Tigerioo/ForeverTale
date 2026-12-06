@@ -482,29 +482,71 @@ function Profile.ScanPvP()
         end
     end
 
+    local todayHK, yesterdayHK = sp.pvp.todayHK or 0, sp.pvp.yesterdayHK or 0
+    local thisWeekHK, thisWeekHonor = sp.pvp.thisWeekHK or 0, sp.pvp.thisWeekHonor or 0
+    local lastWeekHK, lastWeekHonor = sp.pvp.lastWeekHK or 0, sp.pvp.lastWeekHonor or 0
+    if type(GetPVPSessionStats) == "function" then
+        local ok, thk = pcall(GetPVPSessionStats)
+        if ok and AC.IsSafeValue(thk) then todayHK = AC.SafeNumber(thk, todayHK) end
+    end
+    if type(GetPVPYesterdayStats) == "function" then
+        local ok, yhk = pcall(GetPVPYesterdayStats)
+        if ok and AC.IsSafeValue(yhk) then yesterdayHK = AC.SafeNumber(yhk, yesterdayHK) end
+    end
+    if type(GetPVPThisWeekStats) == "function" then
+        local ok, whk, whon = pcall(GetPVPThisWeekStats)
+        if ok and AC.IsSafeValue(whk) then
+            thisWeekHK = AC.SafeNumber(whk, thisWeekHK)
+            thisWeekHonor = AC.SafeNumber(whon, thisWeekHonor)
+        end
+    end
+    if type(GetPVPLastWeekStats) == "function" then
+        local ok, lhk, lhon = pcall(GetPVPLastWeekStats)
+        if ok and AC.IsSafeValue(lhk) then
+            lastWeekHK = AC.SafeNumber(lhk, lastWeekHK)
+            lastWeekHonor = AC.SafeNumber(lhon, lastWeekHonor)
+        end
+    end
+
     sp.pvp = {
         lifetimeHK = hk,
+        todayHK = todayHK,
+        yesterdayHK = yesterdayHK,
+        thisWeekHK = thisWeekHK,
+        thisWeekHonor = thisWeekHonor,
+        lastWeekHK = lastWeekHK,
+        lastWeekHonor = lastWeekHonor,
         rankNumber = rankNum,
         rankName = rankName,
         rankProgress = rankPct,
     }
 end
 
--- 6. Native Blizzard Statistics, Snapshots, Official Recipes & 30-Boss Wall (v1.1.0)
+-- 6. Native Blizzard Statistics, Snapshots, Official Recipes & 34-Boss Wall (v1.5.0)
 local FOREVER_BOSS_IDS = {
     [63571] = true, [63572] = true, [63589] = true, [63573] = true,
     [63574] = true, [63575] = true, [63580] = true, [63581] = true,
+    [90001] = true, [90002] = true, [90003] = true, [90004] = true,
 }
 
 local BOSS_ORDER = {
     15027, 15028, 63570, 1092, 15029, 6137, 6139, 6140, 6141, 6786, 1093,
     6142, 1094, 6143, 6144, 1095, 6146, 6145, 1096, 15030, 15031, 1098,
-    63571, 63572, 63589, 63573, 63574, 63575, 63580, 63581,
+    63573, 63571, 90001, 63572, 63589, 90002, 90003, 63575, 90004, 63574, 63580, 63581,
 }
 local BOSS_ORDER_IDX = {}
 for idx, bid in ipairs(BOSS_ORDER) do
     BOSS_ORDER_IDX[bid] = idx
 end
+
+-- 4 WoW Forever 1.60.1 new 5-man dungeons present in Blizzard's Delver achievements (62031/62032/62033)
+-- but omitted from Blizzard's native [消灭首领] statistic category. Auto-dedupes if Blizzard adds them later!
+local SUPPLEMENTAL_FOREVER_BOSSES = {
+    { id = 90001, boss = "遗迹守护者",   dungeon = "挖掘场：湿地", isForever = true, order = 25, legacyKey = "挖掘场：湿地", aliases = { "遗迹守护者", "Relic Guardian", "Excavation Site: Wetlands" } },
+    { id = 90002, boss = "沉没之城尾王", dungeon = "沉没之城",     isForever = true, order = 28, legacyKey = "沉没之城",     aliases = { "沉没之城", "辛阿卡", "祖阿莱", "The Drowned City" } },
+    { id = 90003, boss = "克罗多克督军", dungeon = "克罗多克要塞", isForever = true, order = 29, legacyKey = "克罗多克要塞", aliases = { "克罗多克", "Krol'dok Stronghold" } },
+    { id = 90004, boss = "黑喉大酋长",   dungeon = "黑喉要塞",     isForever = true, order = 31, legacyKey = "黑喉要塞",     aliases = { "黑喉", "Blackmaw Hold" } },
+}
 
 local PROF_RECIPE_STAT_IDS = {
     ["烹饪"] = 1745, ["Cooking"] = 1745,
@@ -608,6 +650,10 @@ local FINAL_BOSS_KEYWORDS = {
     "奥兹恩", "戈多克", "托塞德林", "Alzzin", "Gordok", "Tortheldrin",
     "加丁", "Gandling",
     "瑞文戴尔", "巴纳扎尔", "Rivendare", "Balnazzar",
+    -- WoW Forever 1.60.1 New 5-Man & Raid Final Bosses
+    "杜根·挽锤", "拉斯玛尔", "遗迹守护者", "Relic Guardian",
+    "大法师之影", "被无视的琳恩", "烈焰咆哮者", "娜娜亚",
+    "荒野之王", "索尼娅·暗影之谷",
     -- Classic Raids
     "奥妮克希亚", "Onyxia",
     "拉格纳罗斯", "Ragnaros",
@@ -883,7 +929,6 @@ function Profile.GetCareerInsights(charKey, deltaMode)
     if isLive and AC.GetLivePlayedSeconds then
         totalPlayedSec = select(1, AC.GetLivePlayedSeconds())
     end
-    local playedHours = math.max(0.1, totalPlayedSec / 3600)
 
     local mobsKilled = N(107)
     local topMobType = Profile.ParseParenLabel(sm[1336])
@@ -979,27 +1024,85 @@ function Profile.GetCareerInsights(charKey, deltaMode)
         return best
     end
 
-    local rawBosses = sp.bosses or {}
+    -- Collect completed dungeon criteria from Blizzard's official Delver achievements (62031/62032/62033)
+    -- so Forever dungeons omitted from [消灭首领] (e.g. 挖掘场：湿地) immediately light up when cleared!
+    local legacyDoneDungeons = {}
+    for _, ach in pairs((db and db.legacySnapshot) or {}) do
+        if type(ach) == "table" and type(ach.doneNames) == "table" then
+            for _, dn in ipairs(ach.doneNames) do
+                if type(dn) == "string" and dn ~= "" then
+                    legacyDoneDungeons[dn] = true
+                    legacyDoneDungeons[dn:lower()] = true
+                end
+            end
+        end
+    end
+    local function IsClearedInDelverLegacy(dungeonName, legacyKey, aliases)
+        local keys = {}
+        if dungeonName and dungeonName ~= "" then keys[#keys + 1] = dungeonName end
+        if legacyKey and legacyKey ~= "" then keys[#keys + 1] = legacyKey end
+        for _, a in ipairs(aliases or {}) do keys[#keys + 1] = a end
+        for _, k in ipairs(keys) do
+            if legacyDoneDungeons[k] or legacyDoneDungeons[k:lower()] then
+                return true
+            end
+            -- Also match combined criteria like "怒焰裂谷或领主大厅"
+            local kl = k:lower()
+            for dn in pairs(legacyDoneDungeons) do
+                if type(dn) == "string" and (#k >= 3) and dn:lower():find(kl, 1, true) then
+                    return true
+                end
+            end
+        end
+        return false
+    end
+
+    local rawBosses = {}
+    local seenDungeons = {}
+    for _, b in ipairs(sp.bosses or {}) do
+        rawBosses[#rawBosses + 1] = b
+        if b.dungeon and b.dungeon ~= "" then
+            seenDungeons[b.dungeon] = true
+        end
+    end
+    for _, sb in ipairs(SUPPLEMENTAL_FOREVER_BOSSES) do
+        if not seenDungeons[sb.dungeon] then
+            rawBosses[#rawBosses + 1] = sb
+        end
+    end
+
     local bosses = {}
     local bossCleared, bossTotal = 0, #rawBosses
     local classicCleared, classicTotal = 0, 0
     local foreverCleared, foreverTotal = 0, 0
     for _, b in ipairs(rawBosses) do
         local bn = b.boss or b.bossName or ""
-        local mergedKills = math.max(b.kills or 0, LookupLocalBossKills(bn))
+        local locKills = LookupLocalBossKills(bn)
+        if locKills == 0 and b.aliases then
+            for _, a in ipairs(b.aliases) do
+                locKills = math.max(locKills, LookupLocalBossKills(a))
+            end
+        end
+        local offKills = b.kills or 0
+        local legacyClear = false
+        if offKills == 0 and locKills == 0 and b.legacyKey then
+            legacyClear = IsClearedInDelverLegacy(b.dungeon, b.legacyKey, b.aliases)
+        end
+        local mergedKills = math.max(offKills, locKills, legacyClear and 1 or 0)
         local entry = {
             id = b.id,
             boss = bn,
             bossName = bn,
             dungeon = b.dungeon,
             kills = mergedKills,
-            isForever = b.isForever,
-            order = b.order,
+            isForever = b.isForever == true,
+            clearedByLegacy = legacyClear,
+            order = BOSS_ORDER_IDX[b.id] or b.order or 999,
         }
         table.insert(bosses, entry)
         local done = mergedKills > 0
         if done then bossCleared = bossCleared + 1 end
-        if b.isForever then
+        if entry.isForever then
             foreverTotal = foreverTotal + 1
             if done then foreverCleared = foreverCleared + 1 end
         else
@@ -1016,7 +1119,7 @@ function Profile.GetCareerInsights(charKey, deltaMode)
 
     -- Build Life Details Wall (grounded, concise, zero truncation in WoW font)
     local lifeWall = {}
-    local campFreqStr = (camps > 0) and string.format(L["约 %.1fh 一次"], playedHours / camps) or L["随时可搭帐篷"]
+    local campFreqStr = (camps > 0) and string.format(L["约 %s 一次"], AC.FormatPlayTime(math.max(360, totalPlayedSec) / camps)) or L["随时可搭帐篷"]
     table.insert(lifeWall, {
         title = camps >= 20 and L["野外露营老驴友"] or L["野外露营记录"],
         desc = string.format(L["露营 %d 次 · %s"], camps, campFreqStr),

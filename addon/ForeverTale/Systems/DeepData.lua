@@ -237,8 +237,11 @@ function DeepData.CaptureCharSheet()
             end
         end
     end
-    cs.equipment = equip
-    cs.avgItemLevel = ilvlCount > 0 and math.floor((ilvlSum / ilvlCount) * 10 + 0.5) / 10 or 0
+    -- Guard against Forever 1.60.1 logout/loading teardown returning empty equipment slots
+    if #equip > 0 or type(cs.equipment) ~= "table" or #cs.equipment == 0 then
+        cs.equipment = equip
+        cs.avgItemLevel = ilvlCount > 0 and math.floor((ilvlSum / ilvlCount) * 10 + 0.5) / 10 or (cs.avgItemLevel or 0)
+    end
 
     -- 2) Bag Slots (0..4)
     local freeFn = (C_Container and C_Container.GetContainerNumFreeSlots) or GetContainerNumFreeSlots
@@ -1789,7 +1792,9 @@ AC.RegisterEvent("PLAYER_LOGIN", function()
 end)
 AC.RegisterEvent("PLAYER_EQUIPMENT_CHANGED", ScheduleSheetCapture)
 AC.RegisterEvent("UPDATE_INSTANCE_INFO", ScheduleSheetCapture)
-AC.RegisterEvent("PLAYER_LOGOUT", DeepData.CaptureCharSheet)
+-- Capture cleanly on camp/quit request while world state is still 100% live (avoid Forever 1.60.1 PLAYER_LOGOUT blank API reads)
+AC.RegisterEvent("PLAYER_CAMPING", DeepData.CaptureCharSheet)
+AC.RegisterEvent("PLAYER_QUITING", DeepData.CaptureCharSheet)
 AC.RegisterEvent("NEW_MOUNT_ADDED", DeepData.InvalidateCollectionCaches)
 AC.RegisterEvent("TRANSMOG_COLLECTION_UPDATED", DeepData.InvalidateCollectionCaches)
 AC.RegisterEvent("NEW_TOY_ADDED", DeepData.InvalidateCollectionCaches)
