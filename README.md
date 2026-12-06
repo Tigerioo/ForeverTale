@@ -18,56 +18,65 @@
 
 ---
 
-## Screenshots / 实机截图预览
+## Screenshots / v1.6.0 实机截图预览（十大菜单精选）
 
 <table>
   <tr>
     <td align="center" width="50%">
-      <img src="docs/assets/screenshots/en/01_chronicle.jpg" alt="Chronicle (EN)" /><br />
-      <sub><b>Chronicle (English)</b> — Archetype, top zones & journal timeline</sub>
+      <img src="docs/assets/screenshots/v1.6.0/01_overview.jpg" alt="总览 · 3D 行者小传" /><br />
+      <sub><b>1. 总览 / Overview</b> — 3D 活体封面、佩戴印章、旅途手记与 Lv.1–60 成长轴</sub>
     </td>
     <td align="center" width="50%">
-      <img src="docs/assets/screenshots/en/06_life_saga_rivals.jpg" alt="PvP Rivals Ledger (EN)" /><br />
-      <sub><b>PvP Rivals Ledger (English)</b> — Full-screen crimson proximity alert</sub>
+      <img src="docs/assets/screenshots/v1.6.0/02_journey_atlas.jpg" alt="旅程 · 足迹热力地图" /><br />
+      <sub><b>2. 旅程 / Journey</b> — 暴雪原版缩放热力地图、狮鹫航线与一键顺路探索导航</sub>
     </td>
   </tr>
   <tr>
     <td align="center">
-      <img src="docs/assets/screenshots/en/04_armory.jpg" alt="Armory & Wardrobe (EN)" /><br />
-      <sub><b>Armory (English)</b> — Live Wardrobe appearances & gear longevity</sub>
+      <img src="docs/assets/screenshots/v1.6.0/03_dungeons_guide.jpg" alt="副本 · 冒险指引与 34 首领墙" /><br />
+      <sub><b>3. 副本 / Dungeons</b> — 34 首领打卡墙、战友录与必做任务链实时导航指引</sub>
     </td>
     <td align="center">
-      <img src="docs/assets/screenshots/en/09_postcard.jpg" alt="Travel Postcard (EN)" /><br />
-      <sub><b>Travel Postcard (English)</b> — One-click Clean Screenshot keepsake</sub>
-    </td>
-  </tr>
-  <tr>
-    <td align="center">
-      <img src="docs/assets/screenshots/zh/08_life_saga_log.jpg" alt="艾泽浮生录 · 生活志 (ZH)" /><br />
-      <sub><b>艾泽浮生录 · 生活志（中文）</b>— 1 级至今财富结构、露营补给与今日增量</sub>
-    </td>
-    <td align="center">
-      <img src="docs/assets/screenshots/zh/09_life_saga_bosses.jpg" alt="30 首领打卡墙 (ZH)" /><br />
-      <sub><b>30 首领打卡墙（中文）</b>— 22 经典老本 + 8 无限服原创尾王</sub>
+      <img src="docs/assets/screenshots/v1.6.0/04_pvp_world.jpg" alt="PvP · 三支柱作战中心" /><br />
+      <sub><b>4. PvP</b> — 野外 / 战场 / 插旗三支柱、宿敌猩红雷达与官方战报</sub>
     </td>
   </tr>
   <tr>
     <td align="center">
-      <img src="docs/assets/screenshots/zh/12_heritage.jpg" alt="薪火传承 (ZH)" /><br />
-      <sub><b>薪火传承（中文）</b>— 顺路探索雷达、缺失地名与一键钉选</sub>
+      <img src="docs/assets/screenshots/v1.6.0/05_armory_time_mirror.jpg" alt="装备 · 3D 时光试衣镜" /><br />
+      <sub><b>5. 装备 / Armory</b> — Lv.1–60 时光试衣镜快照、自由幻化试衣间与武器谱系</sub>
     </td>
     <td align="center">
-      <img src="docs/assets/screenshots/zh/01_hud_tooltip.jpg" alt="屏幕旅伴小卡片 (ZH)" /><br />
-      <sub><b>屏幕旅伴 HUD（中文）</b>— 经验环、个人小目标与悬停总览</sub>
+      <img src="docs/assets/screenshots/v1.6.0/06_collections_mounts.jpg" alt="藏品 · 3D 坐骑展馆" /><br />
+      <sub><b>6. 藏品 / Collections</b> — 4×4 亮金/暗钢坐骑图鉴墙、360° 3D 展台与宠物玩具</sub>
+    </td>
+  </tr>
+  <tr>
+    <td align="center">
+      <img src="docs/assets/screenshots/v1.6.0/07_reputation_profs.jpg" alt="声望与专业" /><br />
+      <sub><b>7. 声望 / Reputation</b> — 全艾泽拉斯阵营声望谱、商业专业与服务器精准配方数</sub>
+    </td>
+    <td align="center">
+      <img src="docs/assets/screenshots/v1.6.0/08_gold_treasury.jpg" alt="金币 · 地精宝库与战网合库" /><br />
+      <sub><b>8. 金币 / Gold</b> — 盈亏天平、坐骑梦想宝箱 ETA 与战网家族合库总金币</sub>
+    </td>
+  </tr>
+  <tr>
+    <td align="center">
+      <img src="docs/assets/screenshots/v1.6.0/09_achievements_seals.jpg" alt="成就 · 66 枚火漆印章 2.0" /><br />
+      <sub><b>9. 成就 / Achievements</b> — 66 枚五阶/光辉火漆印章、65 无限传承与生活统计</sub>
+    </td>
+    <td align="center">
+      <img src="docs/assets/screenshots/v1.6.0/10_warband_paperdoll.jpg" alt="战团 · 离线双倍与 3D 巡检" /><br />
+      <sub><b>10. 战团 / Warband</b> — 战网总资产、离线双倍推算、免小退 19 槽巡检与团本 CD</sub>
     </td>
   </tr>
 </table>
 
 <details>
-<summary>More Screenshots / 查看全部中英文实机截图（14 张中文 + 10 张英文）</summary>
+<summary>English &amp; Legacy Gallery / 英文版实机截图归档（10 张）</summary>
 
 - **English (`docs/assets/screenshots/en/`)**: `01_chronicle.jpg` · `02_wanderings.jpg` · `03_treasury.jpg` · `04_armory.jpg` · `05_life_saga_log.jpg` · `06_life_saga_rivals.jpg` · `07_life_saga_reprof.jpg` · `08_heritage.jpg` · `09_postcard.jpg` · `10_settings.jpg`
-- **简体中文 (`docs/assets/screenshots/zh/`)**: `01_hud_tooltip.jpg` · `02_chronicle.jpg` · `03_wanderings.jpg` · `04_treasury.jpg` · `05_armory_wardrobe.jpg` · `06_armory_heirlooms.jpg` · `07_armory_collections.jpg` · `08_life_saga_log.jpg` · `09_life_saga_bosses.jpg` · `10_life_saga_reprof.jpg` · `11_life_saga_stats.jpg` · `12_heritage.jpg` · `13_postcard.jpg` · `14_settings.jpg`
 
 </details>
 
