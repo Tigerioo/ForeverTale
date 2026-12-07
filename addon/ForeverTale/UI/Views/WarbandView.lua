@@ -32,17 +32,17 @@ function VV.BuildCampfireWarbandView(parent, ctx)
     sortBar:SetSize(CONTENT_W, 24)
 
     local summaryHit = CreateFrame("Frame", nil, sortBar)
-    summaryHit:SetPoint("LEFT", 0, 0)
-    summaryHit:SetSize(496, 22)
+    summaryHit:SetHeight(22)
     summaryHit:EnableMouse(true)
     local sortTitle = summaryHit:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
-    sortTitle:SetPoint("LEFT", 2, 0)
-    sortTitle:SetWidth(492)
+    sortTitle:SetPoint("LEFT", summaryHit, "LEFT", 2, 0)
+    sortTitle:SetPoint("RIGHT", summaryHit, "RIGHT", -2, 0)
     sortTitle:SetJustifyH("LEFT")
     sortTitle:SetWordWrap(false)
     sortTitle:SetText(L["战团点将台 · 自动实时推算离线双倍经验"])
     sortTitle:SetTextColor(0.84, 0.76, 0.60)
     v.warbandSummary = sortTitle
+    v.summaryHit = summaryHit
     summaryHit:SetScript("OnEnter", function(s)
         if GameTooltip and AC.Analytics and AC.Analytics.AppendWarbandGoldTooltip then
             GameTooltip:SetOwner(s, "ANCHOR_BOTTOMLEFT")
@@ -81,6 +81,9 @@ function VV.BuildCampfireWarbandView(parent, ctx)
     v.btnPrevPage:SetPoint("RIGHT", v.btnNextPage, "LEFT", -4, 0)
     v.btnPrevPage:Hide()
     v.btnNextPage:Hide()
+    v.sbDef = sbDef
+    summaryHit:SetPoint("LEFT", sortBar, "LEFT", 0, 0)
+    summaryHit:SetPoint("RIGHT", sbDef, "LEFT", -8, 0)
 
     -- Top Campfire Alt Roster Strip (3 spacious 276 x 76 cards, with live Rested XP bar!)
     v.rosterBtns = {}
@@ -103,6 +106,9 @@ function VV.BuildCampfireWarbandView(parent, ctx)
         rb.rested:SetTextColor(0.46, 0.78, 1.0)
         rb.meta = rb:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
         rb.meta:SetPoint("BOTTOMLEFT", 12, 9)
+        rb.meta:SetWidth(174)
+        rb.meta:SetJustifyH("LEFT")
+        rb.meta:SetWordWrap(false)
         rb.meta:SetTextColor(0.66, 0.60, 0.50)
         rb.cds = rb:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
         rb.cds:SetPoint("BOTTOMRIGHT", -12, 9)
@@ -117,7 +123,7 @@ function VV.BuildCampfireWarbandView(parent, ctx)
 
     v.pdTitle = pdCard:CreateFontString(nil, "OVERLAY", "GameFontNormal")
     v.pdTitle:SetPoint("TOPLEFT", 12, -11)
-    v.pdTitle:SetText(L["经典 C 键 19 槽巡检（悬停看原装属性）"])
+    v.pdTitle:SetText(L["全身 19 槽装备巡检"])
     v.pdTitle:SetTextColor(0.95, 0.80, 0.46)
 
     v.pdIlvl = pdCard:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
@@ -152,8 +158,8 @@ function VV.BuildCampfireWarbandView(parent, ctx)
     v.ctrHalo:SetPoint("CENTER", 0, 4)
 
     -- Live 3D Model when inspecting online character!
-    v.altLiveModel = VV.CreateRotatableModel(ctr, 376, 300, "PlayerModel")
-    v.altLiveModel:SetPoint("CENTER", 0, 8)
+    v.altLiveModel = VV.CreateRotatableModel(ctr, 376, 286, "PlayerModel")
+    v.altLiveModel:SetPoint("CENTER", 0, -4)
     v.altLiveModel:Hide()
 
     v.ctrWax = ctr:CreateTexture(nil, "ARTWORK")
@@ -175,16 +181,11 @@ function VV.BuildCampfireWarbandView(parent, ctx)
     v.ctrSub:SetTextColor(0.70, 0.64, 0.54)
 
     v.ctrSummary = ctr:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
-    v.ctrSummary:SetPoint("BOTTOM", 0, 28)
+    v.ctrSummary:SetPoint("BOTTOM", 0, 14)
     v.ctrSummary:SetWidth(368)
     v.ctrSummary:SetJustifyH("CENTER")
     v.ctrSummary:SetSpacing(3)
     v.ctrSummary:SetTextColor(0.86, 0.80, 0.66)
-
-    local tipHint = ctr:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
-    tipHint:SetPoint("BOTTOM", 0, 10)
-    tipHint:SetText(L["鼠标悬停任意装备槽即可查阅暴雪原生属性面板"])
-    tipHint:SetTextColor(0.52, 0.86, 0.82)
 
     -- Main Right (318 x 488): Weekly Raid CD Seals + Dual Professions + Global Switch
     local cdCard = C.CreateCard(v, 318, 252, C.COLORS.borderSubtle)
@@ -245,8 +246,8 @@ function VV.BuildCampfireWarbandView(parent, ctx)
         local wbSummary = AC.Analytics.GetWarbandGoldSummary and AC.Analytics.GetWarbandGoldSummary() or nil
         if self.warbandSummary and wbSummary then
             self.warbandSummary:SetText(string.format(
-                L["战网总资产 |cFFF8D670%s|r · 总时长 |cFF5EECE0%s|r · %d 名角色（悬停看明细）"],
-                AC.FormatMoney(wbSummary.totalCopper or 0),
+                L["战网总资产 |cFFF8D670%s|r · %s · %d 角色"],
+                AC.FormatCompactMoney(wbSummary.totalCopper or 0),
                 AC.FormatPlayTime(wbSummary.totalPlayedSec or 0),
                 wbSummary.charCount or #chars
             ))
@@ -282,6 +283,11 @@ function VV.BuildCampfireWarbandView(parent, ctx)
                 self.btnNextPage:SetAlpha(rosterOffset < maxOffset and 1.0 or 0.42)
             end
         end
+        if self.summaryHit and self.sbDef then
+            self.summaryHit:ClearAllPoints()
+            self.summaryHit:SetPoint("LEFT", sortBar, "LEFT", 0, 0)
+            self.summaryHit:SetPoint("RIGHT", showPager and self.btnPrevPage or self.sbDef, "LEFT", -8, 0)
+        end
         if not inspectedCharKey then
             inspectedCharKey = ctx.getCharKey() or (chars[1] and chars[1].guid)
         end
@@ -313,7 +319,7 @@ function VV.BuildCampfireWarbandView(parent, ctx)
                 rb.name:SetTextColor(cr, cg, cb)
                 rb.lv:SetText(string.format("Lv.%d %s", ch.level or 1, ch.isLive and L["·在线"] or ""))
                 rb.rested:SetText(FormatRestedBadge(ch.rested))
-                rb.meta:SetText(string.format("%s · %s", AC.FormatPlayTime(ch.totalPlayedSec or 0), AC.FormatMoney(ch.moneyCopper or 0)))
+                rb.meta:SetText(string.format("%s · %s", AC.FormatPlayTime(ch.totalPlayedSec or 0), AC.FormatCompactMoney(ch.moneyCopper or 0)))
 
                 local db = select(1, AC.Analytics.GetCharacterDB(ch.guid))
                 local locks = (db and db.charSheet and db.charSheet.lockouts) or {}
@@ -350,7 +356,7 @@ function VV.BuildCampfireWarbandView(parent, ctx)
         self.ctrSub:SetText(string.format("Lv.%d · %s · %s",
             (db and db.summary and db.summary.currentLevel) or 1,
             meta.realm or L["无限服"],
-            isLive and L["当前在线（支持拖动 360° 旋转）"] or L["离线缓存免小退"]))
+            isLive and L["当前在线"] or L["离线缓存"]))
 
         if isLive and type(self.altLiveModel.SetUnit) == "function" then
             self.ctrWax:Hide()

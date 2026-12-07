@@ -252,6 +252,9 @@ function VV.BuildAtlasJourneyView(parent, ctx, legacyFallbackBuilder)
 
     v.lensBanner = legCard:CreateFontString(nil, "OVERLAY", "GameFontNormal")
     v.lensBanner:SetPoint("TOPLEFT", 12, -10)
+    v.lensBanner:SetWidth(432)
+    v.lensBanner:SetJustifyH("LEFT")
+    v.lensBanner:SetWordWrap(false)
     v.lensBanner:SetTextColor(0.96, 0.82, 0.46)
 
     v.mapAuthenticity = legCard:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
@@ -308,6 +311,7 @@ function VV.BuildAtlasJourneyView(parent, ctx, legacyFallbackBuilder)
     v.pcSub:SetPoint("TOPLEFT", 12, -33)
     v.pcSub:SetWidth(236)
     v.pcSub:SetJustifyH("LEFT")
+    v.pcSub:SetWordWrap(false)
     v.pcSub:SetTextColor(0.54, 0.90, 0.86)
 
     -- Clear 2-metric truth boxes (Blizzard Official Explore vs ForeverTale Tracked Time)
@@ -316,7 +320,7 @@ function VV.BuildAtlasJourneyView(parent, ctx, legacyFallbackBuilder)
     v.pcBoxExplore:SetSize(114, 48)
     C.ApplyBox(v.pcBoxExplore, { 0.055, 0.048, 0.040, 0.92 }, { 0.38, 0.30, 0.19, 0.70 }, 1)
     local peL = v.pcBoxExplore:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
-    peL:SetPoint("TOPLEFT", 7, -6); peL:SetText(L["暴雪官方探索"]); peL:SetTextColor(0.58, 0.52, 0.44)
+    peL:SetPoint("TOPLEFT", 7, -6); peL:SetText(L["官方探索"]); peL:SetTextColor(0.58, 0.52, 0.44)
     v.pcLblLeft = peL
     v.pcValExplore = v.pcBoxExplore:CreateFontString(nil, "OVERLAY", "GameFontNormal")
     v.pcValExplore:SetPoint("BOTTOMLEFT", 7, 7); v.pcValExplore:SetTextColor(0.96, 0.84, 0.52)
@@ -326,7 +330,7 @@ function VV.BuildAtlasJourneyView(parent, ctx, legacyFallbackBuilder)
     v.pcBoxTime:SetSize(114, 48)
     C.ApplyBox(v.pcBoxTime, { 0.055, 0.048, 0.040, 0.92 }, { 0.38, 0.30, 0.19, 0.70 }, 1)
     local ptL = v.pcBoxTime:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
-    ptL:SetPoint("TOPLEFT", 7, -6); ptL:SetText(L["插件记录停留"]); ptL:SetTextColor(0.58, 0.52, 0.44)
+    ptL:SetPoint("TOPLEFT", 7, -6); ptL:SetText(L["停留时长"]); ptL:SetTextColor(0.58, 0.52, 0.44)
     v.pcLblRight = ptL
     v.pcValTime = v.pcBoxTime:CreateFontString(nil, "OVERLAY", "GameFontNormal")
     v.pcValTime:SetPoint("BOTTOMLEFT", 7, 7); v.pcValTime:SetTextColor(0.54, 0.90, 0.86)
@@ -389,9 +393,9 @@ function VV.BuildAtlasJourneyView(parent, ctx, legacyFallbackBuilder)
         v._selectedPin = pin
         if not pin then
             v.pcTitle:SetText(L["点击地图任意光点"])
-            v.pcSub:SetText(L["查看暴雪官方探索明细与旅途足迹"])
-            v.pcLblLeft:SetText(L["暴雪官方探索"])
-            v.pcLblRight:SetText(L["插件记录停留"])
+            v.pcSub:SetText(L["查看区域探索进度与足迹明细"])
+            v.pcLblLeft:SetText(L["官方探索"])
+            v.pcLblRight:SetText(L["停留时长"])
             v.pcValExplore:SetText("--")
             v.pcValTime:SetText("--")
             v.pcExpHead:SetText(L["子区域探索"])
@@ -447,25 +451,25 @@ function VV.BuildAtlasJourneyView(parent, ctx, legacyFallbackBuilder)
         v.pcValExplore:SetTextColor(0.96, 0.84, 0.52)
         v.pcValTime:SetTextColor(0.54, 0.90, 0.86)
         if lensMode == "footprint" then
-            v.pcLblLeft:SetText(L["插件记录任务"])
-            v.pcLblRight:SetText(L["插件记录停留"])
+            v.pcLblLeft:SetText(L["完成任务"])
+            v.pcLblRight:SetText(L["停留时长"])
             v.pcValExplore:SetText(string.format(L["%d 项"], pin.quests or 0))
             v.pcSub:SetText(((pin.quests or 0) > 0 or (pin.activeSeconds or 0) >= 60)
-                and string.format(L["练级热度：完成 %d 项任务 · 阵亡 %d 次"], pin.quests or 0, pin.deaths or 0)
-                or L["尚未在装插件后在此完成任务或驻足"])
+                and string.format(L["完成 %d 任 · 阵亡 %d 次"], pin.quests or 0, pin.deaths or 0)
+                or L["暂无任务或停留记录"])
         else
-            v.pcLblLeft:SetText(L["暴雪官方探索"])
-            v.pcLblRight:SetText(L["插件记录停留"])
+            v.pcLblLeft:SetText(L["官方探索"])
+            v.pcLblRight:SetText(L["停留时长"])
             v.pcValExplore:SetText((pin.exploreMax or 0) > 0 and string.format("%d / %d", pin.exploreCur or 0, pin.exploreMax) or "--")
             v.pcSub:SetText(pin.exploreDone and L["★ 已 100% 探索制霸"]
                 or (pin.isNear and string.format(L["◎ 仅差 %d 处即可全图制霸！"], pin.exploreMissing)
-                    or L["点击下方按钮可钉选到 HUD 引导探索"]))
+                    or L["可钉选至 HUD 引导探索"]))
         end
 
         if (pin.activeSeconds or 0) >= 60 then
             v.pcValTime:SetText(AC.FormatPlayTime(pin.activeSeconds))
         elseif (pin.exploreCur or 0) > 0 then
-            v.pcValTime:SetText(L["装插件前已踏足"])
+            v.pcValTime:SetText(L["已有足迹"])
         else
             v.pcValTime:SetText(L["尚未记录"])
         end
@@ -691,7 +695,7 @@ function VV.BuildAtlasJourneyView(parent, ctx, legacyFallbackBuilder)
             self.contBarFill:SetWidth(math.max(4, math.floor(554 * pctC)))
             self.contStatLine:SetText(string.format(L["本图累计阵亡：|cFFF67268%d 次|r   ·   含精确坐标：|cFFFAE09A%d 处|r   ·   最致命地段：|cFFF6B09A%s|r"],
                 zd.total or 0, zd.withCoords or 0, (zd.topSubzone and zd.topSubzone ~= "") and zd.topSubzone or L["无"]))
-            self.topRoutesTxt:SetText(L["提示：点击地图左上角「< 返回大陆地图」可随时退回双大陆修罗场全景，或在右侧榜单切换其他修罗场。"])
+            self.topRoutesTxt:SetText(L["点击地图左上角「< 返回大陆地图」可退回双大陆全景，或在右侧切换区域。"])
         else
             -- ====================================================================
             -- CONTINENT / WORLD VIEW (3 LENSES + WHOLE-ZONE GEOGRAPHIC HEATMAP!)
@@ -707,7 +711,7 @@ function VV.BuildAtlasJourneyView(parent, ctx, legacyFallbackBuilder)
             self.mapAuthenticity:SetText(usingLiveTiles and L["暴雪原版实景地图"] or L["手绘双大陆底图"])
 
             if lensMode == "explore" then
-                self.lensBanner:SetText(contName .. " · " .. L["探索制霸视图（100% 暴雪官方实时进度）"])
+                self.lensBanner:SetText(contName .. " · " .. L["探索制霸视图（暴雪官方实时进度）"])
                 self.legLine:SetText(L["|cFFF5C85C★ 金星|r 已100%制霸    |cFF4EE3D4◎ 青色区域|r 差1-3处可收尾    |cFF6EE796◆ 绿点|r 无限服新图    |cFFA4967E● 暗点|r 探索中"])
                 local pctDone = (stats.total > 0) and (stats.done / stats.total) or 0
                 self.contBarFill:SetColorTexture(0.94, 0.76, 0.30, 0.95)
@@ -715,16 +719,16 @@ function VV.BuildAtlasJourneyView(parent, ctx, legacyFallbackBuilder)
                 self.contStatLine:SetText(string.format(L["%s探索制霸：|cFFFAE09A%d / %d 图|r (%.0f%%)   ·   差 1-3 处可收尾：|cFF5EECE0%d 图|r"],
                     contName, stats.done or 0, stats.total or 0, pctDone * 100, stats.near or 0))
             elseif lensMode == "footprint" then
-                self.lensBanner:SetText(contName .. " · " .. L["任务 & 足迹全区域热力图（练级重心 + 狮鹫航线）"])
+                self.lensBanner:SetText(contName .. " · " .. L["任务与足迹热力图"])
                 self.legLine:SetText(L["|cFFF5C85C● 浅金|r -> |cFFFF8E24● 炽橙|r -> |cFFFF381A● 烈焰红|r 全区域热力着色    |cFFF0CC78···|r 狮鹫航线"])
                 local pctVis = (stats.total > 0) and math.min(1, (stats.visited or 0) / stats.total) or 0
                 self.contBarFill:SetColorTexture(0.96, 0.72, 0.24, 0.95)
                 self.contBarFill:SetWidth(math.max(4, math.floor(554 * pctVis)))
-                self.contStatLine:SetText(string.format(L["%s插件记录：完成任务 |cFFFAE09A%d 项|r   ·   野外停留 |cFF5EECE0%s|r   ·   踏足 |cFFF4D386%d 图|r"],
+                self.contStatLine:SetText(string.format(L["%s足迹统计：完成任务 |cFFFAE09A%d 项|r   ·   野外停留 |cFF5EECE0%s|r   ·   踏足 |cFFF4D386%d 图|r"],
                     contName, stats.totalQuests or 0, AC.FormatPlayTime(stats.totalActiveSec or 0), stats.visited or 0))
             else
                 local dr = stats.deathReport or {}
-                self.lensBanner:SetText(contName .. " · " .. L["死亡修罗场全区域热力图（阵亡越惨区域越红）"])
+                self.lensBanner:SetText(contName .. " · " .. L["死亡修罗场热力图（阵亡越惨越红）"])
                 self.legLine:SetText(L["|cFFE8483C● 暗红|r -> |cFFFF1E1E● 炽红全境染色|r 阵亡频次越高越炽烈    |cFF68EB9A● 翠绿|r 无伤通过"])
                 local pctDead = math.min(1, (stats.deadZones or 0) / math.max(1, stats.visited or 1))
                 self.contBarFill:SetColorTexture(0.92, 0.30, 0.24, 0.95)
@@ -740,9 +744,9 @@ function VV.BuildAtlasJourneyView(parent, ctx, legacyFallbackBuilder)
                 table.insert(routeStrs, string.format("%s (%d次)", r.route or "", r.count or 0))
             end
             if lensMode == "death" then
-                self.topRoutesTxt:SetText(L["提示：滚轮可放大地图细看；点击热力区域再点右侧「查看单图死亡热力点 >」可精确定位野外倒下坐标！"])
+                self.topRoutesTxt:SetText(L["点选热力区域后，可在右侧打开单图死亡热力坐标定位。"])
             else
-                self.topRoutesTxt:SetText(string.format(L["累计航行：|cFFF4D386%d 次|r   ·   最常航线：%s\n提示：滚轮放大细节、左键拖拽平移、右键一键还原 100%% 视图。"],
+                self.topRoutesTxt:SetText(string.format(L["累计航行：|cFFF4D386%d 次|r   ·   最常航线：%s"],
                     fl.totalFlights or 0, #routeStrs > 0 and table.concat(routeStrs, "  |  ") or L["暂无记录"]))
             end
 

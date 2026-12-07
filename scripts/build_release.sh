@@ -16,7 +16,7 @@ rm -f "${ZIP_PATH}"
 
 (
   cd "${ADDON_DIR}"
-  zip -r -X "${ZIP_PATH}" ForeverTale \
+  zip -r -X "${ZIP_PATH}" ForeverTale ForeverTale_Pets \
     -x "*.DS_Store" -x "__MACOSX/*" -x "*.swp"
 )
 

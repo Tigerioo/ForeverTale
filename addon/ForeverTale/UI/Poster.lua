@@ -5,7 +5,7 @@
 local _, AC = ...
 local L = AC.L
 
-local CARD_W, CARD_H = 548, 586
+local CARD_W, CARD_H = 608, 586
 local posterFrame = nil
 
 local function BuildPosterFrame()
@@ -84,9 +84,9 @@ local function BuildPosterFrame()
     for i, def in ipairs(statDefs) do
         local col = (i - 1) % 3
         local row = math.floor((i - 1) / 3)
-        local tile = C.CreateKPICard(inner, 110, 66, L[def.titleKey], def.color, def.border)
+        local tile = C.CreateKPICard(inner, 132, 66, L[def.titleKey], def.color, def.border)
         tile.titleKey = def.titleKey
-        tile:SetPoint("TOPLEFT", 168 + col * 116, -100 - row * 74)
+        tile:SetPoint("TOPLEFT", 168 + col * 138, -100 - row * 74)
         f.tiles[def.key] = tile
     end
 
@@ -99,24 +99,24 @@ local function BuildPosterFrame()
 
     f.zoneBars = {}
     for i = 1, 3 do
-        local bar = C.CreateHorizontalBarRow(inner, 482, false)
+        local bar = C.CreateHorizontalBarRow(inner, 542, false)
         bar:SetPoint("TOPLEFT", 24, -288 - (i - 1) * 34)
         f.zoneBars[i] = bar
     end
 
     -- Career Highlight & Note Box
-    local quoteBox = C.CreateCard(inner, 482, 92, C.COLORS.borderGold)
+    local quoteBox = C.CreateCard(inner, 542, 92, C.COLORS.borderGold)
     quoteBox:SetPoint("TOPLEFT", 24, -404)
     f.hlLine1 = quoteBox:CreateFontString(nil, "OVERLAY", "GameFontNormal")
     f.hlLine1:SetPoint("TOPLEFT", 14, -12)
-    f.hlLine1:SetWidth(454)
+    f.hlLine1:SetWidth(514)
     f.hlLine1:SetJustifyH("LEFT")
     f.hlLine1:SetWordWrap(false)
     f.hlLine1:SetTextColor(0.96, 0.84, 0.50)
 
     f.hlLine2 = quoteBox:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
     f.hlLine2:SetPoint("TOPLEFT", 14, -36)
-    f.hlLine2:SetWidth(454)
+    f.hlLine2:SetWidth(514)
     f.hlLine2:SetJustifyH("LEFT")
     f.hlLine2:SetTextColor(0.86, 0.82, 0.74)
 
@@ -239,10 +239,10 @@ function AC.ShowPoster(charKey)
             string.format(L["击败 %d · 阵亡 %d"], mobCnt, dCnt))
     end
     if ins and (ins.goldTotal or 0) > 0 then
-        f.tiles.gold:SetData(AC.FormatMoney(ins.goldTotal),
-            L["当前 "] .. AC.FormatMoney(ov.moneyCopper or 0))
+        f.tiles.gold:SetData(AC.FormatCompactMoney(ins.goldTotal),
+            L["当前 "] .. AC.FormatCompactMoney(ov.moneyCopper or 0))
     else
-        f.tiles.gold:SetData(AC.FormatMoney(ov.moneyCopper or 0),
+        f.tiles.gold:SetData(AC.FormatCompactMoney(ov.moneyCopper or 0),
             L["踏足地图 "] .. tostring(ov.zonesVisited or 0))
     end
     local lpTotal = ls.legacyPointsTotal or 0

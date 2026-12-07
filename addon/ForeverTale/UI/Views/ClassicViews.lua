@@ -152,16 +152,16 @@ local function BuildCatalogView(parent)
     end)
     rescanBtn:SetPoint("TOPRIGHT", 0, -40)
 
-    -- Master-Detail Split (h = 418)
-    local listCard = C.CreateCard(v, 364, 418)
+    -- Master-Detail Split (468 + 12 + 374 = 854, h = 528 => 72 + 528 = 600)
+    local listCard = C.CreateCard(v, 468, 528)
     listCard:SetPoint("TOPLEFT", 0, -72)
     v.listTitle, v.listHint = AddCardHeader(listCard, L["传承点 --/--"], "", C.COLORS.textGold)
-    v.listScroll = C.CreateScrollArea(listCard, 348, 378)
-    v.listScroll:SetPoint("TOPLEFT", 8, -32)
+    v.listScroll = C.CreateScrollArea(listCard, 448, 484)
+    v.listScroll:SetPoint("TOPLEFT", 10, -34)
     v.listPool = {}
 
-    local detCard = C.CreateCard(v, 310, 418, C.COLORS.borderGold)
-    detCard:SetPoint("TOPLEFT", 372, -72)
+    local detCard = C.CreateCard(v, 374, 528, C.COLORS.borderGold)
+    detCard:SetPoint("TOPLEFT", 480, -72)
 
     v.detIcon = detCard:CreateTexture(nil, "ARTWORK")
     v.detIcon:SetSize(34, 34)
@@ -170,7 +170,7 @@ local function BuildCatalogView(parent)
 
     v.detTitle = detCard:CreateFontString(nil, "OVERLAY", "GameFontNormalLarge")
     v.detTitle:SetPoint("TOPLEFT", 56, -13)
-    v.detTitle:SetWidth(242)
+    v.detTitle:SetWidth(304)
     v.detTitle:SetJustifyH("LEFT")
     v.detTitle:SetWordWrap(false)
     v.detTitle:SetTextColor(0.96, 0.82, 0.45)
@@ -181,14 +181,14 @@ local function BuildCatalogView(parent)
 
     v.detDesc = detCard:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
     v.detDesc:SetPoint("TOPLEFT", 14, -56)
-    v.detDesc:SetWidth(282)
+    v.detDesc:SetWidth(346)
     v.detDesc:SetJustifyH("LEFT")
     v.detDesc:SetTextColor(0.78, 0.74, 0.66)
 
-    v.detBar = C.CreateHorizontalBarRow(detCard, 282, false)
+    v.detBar = C.CreateHorizontalBarRow(detCard, 346, false)
     v.detBar:SetPoint("TOPLEFT", 14, -92)
 
-    v.pinBtn = C.CreatePillButton(detCard, L["★ 钉选到屏幕"], 282, 30, function()
+    v.pinBtn = C.CreatePillButton(detCard, L["★ 钉选到屏幕"], 346, 30, function()
         if selectedChallengeId and AC.Heritage then
             AC.Heritage.SetPinnedChallenge(selectedChallengeId)
             v:Refresh()
@@ -201,7 +201,7 @@ local function BuildCatalogView(parent)
     critHdr:SetText(L["还差哪些子项"])
     critHdr:SetTextColor(0.90, 0.78, 0.50)
 
-    v.critScroll = C.CreateScrollArea(detCard, 286, 214)
+    v.critScroll = C.CreateScrollArea(detCard, 350, 324)
     v.critScroll:SetPoint("TOPLEFT", 12, -190)
     v.critPool = {}
 
@@ -330,7 +330,7 @@ local function BuildCatalogView(parent)
             local btn = self.listPool[idx]
             if not btn then
                 btn = CreateFrame("Button", nil, self.listScroll.content, BackdropTemplateMixin and "BackdropTemplate" or nil)
-                btn:SetSize(332, 44)
+                btn:SetSize(432, 44)
                 C.ApplyBox(btn, { 0.10, 0.088, 0.076, 0.90 }, { 0.30, 0.24, 0.17, 0.65 }, 1)
 
                 btn.icon = btn:CreateTexture(nil, "ARTWORK")
@@ -340,7 +340,7 @@ local function BuildCatalogView(parent)
 
                 btn.title = btn:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
                 btn.title:SetPoint("TOPLEFT", 40, -6)
-                btn.title:SetWidth(202)
+                btn.title:SetWidth(302)
                 btn.title:SetJustifyH("LEFT")
                 btn.title:SetWordWrap(false)
 
@@ -349,7 +349,7 @@ local function BuildCatalogView(parent)
 
                 btn.track = btn:CreateTexture(nil, "BACKGROUND")
                 btn.track:SetPoint("BOTTOMLEFT", 40, 8)
-                btn.track:SetSize(284, 7)
+                btn.track:SetSize(384, 7)
                 btn.track:SetColorTexture(0.18, 0.14, 0.09, 0.92)
 
                 btn.fill = btn:CreateTexture(nil, "ARTWORK")
@@ -379,7 +379,7 @@ local function BuildCatalogView(parent)
 
             local pal = ch.completed and C.BAR_PALETTE.gold or (ch.isExplore and C.BAR_PALETTE.teal or C.BAR_PALETTE.blue)
             btn.fill:SetVertexColor(pal.fill[1], pal.fill[2], pal.fill[3])
-            btn.fill:SetWidth(math.max(3, math.floor(284 * math.max(0.02, math.min(1, ch.pct / 100)))))
+            btn.fill:SetWidth(math.max(3, math.floor(384 * math.max(0.02, math.min(1, ch.pct / 100)))))
 
             if selectedChallengeId == ch.id then
                 btn:SetBackdropColor(0.20, 0.15, 0.08, 0.98)
@@ -421,8 +421,8 @@ local function BuildJourneyView(parent)
     local v = CreateFrame("Frame", nil, parent)
     v:SetAllPoints(parent)
 
-    -- Top Card (h = 194): Leveling Time Curve OR Detailed Level Log Toggle
-    local topCard = C.CreateCard(v, CONTENT_W, 194)
+    -- Top Card (h = 200): Leveling Time Curve OR Detailed Level Log Toggle
+    local topCard = C.CreateCard(v, CONTENT_W, 200)
     topCard:SetPoint("TOPLEFT", 0, 0)
     _, v.topHint = AddCardHeader(topCard, L["升级编年史（每级耗时）"], "")
 
@@ -438,7 +438,7 @@ local function BuildJourneyView(parent)
     end)
     v.btnRowsMode:SetPoint("TOPRIGHT", -12, -7)
 
-    v.lvChart = C.CreateVerticalBarChart(topCard, CONTENT_W - 24, 150)
+    v.lvChart = C.CreateVerticalBarChart(topCard, CONTENT_W - 24, 156)
     v.lvChart:SetPoint("TOPLEFT", 12, -34)
     v.lvChart:SetOnBarClick(function(barData)
         local lv = barData and (barData.level or tonumber(tostring(barData.label or ""):match("(%d+)")))
@@ -447,21 +447,21 @@ local function BuildJourneyView(parent)
         end
     end)
 
-    v.lvScroll = C.CreateScrollArea(topCard, CONTENT_W - 20, 150)
+    v.lvScroll = C.CreateScrollArea(topCard, CONTENT_W - 20, 156)
     v.lvScroll:SetPoint("TOPLEFT", 10, -34)
     v.lvPool = {}
 
-    -- Bottom Left (w = 376, h = 286): Visited Zones & Exploration
-    local zCard = C.CreateCard(v, 376, 286)
-    zCard:SetPoint("TOPLEFT", 0, -202)
+    -- Bottom Left (w = 468, h = 388): Visited Zones & Exploration
+    local zCard = C.CreateCard(v, 468, 388)
+    zCard:SetPoint("TOPLEFT", 0, -212)
     _, v.zHint = AddCardHeader(zCard, L["地图停留足迹"], L["点击看单图档案"])
-    v.zoneScroll = C.CreateScrollArea(zCard, 356, 242)
+    v.zoneScroll = C.CreateScrollArea(zCard, 448, 344)
     v.zoneScroll:SetPoint("TOPLEFT", 10, -34)
     v.zonePool = {}
 
-    -- Bottom Right (w = 298, h = 286): Flight Master Log
-    local flCard = C.CreateCard(v, 298, 286, C.COLORS.borderGold)
-    flCard:SetPoint("TOPLEFT", 384, -202)
+    -- Bottom Right (w = 374, h = 388): Flight Master Log (468 + 12 + 374 = 854, 212 + 388 = 600)
+    local flCard = C.CreateCard(v, 374, 388, C.COLORS.borderGold)
+    flCard:SetPoint("TOPLEFT", 480, -212)
     _, v.flHint = AddCardHeader(flCard, L["鸟点航旅档案"], "", C.COLORS.textBlue)
     local flAllBtn = C.CreatePillButton(flCard, L["完整流水 >"], 72, 20, function()
         if AC.Drill then AC.Drill.Push("flight_log", {}, L["完整航旅档案"]) end
@@ -472,11 +472,11 @@ local function BuildJourneyView(parent)
 
     v.flSummary = flCard:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
     v.flSummary:SetPoint("TOPLEFT", 12, -34)
-    v.flSummary:SetWidth(274)
+    v.flSummary:SetWidth(350)
     v.flSummary:SetJustifyH("LEFT")
     v.flSummary:SetTextColor(0.86, 0.82, 0.72)
 
-    v.flScroll = C.CreateScrollArea(flCard, 278, 212)
+    v.flScroll = C.CreateScrollArea(flCard, 354, 314)
     v.flScroll:SetPoint("TOPLEFT", 10, -64)
     v.flPool = {}
 
@@ -535,7 +535,7 @@ local function BuildJourneyView(parent)
         for idx, z in ipairs(zones) do
             local bar = self.zonePool[idx]
             if not bar then
-                bar = C.CreateHorizontalBarRow(self.zoneScroll.content, 340, false)
+                bar = C.CreateHorizontalBarRow(self.zoneScroll.content, 432, false)
                 self.zonePool[idx] = bar
             end
             bar:ClearAllPoints()
@@ -589,11 +589,11 @@ local function BuildJourneyView(parent)
             local row = self.flPool[idx]
             if not row then
                 row = CreateFrame("Frame", nil, self.flScroll.content, BackdropTemplateMixin and "BackdropTemplate" or nil)
-                row:SetSize(262, 36)
+                row:SetSize(338, 36)
                 C.ApplyBox(row, { 0.10, 0.088, 0.076, 0.85 }, { 0.28, 0.23, 0.16, 0.60 }, 1)
                 row.top = row:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
                 row.top:SetPoint("TOPLEFT", 8, -5)
-                row.top:SetWidth(246)
+                row.top:SetWidth(322)
                 row.top:SetJustifyH("LEFT")
                 row.top:SetWordWrap(false)
                 row.bot = row:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
@@ -615,10 +615,10 @@ local function BuildJourneyView(parent)
             local empty = self.flPool[1]
             if not empty then
                 empty = CreateFrame("Frame", nil, self.flScroll.content)
-                empty:SetSize(262, 36)
+                empty:SetSize(338, 36)
                 empty.top = empty:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
                 empty.top:SetPoint("TOPLEFT", 4, -4)
-                empty.top:SetWidth(252)
+                empty.top:SetWidth(326)
                 empty.top:SetJustifyH("LEFT")
                 empty.top:SetTextColor(0.62, 0.58, 0.50)
                 self.flPool[1] = empty
@@ -644,20 +644,20 @@ local function BuildGoldView(parent)
     v:SetAllPoints(parent)
 
     v.kpis = {
-        bal = C.CreateKPICard(v, 164, 66, L["当前余额"], C.COLORS.textGold, C.COLORS.borderGold),
-        inc = C.CreateKPICard(v, 164, 66, L["记录期收入"], C.COLORS.textTeal),
-        exp = C.CreateKPICard(v, 164, 66, L["记录期支出"], C.COLORS.textRed),
-        net = C.CreateKPICard(v, 164, 66, L["记录期净收支"], C.COLORS.textGreen),
+        bal = C.CreateKPICard(v, 206, 66, L["当前余额"], C.COLORS.textGold, C.COLORS.borderGold),
+        inc = C.CreateKPICard(v, 206, 66, L["记录期收入"], C.COLORS.textTeal),
+        exp = C.CreateKPICard(v, 206, 66, L["记录期支出"], C.COLORS.textRed),
+        net = C.CreateKPICard(v, 206, 66, L["记录期净收支"], C.COLORS.textGreen),
     }
     v.kpis.bal:SetPoint("TOPLEFT", 0, 0)
-    v.kpis.inc:SetPoint("TOPLEFT", 172, 0)
-    v.kpis.exp:SetPoint("TOPLEFT", 344, 0)
-    v.kpis.net:SetPoint("TOPLEFT", 516, 0)
+    v.kpis.inc:SetPoint("TOPLEFT", 216, 0)
+    v.kpis.exp:SetPoint("TOPLEFT", 432, 0)
+    v.kpis.net:SetPoint("TOPLEFT", 648, 0)
 
-    -- Left: Category Breakdown + Official Blizzard Wealth Structure (migrated from Life Saga!)
+    -- Left (442 x 522): Category Breakdown + Official Blizzard Wealth Structure
     local goldLeftMode = "ledger" -- "ledger" | "official"
-    local catCard = C.CreateCard(v, 356, 414)
-    catCard:SetPoint("TOPLEFT", 0, -76)
+    local catCard = C.CreateCard(v, 442, 522)
+    catCard:SetPoint("TOPLEFT", 0, -78)
     v.catTitle, v.catHint = AddCardHeader(catCard, L["收支来源分类"], "")
     v.catHint:ClearAllPoints()
     v.catHint:SetPoint("TOPLEFT", 12, -26)
@@ -675,59 +675,59 @@ local function BuildGoldView(parent)
     gmOfficial:SetPoint("TOPRIGHT", -10, -7)
     v.goldModeBtns.ledger, v.goldModeBtns.official = gmLedger, gmOfficial
 
-    v.catScroll = C.CreateScrollArea(catCard, 336, 358)
-    v.catScroll:SetPoint("TOPLEFT", 10, -44)
+    v.catScroll = C.CreateScrollArea(catCard, 422, 466)
+    v.catScroll:SetPoint("TOPLEFT", 10, -46)
     v.catPool = {}
 
     -- Official Blizzard Lifetime Wealth Structure sub-panel (nested cleanly inside Gold!)
     local offWealthPanel = CreateFrame("Frame", nil, catCard)
-    offWealthPanel:SetPoint("TOPLEFT", 0, -42)
-    offWealthPanel:SetSize(356, 368)
+    offWealthPanel:SetPoint("TOPLEFT", 0, -46)
+    offWealthPanel:SetSize(442, 472)
     offWealthPanel:Hide()
     v.offWealthPanel = offWealthPanel
 
     v.offWealthBars = {}
     for i = 1, 4 do
-        local bar = C.CreateHorizontalBarRow(offWealthPanel, 332, false)
-        bar:SetPoint("TOPLEFT", 12, -4 - (i - 1) * 42)
+        local bar = C.CreateHorizontalBarRow(offWealthPanel, 418, false)
+        bar:SetPoint("TOPLEFT", 12, -4 - (i - 1) * 44)
         v.offWealthBars[i] = bar
     end
     local owDiv = offWealthPanel:CreateTexture(nil, "ARTWORK")
-    owDiv:SetPoint("TOPLEFT", 12, -176)
-    owDiv:SetPoint("TOPRIGHT", -12, -176)
+    owDiv:SetPoint("TOPLEFT", 12, -186)
+    owDiv:SetPoint("TOPRIGHT", -12, -186)
     owDiv:SetHeight(1)
     owDiv:SetColorTexture(0.32, 0.26, 0.18, 0.70)
 
     v.offWealthKVs = {}
     local owCoords = {
-        { 12, -188 }, { 182, -188 },
-        { 12, -274 }, { 182, -274 },
+        { 12, -200 }, { 226, -200 },
+        { 12, -296 }, { 226, -296 },
     }
     for i = 1, 4 do
         local box = CreateFrame("Frame", nil, offWealthPanel, BackdropTemplateMixin and "BackdropTemplate" or nil)
-        box:SetSize(162, 76)
+        box:SetSize(204, 84)
         box:SetPoint("TOPLEFT", owCoords[i][1], owCoords[i][2])
         C.ApplyBox(box, { 0.075, 0.068, 0.058, 0.96 }, { 0.26, 0.21, 0.15, 0.85 }, 1)
         box.k = box:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
-        box.k:SetPoint("TOPLEFT", 10, -10)
-        box.k:SetWidth(142)
+        box.k:SetPoint("TOPLEFT", 10, -12)
+        box.k:SetWidth(184)
         box.k:SetJustifyH("LEFT")
         box.k:SetWordWrap(false)
         box.k:SetTextColor(0.58, 0.53, 0.45)
         box.v = box:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
         box.v:SetPoint("BOTTOMLEFT", 10, 14)
-        box.v:SetWidth(142)
+        box.v:SetWidth(184)
         box.v:SetJustifyH("LEFT")
         box.v:SetWordWrap(false)
         box.v:SetTextColor(0.95, 0.82, 0.48)
         v.offWealthKVs[i] = box
     end
 
-    -- Right Top: Balance by Level Chart
-    local balCard = C.CreateCard(v, 318, 196)
-    balCard:SetPoint("TOPLEFT", 364, -76)
+    -- Right Top (400 x 255): Balance by Level Chart
+    local balCard = C.CreateCard(v, 400, 255)
+    balCard:SetPoint("TOPLEFT", 454, -78)
     AddCardHeader(balCard, L["各等级资产走势 (G)"], "")
-    v.balChart = C.CreateVerticalBarChart(balCard, 296, 152)
+    v.balChart = C.CreateVerticalBarChart(balCard, 378, 210)
     v.balChart:SetPoint("TOPLEFT", 10, -34)
     v.balChart:SetOnBarClick(function(barData)
         local lv = barData and (barData.level or tonumber(tostring(barData.label or ""):match("(%d+)")))
@@ -736,11 +736,11 @@ local function BuildGoldView(parent)
         end
     end)
 
-    -- Right Bottom: Biggest Expenses
-    local expCard = C.CreateCard(v, 318, 210)
-    expCard:SetPoint("TOPLEFT", 364, -280)
+    -- Right Bottom (400 x 255): Biggest Expenses
+    local expCard = C.CreateCard(v, 400, 255)
+    expCard:SetPoint("TOPLEFT", 454, -345)
     AddCardHeader(expCard, L["单笔大额开销 TOP 8"], "")
-    v.expScroll = C.CreateScrollArea(expCard, 298, 166)
+    v.expScroll = C.CreateScrollArea(expCard, 380, 210)
     v.expScroll:SetPoint("TOPLEFT", 10, -34)
     v.expPool = {}
 
@@ -815,7 +815,7 @@ local function BuildGoldView(parent)
             for idx, c in ipairs(ga.categories or {}) do
                 local bar = self.catPool[idx]
                 if not bar then
-                    bar = C.CreateHorizontalBarRow(self.catScroll.content, 320, false)
+                    bar = C.CreateHorizontalBarRow(self.catScroll.content, 406, false)
                     self.catPool[idx] = bar
                 end
                 bar:ClearAllPoints()
@@ -845,10 +845,10 @@ local function BuildGoldView(parent)
             local row = self.expPool[idx]
             if not row then
                 row = CreateFrame("Frame", nil, self.expScroll.content)
-                row:SetSize(282, 24)
+                row:SetSize(364, 24)
                 row.left = row:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
                 row.left:SetPoint("LEFT", 4, 0)
-                row.left:SetWidth(196)
+                row.left:SetWidth(262)
                 row.left:SetJustifyH("LEFT")
                 row.left:SetWordWrap(false)
                 row.right = row:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
@@ -899,17 +899,17 @@ local function BuildArmoryView(parent)
     local v = CreateFrame("Frame", nil, parent)
     v:SetAllPoints(parent)
 
-    -- Top 4 KPI Cards (h = 64)
+    -- Top 4 KPI Cards (206 x 64 across 854px!)
     v.kpis = {
-        weapon  = C.CreateKPICard(v, 164, 64, L["武器外观收录"], C.COLORS.textGold, C.COLORS.borderGold),
-        armor   = C.CreateKPICard(v, 164, 64, L["护甲外观收录"], C.COLORS.textTeal),
-        owned   = C.CreateKPICard(v, 164, 64, L["已收录实得装备"], C.COLORS.textWarm),
-        bestWep = C.CreateKPICard(v, 164, 64, L["最久陪伴武器"], C.COLORS.textGreen),
+        weapon  = C.CreateKPICard(v, 206, 64, L["武器外观收录"], C.COLORS.textGold, C.COLORS.borderGold),
+        armor   = C.CreateKPICard(v, 206, 64, L["护甲外观收录"], C.COLORS.textTeal),
+        owned   = C.CreateKPICard(v, 206, 64, L["已收录实得装备"], C.COLORS.textWarm),
+        bestWep = C.CreateKPICard(v, 206, 64, L["最久陪伴武器"], C.COLORS.textGreen),
     }
     v.kpis.weapon:SetPoint("TOPLEFT", 0, 0)
-    v.kpis.armor:SetPoint("TOPLEFT", 172, 0)
-    v.kpis.owned:SetPoint("TOPLEFT", 344, 0)
-    v.kpis.bestWep:SetPoint("TOPLEFT", 516, 0)
+    v.kpis.armor:SetPoint("TOPLEFT", 216, 0)
+    v.kpis.owned:SetPoint("TOPLEFT", 432, 0)
+    v.kpis.bestWep:SetPoint("TOPLEFT", 648, 0)
 
     -- Sub-tab & Filter Row (y = -72, h = 26) — Collections moved cleanly to its own top-level "藏品" tab!
     local armoryHostMode = "wardrobe" -- "wardrobe" | "collections"
@@ -960,21 +960,24 @@ local function BuildArmoryView(parent)
     end)
     refBtn:SetPoint("RIGHT", 0, 0)
 
-    -- Sub Panel 1: Codex (Left Categories + Right Collected Items)
+    -- Sub Panel 1: Codex (Left 334 + Right 508 = 854, h = 496 => 104 + 496 = 600)
     local pCodex = CreateFrame("Frame", nil, v)
     pCodex:SetPoint("TOPLEFT", 0, -104)
-    pCodex:SetSize(CONTENT_W, 386)
+    pCodex:SetSize(CONTENT_W, 496)
 
-    local catCard = C.CreateCard(pCodex, 294, 386)
+    local catCard = C.CreateCard(pCodex, 334, 496)
     catCard:SetPoint("TOPLEFT", 0, 0)
     _, v.catHint = AddCardHeader(catCard, L["装备分类图鉴"], L["点击查看已收集"])
-    v.catScroll = C.CreateScrollArea(catCard, 274, 342)
+    v.catScroll = C.CreateScrollArea(catCard, 314, 450)
     v.catScroll:SetPoint("TOPLEFT", 10, -34)
     v.catPool = {}
 
-    local itemCard = C.CreateCard(pCodex, 380, 386, C.COLORS.borderGold)
-    itemCard:SetPoint("TOPLEFT", 302, 0)
+    local itemCard = C.CreateCard(pCodex, 508, 496, C.COLORS.borderGold)
+    itemCard:SetPoint("TOPLEFT", 346, 0)
     v.itemTitle, v.itemHint = AddCardHeader(itemCard, L["已收录外观清单"], "", C.COLORS.textGold)
+    v.itemTitle:SetWidth(290)
+    v.itemTitle:SetJustifyH("LEFT")
+    v.itemTitle:SetWordWrap(false)
     v.codexDeepBtn = C.CreatePillButton(itemCard, L["深挖未收集 >"], 86, 20, function()
         if selectedArmoryCatId and AC.Drill then
             AC.Drill.Push("wardrobe_cat", { catId = selectedArmoryCatId, mode = "all" }, L["衣柜外观深挖"])
@@ -983,45 +986,45 @@ local function BuildArmoryView(parent)
     v.codexDeepBtn:SetPoint("TOPRIGHT", -10, -7)
     v.itemHint:ClearAllPoints()
     v.itemHint:SetPoint("RIGHT", v.codexDeepBtn, "LEFT", -8, 0)
-    v.itemScroll = C.CreateScrollArea(itemCard, 360, 342)
+    v.itemScroll = C.CreateScrollArea(itemCard, 488, 450)
     v.itemScroll:SetPoint("TOPLEFT", 10, -34)
     v.itemPool = {}
 
     -- Sub Panel 2: Lifetime Ranking
     local pLife = CreateFrame("Frame", nil, v)
     pLife:SetPoint("TOPLEFT", 0, -104)
-    pLife:SetSize(CONTENT_W, 386)
-    local lifeCard = C.CreateCard(pLife, CONTENT_W, 386, C.COLORS.borderGold)
+    pLife:SetSize(CONTENT_W, 496)
+    local lifeCard = C.CreateCard(pLife, CONTENT_W, 496, C.COLORS.borderGold)
     lifeCard:SetPoint("TOPLEFT", 0, 0)
     _, v.lifeHint = AddCardHeader(lifeCard, L["陪你走过最久的装备（传家宝排行）"], L["在线穿戴实时累计"], C.COLORS.textGold)
-    v.lifeScroll = C.CreateScrollArea(lifeCard, CONTENT_W - 20, 342)
+    v.lifeScroll = C.CreateScrollArea(lifeCard, CONTENT_W - 20, 450)
     v.lifeScroll:SetPoint("TOPLEFT", 10, -34)
     v.lifePool = {}
 
     -- Sub Panel 3: Swap Evolution Timeline
     local pHist = CreateFrame("Frame", nil, v)
     pHist:SetPoint("TOPLEFT", 0, -104)
-    pHist:SetSize(CONTENT_W, 386)
-    local histCard = C.CreateCard(pHist, CONTENT_W, 386)
+    pHist:SetSize(CONTENT_W, 496)
+    local histCard = C.CreateCard(pHist, CONTENT_W, 496)
     histCard:SetPoint("TOPLEFT", 0, 0)
     _, v.histHint = AddCardHeader(histCard, L["1–60 级武器与蓝紫装换装进化史"], L["按时间倒序"])
-    v.histScroll = C.CreateScrollArea(histCard, CONTENT_W - 20, 342)
+    v.histScroll = C.CreateScrollArea(histCard, CONTENT_W - 20, 450)
     v.histScroll:SetPoint("TOPLEFT", 10, -34)
     v.histPool = {}
 
-    -- Sub Panel 4: Mounts / Pets / Toys Collections
+    -- Sub Panel 4: Mounts / Pets / Toys Collections (3 x 276 across 854px!)
     local pCol = CreateFrame("Frame", nil, v)
     pCol:SetPoint("TOPLEFT", 0, -104)
-    pCol:SetSize(CONTENT_W, 386)
+    pCol:SetSize(CONTENT_W, 496)
 
     v.colKpis = {
-        mounts = C.CreateKPICard(pCol, 222, 64, L["坐骑收藏"], C.COLORS.textGold, C.COLORS.borderGold),
-        pets   = C.CreateKPICard(pCol, 222, 64, L["小宠物收藏"], C.COLORS.textTeal),
-        toys   = C.CreateKPICard(pCol, 222, 64, L["玩具箱收藏"], C.COLORS.textBlue),
+        mounts = C.CreateKPICard(pCol, 276, 64, L["坐骑收藏"], C.COLORS.textGold, C.COLORS.borderGold),
+        pets   = C.CreateKPICard(pCol, 276, 64, L["小宠物收藏"], C.COLORS.textTeal),
+        toys   = C.CreateKPICard(pCol, 276, 64, L["玩具箱收藏"], C.COLORS.textBlue),
     }
     v.colKpis.mounts:SetPoint("TOPLEFT", 0, 0)
-    v.colKpis.pets:SetPoint("TOPLEFT", 230, 0)
-    v.colKpis.toys:SetPoint("TOPLEFT", 460, 0)
+    v.colKpis.pets:SetPoint("TOPLEFT", 289, 0)
+    v.colKpis.toys:SetPoint("TOPLEFT", 578, 0)
 
     v.colKpis.mounts:SetClickable(function()
         if AC.Drill then AC.Drill.Push("mounts", { filter = "all" }, L["坐骑图鉴"]) end
@@ -1115,13 +1118,13 @@ local function BuildArmoryView(parent)
             end
         end
 
-        self.itemHint:SetText(string.format(L["已展示 %d 件 · 悬停看属性"], #list))
+        self.itemHint:SetText(L["悬停看属性"])
         local iy = 0
         for idx, it in ipairs(list) do
             local row = self.itemPool[idx]
             if not row then
                 row = CreateFrame("Button", nil, self.itemScroll.content, BackdropTemplateMixin and "BackdropTemplate" or nil)
-                row:SetSize(344, 34)
+                row:SetSize(472, 34)
                 C.ApplyBox(row, { 0.10, 0.088, 0.075, 0.88 }, { 0.30, 0.24, 0.16, 0.65 }, 1)
                 row.icon = row:CreateTexture(nil, "ARTWORK")
                 row.icon:SetSize(22, 22)
@@ -1129,12 +1132,12 @@ local function BuildArmoryView(parent)
                 row.icon:SetTexCoord(0.08, 0.92, 0.08, 0.92)
                 row.name = row:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
                 row.name:SetPoint("TOPLEFT", 35, -5)
-                row.name:SetWidth(296)
+                row.name:SetWidth(424)
                 row.name:SetJustifyH("LEFT")
                 row.name:SetWordWrap(false)
                 row.sub = row:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
                 row.sub:SetPoint("TOPLEFT", 35, -19)
-                row.sub:SetWidth(296)
+                row.sub:SetWidth(424)
                 row.sub:SetJustifyH("LEFT")
                 row.sub:SetWordWrap(false)
                 row.sub:SetTextColor(0.58, 0.54, 0.46)
@@ -1174,10 +1177,10 @@ local function BuildArmoryView(parent)
             local empty = self.itemPool[1]
             if not empty then
                 empty = CreateFrame("Frame", nil, self.itemScroll.content)
-                empty:SetSize(344, 42)
+                empty:SetSize(472, 42)
                 empty.name = empty:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
                 empty.name:SetPoint("TOPLEFT", 8, -8)
-                empty.name:SetWidth(328)
+                empty.name:SetWidth(454)
                 empty.name:SetJustifyH("LEFT")
                 empty.name:SetTextColor(0.62, 0.58, 0.50)
                 self.itemPool[1] = empty
@@ -1267,7 +1270,7 @@ local function BuildArmoryView(parent)
 
                 local row = self.catPool[idx]
                 if not row then
-                    row = C.CreateHorizontalBarRow(self.catScroll.content, 258, false)
+                    row = C.CreateHorizontalBarRow(self.catScroll.content, 298, false)
                     self.catPool[idx] = row
                 end
                 row:ClearAllPoints()
@@ -1598,15 +1601,15 @@ local function BuildProfileView(parent)
     v:SetAllPoints(parent)
 
     v.kpis = {
-        k1 = C.CreateKPICard(v, 164, 64, L["累计斩怪"],   C.COLORS.textGold, C.COLORS.borderGold),
-        k2 = C.CreateKPICard(v, 164, 64, L["野外生存"],   C.COLORS.textTeal),
-        k3 = C.CreateKPICard(v, 164, 64, L["战地补给"],   C.COLORS.textWarm),
-        k4 = C.CreateKPICard(v, 164, 64, L["阵亡与副本"], C.COLORS.textRed),
+        k1 = C.CreateKPICard(v, 206, 64, L["累计斩怪"],   C.COLORS.textGold, C.COLORS.borderGold),
+        k2 = C.CreateKPICard(v, 206, 64, L["野外生存"],   C.COLORS.textTeal),
+        k3 = C.CreateKPICard(v, 206, 64, L["战地补给"],   C.COLORS.textWarm),
+        k4 = C.CreateKPICard(v, 206, 64, L["阵亡与副本"], C.COLORS.textRed),
     }
     v.kpis.k1:SetPoint("TOPLEFT", 0, 0)
-    v.kpis.k2:SetPoint("TOPLEFT", 172, 0)
-    v.kpis.k3:SetPoint("TOPLEFT", 344, 0)
-    v.kpis.k4:SetPoint("TOPLEFT", 516, 0)
+    v.kpis.k2:SetPoint("TOPLEFT", 216, 0)
+    v.kpis.k3:SetPoint("TOPLEFT", 432, 0)
+    v.kpis.k4:SetPoint("TOPLEFT", 648, 0)
     AttachKPIBadge(v.kpis.k1)
     AttachKPIBadge(v.kpis.k2)
     AttachKPIBadge(v.kpis.k3)
@@ -1662,31 +1665,35 @@ local function BuildProfileView(parent)
     end)
     refBtn1:SetPoint("RIGHT", 0, 0)
 
-    -- Right Bar B: Boss Wall Filter (All / Forever New / Cleared / Pending + Guide Entry)
+    -- Right Bar B: Boss Wall Filter (chained right-to-left so dynamic pill widths NEVER collide!)
     v.bossFilterBar = CreateFrame("Frame", nil, v)
-    v.bossFilterBar:SetSize(436, 24)
+    v.bossFilterBar:SetSize(610, 24)
     v.bossFilterBar:SetPoint("TOPRIGHT", 0, -72)
     v.bossFilterBtns = {}
-    local bfDefs = {
-        { key = "all",     label = L["全部"],     w = 66 },
-        { key = "forever", label = L["无限新本"], w = 90 },
-        { key = "done",    label = L["已通关"],   w = 74 },
-        { key = "todo",    label = L["待征战"],   w = 74 },
-    }
-    local bfx = 0
-    for _, bf in ipairs(bfDefs) do
-        local fb = C.CreatePillButton(v.bossFilterBar, bf.label, bf.w, 24, function()
-            profileBossFilter = bf.key
-            v:Refresh()
-        end)
-        fb:SetPoint("LEFT", bfx, 0)
-        v.bossFilterBtns[bf.key] = fb
-        bfx = bfx + bf.w + 6
-    end
-    local bossGuideBtn = C.CreatePillButton(v.bossFilterBar, L["★ 副本与任务指引"], 108, 24, function()
+    local bossGuideBtn = C.CreatePillButton(v.bossFilterBar, L["★ 任务指引"], 82, 24, function()
         if AC.Drill then AC.Drill.Push("adventure_guide", { tab = "quests" }, L["冒险指引中心"]) end
     end, true)
     bossGuideBtn:SetPoint("RIGHT", 0, 0)
+
+    local bfDefs = {
+        { key = "todo",    label = L["待征战"],     w = 68 },
+        { key = "done",    label = L["已通关"],     w = 68 },
+        { key = "forever", label = L["无限新本"],   w = 84 },
+        { key = "all",     label = L["全部"],       w = 62 },
+        { key = "fit",     label = L["★ 当前适龄"], w = 92, accent = true },
+    }
+    local prevAnchor = bossGuideBtn
+    for i, bf in ipairs(bfDefs) do
+        local fb = C.CreatePillButton(v.bossFilterBar, bf.label, bf.w, 24, function()
+            profileBossFilter = bf.key
+            if v.bossScroll and v.bossScroll.ResetScroll then v.bossScroll:ResetScroll() end
+            v:Refresh()
+        end, bf.accent)
+        fb._minW = bf.w
+        fb:SetPoint("RIGHT", prevAnchor, "LEFT", i == 1 and -8 or -5, 0)
+        v.bossFilterBtns[bf.key] = fb
+        prevAnchor = fb
+    end
 
     -- Right Bar C: Reputation Filter + Refresh
     v.repFilterBar = CreateFrame("Frame", nil, v)
@@ -1757,66 +1764,70 @@ local function BuildProfileView(parent)
     end)
     compTestBtn:SetPoint("RIGHT", 0, 0)
 
-    -- SUB 1: 生活志 (Left 288px: Career Combat & Survival Overview — Official Wealth moved to Gold!; Right 386px: Life Details Wall)
+    -- SUB 1: 生活志 (Left 344px + Right 498px = 854, h = 496 => 104 + 496 = 600)
     local pLife = CreateFrame("Frame", nil, v)
     pLife:SetPoint("TOPLEFT", 0, -104)
-    pLife:SetSize(CONTENT_W, 386)
+    pLife:SetSize(CONTENT_W, 496)
 
-    local wealthCard = C.CreateCard(pLife, 288, 386)
+    local wealthCard = C.CreateCard(pLife, 344, 496)
     wealthCard:SetPoint("TOPLEFT", 0, 0)
-    _, v.wealthHint = AddCardHeader(wealthCard, L["生涯生存与战斗概览"], "", C.COLORS.textGold)
+    local wTitle
+    wTitle, v.wealthHint = AddCardHeader(wealthCard, L["生涯生存与战斗概览"], "", C.COLORS.textGold)
+    wTitle:SetWidth(280)
+    wTitle:SetJustifyH("LEFT")
+    wTitle:SetWordWrap(false)
     v.wealthBars = {}
     for i = 1, 4 do
-        local bar = C.CreateHorizontalBarRow(wealthCard, 264, false)
-        bar:SetPoint("TOPLEFT", 12, -36 - (i - 1) * 42)
+        local bar = C.CreateHorizontalBarRow(wealthCard, 320, false)
+        bar:SetPoint("TOPLEFT", 12, -38 - (i - 1) * 44)
         v.wealthBars[i] = bar
     end
     local wDiv = wealthCard:CreateTexture(nil, "ARTWORK")
-    wDiv:SetPoint("TOPLEFT", 12, -210)
-    wDiv:SetPoint("TOPRIGHT", -12, -210)
+    wDiv:SetPoint("TOPLEFT", 12, -220)
+    wDiv:SetPoint("TOPRIGHT", -12, -220)
     wDiv:SetHeight(1)
     wDiv:SetColorTexture(0.32, 0.26, 0.18, 0.70)
 
     v.wealthKVs = {}
     local kvCoords = {
-        { 12, -222 }, { 148, -222 },
-        { 12, -300 }, { 148, -300 },
+        { 12, -236 }, { 176, -236 },
+        { 12, -332 }, { 176, -332 },
     }
     for i = 1, 4 do
         local box = CreateFrame("Frame", nil, wealthCard, BackdropTemplateMixin and "BackdropTemplate" or nil)
-        box:SetSize(128, 68)
+        box:SetSize(156, 84)
         box:SetPoint("TOPLEFT", kvCoords[i][1], kvCoords[i][2])
         C.ApplyBox(box, { 0.075, 0.068, 0.058, 0.96 }, { 0.26, 0.21, 0.15, 0.85 }, 1)
         box.k = box:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
-        box.k:SetPoint("TOPLEFT", 8, -10)
-        box.k:SetWidth(112)
+        box.k:SetPoint("TOPLEFT", 10, -12)
+        box.k:SetWidth(136)
         box.k:SetJustifyH("LEFT")
         box.k:SetWordWrap(false)
         box.k:SetTextColor(0.58, 0.53, 0.45)
         box.v = box:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
-        box.v:SetPoint("BOTTOMLEFT", 8, 12)
-        box.v:SetWidth(112)
+        box.v:SetPoint("BOTTOMLEFT", 10, 14)
+        box.v:SetWidth(136)
         box.v:SetJustifyH("LEFT")
         box.v:SetWordWrap(false)
         box.v:SetTextColor(0.95, 0.82, 0.48)
         v.wealthKVs[i] = box
     end
 
-    local lifeCard = C.CreateCard(pLife, 386, 386, C.COLORS.borderGold)
-    lifeCard:SetPoint("TOPLEFT", 296, 0)
+    local lifeCard = C.CreateCard(pLife, 498, 496, C.COLORS.borderGold)
+    lifeCard:SetPoint("TOPLEFT", 356, 0)
     AddCardHeader(lifeCard, L["艾泽拉斯生活细节墙"], L["服务器永久保留"], C.COLORS.textGold)
-    v.lifeScroll = C.CreateScrollArea(lifeCard, 366, 342)
+    v.lifeScroll = C.CreateScrollArea(lifeCard, 478, 450)
     v.lifeScroll:SetPoint("TOPLEFT", 10, -34)
     v.lifePool = {}
 
-    -- SUB 2: 副本首领墙 (30 Official Dungeon & Raid Bosses in 3-Col Grid)
+    -- SUB 2: 副本首领墙 (34 Official Dungeon & Raid Bosses in full-width 3-Col Grid)
     local pBosses = CreateFrame("Frame", nil, v)
     pBosses:SetPoint("TOPLEFT", 0, -104)
-    pBosses:SetSize(CONTENT_W, 386)
+    pBosses:SetSize(CONTENT_W, 496)
 
-    local bossCard = C.CreateCard(pBosses, CONTENT_W, 386, C.COLORS.borderGold)
+    local bossCard = C.CreateCard(pBosses, CONTENT_W, 496, C.COLORS.borderGold)
     bossCard:SetPoint("TOPLEFT", 0, 0)
-    AddCardHeader(bossCard, L["艾泽拉斯地下城与团队首领打卡墙（青色边为无限服新本）"], L["战网官方永久记录"], C.COLORS.textGold)
+    AddCardHeader(bossCard, L["按推荐等级分层"], L["绿字 = 当前适龄 · 青条 = 无限新本 · 点击看攻略"], C.COLORS.textGold)
     local bTrack = bossCard:CreateTexture(nil, "BACKGROUND")
     bTrack:SetPoint("TOPLEFT", 12, -32)
     bTrack:SetSize(CONTENT_W - 24, 6)
@@ -1826,56 +1837,63 @@ local function BuildProfileView(parent)
     v.bossProgFill:SetSize(1, 6)
     v.bossProgFill:SetColorTexture(0.92, 0.74, 0.32, 1)
 
-    v.bossScroll = C.CreateScrollArea(bossCard, CONTENT_W - 20, 332)
+    v.bossScroll = C.CreateScrollArea(bossCard, CONTENT_W - 20, 442)
     v.bossScroll:SetPoint("TOPLEFT", 10, -44)
+    v.bossTierPool = {}
     v.bossPool = {}
+    v.bossEmpty = v.bossScroll.content:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+    v.bossEmpty:SetPoint("TOP", 0, -48)
+    v.bossEmpty:SetWidth(520)
+    v.bossEmpty:SetJustifyH("CENTER")
+    v.bossEmpty:SetTextColor(0.62, 0.56, 0.48)
+    v.bossEmpty:Hide()
 
-    -- SUB 3: 声望与专业 (Left: Reputations, Right: Professions & Official Recipes + Honor)
+    -- SUB 3: 声望与专业 (Left 452 + Right 390 = 854, h = 496)
     local pReprof = CreateFrame("Frame", nil, v)
     pReprof:SetPoint("TOPLEFT", 0, -104)
-    pReprof:SetSize(CONTENT_W, 386)
+    pReprof:SetSize(CONTENT_W, 496)
 
-    local repCard = C.CreateCard(pReprof, 354, 386, C.COLORS.borderGold)
+    local repCard = C.CreateCard(pReprof, 452, 496, C.COLORS.borderGold)
     repCard:SetPoint("TOPLEFT", 0, 0)
     _, v.repHint = AddCardHeader(repCard, L["全艾泽拉斯阵营声望谱"], "", C.COLORS.textGold)
-    v.repScroll = C.CreateScrollArea(repCard, 334, 342)
+    v.repScroll = C.CreateScrollArea(repCard, 432, 450)
     v.repScroll:SetPoint("TOPLEFT", 10, -34)
     v.repPool = {}
 
-    local profCard = C.CreateCard(pReprof, 320, 386)
-    profCard:SetPoint("TOPLEFT", 362, 0)
+    local profCard = C.CreateCard(pReprof, 390, 496)
+    profCard:SetPoint("TOPLEFT", 464, 0)
     _, v.profHint = AddCardHeader(profCard, L["专业技能与官方配方"], L["服务器直读配方数"])
-    v.profScroll = C.CreateScrollArea(profCard, 300, 252)
+    v.profScroll = C.CreateScrollArea(profCard, 370, 356)
     v.profScroll:SetPoint("TOPLEFT", 10, -34)
     v.profPool = {}
 
     local pvpMini = CreateFrame("Frame", nil, profCard, BackdropTemplateMixin and "BackdropTemplate" or nil)
-    pvpMini:SetPoint("BOTTOMLEFT", 12, 10)
-    pvpMini:SetSize(296, 78)
+    pvpMini:SetPoint("BOTTOMLEFT", 12, 12)
+    pvpMini:SetSize(366, 82)
     C.ApplyBox(pvpMini, { 0.08, 0.072, 0.062, 0.96 }, { 0.42, 0.34, 0.20, 0.85 }, 1)
     v.pvpMiniTitle = pvpMini:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
     v.pvpMiniTitle:SetPoint("TOPLEFT", 10, -8)
     v.pvpMiniTitle:SetTextColor(0.95, 0.80, 0.45)
-    v.pvpMiniTitle:SetText(L["副业采集与分解彩蛋"])
+    v.pvpMiniTitle:SetText(L["副业采集与分解"])
     v.pvpMiniLine1 = pvpMini:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
-    v.pvpMiniLine1:SetPoint("TOPLEFT", 10, -30)
-    v.pvpMiniLine1:SetWidth(276)
+    v.pvpMiniLine1:SetPoint("TOPLEFT", 10, -32)
+    v.pvpMiniLine1:SetWidth(346)
     v.pvpMiniLine1:SetJustifyH("LEFT")
     v.pvpMiniLine1:SetWordWrap(false)
     v.pvpMiniLine1:SetTextColor(0.88, 0.84, 0.76)
     v.pvpMiniLine2 = pvpMini:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
-    v.pvpMiniLine2:SetPoint("TOPLEFT", 10, -52)
-    v.pvpMiniLine2:SetWidth(276)
+    v.pvpMiniLine2:SetPoint("TOPLEFT", 10, -54)
+    v.pvpMiniLine2:SetWidth(346)
     v.pvpMiniLine2:SetJustifyH("LEFT")
     v.pvpMiniLine2:SetWordWrap(false)
     v.pvpMiniLine2:SetTextColor(0.56, 0.88, 0.82)
 
-    -- SUB 4: 全部官方统计 (Category Filter + Changed-First Sorting + Delta Highlight)
+    -- SUB 4: 全部官方统计
     local pAll = CreateFrame("Frame", nil, v)
     pAll:SetPoint("TOPLEFT", 0, -104)
-    pAll:SetSize(CONTENT_W, 386)
+    pAll:SetSize(CONTENT_W, 496)
 
-    local statCard = C.CreateCard(pAll, CONTENT_W, 386)
+    local statCard = C.CreateCard(pAll, CONTENT_W, 496)
     statCard:SetPoint("TOPLEFT", 0, 0)
     v.statHeaderTitle, v.statHint = AddCardHeader(statCard, L["暴雪官方生涯总计"], "")
     v.statCatBtn = C.CreatePillButton(statCard, L["分类：全部"], 136, 22, function()
@@ -1892,31 +1910,31 @@ local function BuildProfileView(parent)
     v.statHint:ClearAllPoints()
     v.statHint:SetPoint("RIGHT", v.statCatBtn, "LEFT", -10, 0)
 
-    v.statScroll = C.CreateScrollArea(statCard, CONTENT_W - 20, 338)
+    v.statScroll = C.CreateScrollArea(statCard, CONTENT_W - 20, 448)
     v.statScroll:SetPoint("TOPLEFT", 10, -38)
     v.statPool = {}
 
-    -- SUB 5: 江湖恩怨录 (Enemy-Faction PvP Rivals Ledger + Full-Screen Proximity Radar)
+    -- SUB 5: 江湖恩怨录
     local pRivals = CreateFrame("Frame", nil, v)
     pRivals:SetPoint("TOPLEFT", 0, -104)
-    pRivals:SetSize(CONTENT_W, 386)
+    pRivals:SetSize(CONTENT_W, 496)
 
-    local rivalsCard = C.CreateCard(pRivals, CONTENT_W, 386, { 0.72, 0.24, 0.22, 0.88 })
+    local rivalsCard = C.CreateCard(pRivals, CONTENT_W, 496, { 0.72, 0.24, 0.22, 0.88 })
     rivalsCard:SetPoint("TOPLEFT", 0, 0)
-    _, v.rivalsHint = AddCardHeader(rivalsCard, L["江湖恩怨录 · 敌对阵营宿敌"], L["野外宿敌现身附近时全屏猩红预警"], { 0.98, 0.48, 0.42 })
-    v.rivalsScroll = C.CreateScrollArea(rivalsCard, CONTENT_W - 20, 342)
+    _, v.rivalsHint = AddCardHeader(rivalsCard, L["江湖恩怨录 · 敌对阵营宿敌"], "", { 0.98, 0.48, 0.42 })
+    v.rivalsScroll = C.CreateScrollArea(rivalsCard, CONTENT_W - 20, 450)
     v.rivalsScroll:SetPoint("TOPLEFT", 10, -34)
     v.rivalsPool = {}
 
-    -- SUB 6: 同行战友录 (Dungeon & Party Companions + Old Friend Reunion History)
+    -- SUB 6: 同行战友录
     local pCompanions = CreateFrame("Frame", nil, v)
     pCompanions:SetPoint("TOPLEFT", 0, -104)
-    pCompanions:SetSize(CONTENT_W, 386)
+    pCompanions:SetSize(CONTENT_W, 496)
 
-    local compCard = C.CreateCard(pCompanions, CONTENT_W, 386, { 0.26, 0.62, 0.58, 0.88 })
+    local compCard = C.CreateCard(pCompanions, CONTENT_W, 496, { 0.26, 0.62, 0.58, 0.88 })
     compCard:SetPoint("TOPLEFT", 0, 0)
-    _, v.compHint = AddCardHeader(compCard, L["同行战友录 · 副本与组队故人"], L["日后再遇自动提醒上次同打副本与时间"], C.COLORS.textTeal)
-    v.compScroll = C.CreateScrollArea(compCard, CONTENT_W - 20, 342)
+    _, v.compHint = AddCardHeader(compCard, L["同行战友录 · 副本与组队故人"], "", C.COLORS.textTeal)
+    v.compScroll = C.CreateScrollArea(compCard, CONTENT_W - 20, 450)
     v.compScroll:SetPoint("TOPLEFT", 10, -34)
     v.compPool = {}
 
@@ -1953,26 +1971,33 @@ local function BuildProfileView(parent)
         if self.sectionTitle then
             self.sectionTitle:SetShown(not isStatsTab)
             if profileSubTab == "bosses" then
-                local bTag = (ins.bossTotal or 0) > 0 and string.format(" (%d/%d)", ins.bossCleared or 0, ins.bossTotal) or ""
-                self.sectionTitle:SetText(L["◆ 副本首领打卡墙"] .. bTag)
+                self.sectionTitle:SetWidth(240)
+                self.sectionTitle:SetText(string.format(L["◆ 副本指南 (Lv.%d)"], ins.playerLevel or 1))
             elseif profileSubTab == "companions" then
+                self.sectionTitle:SetWidth(380)
                 self.sectionTitle:SetText(compSummary.totalCount > 0
                     and string.format(L["◆ 同行副本战友录 (%d)"], compSummary.totalCount)
                     or L["◆ 同行副本战友录"])
             elseif profileSubTab == "rivals" then
+                self.sectionTitle:SetWidth(380)
                 self.sectionTitle:SetText(#rivalList > 0
                     and string.format(L["◆ PvP 江湖恩怨录 (%d)"], #rivalList)
                     or L["◆ PvP 江湖恩怨录"])
             elseif profileSubTab == "reprof" then
+                self.sectionTitle:SetWidth(380)
                 self.sectionTitle:SetText(L["◆ 阵营声望与商业专业"])
             end
         end
 
         -- Contextual Top 4 KPIs (Boss Wall + Lockout Window | Companions | PvP Rivals | Reputation & Professions | Career Life)
+        if self.kpis.k3 and self.kpis.k3.SetClickable then
+            self.kpis.k3:SetClickable(nil)
+        end
         if profileSubTab == "bosses" then
             local pct = (ins.bossTotal or 0) > 0 and math.floor(((ins.bossCleared or 0) / ins.bossTotal) * 100 + 0.5) or 0
             self.kpis.k1.title:SetText(L["副本首领通关"])
-            self.kpis.k1:SetData(string.format("%d / %d", ins.bossCleared or 0, ins.bossTotal or 0), L["经典 + 无限服新本"])
+            self.kpis.k1:SetData(string.format("%d / %d", ins.bossCleared or 0, ins.bossTotal or 0),
+                string.format(L["经典 %d/%d · 新本 %d/%d"], ins.classicCleared or 0, ins.classicTotal or 0, ins.foreverCleared or 0, ins.foreverTotal or 0))
             self.kpis.k1:SetBadge(string.format("%d%%", pct), false)
 
             local win = (AC.LiveScene and AC.LiveScene.GetInstanceWindow) and AC.LiveScene.GetInstanceWindow() or nil
@@ -1993,10 +2018,26 @@ local function BuildProfileView(parent)
                 self.kpis.k2:SetBadge(nil)
             end
 
-            self.kpis.k3.title:SetText(L["经典老本首领"])
-            self.kpis.k3:SetData(string.format("%d / %d", ins.classicCleared or 0, ins.classicTotal or 0),
-                L["死矿怒焰到黑龙"])
-            self.kpis.k3:SetBadge(nil)
+            local pLv = ins.playerLevel or 1
+            local fitCnt = ins.fitBossCount or 0
+            local fitTodo = ins.fitTodoCount or 0
+            local samples = ins.fitSampleNames or {}
+            self.kpis.k3.title:SetText(string.format(L["当前 Lv.%d 适龄"], pLv))
+            if fitCnt > 0 then
+                self.kpis.k3:SetData(string.format(L["%d 项推荐"], fitCnt),
+                    #samples > 0 and table.concat(samples, " · ") or L["点击筛选当前适龄副本"])
+                self.kpis.k3:SetBadge(fitTodo > 0 and string.format(L["待通 %d"], fitTodo) or L["已全通"], fitTodo > 0)
+                if self.kpis.k3.SetClickable then
+                    self.kpis.k3:SetClickable(function()
+                        profileBossFilter = (profileBossFilter == "fit") and "all" or "fit"
+                        if v.bossScroll and v.bossScroll.ResetScroll then v.bossScroll:ResetScroll() end
+                        v:Refresh()
+                    end, L["点击一键筛选当前等级适龄副本"])
+                end
+            else
+                self.kpis.k3:SetData(L["Lv.13 起步"], L["首座副本：领主大厅 / 怒焰裂谷"])
+                self.kpis.k3:SetBadge(nil)
+            end
 
             self.kpis.k4.title:SetText(L["无限服新首领"])
             self.kpis.k4:SetData(string.format("%d / %d", ins.foreverCleared or 0, ins.foreverTotal or 0),
@@ -2133,7 +2174,7 @@ local function BuildProfileView(parent)
         for k, db in pairs(self.deltaBtns) do db:SetActive(k == profileDeltaMode) end
 
         if profileSubTab == "life" then
-            self.wealthHint:SetText(L["官方财富已迁至「金币」"])
+            self.wealthHint:SetText("")
             local lifeBarsData = {
                 { label = L["累计斩怪"], val = ins.mobsKilled or 0, unit = L[" 只"], accent = "gold" },
                 { label = L["食物与饮水"], val = (ins.food or 0) + (ins.healPots or 0), unit = L[" 次"], accent = "teal" },
@@ -2171,15 +2212,15 @@ local function BuildProfileView(parent)
                 local row = self.lifePool[idx]
                 if not row then
                     row = CreateFrame("Frame", nil, self.lifeScroll.content, BackdropTemplateMixin and "BackdropTemplate" or nil)
-                    row:SetSize(348, 52)
+                    row:SetSize(460, 52)
                     row.title = row:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
                     row.title:SetPoint("TOPLEFT", 10, -8)
-                    row.title:SetWidth(238)
+                    row.title:SetWidth(330)
                     row.title:SetJustifyH("LEFT")
                     row.title:SetWordWrap(false)
                     row.desc = row:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
                     row.desc:SetPoint("TOPLEFT", 10, -28)
-                    row.desc:SetWidth(240)
+                    row.desc:SetWidth(330)
                     row.desc:SetJustifyH("LEFT")
                     row.desc:SetWordWrap(false)
                     row.desc:SetTextColor(0.58, 0.54, 0.46)
@@ -2224,18 +2265,21 @@ local function BuildProfileView(parent)
             local doneCnt = ins.bossCleared or 0
             local todoCnt = math.max(0, #allB - doneCnt)
             local fCnt = ins.foreverTotal or 0
-            if self.bossFilterBtns.all and self.bossFilterBtns.all.label then
-                self.bossFilterBtns.all.label:SetText(string.format("%s (%d)", L["全部"], #allB))
+            local fitCnt = ins.fitBossCount or 0
+            local pLv = ins.playerLevel or 1
+
+            local function SetBossFilterLabel(btn, text)
+                if not btn or not btn.label then return end
+                btn.label:SetText(text)
+                local mw = (btn.label.GetStringWidth and btn.label:GetStringWidth()) or 0
+                local nextW = math.max(btn._minW or 60, (mw > 0 and mw < 220) and math.ceil(mw + 16) or (btn._minW or 60))
+                btn:SetWidth(nextW)
             end
-            if self.bossFilterBtns.forever and self.bossFilterBtns.forever.label then
-                self.bossFilterBtns.forever.label:SetText(string.format("%s (%d)", L["无限新本"], fCnt))
-            end
-            if self.bossFilterBtns.done and self.bossFilterBtns.done.label then
-                self.bossFilterBtns.done.label:SetText(string.format("%s (%d)", L["已通关"], doneCnt))
-            end
-            if self.bossFilterBtns.todo and self.bossFilterBtns.todo.label then
-                self.bossFilterBtns.todo.label:SetText(string.format("%s (%d)", L["待征战"], todoCnt))
-            end
+            SetBossFilterLabel(self.bossFilterBtns.fit,     string.format("%s (%d)", L["★ 当前适龄"], fitCnt))
+            SetBossFilterLabel(self.bossFilterBtns.all,     string.format("%s (%d)", L["全部"], #allB))
+            SetBossFilterLabel(self.bossFilterBtns.forever, string.format("%s (%d)", L["无限新本"], fCnt))
+            SetBossFilterLabel(self.bossFilterBtns.done,    string.format("%s (%d)", L["已通关"], doneCnt))
+            SetBossFilterLabel(self.bossFilterBtns.todo,    string.format("%s (%d)", L["待征战"], todoCnt))
             for k, fb in pairs(self.bossFilterBtns) do fb:SetActive(k == profileBossFilter) end
 
             local ratio = (#allB > 0) and (doneCnt / #allB) or 0
@@ -2245,6 +2289,7 @@ local function BuildProfileView(parent)
             for _, b in ipairs(allB) do
                 local isDone = (b.kills or 0) > 0
                 if profileBossFilter == "all"
+                    or (profileBossFilter == "fit" and b.fitKey == "fit")
                     or (profileBossFilter == "forever" and b.isForever == true)
                     or (profileBossFilter == "done" and isDone)
                     or (profileBossFilter == "todo" and not isDone) then
@@ -2252,71 +2297,255 @@ local function BuildProfileView(parent)
                 end
             end
 
-            ClearPool(self.bossPool)
-            local colW, rowH = 214, 52
-            for idx, b in ipairs(filtered) do
-                local card = self.bossPool[idx]
-                if not card then
-                    card = CreateFrame("Button", nil, self.bossScroll.content, BackdropTemplateMixin and "BackdropTemplate" or nil)
-                    card:SetSize(206, 46)
-                    card.accentBar = card:CreateTexture(nil, "OVERLAY")
-                    card.accentBar:SetPoint("TOPLEFT", 1, -1)
-                    card.accentBar:SetPoint("BOTTOMLEFT", 1, 1)
-                    card.accentBar:SetWidth(2)
-                    card.accentBar:SetColorTexture(0.32, 0.82, 0.78, 0.95)
-                    card.name = card:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
-                    card.name:SetPoint("TOPLEFT", 8, -7)
-                    card.name:SetWidth(142)
-                    card.name:SetJustifyH("LEFT")
-                    card.name:SetWordWrap(false)
-                    card.dung = card:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
-                    card.dung:SetPoint("BOTTOMLEFT", 8, 7)
-                    card.dung:SetWidth(142)
-                    card.dung:SetJustifyH("LEFT")
-                    card.dung:SetWordWrap(false)
-                    card.badge = CreateFrame("Frame", nil, card, BackdropTemplateMixin and "BackdropTemplate" or nil)
-                    card.badge:SetSize(44, 20)
-                    card.badge:SetPoint("RIGHT", -7, 0)
-                    card.badgeText = card.badge:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
-                    card.badgeText:SetPoint("CENTER", 0, 0)
-                    self.bossPool[idx] = card
+            -- Group chronologically by Level Tier (or single "Current Fit" group in fit mode)
+            local groups = {}
+            if profileBossFilter == "fit" then
+                if #filtered > 0 then
+                    local fDone = 0
+                    for _, b in ipairs(filtered) do if (b.kills or 0) > 0 then fDone = fDone + 1 end end
+                    groups[1] = {
+                        title = string.format(L["当前 Lv.%d 适龄推荐副本"], pLv),
+                        hasFit = true,
+                        done = fDone,
+                        items = filtered,
+                    }
                 end
-                local col = (idx - 1) % 3
-                local row = math.floor((idx - 1) / 3)
-                card:ClearAllPoints()
-                card:SetPoint("TOPLEFT", col * colW, -row * rowH)
-
-                local isDone = (b.kills or 0) > 0
-                if isDone then
-                    C.ApplyBox(card, { 0.16, 0.125, 0.072, 0.98 }, { 0.82, 0.64, 0.26, 0.96 }, 1)
-                    card.name:SetText("★ " .. (b.boss or ""))
-                    card.name:SetTextColor(0.98, 0.88, 0.56)
-                    card.dung:SetText(b.dungeon or "")
-                    card.dung:SetTextColor(0.76, 0.68, 0.50)
-                    C.ApplyBox(card.badge, { 0.90, 0.72, 0.30, 1 }, { 0.98, 0.86, 0.54, 1 }, 1)
-                    card.badgeText:SetText("×" .. tostring(b.kills))
-                    card.badgeText:SetTextColor(0.10, 0.08, 0.04)
-                else
-                    C.ApplyBox(card, { 0.082, 0.075, 0.066, 0.92 }, { 0.24, 0.20, 0.15, 0.72 }, 1)
-                    card.name:SetText(b.boss or "")
-                    card.name:SetTextColor(0.60, 0.56, 0.49)
-                    card.dung:SetText(b.dungeon or "")
-                    card.dung:SetTextColor(0.45, 0.41, 0.36)
-                    C.ApplyBox(card.badge, { 0.11, 0.10, 0.088, 0.95 }, { 0.24, 0.20, 0.15, 0.80 }, 1)
-                    card.badgeText:SetText(L["未击败"])
-                    card.badgeText:SetTextColor(0.48, 0.44, 0.38)
+            else
+                local tierDefs = (AC.Guide and AC.Guide.DUNGEON_TIERS) or {
+                    { key = "t1", labelKey = "Lv.13–32 · 启程地下城" },
+                    { key = "t2", labelKey = "Lv.28–46 · 进阶地下城" },
+                    { key = "t3", labelKey = "Lv.41–55 · 高阶地下城" },
+                    { key = "t4", labelKey = "Lv.54–60 · 满级五人本" },
+                    { key = "t5", labelKey = "Lv.60 · 史诗团队副本" },
+                }
+                local byTier = {}
+                for _, b in ipairs(filtered) do
+                    local tk = b.tierKey or "t4"
+                    if not byTier[tk] then byTier[tk] = {} end
+                    table.insert(byTier[tk], b)
                 end
-                card.accentBar:SetShown(b.isForever == true)
-                local bossNm = b.boss or b.bossName or ""
-                card:SetScript("OnClick", function()
-                    if AC.Drill and bossNm ~= "" then
-                        AC.Drill.Push("boss_dossier", { boss = bossNm }, bossNm)
+                for _, td in ipairs(tierDefs) do
+                    local arr = byTier[td.key]
+                    if arr and #arr > 0 then
+                        local gDone, gFit = 0, false
+                        for _, b in ipairs(arr) do
+                            if (b.kills or 0) > 0 then gDone = gDone + 1 end
+                            if b.fitKey == "fit" then gFit = true end
+                        end
+                        groups[#groups + 1] = {
+                            title = L[td.labelKey] or td.labelKey,
+                            hasFit = gFit,
+                            done = gDone,
+                            items = arr,
+                        }
                     end
-                end)
-                card:Show()
+                end
             end
-            local totalRows = math.max(1, math.ceil(#filtered / 3))
-            self.bossScroll:SetContentHeight(totalRows * rowH + 8)
+
+            ClearPool(self.bossTierPool)
+            ClearPool(self.bossPool)
+
+            local colW, rowH = 273, 62
+            local y = 2
+            local tierIdx, cardIdx = 0, 0
+
+            for _, grp in ipairs(groups) do
+                tierIdx = tierIdx + 1
+                local hdr = self.bossTierPool[tierIdx]
+                if not hdr then
+                    hdr = CreateFrame("Frame", nil, self.bossScroll.content)
+                    hdr:SetSize(809, 24)
+                    hdr.bar = hdr:CreateTexture(nil, "ARTWORK")
+                    hdr.bar:SetSize(3, 12)
+                    hdr.bar:SetPoint("LEFT", 2, 0)
+                    hdr.title = hdr:CreateFontString(nil, "OVERLAY", "GameFontNormal")
+                    hdr.title:SetPoint("LEFT", 10, 0)
+                    hdr.fitTag = hdr:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+                    hdr.fitTag:SetPoint("LEFT", hdr.title, "RIGHT", 10, 0)
+                    hdr.fitTag:SetTextColor(0.42, 0.95, 0.64)
+                    hdr.cnt = hdr:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+                    hdr.cnt:SetPoint("RIGHT", -2, 0)
+                    hdr.cnt:SetTextColor(0.62, 0.56, 0.46)
+                    hdr.line = hdr:CreateTexture(nil, "ARTWORK")
+                    hdr.line:SetPoint("BOTTOMLEFT", 0, 0)
+                    hdr.line:SetPoint("BOTTOMRIGHT", 0, 0)
+                    hdr.line:SetHeight(1)
+                    hdr.line:SetColorTexture(0.42, 0.34, 0.20, 0.34)
+                    self.bossTierPool[tierIdx] = hdr
+                end
+                hdr:ClearAllPoints()
+                hdr:SetPoint("TOPLEFT", 0, -y)
+                hdr.bar:SetColorTexture(grp.hasFit and 0.36 or 0.94, grp.hasFit and 0.90 or 0.76, grp.hasFit and 0.58 or 0.32, 0.95)
+                hdr.title:SetText(grp.title)
+                hdr.title:SetTextColor(grp.hasFit and 0.56 or 0.96, grp.hasFit and 0.96 or 0.82, grp.hasFit and 0.72 or 0.46)
+                if grp.hasFit and profileBossFilter ~= "fit" then
+                    hdr.fitTag:SetText(string.format(L["★ 当前 Lv.%d 适龄段"], pLv))
+                    hdr.fitTag:Show()
+                else
+                    hdr.fitTag:Hide()
+                end
+                hdr.cnt:SetText(string.format(L["已通关 %d / %d"], grp.done, #grp.items))
+                hdr:Show()
+                y = y + 29
+
+                local items = grp.items
+                local rows = math.ceil(#items / 3)
+                for i, b in ipairs(items) do
+                    cardIdx = cardIdx + 1
+                    local card = self.bossPool[cardIdx]
+                    if not card then
+                        card = CreateFrame("Button", nil, self.bossScroll.content, BackdropTemplateMixin and "BackdropTemplate" or nil)
+                        card:SetSize(263, 56)
+                        card.accentBar = card:CreateTexture(nil, "OVERLAY")
+                        card.accentBar:SetPoint("TOPLEFT", 1, -1)
+                        card.accentBar:SetPoint("BOTTOMLEFT", 1, 1)
+                        card.accentBar:SetWidth(3)
+                        card.dung = card:CreateFontString(nil, "OVERLAY", "GameFontNormal")
+                        card.dung:SetPoint("TOPLEFT", 10, -8)
+                        card.dung:SetWidth(164)
+                        card.dung:SetJustifyH("LEFT")
+                        card.dung:SetWordWrap(false)
+                        card.lv = card:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+                        card.lv:SetPoint("TOPRIGHT", -8, -9)
+                        card.lv:SetJustifyH("RIGHT")
+                        card.name = card:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+                        card.name:SetPoint("BOTTOMLEFT", 10, 9)
+                        card.name:SetWidth(194)
+                        card.name:SetJustifyH("LEFT")
+                        card.name:SetWordWrap(false)
+                        card.badge = CreateFrame("Frame", nil, card, BackdropTemplateMixin and "BackdropTemplate" or nil)
+                        card.badge:SetSize(44, 18)
+                        card.badge:SetPoint("BOTTOMRIGHT", -8, 7)
+                        card.badgeText = card.badge:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+                        card.badgeText:SetPoint("CENTER", 0, 0)
+                        self.bossPool[cardIdx] = card
+                    end
+
+                    local col = (i - 1) % 3
+                    local row = math.floor((i - 1) / 3)
+                    card:ClearAllPoints()
+                    card:SetPoint("TOPLEFT", col * colW, -(y + row * rowH))
+
+                    local isDone = (b.kills or 0) > 0
+                    local isFit = (b.fitKey == "fit")
+                    local dungName = (b.dungeon and b.dungeon ~= "") and b.dungeon or (b.boss or "")
+                    local bossSub = (b.zone and b.zone ~= "")
+                        and string.format("%s · %s", b.boss or "", L[b.zone] or b.zone)
+                        or (b.boss or "")
+
+                    local cardBg, cardBd
+                    if isDone then
+                        cardBg = { 0.145, 0.115, 0.068, 0.98 }
+                        cardBd = { 0.84, 0.66, 0.28, 0.96 }
+                        card.dung:SetText("★ " .. dungName)
+                        card.dung:SetTextColor(0.99, 0.89, 0.56)
+                        card.name:SetText(bossSub)
+                        card.name:SetTextColor(0.76, 0.69, 0.54)
+                        C.ApplyBox(card.badge, { 0.90, 0.72, 0.30, 1 }, { 0.98, 0.86, 0.54, 1 }, 1)
+                        card.badgeText:SetText("×" .. tostring(b.kills))
+                        card.badgeText:SetTextColor(0.10, 0.08, 0.04)
+                    elseif isFit then
+                        cardBg = { 0.072, 0.125, 0.098, 0.96 }
+                        cardBd = { 0.32, 0.78, 0.52, 0.92 }
+                        card.dung:SetText(dungName)
+                        card.dung:SetTextColor(0.92, 0.98, 0.90)
+                        card.name:SetText(bossSub)
+                        card.name:SetTextColor(0.68, 0.82, 0.72)
+                        C.ApplyBox(card.badge, { 0.11, 0.28, 0.18, 0.96 }, { 0.36, 0.86, 0.56, 0.94 }, 1)
+                        card.badgeText:SetText(L["推荐"])
+                        card.badgeText:SetTextColor(0.46, 0.96, 0.68)
+                    else
+                        cardBg = { 0.080, 0.073, 0.064, 0.92 }
+                        cardBd = b.isForever and { 0.24, 0.52, 0.50, 0.78 } or { 0.25, 0.21, 0.16, 0.72 }
+                        card.dung:SetText(dungName)
+                        card.dung:SetTextColor(0.76, 0.72, 0.64)
+                        card.name:SetText(bossSub)
+                        card.name:SetTextColor(0.52, 0.48, 0.42)
+                        if b.isForever then
+                            C.ApplyBox(card.badge, { 0.07, 0.16, 0.16, 0.95 }, { 0.26, 0.66, 0.62, 0.85 }, 1)
+                            card.badgeText:SetText(L["新本"])
+                            card.badgeText:SetTextColor(0.48, 0.90, 0.86)
+                        else
+                            C.ApplyBox(card.badge, { 0.11, 0.10, 0.088, 0.95 }, { 0.24, 0.20, 0.15, 0.78 }, 1)
+                            card.badgeText:SetText(L["未通"])
+                            card.badgeText:SetTextColor(0.50, 0.46, 0.40)
+                        end
+                    end
+                    C.ApplyBox(card, cardBg, cardBd, 1)
+
+                    -- Color-coded Level Badge (Blizzard difficulty color language!)
+                    card.lv:SetText(b.lvRangeText or "")
+                    if b.fitKey == "fit" then
+                        card.lv:SetTextColor(0.44, 0.96, 0.66)
+                    elseif b.fitKey == "challenge" then
+                        card.lv:SetTextColor(0.96, 0.78, 0.36)
+                    elseif b.fitKey == "high" then
+                        card.lv:SetTextColor(0.94, 0.50, 0.46)
+                    else
+                        card.lv:SetTextColor(0.56, 0.52, 0.46)
+                    end
+
+                    if b.isForever then
+                        card.accentBar:SetColorTexture(0.30, 0.84, 0.80, 0.96)
+                        card.accentBar:Show()
+                    elseif isFit and not isDone then
+                        card.accentBar:SetColorTexture(0.36, 0.90, 0.58, 0.96)
+                        card.accentBar:Show()
+                    else
+                        card.accentBar:Hide()
+                    end
+
+                    local bRef = b
+                    local bossNm = b.boss or b.bossName or ""
+                    local origBd = cardBd
+                    card:SetScript("OnClick", function()
+                        if AC.Drill and bossNm ~= "" then
+                            AC.Drill.Push("boss_dossier", { boss = bossNm }, bossNm)
+                        end
+                    end)
+                    card:SetScript("OnEnter", function(s)
+                        s:SetBackdropBorderColor(0.96, 0.80, 0.38, 1.0)
+                        if GameTooltip then
+                            GameTooltip:SetOwner(s, "ANCHOR_TOP")
+                            local fTag = bRef.isForever and (" |cFF4EE3D4[" .. L["无限新本"] .. "]|r") or ""
+                            GameTooltip:SetText(string.format("%s  |cFF9E9484(%s)|r%s", dungName, bRef.lvRangeText or "", fTag), 0.98, 0.86, 0.50)
+                            local coordStr = (bRef.x and bRef.y) and string.format(" (%.0f, %.0f)", bRef.x, bRef.y) or ""
+                            GameTooltip:AddLine(string.format(L["首领：%s  ·  入口：%s%s"], bossNm, (bRef.zone and bRef.zone ~= "") and (L[bRef.zone] or bRef.zone) or L["艾泽拉斯"], coordStr), 0.86, 0.82, 0.74)
+                            if bRef.fitKey == "fit" then
+                                GameTooltip:AddLine(string.format(L["★ 当前 Lv.%d 正适合攻略此副本"], pLv), 0.44, 0.96, 0.66)
+                            elseif bRef.fitKey == "challenge" then
+                                GameTooltip:AddLine(string.format(L["△ 略高于当前 Lv.%d，组满队可冲刺挑战"], pLv), 0.96, 0.78, 0.36)
+                            elseif bRef.fitKey == "high" then
+                                GameTooltip:AddLine(string.format(L["建议等级高于当前 Lv.%d"], pLv), 0.94, 0.52, 0.48)
+                            else
+                                GameTooltip:AddLine(string.format(L["已超出推荐等级（当前 Lv.%d）"], pLv), 0.62, 0.58, 0.52)
+                            end
+                            if bRef.tip and bRef.tip ~= "" then
+                                GameTooltip:AddLine(bRef.tip, 0.78, 0.76, 0.68, true)
+                            end
+                            GameTooltip:AddLine(L["点击查看首领档案、前置任务与 3D 导航"], 0.52, 0.90, 0.86)
+                            GameTooltip:Show()
+                        end
+                    end)
+                    card:SetScript("OnLeave", function(s)
+                        s:SetBackdropBorderColor(origBd[1], origBd[2], origBd[3], origBd[4])
+                        if GameTooltip then GameTooltip:Hide() end
+                    end)
+                    card:Show()
+                end
+                y = y + rows * rowH + 10
+            end
+
+            if #filtered == 0 then
+                self.bossEmpty:SetText(profileBossFilter == "fit"
+                    and string.format(L["当前 Lv.%d 暂无适龄副本，可切至「全部」浏览各等级段副本指南。"], pLv)
+                    or L["当前筛选条件下暂无副本记录。"])
+                self.bossEmpty:Show()
+                self.bossScroll:SetContentHeight(100)
+            else
+                self.bossEmpty:Hide()
+                self.bossScroll:SetContentHeight(math.max(10, y + 6))
+            end
 
         elseif profileSubTab == "reprof" then
             for k, fb in pairs(self.repFilterBtns) do fb:SetActive(k == profileRepFilter) end
@@ -2334,7 +2563,7 @@ local function BuildProfileView(parent)
             for idx, r in ipairs(list) do
                 local bar = self.repPool[idx]
                 if not bar then
-                    bar = C.CreateHorizontalBarRow(self.repScroll.content, 318, false)
+                    bar = C.CreateHorizontalBarRow(self.repScroll.content, 414, false)
                     self.repPool[idx] = bar
                 end
                 bar:ClearAllPoints()
@@ -2364,7 +2593,7 @@ local function BuildProfileView(parent)
                 profRecipeSum = profRecipeSum + (pr.recipesKnown or 0)
                 local bar = self.profPool[idx]
                 if not bar then
-                    bar = C.CreateHorizontalBarRow(self.profScroll.content, 284, false)
+                    bar = C.CreateHorizontalBarRow(self.profScroll.content, 352, false)
                     self.profPool[idx] = bar
                 end
                 bar:ClearAllPoints()
@@ -2434,7 +2663,7 @@ local function BuildProfileView(parent)
                     row:SetSize(CONTENT_W - 36, 24)
                     row.left = row:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
                     row.left:SetPoint("LEFT", 6, 0)
-                    row.left:SetWidth(380)
+                    row.left:SetWidth(540)
                     row.left:SetJustifyH("LEFT")
                     row.left:SetWordWrap(false)
                     row.right = row:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")

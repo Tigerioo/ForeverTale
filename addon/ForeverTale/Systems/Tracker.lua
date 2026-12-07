@@ -334,6 +334,9 @@ local function StartHeartbeat()
         if AC.Armory and AC.Armory.TickEquipped then
             AC.Armory.TickEquipped(dt)
         end
+        if AC.HunterPets and AC.HunterPets.OnZoneTick then
+            AC.HunterPets.OnZoneTick(dt)
+        end
         if AC.LiveScene and AC.LiveScene.OnHeartbeat then
             AC.LiveScene.OnHeartbeat()
         end
@@ -516,6 +519,9 @@ local function RecordMobKill(npcId, npcName, rank)
     if AC.Armory and AC.Armory.OnKill then
         AC.Armory.OnKill()
     end
+    if AC.HunterPets and AC.HunterPets.OnKillCredit then
+        AC.HunterPets.OnKillCredit(false)
+    end
     if AC.LiveScene and AC.LiveScene.OnMobKill then
         AC.LiveScene.OnMobKill()
     end
@@ -594,6 +600,9 @@ AC.RegisterEvent("ENCOUNTER_END", function(encounterID, encounterName, _, groupS
         local isFinalBoss = (AC.Profile and AC.Profile.IsFinalBoss and AC.Profile.IsFinalBoss(name)) == true
         if AC.Companions and AC.Companions.OnBossKill then
             AC.Companions.OnBossKill(name)
+        end
+        if AC.HunterPets and AC.HunterPets.OnKillCredit then
+            AC.HunterPets.OnKillCredit(true)
         end
 
         local ms = AC.AddMilestone("boss_kill", (isFirst and L["首领首杀："] or L["击败首领："]) .. name, {
@@ -1066,6 +1075,11 @@ AC.CaptureRestedSnapshot = CaptureRestedSnapshot
 AC.RegisterEvent("PLAYER_LOGIN", function()
     AC.InitDB()
     BuildLoginCaches()
+
+    -- On-demand load Hunter-exclusive Pet Codex ONLY on Hunter logins (0 KB on non-Hunters!)
+    if AC.IsCharacterHunter and AC.IsCharacterHunter(AC.charKey) and AC.EnsureHunterPetsLoaded then
+        AC.EnsureHunterPetsLoaded()
+    end
 
     local now = AC.Now()
     local sid = tostring(now) .. "-" .. tostring(math.random(1000, 9999))

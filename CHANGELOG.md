@@ -2,6 +2,32 @@
 
 All notable changes to **ForeverTale** will be documented in this file.
 
+## [1.7.0] - 2026-12-08
+
+### Added
+- **Hunter-Only On-Demand Pet Codex (`ForeverTale_Pets`, `LoadOnDemand: 1`, `/ft pet`)**:
+  - Packaged as a true `LoadOnDemand` companion sub-addon inside the same release zip — **0 KB memory & zero load on non-Hunter characters**, automatically loaded on Hunter login and adding a dedicated **Pets (`宠物`)** primary sidebar chapter with 4 sub-views (`我的兽栏` / `稀有图鉴` / `技能抓捕` / `家族百科`).
+  - **Petopia-Verified Knowledge Base**: All **17 Classic pet families** (damage/armor/health modifiers, diets, teachable skills), **49 iconic & rare beasts** (Broken Tooth, Humar, Ghost Saber, Lupos, Mazzranache, King Bangalash, etc.) with live 3D `PlayerModel` preview, wishlist, collected check, and 1-click **3D Compass Navigation**, plus **13 Beast Training skills (57 trainable ranks)** with dual-engine live sync (`GetCraftInfo` / `IsSpellKnown`).
+  - **Zero-Taint Wild Beast Tooltip (`/ft pet tooltip`)**: Hovering any of **297 Classic wild beast NPCs** highlights unlearned pet skill ranks, notable rare codex status, and automatically catalogs newly discovered WoW Forever wild beasts.
+  - **Live Pet Companionship Chronicle**: Passively tracks active & stabled pets (happiness, attack speed, companionship hours, kills, boss assists, custom memos) and preserves released pets in a **Retired Memorial (`退役纪念堂`)**.
+- **Level-Tiered Dungeon Guide & Current-Level Fit Recommendations (`Systems/GuideData.lua`, `Systems/Profile.lua`, `UI/Views/ClassicViews.lua`)**:
+  - Added exact `minLv` / `maxLv` / `isRaid` metadata across all **34 Classic & WoW Forever dungeons/raids** (splitting `血色大厅 Lv.30–40` and `血色修道院 Lv.34–45`), organized chronologically into **5 level tiers** (`Lv.13–32` → `Lv.28–46` → `Lv.41–55` → `Lv.54–60` → `Lv.60 Raids`).
+  - Added a clickable **`当前 Lv.XX 适龄`** KPI card and a **`★ 当前适龄`** filter pill so players immediately know which dungeons fit their current level, with dungeon-first cards, Blizzard difficulty-colored level tags, boss + entrance zone labels, and hover tooltips with entrance coordinates & tips.
+
+### Changed
+- **Categorized Heritage Achievement Codex (`UI/Views/HeritageView.lua`)**:
+  - Replaced the unlabeled 65-circle monochrome matrix and redundant mini boss wall with a **7-tab categorized codex** (`全部传承` + 6 Master Pillars), grouped 2-column named achievement cards (real icon + name + category/progress + progress bar), inline status filters (`All / Active / Done / Locked`) + real-time search, and a full-height right dossier with live Blizzard criteria checklists, embedded strategy guides, and 1-click HUD pin / waypoint buttons.
+- **Inline Wax-Seal Progression Dossier (`UI/Views/LifeStampsView.lua`)**:
+  - Replaced redundant tavern/wanted tutorial boxes on the right column with a full-height **inline 5-tier progression dossier** (with live compound/meta checklists, secret feat clues, strategy tips, and 1-click Equip/Share buttons), and shortened tile progress readouts to eliminate truncation.
+- **Global Full-Width `854×600` Layout & Copy Polish (`ClassicViews.lua`, `HeroCodexView.lua`, `AtlasView.lua`, `ArmoryView.lua`, `WarbandView.lua`, `PvPView.lua`, `TreasuryView.lua`)**:
+  - Expanded all 7 classic data views (Dungeon Boss Wall, Level Journey & Flights, Reputation & Professions, Career Life Stats, Wardrobe Codex, Collections, Gold Ledger, and Heritage Catalog) from legacy `682×386` cards to full edge-to-edge `854×600` grids with wider `206px` KPIs and `263px` boss cards.
+  - Cleaned up redundant tutorial copy, eliminated text collisions and truncations across ZH & EN (`3,724` EN locale keys at 100% parity).
+
+### Fixed
+- **Main Panel & Blizzard Settings Window Layering (`UI/Shell.lua`, `UI/Settings.lua`)**:
+  - Lowered `ForeverTaleMainFrame` from `HIGH` to native `MEDIUM` strata with `SetToplevel(true)` so Blizzard's ESC Menu and Settings Panel always render above it.
+  - `AC.OpenSettings()` now automatically hides the main panel (and changelog dialog) before opening Blizzard Settings (with a combat-lockdown guard), and clicking "Open Travel Journal" inside Settings cleanly hides Settings and brings ForeverTale back to the front.
+
 ## [1.6.0] - 2026-12-06
 
 ### Added

@@ -59,7 +59,7 @@ function VV.BuildArmoryAndMirrorView(parent, ctx, legacyFallbackBuilder)
 
     v.scrubMeta = scrub:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
     v.scrubMeta:SetPoint("TOPLEFT", 14, -12)
-    v.scrubMeta:SetWidth(440)
+    v.scrubMeta:SetWidth(476)
     v.scrubMeta:SetJustifyH("LEFT")
     v.scrubMeta:SetWordWrap(false)
     v.scrubMeta:SetTextColor(0.88, 0.80, 0.64)
@@ -329,11 +329,14 @@ function VV.BuildArmoryAndMirrorView(parent, ctx, legacyFallbackBuilder)
 
     v.linTitle = linListCard:CreateFontString(nil, "OVERLAY", "GameFontNormal")
     v.linTitle:SetPoint("TOPLEFT", 14, -11)
+    v.linTitle:SetWidth(336)
+    v.linTitle:SetJustifyH("LEFT")
+    v.linTitle:SetWordWrap(false)
     v.linTitle:SetTextColor(0.96, 0.82, 0.46)
 
     v.linHint = linListCard:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
     v.linHint:SetPoint("TOPRIGHT", -14, -12)
-    v.linHint:SetText(L["按服役等级由古至今排布 · 点击右侧 3D 试穿"])
+    v.linHint:SetText(L["点击卡片在右侧 3D 试穿"])
     v.linHint:SetTextColor(0.58, 0.54, 0.46)
 
     v.linScroll = C.CreateScrollArea(linListCard, 514, 444)
@@ -400,7 +403,7 @@ function VV.BuildArmoryAndMirrorView(parent, ctx, legacyFallbackBuilder)
 
     v.galTitle = galCard:CreateFontString(nil, "OVERLAY", "GameFontNormal")
     v.galTitle:SetPoint("TOPLEFT", 14, -12)
-    v.galTitle:SetText(L["藏品图鉴墙 · 亮金已收 / 暗钢未收"])
+    v.galTitle:SetText(L["坐骑收藏图鉴"])
     v.galTitle:SetTextColor(0.95, 0.80, 0.46)
 
     v.galCount = galCard:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
@@ -680,14 +683,14 @@ function VV.BuildArmoryAndMirrorView(parent, ctx, legacyFallbackBuilder)
             local liveDiff = (compareWithLive and liveSnap and liveSnap.level ~= snap.level)
                 and Snap.GetDiff(charKey, snap.level, liveSnap.level) or nil
 
-            self.scrubMeta:SetText(string.format(L["定格 |cFFFAE0A0Lv.%d|r · 拍摄于 %s（%s）· 累计 %s · 已存档 %d 级"],
+            self.scrubMeta:SetText(string.format(L["定格 |cFFFAE0A0Lv.%d|r · %s（%s）· %s · %d 级"],
                 snap.level, FormatShortDate(snap.ts), snap.zone or L["艾泽拉斯"], AC.FormatPlayTime(snap.playedSec or 0), #self._snapLevels))
             self.pdHeader:SetText(string.format(L["Lv.%d 全身装备与 3D 实时试穿（%d 件）"], snap.level, snap.slotCount or 0))
             self.pdIlvlBadge:SetText(string.format(L["装等 %.1f"], snap.avgIlvl or 0))
             self.mirrorLvTag:SetText(string.format("%s · Lv.%d", (db and db.meta and db.meta.name) or "", snap.level))
             self.mirrorSourceNote:SetText(snap.source == "backfill"
-                and L["* 由历史换装履历回溯（新升级将自动完整抓拍 19 槽）"]
-                or L["100% 原装实时定格快照（支持 Shift-点击发链接）"])
+                and L["历史换装回溯快照"]
+                or L["实时定格快照 · Shift+点击发链接"])
 
             for _, def in ipairs(Snap.ALL_SLOTS) do
                 local btn = self.mirrorSlots[def.id]
@@ -744,8 +747,8 @@ function VV.BuildArmoryAndMirrorView(parent, ctx, legacyFallbackBuilder)
                 row:ClearAllPoints()
                 row:SetPoint("TOPLEFT", 0, 0)
                 row.txt:SetText(diff.prevLevel
-                    and L["与上一存档等级相比无同槽换装变更（下次升级将自动对比全部 19 槽）"]
-                    or L["这是最早定格的里程碑快照，升级后将自动对比每级焕新换装！"])
+                    and L["与上一存档等级相比无换装变更"]
+                    or L["首个定格快照 · 升级后自动对比换装变更"])
                 row:Show()
                 dy = 58
             else
@@ -793,7 +796,7 @@ function VV.BuildArmoryAndMirrorView(parent, ctx, legacyFallbackBuilder)
 
             -- 4 Hero KPI Summary Cards
             self.linKpis[1].val:SetText(string.format(L["%d 代神兵更迭"], lin.totalGenerations or #items))
-            self.linKpis[1].sub:SetText(string.format(L["累计征战 %s · 斩敌 %d"], AC.FormatPlayTime(lin.totalSec or 0), lin.totalKills or 0))
+            self.linKpis[1].sub:SetText(string.format(L["征战 %s · 斩敌 %d"], AC.FormatPlayTime(lin.totalSec or 0), lin.totalKills or 0))
 
             if (lin.maxIlvl or 0) > 0 then
                 self.linKpis[2].val:SetText(string.format("iLvl %d -> %d", lin.minIlvl or 0, lin.maxIlvl or 0))
@@ -1025,7 +1028,6 @@ function VV.BuildArmoryAndMirrorView(parent, ctx, legacyFallbackBuilder)
                         (sel.ilvlDelta or 0) > 0 and string.format(L["（较上代 +%d）"], sel.ilvlDelta) or ""),
                     string.format(L["陪伴时长：%s · 并肩斩敌 %d 次"], AC.FormatPlayTime(sel.wornSec or 0), sel.killsWith or 0),
                     string.format(L["初遇坐标：%s · %s"], (sel.originZone and sel.originZone ~= "") and sel.originZone or L["艾泽拉斯"], FormatShortDate(sel.firstSeenAt)),
-                    L["提示：悬停左侧任意武器卡片可看暴雪原生属性 Tooltip"],
                 }
                 self.linBioStats:SetText(table.concat(bioLines, "\n"))
                 self.linJumpMirrorBtn:Show()

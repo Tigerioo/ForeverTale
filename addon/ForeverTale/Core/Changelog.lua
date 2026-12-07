@@ -7,6 +7,26 @@ local L = AC.L
 
 AC.CHANGELOG = {
     {
+        version = "1.7.0",
+        date = "2026-12-08",
+        titleZh = "猎人专属按需宠物图谱（ForeverTale_Pets）、分类传承图鉴、副本等级分层指南 & 全局专业排版升级",
+        titleEn = "Hunter-Only On-Demand Pet Codex (ForeverTale_Pets), Categorized Heritage Codex, Level-Tiered Dungeon Guide & Global UI Overhaul",
+        itemsZh = {
+            "【猎人专属按需宠物图谱（ForeverTale_Pets · LoadOnDemand）】独立同包按需加载子模块，仅猎人角色登录时自动载入（非猎人角色完全不加载、0 内存占用）并在左侧新增「宠物」一级菜单（/ft pet）：涵盖经典 17 大家族修正百科、49 只明星与稀有猎宠 3D 实时展台及一键 3D 罗盘导航、13 项野兽技能 57 级抓捕指南、全艾泽拉斯 297 只野生野兽悬停技能与稀有提示，以及宠物陪伴时长/斩敌/退役纪念编年史！",
+            "【「无限传承」重构为专业分类成就图鉴】彻底告别无标签灰色圆圈墙：顶部新增 7 格大类导航栏（全部传承 + 六大支柱），左侧以分组图文卡片直出真实图标、传承名与进度条并支持实时搜索与状态筛选；移除冗余首领墙与免责杂字，右侧升级为全高详情档案（实时达成条件清单 + 内嵌攻略建议 + 一键钉选/导航）！",
+            "【「副本指南与首领墙」等级分层 + 当前等级适龄推荐】补全全部 34 座经典与无限服新本精确等级区间，按 5 档推荐等级由低到高清晰分层；新增「★ 当前适龄」一键筛选与顶部可点击「当前 Lv.XX 适龄」KPI 卡片；卡片改为副本名优先并按暴雪难度着色标注等级区间、尾王、入口地图及悬停攻略坐标，一眼看清当前等级该刷哪些本！",
+            "【「火漆印章」内联五阶档案 & 全局 854×600 满幅排版治理】移除火漆印章页右侧跨模块重复的酒馆/通缉令填充盒，升级为全高内联五阶进阶档案与前置跳转；修复首领墙、升级与航旅、声望、生活统计、外观衣柜、藏品、金币流水等 7 大页面右侧与底部黑边留白，精简冗余提示文案并根治文字截断与重叠！",
+            "【主面板与暴雪系统设置层级修复】将主面板调整为原生窗口标准的 MEDIUM 层级并启用置顶响应，点击「设置」时自动收起主面板、在设置页点击「打开旅行手账」自动切回，彻底解决打开系统设置被主面板遮挡的问题。",
+        },
+        itemsEn = {
+            "[Hunter-Only On-Demand Pet Codex (ForeverTale_Pets · LoadOnDemand)] True LoD companion sub-addon that loads ONLY on Hunter characters (0 KB on non-Hunters) and unlocks a dedicated 'Pets' sidebar chapter (/ft pet): 17 Classic pet family stat/diet modifiers, 49 notable & rare pets with 3D showcase & 3D compass navigation, 13 Beast Training skills (57 trainable ranks), 297 wild beast hover tooltips for unlearned skills & rares, plus live pet bond & retired memorial chronicle!",
+            "[Categorized Heritage Achievement Codex] Replaced the unlabeled 65-dot matrix with a 7-tab categorized codex (All Heritage + 6 Master Pillars), grouped named icon+progress cards with live search & status filters, and a full-height right dossier with live Blizzard criteria, embedded strategy guides, and 1-click HUD pin / waypoint navigation.",
+            "[Level-Tiered Dungeon Guide & Current-Level Fit Recommendations] Added exact level ranges across all 34 Classic & WoW Forever dungeons/raids organized into 5 chronological level tiers, a clickable 'Lv.XX Fit' KPI card, a '★ My Level' filter pill, dungeon-first cards with WoW difficulty-colored level tags, entrance zones, and hover coordinates/tips.",
+            "[Inline Wax-Seal Dossier & Full-Width 854×600 UI Polish] Upgraded Wax Seals with a full-height inline 5-tier progression dossier (removing off-topic tavern/wanted filler), expanded all 7 classic data views to fill the full 854×600 canvas edge-to-edge, removed redundant tutorial clutter, and fixed remaining text truncations across ZH & EN.",
+            "[Main Window & Blizzard Settings Layering Fix] Lowered the main window to native MEDIUM strata with SetToplevel(true) and auto-hide/restore transitions when opening Blizzard Settings so the Settings panel is never obscured behind ForeverTale.",
+        },
+    },
+    {
         version = "1.6.0",
         date = "2026-12-06",
         titleZh = "全维度冒险指引与 3D 罗盘导航、三支柱 PvP 中心、66 枚火漆印章 2.0、装备鼠标履历 & 小地图按钮",

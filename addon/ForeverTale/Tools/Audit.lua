@@ -200,7 +200,7 @@ function AC.RunClientAudit()
             if k:match("Legacy") or k:match("Heritage") or k:match("Camp") or k:match("Death")
                 or k:match("Forever") or k:match("Season") or k:match("Transmog") or k:match("PvP")
                 or k:match("Quest") or k:match("Instance") or k:match("Achievement") or k:match("Reputation")
-                or k:match("TradeSkill") or k:match("Mount") or k:match("Pet") or k:match("Toy")
+                or k:match("TradeSkill") or k:match("Mount") or k:match("Pet") or k:match("Stable") or k:match("Toy")
                 or k:match("Honor") or k:match("Talent") or k:match("Map") then
                 local fnCnt = 0
                 for _, fn in pairs(v) do
@@ -325,6 +325,32 @@ function AC.RunClientAudit()
             (C_MountJournal and IsFn(C_MountJournal, "GetMountInfoExtraByID")) and "YES" or "NO",
             type(DressUpItemLink) == "function" and "YES" or "NO",
             (C_MountJournal and IsFn(C_MountJournal, "SummonByID")) and "YES" or "NO")
+    end)
+    probe("Hunter Pet & Stable APIs", function()
+        local lodLoaded = (AC.HunterPets ~= nil and AC.HunterPetsData ~= nil)
+        local hasCStable = type(C_StableInfo) == "table"
+        local hasClassicStable = type(GetStablePetInfo) == "function"
+        local hasCraft = type(GetNumCrafts) == "function" and type(GetCraftInfo) == "function"
+        local hasPetSp = type(HasPetSpells) == "function"
+        local hasSpBook = type(GetSpellBookItemName) == "function"
+            or (type(C_SpellBook) == "table" and type(C_SpellBook.GetSpellBookItemName) == "function")
+        local hasHappy = type(GetPetHappiness) == "function"
+        local hasFood = type(GetPetFoodTypes) == "function"
+        local hasPet = type(UnitExists) == "function" and AC.SafeBool(AC.SafeCall(UnitExists, "pet")) == true
+        local petInfo = hasPet and string.format("%s(Lv%d,%s)",
+            CleanStr(AC.SafeCall(UnitName, "pet")),
+            AC.SafeNumber(AC.SafeCall(UnitLevel, "pet"), 0),
+            CleanStr(AC.SafeCall(UnitCreatureFamily, "pet"))) or "none"
+        return string.format("PetsLoD=%s C_StableInfo=%s GetStablePetInfo=%s Craft=%s PetSpells=%s SpellBook=%s Happy=%s Food=%s ActivePet=%s",
+            lodLoaded and "LOADED" or "UNLOADED",
+            hasCStable and "YES" or "NO",
+            hasClassicStable and "YES" or "NO",
+            hasCraft and "YES" or "NO",
+            hasPetSp and "YES" or "NO",
+            hasSpBook and "YES" or "NO",
+            hasHappy and "YES" or "NO",
+            hasFood and "YES" or "NO",
+            petInfo)
     end)
     push("")
 

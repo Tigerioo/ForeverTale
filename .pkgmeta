@@ -4,6 +4,7 @@ enable-nolib-creation: no
 
 move-folders:
   ForeverTale/addon/ForeverTale: ForeverTale
+  ForeverTale/addon/ForeverTale_Pets: ForeverTale_Pets
 
 manual-changelog:
   filename: CHANGELOG.md

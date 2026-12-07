@@ -1,0 +1,21 @@
+## Interface: 16001, 16000, 11508
+## Title: |cFFC89B3CForeverTale|r - Hunter Pet Codex
+## Title-zhCN: |cFFC89B3CForeverTale|r · 猎人宠物图谱
+## Title-zhTW: |cFFC89B3CForeverTale|r · 獵人寵物圖譜
+## Notes: On-demand Hunter-exclusive Pet Codex for ForeverTale — 17 Classic pet families, 49 iconic & rare pets with 3D preview & 3D compass navigation, 13 Beast Training skills (57 trainable ranks) + 297 wild beast skill tooltips, live pet companionship chronicle & retired memorial. Loads ONLY on Hunter characters (0 KB on non-Hunters).
+## Notes-zhCN: ForeverTale 猎人专属按需加载子模块——17 大家族百科、49 只明星与稀有猎宠 3D 展台及一键 3D 导航、13 项野兽技能 57 级抓捕指南、全艾泽拉斯 297 只野生野兽技能鼠标提示、宠物陪伴编年史与退役纪念堂。非猎人角色完全不加载（0 内存占用）。
+## Notes-zhTW: ForeverTale 獵人專屬按需載入子模組——17 大家族百科、49 隻明星與稀有獵寵 3D 展台及一鍵 3D 導航、13 項野獸技能 57 級抓捕指南、全艾澤拉斯 297 隻野生野獸技能滑鼠提示、寵物陪伴編年史與退役紀念堂。非獵人角色完全不載入（0 記憶體佔用）。
+## Author: Tigerio
+## Version: 1.7.0
+## Category: Collections
+## Category-zhCN: 藏品与日志
+## Group: ForeverTale
+## IconTexture: Interface\AddOns\ForeverTale\Media\Logo.tga
+## Dependencies: ForeverTale
+## LoadOnDemand: 1
+## X-License: MIT
+## X-Website: https://github.com/Tigerioo/ForeverTale
+
+HunterPetsData.lua
+HunterPets.lua
+HunterPetsView.lua

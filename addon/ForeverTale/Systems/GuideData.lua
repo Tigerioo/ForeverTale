@@ -21,180 +21,186 @@ local DUNGEON_GUIDES = {
     -- Classic 5-Man Dungeons
     {
         key = "rfc", name = "怒焰裂谷", en = "Ragefire Chasm", boss = "巴扎兰",
-        lv = "13–18", mapId = 1454, x = 51.5, y = 49.7, zone = "奥格瑞玛", isForever = false,
+        lv = "13–18", minLv = 13, maxLv = 18, mapId = 1454, x = 51.5, y = 49.7, zone = "奥格瑞玛", isForever = false,
         tip = "奥格瑞玛暗影裂口深处；部落新手第一座副本，顺路接暗影裂口全部任务一趟清完。",
     },
     {
         key = "wc", name = "哀嚎洞穴", en = "Wailing Caverns", boss = "吞噬者穆坦努斯",
-        lv = "17–24", mapId = 1413, x = 46.0, y = 36.4, zone = "贫瘠之地", isForever = false,
+        lv = "17–24", minLv = 17, maxLv = 24, mapId = 1413, x = 46.0, y = 36.4, zone = "贫瘠之地", isForever = false,
         tip = "十字路口西南山洞内；击败 4 位尖牙德鲁伊后护送纳拉雷克斯唤醒尾王穆坦努斯。",
     },
     {
         key = "dm", name = "死亡矿井", en = "The Deadmines", boss = "艾德温·范克里夫",
-        lv = "17–26", mapId = 1436, x = 42.5, y = 71.7, zone = "西部荒野", isForever = false,
+        lv = "17–26", minLv = 17, maxLv = 26, mapId = 1436, x = 42.5, y = 71.7, zone = "西部荒野", isForever = false,
         tip = "月溪镇废弃矿洞深处；联盟务必先做完哨兵岭「迪菲亚兄弟会」任务链再进本拿蓝装奖励！",
     },
     {
         key = "sfk", name = "影牙城堡", en = "Shadowfang Keep", boss = "大法师阿鲁高",
-        lv = "22–30", mapId = 1421, x = 44.8, y = 67.8, zone = "银松森林", isForever = false,
+        lv = "22–30", minLv = 22, maxLv = 30, mapId = 1421, x = 44.8, y = 67.8, zone = "银松森林", isForever = false,
         tip = "银松森林焚木村西侧城堡；物理与法系 25 级前后优质蓝装圣地（阿鲁高法袍 / 陨星碎片）。",
     },
     {
         key = "stockade", name = "暴风城监狱", en = "The Stockade", boss = "巴基尔·斯瑞德",
-        lv = "24–32", mapId = 1453, x = 50.4, y = 66.4, zone = "暴风城", isForever = false,
+        lv = "24–32", minLv = 24, maxLv = 32, mapId = 1453, x = 50.4, y = 66.4, zone = "暴风城", isForever = false,
         tip = "暴风城运河中央；进本前记得在暴风城、赤脊山和暮色森林把 6 个监狱任务接齐，经验极肥！",
     },
     {
         key = "bfd", name = "黑暗深渊", en = "Blackfathom Deeps", boss = "阿库麦尔",
-        lv = "24–32", mapId = 1440, x = 14.1, y = 13.1, zone = "灰谷", isForever = false,
+        lv = "24–32", minLv = 24, maxLv = 32, mapId = 1440, x = 14.1, y = 13.1, zone = "灰谷", isForever = false,
         tip = "灰谷最西北佐拉姆海岸遗址水下洞口；尾王房间 4 座火盆逐一点燃清理小怪更稳。",
     },
     {
         key = "rfk", name = "剃刀沼泽", en = "Razorfen Kraul", boss = "卡尔加·刺肋",
-        lv = "29–38", mapId = 1413, x = 41.8, y = 89.4, zone = "贫瘠之地", isForever = false,
+        lv = "29–38", minLv = 29, maxLv = 38, mapId = 1413, x = 41.8, y = 89.4, zone = "贫瘠之地", isForever = false,
         tip = "贫瘠之地最南端巨型荆棘入口；物理职业必刷「尸身制造者」双手斧与任务「蓝叶薯」。",
     },
     {
         key = "gnomer", name = "诺莫瑞根", en = "Gnomeregan", boss = "机械师瑟玛普拉格",
-        lv = "29–38", mapId = 1426, x = 24.4, y = 39.8, zone = "丹莫罗", isForever = false,
+        lv = "29–38", minLv = 29, maxLv = 38, mapId = 1426, x = 24.4, y = 39.8, zone = "丹莫罗", isForever = false,
         tip = "铁炉堡西侧丹莫罗；联盟在铁炉堡接「大叛徒」，部落可在藏宝海湾乘传送器直达门口。",
     },
     {
-        key = "rfd", name = "剃刀高地", en = "Razorfen Downs", boss = "寒冰之王亚门纳尔",
-        lv = "37–46", mapId = 1413, x = 49.1, y = 93.4, zone = "贫瘠之地", isForever = false,
-        tip = "贫瘠之地东南荆棘高地；记得接「封印之剑 / 带来光明」任务，奖励 40 级神级单手剑「征服者之剑」。",
+        key = "sm_halls", name = "血色大厅", en = "Scarlet Halls", boss = "织焰者孔格勒",
+        aliases = { "血色修道院：图书馆", "血色修道院：军械库" },
+        lv = "30–40", minLv = 30, maxLv = 40, mapId = 1420, x = 85.2, y = 32.1, zone = "提瑞斯法林地", isForever = false,
+        tip = "提瑞斯法林地东北角血色修道院东翼；适合 30–40 级刷级与获取血色前期蓝装及血色钥匙。",
     },
     {
         key = "sm", name = "血色修道院", en = "Scarlet Monastery", boss = "莫格莱尼",
-        aliases = { "血色大厅", "血色修道院：墓地", "血色修道院：图书馆", "血色修道院：军械库", "血色修道院：大教堂", "织焰者孔格勒", "怀特迈恩" },
-        lv = "30–45", mapId = 1420, x = 85.2, y = 32.1, zone = "提瑞斯法林地", isForever = false,
-        tip = "提瑞斯法林地东北角 4 翼副本（墓地→图书馆→军械库→大教堂）；在图书馆拿「血色钥匙」解锁后两翼！",
+        aliases = { "血色修道院：墓地", "血色修道院：大教堂", "怀特迈恩" },
+        lv = "34–45", minLv = 34, maxLv = 45, mapId = 1420, x = 85.2, y = 32.1, zone = "提瑞斯法林地", isForever = false,
+        tip = "提瑞斯法林地东北角血色修道院（大教堂 / 军械库）；产出赫洛德肩、破坏者、血色十字军套装！",
+    },
+    {
+        key = "rfd", name = "剃刀高地", en = "Razorfen Downs", boss = "寒冰之王亚门纳尔",
+        lv = "37–46", minLv = 37, maxLv = 46, mapId = 1413, x = 49.1, y = 93.4, zone = "贫瘠之地", isForever = false,
+        tip = "贫瘠之地东南荆棘高地；记得接「封印之剑 / 带来光明」任务，奖励 40 级神级单手剑「征服者之剑」。",
     },
     {
         key = "ulda", name = "奥达曼", en = "Uldaman", boss = "阿扎达斯",
-        lv = "41–51", mapId = 1418, x = 44.6, y = 12.1, zone = "荒芜之地", isForever = false,
+        lv = "41–51", minLv = 41, maxLv = 51, mapId = 1418, x = 44.6, y = 12.1, zone = "荒芜之地", isForever = false,
         tip = "荒芜之地北部泰坦遗址；附魔大师级训练师安诺拉就在本内，打前准备 45+ 级容错更高。",
     },
     {
         key = "zf", name = "祖尔法拉克", en = "Zul'Farrak", boss = "乌克兹·沙顶",
-        lv = "44–54", mapId = 1446, x = 38.7, y = 20.0, zone = "塔纳利斯", isForever = false,
+        lv = "44–54", minLv = 44, maxLv = 54, mapId = 1446, x = 38.7, y = 20.0, zone = "塔纳利斯", isForever = false,
         tip = "加基森西北巨魔古城；携带辛特兰制作的「祖尔法拉克之槌」可召唤加兹瑞拉拿「棍子上的胡萝卜」！",
     },
     {
         key = "mara", name = "玛拉顿", en = "Maraudon", boss = "瑟莱德斯公主",
-        lv = "46–55", mapId = 1443, x = 29.1, y = 62.5, zone = "凄凉之地", isForever = false,
+        lv = "46–55", minLv = 46, maxLv = 55, mapId = 1443, x = 29.1, y = 62.5, zone = "凄凉之地", isForever = false,
         tip = "凄凉之地西侧紫/橙双入口；完成「塞雷布拉斯节杖」可直接传送内层，击杀公主必拿「痛击之刃」任务奖！",
     },
     {
         key = "st", name = "沉没的神庙", en = "Sunken Temple", boss = "伊兰尼库斯的阴影",
         aliases = { "阿塔哈卡神庙" },
-        lv = "50–60", mapId = 1435, x = 69.5, y = 52.5, zone = "悲伤沼泽", isForever = false,
+        lv = "50–60", minLv = 50, maxLv = 60, mapId = 1435, x = 69.5, y = 52.5, zone = "悲伤沼泽", isForever = false,
         tip = "悲伤沼泽泪水之池中央水下神庙；50 级全职业史诗职业任务终章所在地！",
     },
     {
         key = "brd", name = "黑石深渊", en = "Blackrock Depths", boss = "达格兰·索瑞森大帝",
-        lv = "52–60", mapId = 1427, x = 45.6, y = 89.4, zone = "灼热峡谷", isForever = false,
+        lv = "52–60", minLv = 52, maxLv = 60, mapId = 1427, x = 45.6, y = 89.4, zone = "灼热峡谷", isForever = false,
         tip = "黑石山底层巨大迷宫；灵魂形态在黑石山中央铁链接「黑铁的遗产」拿暗炉钥匙，兼顾 MC 调和与黑龙门任务。",
     },
     {
         key = "dm_feralas", name = "厄运之槌", en = "Dire Maul", boss = "戈多克大王",
         aliases = { "厄运之槌：东", "厄运之槌：北", "厄运之槌：西" },
-        lv = "54–60", mapId = 1444, x = 62.5, y = 24.9, zone = "菲拉斯", isForever = false,
+        lv = "54–60", minLv = 54, maxLv = 60, mapId = 1444, x = 62.5, y = 24.9, zone = "菲拉斯", isForever = false,
         tip = "菲拉斯北部精灵废墟；先打东区小鬼普希林拿「月牙钥匙」，再进北区完美贡品拿强力 Buff 与装备！",
     },
     {
         key = "lbrs", name = "黑石塔下层", en = "Lower Blackrock Spire", boss = "维姆萨拉克",
-        lv = "55–60", mapId = 1428, x = 33.0, y = 25.2, zone = "燃烧平原", isForever = false,
+        lv = "55–60", minLv = 55, maxLv = 60, mapId = 1428, x = 33.0, y = 25.2, zone = "燃烧平原", isForever = false,
         tip = "黑石山二层平台右侧进入；收集三颗宝石合成「晋升印章」开启黑上大门，部落黑龙门必经之路。",
     },
     {
         key = "ubrs", name = "黑石塔上层", en = "Upper Blackrock Spire", boss = "达基萨斯将军",
-        lv = "58–60", mapId = 1428, x = 33.0, y = 25.2, zone = "燃烧平原", isForever = false,
+        lv = "58–60", minLv = 58, maxLv = 60, mapId = 1428, x = 33.0, y = 25.2, zone = "燃烧平原", isForever = false,
         tip = "黑石山二层需「晋升印章」开门；60 级三大核心本之一，产出黑手饰物、恶魔之击与 BWL 调和任务。",
     },
     {
         key = "scholo", name = "通灵学院", en = "Scholomance", boss = "黑暗院长加丁",
-        lv = "58–60", mapId = 1422, x = 68.9, y = 72.8, zone = "西瘟疫之地", isForever = false,
+        lv = "58–60", minLv = 58, maxLv = 60, mapId = 1422, x = 68.9, y = 72.8, zone = "西瘟疫之地", isForever = false,
         tip = "西瘟疫之地凯尔达隆湖心岛；需骷髅钥匙或盗贼开锁，产出大量 T0 套装与 60 级毕业蓝装。",
     },
     {
         key = "strat", name = "斯坦索姆", en = "Stratholme", boss = "瑞文戴尔男爵",
         aliases = { "斯坦索姆：血色区", "斯坦索姆：亡灵区", "斯坦索姆：正门", "斯坦索姆：侧门" },
-        lv = "58–60", mapId = 1423, x = 43.5, y = 19.4, zone = "东瘟疫之地", isForever = false,
+        lv = "58–60", minLv = 58, maxLv = 60, mapId = 1423, x = 43.5, y = 19.4, zone = "东瘟疫之地", isForever = false,
         tip = "东瘟疫之地北端（血色正门 / 亡灵侧门）；侧门 45 分钟速通挑战、DK 坐骑「死亡军马的缰绳」产地！",
     },
     {
         key = "onyxia", name = "奥妮克希亚的巢穴", en = "Onyxia's Lair", boss = "奥妮克希亚",
-        lv = "60 团本", mapId = 1445, x = 52.3, y = 76.1, zone = "尘泥沼泽", isForever = false,
+        lv = "60 团本", minLv = 60, maxLv = 60, isRaid = true, mapId = 1445, x = 52.3, y = 76.1, zone = "尘泥沼泽", isForever = false,
         tip = "尘泥沼泽南部巨龙沼泽洞穴；全团需佩戴「龙火护符」（黑龙门任务奖励）方可入内，产出 T2 头与黑龙头。",
     },
     {
         key = "mc", name = "熔火之心", en = "Molten Core", boss = "拉格纳罗斯",
-        lv = "60 团本", mapId = 1428, x = 29.0, y = 37.5, zone = "燃烧平原", isForever = false,
+        lv = "60 团本", minLv = 60, maxLv = 60, isRaid = true, mapId = 1428, x = 29.0, y = 37.5, zone = "燃烧平原", isForever = false,
         tip = "黑石山底层血精灵洛索斯·天痕处接「熔火之心的传送门」，拿到深渊熔火碎片后可一键传进团本！",
     },
     {
         key = "bwl", name = "黑翼之巢", en = "Blackwing Lair", boss = "奈法利安",
-        lv = "60 团本", mapId = 1428, x = 33.0, y = 25.2, zone = "燃烧平原", isForever = false,
+        lv = "60 团本", minLv = 60, maxLv = 60, isRaid = true, mapId = 1428, x = 33.0, y = 25.2, zone = "燃烧平原", isForever = false,
         tip = "黑石塔走廊裂盾军需官掉落「黑手的命令」，摸黑上达基萨斯背后的宝珠后即可点命令宝珠直传！",
     },
 
     -- WoW Forever 1.60.1 All 9 New 5-Man Dungeons + 2 New Raids!
     {
         key = "hall_of_thanes", name = "领主大厅", en = "Hall of Thanes", boss = "杜根·挽锤",
-        lv = "13–18 (无限新本)", mapId = 1455, x = 28.2, y = 47.7, zone = "铁炉堡", isForever = true,
+        lv = "13–18 (无限新本)", minLv = 13, maxLv = 18, mapId = 1455, x = 28.2, y = 47.7, zone = "铁炉堡", isForever = true,
         tip = "铁炉堡地下新 5 人本（楼梯入口 44.2, 52.0）；联盟新手第一座无限服原创副本，计入「新手探地者」传承！",
     },
     {
         key = "ruins_of_lordaeron", name = "洛丹伦废墟", en = "Ruins of Lordaeron", boss = "拉斯玛尔",
-        lv = "15–20 (无限新本)", mapId = 1420, x = 65.0, y = 70.0, zone = "提瑞斯法林地", isForever = true,
+        lv = "15–20 (无限新本)", minLv = 15, maxLv = 20, mapId = 1420, x = 65.0, y = 70.0, zone = "提瑞斯法林地", isForever = true,
         tip = "提瑞斯法林地洛丹伦废城深处；无限服新 5 人本，含 8 位首领，通关计入「新手探地者」传承点。",
     },
     {
         key = "excavation_wetlands", name = "挖掘场：湿地", en = "Excavation Site: Wetlands", boss = "遗迹守护者",
-        lv = "24–29 (无限新本)", mapId = 1437, x = 47.8, y = 56.3, zone = "湿地", isForever = true,
+        lv = "24–29 (无限新本)", minLv = 24, maxLv = 29, mapId = 1437, x = 47.8, y = 56.3, zone = "湿地", isForever = true,
         tip = "湿地维尔加挖掘场东南山丘大树下的蓝雾传送门（集合石 53.4, 65.3）；击败尾王「遗迹守护者」点亮传承！",
     },
     {
         key = "city_of_dalaran", name = "达拉然城", en = "City of Dalaran", boss = "大法师之影",
         aliases = { "被无视的琳恩" },
-        lv = "28–33 (无限新本)", mapId = 1416, x = 8.0, y = 61.2, zone = "奥特兰克山脉", isForever = true,
+        lv = "28–33 (无限新本)", minLv = 28, maxLv = 33, mapId = 1416, x = 8.0, y = 61.2, zone = "奥特兰克山脉", isForever = true,
         tip = "奥特兰克山脉西南紫色穹顶遗址；无限服 30 级段重磅新本，8 位首领含双尾王统计，计入「熟练探地者」。",
     },
     {
         key = "the_drowned_city", name = "沉没之城", en = "The Drowned City", boss = "沉没之城尾王",
-        lv = "35–40 (无限新本)", mapId = 1434, x = 25.5, y = 65.0, zone = "荆棘谷", isForever = true,
+        lv = "35–40 (无限新本)", minLv = 35, maxLv = 40, mapId = 1434, x = 25.5, y = 65.0, zone = "荆棘谷", isForever = true,
         tip = "荆棘谷西南外海吉利吉姆岛「沉没洞穴」蓝门；无限服原创巨魔纳迦古城，计入「熟练探地者」传承。",
     },
     {
         key = "kroldok_stronghold", name = "克罗多克要塞", en = "Krol'dok Stronghold", boss = "克罗多克督军",
-        lv = "40–45 (无限新本)", mapId = 1424, x = 62.0, y = 22.0, zone = "河林", isForever = true,
+        lv = "40–45 (无限新本)", minLv = 40, maxLv = 45, mapId = 1424, x = 62.0, y = 22.0, zone = "河林", isForever = true,
         tip = "无限服新区域「河林」内的巨型户外食人魔要塞，计入「熟练探地者」传承挑战。",
     },
     {
         key = "alcaz_prison", name = "奥卡兹监狱", en = "Alcaz Prison", boss = "烈焰咆哮者",
-        lv = "48–53 (无限新本)", mapId = 1445, x = 76.0, y = 18.0, zone = "尘泥沼泽", isForever = true,
+        lv = "48–53 (无限新本)", minLv = 48, maxLv = 53, mapId = 1445, x = 76.0, y = 18.0, zone = "尘泥沼泽", isForever = true,
         tip = "尘泥沼泽东北角奥卡兹岛；无限服 50 级段新 5 人本，尾王烈焰咆哮者，计入「高阶探地者」传承。",
     },
     {
         key = "blackmaw_hold", name = "黑喉要塞", en = "Blackmaw Hold", boss = "黑喉大酋长",
-        lv = "55–60 (无限新本)", mapId = 1447, x = 38.0, y = 33.0, zone = "艾萨拉", isForever = true,
+        lv = "55–60 (无限新本)", minLv = 55, maxLv = 60, mapId = 1447, x = 38.0, y = 33.0, zone = "艾萨拉", isForever = true,
         tip = "艾萨拉木喉熊怪大门之后；无限服满级段新 5 人本，地道与深穴团本相连，计入「高阶探地者」。",
     },
     {
         key = "shapers_terrace", name = "塑造者之台", en = "Shaper's Terrace", boss = "娜娜亚",
         aliases = { "塑造者平台" },
-        lv = "58–60 (无限新本)", mapId = 1449, x = 50.0, y = 48.0, zone = "安戈洛环形山", isForever = true,
+        lv = "58–60 (无限新本)", minLv = 58, maxLv = 60, mapId = 1449, x = 50.0, y = 48.0, zone = "安戈洛环形山", isForever = true,
         tip = "安戈洛环形山泰坦高台；无限服满级三大级新 5 人本，尾王娜娜亚，计入「高阶探地者」传承。",
     },
     {
         key = "hyjal_raid", name = "海加尔峰", en = "Mount Hyjal", boss = "荒野之王",
-        lv = "60 新团本", mapId = 1452, x = 58.0, y = 78.0, zone = "海加尔山", isForever = true,
+        lv = "60 新团本", minLv = 60, maxLv = 60, isRaid = true, mapId = 1452, x = 58.0, y = 78.0, zone = "海加尔山", isForever = true,
         tip = "无限服原创 13 首领史诗团队副本！击败全部 13 位首领解锁「荒野征服者」传承点。",
     },
     {
         key = "deep_den_raid", name = "深穴", en = "The Deep Den", boss = "索尼娅·暗影之谷",
-        lv = "60 新团本", mapId = 1447, x = 38.0, y = 33.0, zone = "艾萨拉", isForever = true,
+        lv = "60 新团本", minLv = 60, maxLv = 60, isRaid = true, mapId = 1447, x = 38.0, y = 33.0, zone = "艾萨拉", isForever = true,
         tip = "无限服原创 8 首领团队副本！击败全部 8 位首领解锁「深穴征服者」传承点。",
     },
 }
@@ -221,9 +227,15 @@ local VENDOR_WAYPOINTS = {
 function Guide.FindDungeonGuide(nameOrBoss)
     if type(nameOrBoss) ~= "string" or nameOrBoss == "" then return nil end
     local low = nameOrBoss:lower()
+    -- Pass 1: exact name / en / boss match first (distinguishes 血色大厅 vs 血色修道院!)
     for _, d in ipairs(DUNGEON_GUIDES) do
-        if d.name == nameOrBoss or d.en:lower() == low or d.boss == nameOrBoss
-            or low:find(d.name:lower(), 1, true) or d.name:lower():find(low, 1, true)
+        if d.name == nameOrBoss or d.en:lower() == low or d.boss == nameOrBoss then
+            return d
+        end
+    end
+    -- Pass 2: fuzzy / alias match
+    for _, d in ipairs(DUNGEON_GUIDES) do
+        if low:find(d.name:lower(), 1, true) or d.name:lower():find(low, 1, true)
             or low:find(d.en:lower(), 1, true) or low:find(d.boss:lower(), 1, true) then
             return d
         end
@@ -237,6 +249,47 @@ function Guide.FindDungeonGuide(nameOrBoss)
         end
     end
     return nil
+end
+
+-- Evaluate player-level fit for any dungeon/raid: "fit" | "challenge" | "high" | "over"
+function Guide.EvaluateDungeonFit(minLv, maxLv, isRaid, playerLv)
+    local lv = tonumber(playerLv) or 1
+    local lo = tonumber(minLv) or 1
+    local hi = tonumber(maxLv) or lo
+    if isRaid then
+        if lv >= 60 then return "fit" end
+        if lv >= 58 then return "challenge" end
+        return "high"
+    end
+    if lv >= 60 then
+        return (hi >= 58) and "fit" or "over"
+    end
+    if lv >= (lo - 1) and lv <= (hi + 2) then
+        return "fit"
+    elseif lv < (lo - 1) and lv >= (lo - 5) then
+        return "challenge"
+    elseif lv < (lo - 5) then
+        return "high"
+    else
+        return "over"
+    end
+end
+
+Guide.DUNGEON_TIERS = {
+    { key = "t1", labelKey = "Lv.13–32 · 启程地下城" },
+    { key = "t2", labelKey = "Lv.28–46 · 进阶地下城" },
+    { key = "t3", labelKey = "Lv.41–55 · 高阶地下城" },
+    { key = "t4", labelKey = "Lv.54–60 · 满级五人本" },
+    { key = "t5", labelKey = "Lv.60 · 史诗团队副本" },
+}
+
+function Guide.GetDungeonTier(minLv, maxLv, isRaid)
+    if isRaid then return "t5" end
+    local lo = tonumber(minLv) or 1
+    if lo <= 24 then return "t1"
+    elseif lo <= 40 then return "t2"
+    elseif lo <= 53 then return "t3"
+    else return "t4" end
 end
 
 -- Resolve a clickable waypoint from any free-text source string (instance name, faction, vendor, zone)

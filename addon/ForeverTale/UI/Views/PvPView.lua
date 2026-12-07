@@ -488,8 +488,8 @@ function VV.BuildPvPView(parent, ctx)
         if subMode == "world" then
             local rivals = d.rivals or {}
             self.rivalsHint:SetText(#rivals > 0
-                and string.format(L["已追踪 %d 名野外敌对 · 仅宿敌/手动盯防触发全屏预警"], #rivals)
-                or L["野外被敌对击杀、反杀或手动记仇都会自动入册"])
+                and string.format(L["已追踪 %d 名野外宿敌"], #rivals)
+                or "")
 
             self.rManualBtn:SetShown(isSelfChar)
             self.rTargetBtn:SetShown(isSelfChar)
@@ -546,7 +546,7 @@ function VV.BuildPvPView(parent, ctx)
                 ry = ry + 54
             end
             if #rivals == 0 then
-                self.rivalsEmpty:SetText(L["当前尚无野外宿敌档案。\n选中敌对阵营玩家点右上「+ 记目标」，或在野外遭遇偷袭/击败对手后会自动建档！"])
+                self.rivalsEmpty:SetText(L["暂无野外宿敌记录。\n野外遇袭/反杀将自动建档，或选中目标点右上「+ 记目标」。"])
                 self.rivalsEmpty:Show()
                 ry = 72
             end
@@ -622,12 +622,12 @@ function VV.BuildPvPView(parent, ctx)
             end
             if #wKills == 0 then
                 if (d.worldHK or 0) > 0 then
-                    self.wkEmpty:SetText(string.format(L["暴雪服务器已记录你完成 %d 次世界荣誉消灭。\n今后的每一次野外荣誉击杀都会在此记下时间、地点与对手！"], d.worldHK))
+                    self.wkEmpty:SetText(string.format(L["尚无实时明细（官方累计 %d 次世界荣誉击杀）"], d.worldHK))
                 else
-                    self.wkEmpty:SetText(L["野外击败敌对阵营玩家获得荣誉击杀后，\n这里将自动记录每一次交战时间、地图与荣誉点数。"])
+                    self.wkEmpty:SetText(L["暂无野外荣誉击杀明细"])
                 end
                 self.wkEmpty:Show()
-                wy = 62
+                wy = 42
             end
             self.wkScroll:SetContentHeight(math.max(10, wy))
             return

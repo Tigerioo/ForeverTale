@@ -185,8 +185,8 @@ function VV.BuildTreasuryVaultView(parent, ctx, legacyFallbackBuilder)
     v.dreamSub:SetPoint("TOPLEFT", 64, -36)
     v.dreamSub:SetTextColor(0.70, 0.64, 0.54)
 
-    v.dreamPct = chestCard:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
-    v.dreamPct:SetPoint("TOPLEFT", 14, -120)
+    v.dreamPct = chestCard:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+    v.dreamPct:SetPoint("TOPLEFT", 14, -122)
     v.dreamPct:SetTextColor(0.96, 0.84, 0.50)
 
     v.dreamGap = chestCard:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
@@ -364,8 +364,8 @@ function VV.BuildTreasuryVaultView(parent, ctx, legacyFallbackBuilder)
         local pct = math.min(100, (curCopper / targetCopper) * 100)
         self.dreamTitle:SetText(targetG == 100 and L["40 级小马圆梦计划"] or L["60 级千金马圆梦计划"])
         self.dreamSub:SetText(string.format(L["目标：%d 金（骑术与战马）"], targetG))
-        self.dreamPct:SetText(string.format(L["已攒 %s (%.1f%%)"], AC.FormatMoney(curCopper), pct))
-        self.dreamGap:SetText(curCopper >= targetCopper and L["已达标！"] or (L["还差 "] .. AC.FormatMoney(targetCopper - curCopper)))
+        self.dreamPct:SetText(string.format(L["已攒 %s (%.1f%%)"], AC.FormatCompactMoney(curCopper), pct))
+        self.dreamGap:SetText(curCopper >= targetCopper and L["已达标！"] or (L["还差 "] .. AC.FormatCompactMoney(targetCopper - curCopper)))
         self.dreamFill:SetWidth(math.max(4, math.floor(300 * pct / 100)))
 
         if curCopper >= targetCopper then
@@ -389,7 +389,7 @@ function VV.BuildTreasuryVaultView(parent, ctx, legacyFallbackBuilder)
         end
         self.nextDream:SetText(targetG == 100
             and string.format(L["下一愿望：60 级千金马基金（%.1f%%）"], math.min(100, (curCopper / (1000 * 10000)) * 100))
-            or L["在左侧「收支流水与目标」可添加装备/附魔储蓄愿望"])
+            or L["可在「流水与目标」查看明细与愿望单"])
 
         ClearPool(self.curveLines)
         local raw = (db and db.goldLedger) or {}

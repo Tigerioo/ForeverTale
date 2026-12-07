@@ -1075,6 +1075,11 @@ function Profile.GetCareerInsights(charKey, deltaMode)
     local bossCleared, bossTotal = 0, #rawBosses
     local classicCleared, classicTotal = 0, 0
     local foreverCleared, foreverTotal = 0, 0
+    local fitBossCount, fitTodoCount = 0, 0
+    local fitUniqueSeen, fitTodoNames, fitDoneNames = {}, {}, {}
+    local playerLv = (db and db.summary and db.summary.currentLevel) or AC.SafeNumber(AC.SafeCall(UnitLevel, "player"), 1)
+    if not playerLv or playerLv < 1 then playerLv = 1 end
+
     for _, b in ipairs(rawBosses) do
         local bn = b.boss or b.bossName or ""
         local locKills = LookupLocalBossKills(bn)
@@ -1089,6 +1094,17 @@ function Profile.GetCareerInsights(charKey, deltaMode)
             legacyClear = IsClearedInDelverLegacy(b.dungeon, b.legacyKey, b.aliases)
         end
         local mergedKills = math.max(offKills, locKills, legacyClear and 1 or 0)
+        local dg = (AC.Guide and AC.Guide.FindDungeonGuide)
+            and (AC.Guide.FindDungeonGuide(b.dungeon) or AC.Guide.FindDungeonGuide(bn)) or nil
+        local minLv = (dg and dg.minLv) or 60
+        local maxLv = (dg and dg.maxLv) or minLv
+        local isRaid = (dg and dg.isRaid == true) or false
+        local lvRangeText = isRaid and L["Lv.60 团本"] or string.format("Lv.%d–%d", minLv, maxLv)
+        local fitKey = (AC.Guide and AC.Guide.EvaluateDungeonFit)
+            and AC.Guide.EvaluateDungeonFit(minLv, maxLv, isRaid, playerLv) or "high"
+        local tierKey = (AC.Guide and AC.Guide.GetDungeonTier)
+            and AC.Guide.GetDungeonTier(minLv, maxLv, isRaid) or "t4"
+
         local entry = {
             id = b.id,
             boss = bn,
@@ -1096,6 +1112,17 @@ function Profile.GetCareerInsights(charKey, deltaMode)
             dungeon = b.dungeon,
             kills = mergedKills,
             isForever = b.isForever == true,
+            isRaid = isRaid,
+            minLv = minLv,
+            maxLv = maxLv,
+            lvRangeText = lvRangeText,
+            fitKey = fitKey,
+            tierKey = tierKey,
+            zone = (dg and dg.zone) or "",
+            tip = (dg and dg.tip) or "",
+            mapId = (dg and dg.mapId) or nil,
+            x = (dg and dg.x) or nil,
+            y = (dg and dg.y) or nil,
             clearedByLegacy = legacyClear,
             order = BOSS_ORDER_IDX[b.id] or b.order or 999,
         }
@@ -1109,10 +1136,30 @@ function Profile.GetCareerInsights(charKey, deltaMode)
             classicTotal = classicTotal + 1
             if done then classicCleared = classicCleared + 1 end
         end
+        if fitKey == "fit" then
+            fitBossCount = fitBossCount + 1
+            if not done then fitTodoCount = fitTodoCount + 1 end
+            local dName = entry.dungeon or bn
+            if dName ~= "" and not fitUniqueSeen[dName] then
+                fitUniqueSeen[dName] = true
+                if not done then
+                    table.insert(fitTodoNames, dName)
+                else
+                    table.insert(fitDoneNames, dName)
+                end
+            end
+        end
+    end
+    local fitSampleNames = {}
+    for _, nm in ipairs(fitTodoNames) do
+        if #fitSampleNames < 3 then table.insert(fitSampleNames, nm) end
+    end
+    for _, nm in ipairs(fitDoneNames) do
+        if #fitSampleNames < 3 then table.insert(fitSampleNames, nm) end
     end
     table.sort(bosses, function(a, b)
-        local aD, bD = (a.kills or 0) > 0, (b.kills or 0) > 0
-        if aD ~= bD then return aD end
+        if (a.minLv or 99) ~= (b.minLv or 99) then return (a.minLv or 99) < (b.minLv or 99) end
+        if (a.maxLv or 99) ~= (b.maxLv or 99) then return (a.maxLv or 99) < (b.maxLv or 99) end
         if (a.order or 999) ~= (b.order or 999) then return (a.order or 999) < (b.order or 999) end
         return (a.id or 0) < (b.id or 0)
     end)
@@ -1290,6 +1337,10 @@ function Profile.GetCareerInsights(charKey, deltaMode)
         classicTotal = classicTotal,
         foreverCleared = foreverCleared,
         foreverTotal = foreverTotal,
+        playerLevel = playerLv,
+        fitBossCount = fitBossCount,
+        fitTodoCount = fitTodoCount,
+        fitSampleNames = fitSampleNames,
         categories = categories,
         statistics = sp.statistics or {},
         statSnapshots = sp.statSnapshots or {},

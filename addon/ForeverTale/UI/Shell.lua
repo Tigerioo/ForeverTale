@@ -20,6 +20,7 @@ local activeSubTabs = {
     pvp          = "world",
     armory       = "studio",
     collections  = "museum",
+    hunterpets   = "stables",
     gold         = "vault",
     achievements = "stamps",
 }
@@ -138,7 +139,10 @@ local function CreateMainPanel()
         BackdropTemplateMixin and "BackdropTemplate" or nil)
     f:SetSize(PANEL_W, PANEL_H)
     f:SetPoint("CENTER", UIParent, "CENTER", 0, 16)
-    f:SetFrameStrata("HIGH")
+    f:SetFrameStrata("MEDIUM")
+    if type(f.SetToplevel) == "function" then
+        f:SetToplevel(true)
+    end
     f:SetClampedToScreen(true)
     f:EnableMouse(true)
     f:SetMovable(true)
@@ -266,6 +270,12 @@ local function CreateMainPanel()
         { key = "collections",  labelKey = "藏品", icon = "Interface\\Icons\\Ability_Mount_RidingHorse", children = {
             { key = "museum",      labelKey = "坐骑" },
             { key = "collections", labelKey = "宠物与玩具" },
+        } },
+        { key = "hunterpets",   labelKey = "宠物", icon = "Interface\\Icons\\Ability_Hunter_BeastTaming", onlyClass = "HUNTER", children = {
+            { key = "stables",  labelKey = "我的兽栏" },
+            { key = "codex",    labelKey = "稀有图鉴" },
+            { key = "skills",   labelKey = "技能抓捕" },
+            { key = "families", labelKey = "家族百科" },
         } },
         { key = "reputation",   labelKey = "声望", icon = "Interface\\Icons\\Achievement_Reputation_01" },
         { key = "gold",         labelKey = "金币", icon = "Interface\\Icons\\INV_Misc_Coin_02", children = {
@@ -519,6 +529,12 @@ local function CreateMainPanel()
                 and VV.BuildPvPView(contentHost, vvCtx)
                 or AC.ClassicViews.BuildProfileView(contentHost)
         end,
+        hunterpets = function()
+            if AC.EnsureHunterPetsLoaded then AC.EnsureHunterPetsLoaded() end
+            return (VV and VV.BuildHunterPetsView)
+                and VV.BuildHunterPetsView(contentHost, vvCtx)
+                or nil
+        end,
         gold = function()
             return (VV and VV.BuildTreasuryVaultView)
                 and VV.BuildTreasuryVaultView(contentHost, vvCtx, AC.ClassicViews.BuildGoldView)
@@ -663,79 +679,111 @@ local function UpdateShellVisuals()
         end
     end
 
+    local selClass = (ov and ov.meta and ov.meta.classToken) or ""
+    if selClass == "" and AC.IsCharacterHunter and AC.IsCharacterHunter(selectedCharKey) then
+        selClass = "HUNTER"
+    end
+    if activeTab == "hunterpets" and selClass ~= "HUNTER" then
+        activeTab = "overview"
+    end
+
+    if selClass == "HUNTER" then
+        if AC.EnsureHunterPetsLoaded then AC.EnsureHunterPetsLoaded() end
+        if AC.HunterPets and AC.HunterPets.GetSummary then
+            local hpSum = AC.HunterPets.GetSummary(selectedCharKey)
+            if hpSum then
+                if (hpSum.tamedNotableCount or 0) > 0 then
+                    badges.hunterpets = string.format("%d/%d", hpSum.tamedNotableCount, hpSum.totalNotable or 49)
+                elseif (hpSum.activeAndStabled or 0) > 0 then
+                    badges.hunterpets = tostring(hpSum.activeAndStabled)
+                end
+            end
+        end
+    end
+
     local navY = -114
     for _, nd in ipairs(navTreeDefs or {}) do
         local key = nd.key
+        local visible = (not nd.onlyClass) or (selClass == nd.onlyClass)
         local div = navDividers[key]
-        if div then
-            div:ClearAllPoints()
-            div:SetPoint("TOPLEFT", 14, navY - 3)
-            div:Show()
-            navY = navY - 8
-        end
         local nb = navButtons[key]
-        if nb then
-            nb:ClearAllPoints()
-            nb:SetPoint("TOPLEFT", 10, navY)
-            if nb.labelKey and nb.label then
-                nb.label:SetText(L[nb.labelKey])
-            end
-            if nb.badge then
-                nb.badge:SetText(badges[key] or "")
-            end
-            local isAct = (key == activeTab)
-            if isAct then
-                nb:SetBackdropColor(0.19, 0.14, 0.08, 0.98)
-                nb:SetBackdropBorderColor(0.86, 0.66, 0.28, 0.92)
-                nb.bar:Show()
-                nb.label:SetTextColor(0.99, 0.91, 0.68)
-                if nb.badge then nb.badge:SetTextColor(0.94, 0.80, 0.44) end
-                if nb.chev then
-                    nb.chev:SetText("v")
-                    nb.chev:SetTextColor(0.96, 0.80, 0.42)
-                end
-            else
-                nb:SetBackdropColor(0.08, 0.07, 0.06, 0.0)
-                nb:SetBackdropBorderColor(0.30, 0.24, 0.16, 0.0)
-                nb.bar:Hide()
-                nb.label:SetTextColor(0.78, 0.72, 0.62)
-                if nb.badge then nb.badge:SetTextColor(0.56, 0.52, 0.44) end
-                if nb.chev then
-                    nb.chev:SetText(">")
-                    nb.chev:SetTextColor(0.56, 0.50, 0.42)
-                end
-            end
-            navY = navY - 27
-
-            local subs = subNavButtons[key]
+        local subs = subNavButtons[key]
+        if not visible then
+            if div then div:Hide() end
+            if nb then nb:Hide() end
             if subs then
-                for _, sb in ipairs(subs) do
-                    if isAct then
-                        sb:ClearAllPoints()
-                        sb:SetPoint("TOPLEFT", 22, navY)
-                        if sb.labelKey and sb.label then
-                            sb.label:SetText(L[sb.labelKey])
-                        end
-                        local isSubAct = (activeSubTabs[key] == sb.subKey)
-                        if isSubAct then
-                            sb:SetBackdropColor(0.16, 0.13, 0.08, 0.94)
-                            sb:SetBackdropBorderColor(0.76, 0.58, 0.26, 0.84)
-                            sb.dot:SetColorTexture(0.98, 0.82, 0.40, 1.0)
-                            sb.label:SetTextColor(0.99, 0.90, 0.64)
-                        else
-                            sb:SetBackdropColor(0.07, 0.062, 0.052, 0.0)
-                            sb:SetBackdropBorderColor(0.34, 0.27, 0.16, 0.0)
-                            sb.dot:SetColorTexture(0.50, 0.44, 0.36, 0.75)
-                            sb.label:SetTextColor(0.68, 0.64, 0.56)
-                        end
-                        sb:Show()
-                        navY = navY - 22
-                    else
-                        sb:Hide()
+                for _, sb in ipairs(subs) do sb:Hide() end
+            end
+        else
+            if div then
+                div:ClearAllPoints()
+                div:SetPoint("TOPLEFT", 14, navY - 3)
+                div:Show()
+                navY = navY - 8
+            end
+            if nb then
+                nb:Show()
+                nb:ClearAllPoints()
+                nb:SetPoint("TOPLEFT", 10, navY)
+                if nb.labelKey and nb.label then
+                    nb.label:SetText(L[nb.labelKey])
+                end
+                if nb.badge then
+                    nb.badge:SetText(badges[key] or "")
+                end
+                local isAct = (key == activeTab)
+                if isAct then
+                    nb:SetBackdropColor(0.19, 0.14, 0.08, 0.98)
+                    nb:SetBackdropBorderColor(0.86, 0.66, 0.28, 0.92)
+                    nb.bar:Show()
+                    nb.label:SetTextColor(0.99, 0.91, 0.68)
+                    if nb.badge then nb.badge:SetTextColor(0.94, 0.80, 0.44) end
+                    if nb.chev then
+                        nb.chev:SetText("v")
+                        nb.chev:SetTextColor(0.96, 0.80, 0.42)
+                    end
+                else
+                    nb:SetBackdropColor(0.08, 0.07, 0.06, 0.0)
+                    nb:SetBackdropBorderColor(0.30, 0.24, 0.16, 0.0)
+                    nb.bar:Hide()
+                    nb.label:SetTextColor(0.78, 0.72, 0.62)
+                    if nb.badge then nb.badge:SetTextColor(0.56, 0.52, 0.44) end
+                    if nb.chev then
+                        nb.chev:SetText(">")
+                        nb.chev:SetTextColor(0.56, 0.50, 0.42)
                     end
                 end
-                if isAct then
-                    navY = navY - 3
+                navY = navY - 27
+
+                if subs then
+                    for _, sb in ipairs(subs) do
+                        if isAct then
+                            sb:ClearAllPoints()
+                            sb:SetPoint("TOPLEFT", 22, navY)
+                            if sb.labelKey and sb.label then
+                                sb.label:SetText(L[sb.labelKey])
+                            end
+                            local isSubAct = (activeSubTabs[key] == sb.subKey)
+                            if isSubAct then
+                                sb:SetBackdropColor(0.16, 0.13, 0.08, 0.94)
+                                sb:SetBackdropBorderColor(0.76, 0.58, 0.26, 0.84)
+                                sb.dot:SetColorTexture(0.98, 0.82, 0.40, 1.0)
+                                sb.label:SetTextColor(0.99, 0.90, 0.64)
+                            else
+                                sb:SetBackdropColor(0.07, 0.062, 0.052, 0.0)
+                                sb:SetBackdropBorderColor(0.34, 0.27, 0.16, 0.0)
+                                sb.dot:SetColorTexture(0.50, 0.44, 0.36, 0.75)
+                                sb.label:SetTextColor(0.68, 0.64, 0.56)
+                            end
+                            sb:Show()
+                            navY = navY - 22
+                        else
+                            sb:Hide()
+                        end
+                    end
+                    if isAct then
+                        navY = navY - 3
+                    end
                 end
             end
         end
@@ -789,7 +837,7 @@ end
 
 local VALID_TABS = {
     overview = true, journey = true, dungeons = true, pvp = true,
-    armory = true, collections = true, reputation = true, gold = true,
+    armory = true, collections = true, hunterpets = true, reputation = true, gold = true,
     achievements = true, family = true,
 }
 
@@ -826,6 +874,12 @@ function AC.OpenTab(tabKey, subKey)
             AC.Dialogs.ShowOnboarding(1)
         end
         return
+    elseif tabKey == "hunterpets" or tabKey == "hunterpet" or tabKey == "hunter" or tabKey == "pet" or tabKey == "stables" or tabKey == "beastskills" or tabKey == "petcodex" then
+        if tabKey == "stables" then subKey = subKey or "stables"
+        elseif tabKey == "beastskills" then subKey = subKey or "skills"
+        elseif tabKey == "petcodex" then subKey = subKey or "codex"
+        end
+        tabKey = "hunterpets"
     elseif tabKey == "mounts" or tabKey == "pets" or tabKey == "toys" or tabKey == "museum" then
         subKey = (tabKey == "pets" or tabKey == "toys") and "collections" or "museum"
         tabKey = "collections"
@@ -898,6 +952,31 @@ function AC.OpenTab(tabKey, subKey)
     local f = CreateMainPanel()
     if not selectedCharKey then
         selectedCharKey = AC.charKey; AC.SetSelectedCharKey(AC.charKey)
+    end
+    if tabKey == "hunterpets" then
+        local isHunter = AC.IsCharacterHunter and AC.IsCharacterHunter(selectedCharKey)
+        if not isHunter then
+            local foundHunter = nil
+            for _, ch in ipairs((AC.Analytics and AC.Analytics.ListCharacters and AC.Analytics.ListCharacters()) or {}) do
+                if ch.classToken == "HUNTER" then
+                    foundHunter = ch.guid
+                    break
+                end
+            end
+            if foundHunter then
+                selectedCharKey = foundHunter
+                AC.SetSelectedCharKey(foundHunter)
+            else
+                AC.Print(L["猎人宠物图谱为猎人专属模块，登录或切换至猎人角色后将自动在左侧主菜单显示。"])
+                tabKey = "overview"
+                activeTab = "overview"
+            end
+        end
+        if tabKey == "hunterpets" and AC.EnsureHunterPetsLoaded and not AC.EnsureHunterPetsLoaded() then
+            AC.Print(L["未能加载猎人宠物图谱子插件（ForeverTale_Pets），请在插件列表勾选启用并重载界面。"])
+            tabKey = "overview"
+            activeTab = "overview"
+        end
     end
     local vw = EnsureView(tabKey, activeSubTabs[tabKey])
     SyncActiveSubMode(tabKey, vw)

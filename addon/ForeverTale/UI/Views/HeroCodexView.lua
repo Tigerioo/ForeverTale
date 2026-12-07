@@ -69,15 +69,15 @@ function VV.BuildHeroCodexView(parent, ctx)
 
     local sealLbl = ped:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
     sealLbl:SetPoint("TOP", v.heroEpithet, "BOTTOM", 0, -12)
-    sealLbl:SetText(L["已佩戴火漆印章（点击更换）"])
+    sealLbl:SetText(L["佩戴印章"])
     sealLbl:SetTextColor(0.58, 0.52, 0.44)
 
-    -- 3 Wearable Wax-Seal Medallion Slots (80 x 72 each!)
+    -- 3 Wearable Wax-Seal Medallion Slots (82 x 72 each across 278px!)
     v.coverSeals = {}
     for i = 1, 3 do
         local sb = CreateFrame("Button", nil, ped, BackdropTemplateMixin and "BackdropTemplate" or nil)
-        sb:SetSize(80, 72)
-        sb:SetPoint("TOPLEFT", 13 + (i - 1) * 86, -456)
+        sb:SetSize(82, 72)
+        sb:SetPoint("TOPLEFT", 11 + (i - 1) * 87, -456)
         C.ApplyBox(sb, { 0.095, 0.082, 0.068, 0.94 }, { 0.42, 0.34, 0.22, 0.72 }, 1)
 
         sb.ring = sb:CreateTexture(nil, "ARTWORK")
@@ -95,7 +95,7 @@ function VV.BuildHeroCodexView(parent, ctx)
 
         sb.txt = sb:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
         sb.txt:SetPoint("BOTTOM", 0, 5)
-        sb.txt:SetWidth(74)
+        sb.txt:SetWidth(78)
         sb.txt:SetJustifyH("CENTER")
         sb.txt:SetWordWrap(false)
         sb.txt:SetTextColor(0.92, 0.84, 0.66)
@@ -153,7 +153,7 @@ function VV.BuildHeroCodexView(parent, ctx)
 
     local storySub = storyCard:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
     storySub:SetPoint("TOPRIGHT", -14, -13)
-    storySub:SetText(L["基于真实冒险数据自动书写"])
+    storySub:SetText((type(date) == "function") and date("%Y-%m-%d") or "")
     storySub:SetTextColor(0.58, 0.52, 0.44)
 
     v.storyText = storyCard:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
@@ -197,7 +197,7 @@ function VV.BuildHeroCodexView(parent, ctx)
 
     local ribHint = ribCard:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
     ribHint:SetPoint("TOPRIGHT", -14, -13)
-    ribHint:SetText(L["点节点看当级 3D 装备快照 >"])
+    ribHint:SetText(L["点击节点查看快照"])
     ribHint:SetTextColor(0.50, 0.88, 0.84)
 
     v.ribbonStage = CreateFrame("Frame", nil, ribCard)
@@ -360,13 +360,13 @@ function VV.BuildHeroCodexView(parent, ctx)
             end
         end
 
-        self.microStats:SetText(string.format(L["旅途 %s · 任务 %d · 击杀 %d"],
+        self.microStats:SetText(string.format(L["%s · %d任务 · %d击杀"],
             AC.FormatPlayTime(ov.totalPlayedSec or 0), ov.totalQuests or 0, ov.totalKills or 0))
 
         if AC.Stamps and AC.Stamps.BuildDailyNarrative then
             self.storyText:SetText(AC.Stamps.BuildDailyNarrative(charKey))
         end
-        local noteStr = L["暂无手写随笔 — 点左下角「记随笔」刻下今日心情"]
+        local noteStr = L["暂无随笔 · 可点左下「记随笔」记录"]
         for i = #((db and db.milestones) or {}), 1, -1 do
             local m = db.milestones[i]
             if m.type == "custom_note" and m.title and m.title ~= "" then
@@ -512,13 +512,13 @@ function VV.BuildHeroCodexView(parent, ctx)
         end
         local cr = eval.collectorRank or { title = L["初入艾泽集邮客"], hex = "|cFFD49664" }
         self.doors[1].mid:SetText(nextSeal and string.format(L["冲刺：%s %d%%"], nextSeal.nextName or nextSeal.name, nextSeal.pct or 0) or L["全印章传世圆满！"])
-        self.doors[1].foot:SetText(string.format("%s★ %d/%d · %d%s · %s|r",
-            cr.hex or "|cFFF8D264", eval.earnedStars or 0, eval.totalStars or 277, eval.score or 0, L["分"], cr.title or ""))
+        self.doors[1].foot:SetText(string.format("%s★ %d/%d · %d%s|r",
+            cr.hex or "|cFFF8D264", eval.earnedStars or 0, eval.totalStars or 277, eval.score or 0, L["分"]))
 
         local legSum = hp.summary or {}
         self.doors[2].big:SetText(string.format("%d |cFF8A7E6A/ %d|r", legSum.zoneExploreCompleted or 0, legSum.zoneExploreTotal or 43))
         self.doors[2].mid:SetText(string.format(L["差 1-3 处可制霸：%d 图"], #(hp.nearZones or {})))
-        self.doors[2].foot:SetText(string.format(L["已航行 %d 次 · %d 地图"], ov.totalFlights or 0, ov.zonesVisited or 0))
+        self.doors[2].foot:SetText(string.format(L["%d 航次 · 踏足 %d 图"], ov.totalFlights or 0, ov.zonesVisited or 0))
 
         self.doors[3].big:SetText(string.format("%d |cFF8A7E6A%s|r", #snapLevels, L["级定格"]))
         self.doors[3].mid:SetText(L["3D 还原每级全身穿搭"])

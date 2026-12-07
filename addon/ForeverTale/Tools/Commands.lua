@@ -43,6 +43,25 @@ SlashCmdList["FOREVERTALE"] = function(msg)
                 AC.OpenTab("armory")
             end
         end
+    elseif cmd == "pet" or cmd == "pets" or cmd == "hunterpet" or cmd == "stables" or cmd == "beastskills" then
+        local sub = rest and rest:lower() or ""
+        if sub == "tooltip" or sub == "tip" then
+            local cur = AC.GetSetting("beastTooltipHint") ~= false
+            AC.SetSetting("beastTooltipHint", not cur)
+            AC.Print((not cur)
+                and L["猎人野兽鼠标提示（技能抓捕与稀有图鉴）已|cFF4ADE80开启|r。"]
+                or L["猎人野兽鼠标提示已|cFFF87171关闭|r。"])
+        else
+            local targetSub = "stables"
+            if cmd == "beastskills" or sub == "skills" or sub == "skill" then
+                targetSub = "skills"
+            elseif sub == "codex" or sub == "rare" or sub == "rares" then
+                targetSub = "codex"
+            elseif sub == "families" or sub == "family" or sub == "wiki" then
+                targetSub = "families"
+            end
+            if AC.OpenTab then AC.OpenTab("hunterpets", targetSub) end
+        end
     elseif cmd == "stamps" or cmd == "stamp" or cmd == "seals" then
         if AC.OpenTab then AC.OpenTab("profile") end
     elseif cmd == "bosses" or cmd == "boss" then
@@ -401,6 +420,7 @@ SlashCmdList["FOREVERTALE"] = function(msg)
         AC.Print(L["  |cFFFFD100/ft rival [<玩家名> [备注]|test]|r — 江湖恩怨录（敌对玩家宿敌 + 现身全屏预警）"])
         AC.Print(L["  |cFFFFD100/ft snap [等级|now]|r — 打开「时光试衣镜」查看任意等级 3D 全身装备快照"])
         AC.Print(L["  |cFFFFD100/ft studio|r — 打开「幻化试衣间」自由换装搜索、套装一键试衣与保存方案"])
+        AC.Print(L["  |cFFFFD100/ft pet [stables|codex|skills|families|tooltip]|r — 猎人专属宠物图谱与野兽技能提示"])
         AC.Print(L["  |cFFFFD100/ft stamps|r — 打开艾泽拉斯火漆印章典藏簿与酒馆/通缉令"])
         AC.Print(L["  |cFFFFD100/ft deathmap|r — 打开「山河行纪 · 死亡修罗场」热力图与单图精确坐标"])
         AC.Print(L["  |cFFFFD100/ft feedback|r — 打开反馈建议与社区链接弹窗（CurseForge / GitHub）"])

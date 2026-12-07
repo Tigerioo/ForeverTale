@@ -8,7 +8,7 @@ _G.AzerothChronicle = AC
 AC.ADDON_NAME = ADDON_NAME
 AC.BRAND_ZH = "ForeverTale"
 AC.BRAND_EN = "ForeverTale"
-AC.VERSION = "1.6.0"
+AC.VERSION = "1.7.0"
 AC.SCHEMA_VERSION = 7
 AC.MEDIA_PATH = "Interface\\AddOns\\" .. (ADDON_NAME or "ForeverTale") .. "\\Media\\"
 AC.LOGO_TEXTURE = AC.MEDIA_PATH .. "Logo.tga"
@@ -233,6 +233,23 @@ function AC.FormatSignedMoney(copper)
         return "+" .. AC.FormatMoney(copper)
     end
     return AC.FormatMoney(copper)
+end
+
+-- Compact money for tight UI slots (cards/tiles/progress bars): drops copper once >= 10g, silver once >= 1000g
+function AC.FormatCompactMoney(copper)
+    copper = math.floor(copper or 0)
+    local absCopper = math.abs(copper)
+    if absCopper < 100000 then
+        return AC.FormatMoney(copper)
+    end
+    local sign = copper < 0 and "-" or ""
+    local g = math.floor(absCopper / 10000)
+    local s = math.floor((absCopper % 10000) / 100)
+    local isEn = (AC.IsEnglish and AC.IsEnglish()) == true
+    if g >= 1000 or s == 0 then
+        return isEn and string.format("%s%dg", sign, g) or string.format("%s%d金", sign, g)
+    end
+    return isEn and string.format("%s%dg %ds", sign, g, s) or string.format("%s%d金%d银", sign, g, s)
 end
 
 function AC.Print(msg)
@@ -528,6 +545,7 @@ local DEFAULT_SETTINGS = {
     guildAnnounce = true,     -- Guild chat celebration on level-up / heritage / boss first-kill / goal / rival revenge (20s cooldown)
     showUpdatePopup = true,   -- Show once-per-version What's New popup after login
     itemTooltipHistory = true,-- Show gear acquisition time & companionship stats in item tooltips
+    beastTooltipHint = true,  -- Hunter-only wild beast tooltip: unlearned pet skills & notable rare codex hints
     lastSeenChangelogVersion = "",
     onboardingDone = false,   -- 3-step first-open guide
     locale = "auto",        -- "auto" | "zh" | "en"
@@ -702,6 +720,7 @@ function AC.InitDB()
         ForeverTaleDB.settings.hudMode = "card"
     end
     ForeverTaleDB.characters = ForeverTaleDB.characters or {}
+    ForeverTaleDB.hunterPetDiscoveries = ForeverTaleDB.hunterPetDiscoveries or {}
 
     local guid = AC.SafeString(AC.SafeCall(UnitGUID, "player"), "")
     local fullName = select(1, AC.GetUnitFullNameSafe("player"))
@@ -782,6 +801,7 @@ function AC.InitDB()
             goals = { active = nil, history = {}, hudDisplay = true },
             rivals = {},
             pvpData = { kills = {}, matches = {}, duels = {}, duelStreak = 0, duelBestStreak = 0 },
+            hunterPets = { roster = {}, learnedSkills = {}, tamedNotable = {}, wishlist = {} },
         }
         ForeverTaleDB.characters[guid] = db
     else
@@ -836,6 +856,11 @@ function AC.InitDB()
         db.pvpData.kills = db.pvpData.kills or {}
         db.pvpData.matches = db.pvpData.matches or {}
         db.pvpData.duels = db.pvpData.duels or {}
+        db.hunterPets = db.hunterPets or { roster = {}, learnedSkills = {}, tamedNotable = {}, wishlist = {} }
+        db.hunterPets.roster = db.hunterPets.roster or {}
+        db.hunterPets.learnedSkills = db.hunterPets.learnedSkills or {}
+        db.hunterPets.tamedNotable = db.hunterPets.tamedNotable or {}
+        db.hunterPets.wishlist = db.hunterPets.wishlist or {}
     end
 
     AC.db = db
@@ -918,4 +943,49 @@ function AC.GetPerformanceStats()
         hudRefreshes = AC.metrics.hudRefreshes,
         storedRows = dbRows,
     }
+end
+
+-- ============================================================================
+-- 5. On-Demand Sub-Addon Loader (ForeverTale_Pets: Strictly Hunter-Only LoD)
+-- ============================================================================
+
+function AC.IsCharacterHunter(charKey)
+    if AC.HunterPets and AC.HunterPets.IsCharacterHunter then
+        return AC.HunterPets.IsCharacterHunter(charKey)
+    end
+    local db, isLive
+    if AC.Analytics and AC.Analytics.GetCharacterDB then
+        db, isLive = AC.Analytics.GetCharacterDB(charKey)
+    else
+        db, isLive = AC.db, (not charKey or charKey == AC.charKey)
+    end
+    if isLive and type(UnitClass) == "function" then
+        local _, token = AC.SafeCall(UnitClass, "player")
+        if AC.IsSafeValue(token) and type(token) == "string" then
+            return token == "HUNTER"
+        end
+    end
+    return (db and db.meta and db.meta.classToken == "HUNTER") == true
+end
+
+function AC.EnsureHunterPetsLoaded()
+    if AC.HunterPets and AC.HunterPetsData and AC.VisualViews and AC.VisualViews.BuildHunterPetsView then
+        return true
+    end
+    local isLoaded = false
+    if C_AddOns and type(C_AddOns.IsAddOnLoaded) == "function" then
+        local ok, loaded = pcall(C_AddOns.IsAddOnLoaded, "ForeverTale_Pets")
+        isLoaded = ok and loaded == true
+    elseif type(IsAddOnLoaded) == "function" then
+        local ok, loaded = pcall(IsAddOnLoaded, "ForeverTale_Pets")
+        isLoaded = ok and loaded == true
+    end
+    if not isLoaded then
+        if C_AddOns and type(C_AddOns.LoadAddOn) == "function" then
+            pcall(C_AddOns.LoadAddOn, "ForeverTale_Pets")
+        elseif type(LoadAddOn) == "function" then
+            pcall(LoadAddOn, "ForeverTale_Pets")
+        end
+    end
+    return (AC.HunterPets ~= nil and AC.HunterPetsData ~= nil)
 end

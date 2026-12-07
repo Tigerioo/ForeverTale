@@ -95,8 +95,8 @@
 - **Travel Postcard (`★ Postcard`)**: One-click Clean Screenshot mode that hides action bars/windows briefly and captures a double-gold-bordered keepsake card straight to `Screenshots/`.
 
 ### Quick Install
-1. Download **`ForeverTale-v1.6.0.zip`** from [GitHub Releases](https://github.com/Tigerioo/ForeverTale/releases) (or via [CurseForge](https://wow.curseforge.com/projects/1844755)).
-2. Extract the `ForeverTale` folder into `World of Warcraft/_forever_/Interface/AddOns/`.
+1. Download **`ForeverTale-v1.7.0.zip`** from [GitHub Releases](https://github.com/Tigerioo/ForeverTale/releases) (or via [CurseForge](https://wow.curseforge.com/projects/1844755)).
+2. Extract both `ForeverTale` and `ForeverTale_Pets` folders into `World of Warcraft/_forever_/Interface/AddOns/` (`ForeverTale_Pets` is Load-On-Demand and uses 0 KB on non-Hunters).
 3. Restart WoW Forever and enable **ForeverTale**.
 4. Click the mini Companion HUD card or type **`/ft`** in chat (Switch UI language anytime with `/ft lang en` or `/ft lang zh`).
 
@@ -126,6 +126,7 @@
 | `/ft guide [quests\|gear\|heritage]` | Open the Adventure Guidance Hub (live quest chains, class gear & Heritage picks) |
 | `/ft explore [zone]` / `/ft clearnav` | Launch auto-advancing fog-gap exploration chain with rotating 3D Compass Arrow |
 | `/ft tooltip` | Toggle Gear Acquisition Time & Companionship History on item tooltips |
+| `/ft pet [stables\|codex\|skills\|families\|tooltip]` | Hunter-only on-demand **Pet Codex** (`ForeverTale_Pets`, 0 KB on non-Hunters) & wild beast skill tooltips |
 | `/ft config` / `stats` / `prune` | Open Blizzard settings / quick chat stats / prune old raw logs |
 
 ---
@@ -151,8 +152,8 @@
 - **双语支持（中 / 英）**：自动识别客户端语言，也支持游戏内输入 `/ft lang en` / `/ft lang zh` 一键切换
 
 ### 快速安装（30 秒上手）
-1. 前往 [Releases](https://github.com/Tigerioo/ForeverTale/releases) 下载最新版 **`ForeverTale-v1.6.0.zip`**（或前往 [CurseForge](https://wow.curseforge.com/projects/1844755) 安装）。
-2. 解压得到 `ForeverTale` 文件夹，放入 `World of Warcraft/_forever_/Interface/AddOns/`（经典怀旧服放入 `_classic_era_/Interface/AddOns/`）。
+1. 前往 [Releases](https://github.com/Tigerioo/ForeverTale/releases) 下载最新版 **`ForeverTale-v1.7.0.zip`**（或前往 [CurseForge](https://wow.curseforge.com/projects/1844755) 安装）。
+2. 解压得到 `ForeverTale` 与 `ForeverTale_Pets` 文件夹，放入 `World of Warcraft/_forever_/Interface/AddOns/`（经典怀旧服放入 `_classic_era_/Interface/AddOns/`；`ForeverTale_Pets` 为按需加载模块，非猎人角色 0 内存占用）。
 3. 重启魔兽世界客户端，在插件列表勾选 **「ForeverTale · 艾泽拉斯旅行手账」**。
 4. 游戏内点击屏幕小卡片，或输入 **`/ft`**（兼容旧命令 `/ac`）打开旅行手账主面板。
 
@@ -166,6 +167,7 @@
 
 | Version | Date | Highlights / 更新亮点 |
 | :--- | :--- | :--- |
+| **`v1.7.0`** | 2026-12-08 | **猎人专属按需宠物图谱（`ForeverTale_Pets`）+ 分类传承成就图鉴 + 副本等级分层与适龄推荐 + 全局 `854×600` 专业排版升级**：新增同包按需加载子模块 **`ForeverTale_Pets`**（仅猎人加载、非猎人 `0 KB`，涵盖 17 家族、49 只明星/稀有猎宠 3D 展台与导航、13 技能 57 级抓捕、297 只野兽悬停提示与退役纪念堂 `/ft pet`）；**「无限传承」**彻底告别无标签灰圆墙，升级为 7 格分类图文卡片 + 实时搜索 + 全高条件/攻略档案；**「副本首领墙」**升级为 5 档推荐等级分层 + 可点击「当前 Lv.XX 适龄」KPI 与「★ 当前适龄」筛选；**「火漆印章」**升级内联五阶档案；修复 7 大视图黑边留白、精简文案并修复主面板遮挡系统设置窗问题 |
 | **`v1.6.0`** | 2026-12-06 | **全维度冒险指引与 3D 导航罗盘 + 三支柱 PvP 中心 + 66 枚印章 2.0 + 动态 HUD 与小地图按钮 + 装备鼠标履历 + 全局天数换算**：首领墙扩充至 **34 位**（补全 4 座无限服新 5 人本）；新增 **冒险指引中心（`/ft guide`）** 与 **可拖拽 360° 旋转罗盘箭头 & 自动开雾连点（`/ft explore`）**；新增 **野外 / 战场 / 插旗三支柱 PvP 中心**；火漆印章升级为 **66 枚 2.0 体系**（45 经典 + 7 复合试炼 + 6 史诗总章 + 8 秘藏光辉）；新增 **动态场景 HUD**（副本/团本/战场/坐鸟主题与 5本/h、30本/24h 爆本预警）与 **独立小地图快捷按钮（`/ft minimap`）**；新增 **装备鼠标提示履历（`/ft tooltip`）**、**战网全角色总金币悬停明细与「金币最多」排序**、**4 分组全局音效引擎**、**离线双倍经验推算**，以及 **全插件满 24 小时自动换算为「天」** |
 | **`v1.5.0`** | 2026-12-03 | **「一页一景」活体 3D 手账大改版 + 自由幻化试衣间 + 45 枚五阶印章 + 滚轮缩放全区域热力图 + 4 层模块化重构**：新增 `1080×680` 大窗体与左侧二级折叠菜单、**时光试衣镜**（1–60 自动抓拍全身 19 槽装备与 3D 变装回放 `/ft snap`）、**独立自由幻化试衣间**（14 部位点击弹搜索选装、经典套装/历史快照一键试衣与整套方案保存 `/ft studio`）、**独立整页武器进化谱系 & 4×4 3D 坐骑展馆**、**暴雪原版实景地图滚轮缩放拖拽 + 全区域地理边界热力图**（探索/任务热力/死亡修罗场单图精确坐标 `/ft deathmap`）、**45 线 212 阶五色火漆印章成长体系**、地精盈亏天平与中文 `金/银/铜` 展示、任务赏金原生 Tooltip、6 大支柱 65 真实图标星盘、内置 CurseForge/GitHub 反馈入口（`/ft feedback`），以及彻底的 4 层专业模块化代码架构重构 |
 | **`v1.4.0`** | 2026-12-02 | **全模块三级下钻深度架构 + 同行战友故人重逢 + 数据口径全局统一**：7 大模块全面支持「总览 -> 专题分析页 -> 单条档案/游戏内联动」与面包屑导航（坐骑来源/未得/一键召唤、衣柜未收集/试衣间/套装雷达、10家族宠物与一键召唤、单栏位1–60进化链、单级成长切片、单图旅行档案、逐笔金币流水、30首领↔战友双向关联、不小退查小号17件原装装备与本周团本CD、编年史档案馆与手账金句置顶）；新增跨月故人重逢提醒、薪火传承 65点/43图精准拆分、官方统计统一口径与 `/ft audit` 只读审计工具 |
