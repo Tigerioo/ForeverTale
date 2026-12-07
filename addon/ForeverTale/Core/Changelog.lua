@@ -7,7 +7,7 @@ local L = AC.L
 
 AC.CHANGELOG = {
     {
-        version = "1.7.0",
+        version = "1.6.1",
         date = "2026-12-08",
         titleZh = "猎人专属按需宠物图谱（ForeverTale_Pets）、分类传承图鉴、副本等级分层指南 & 全局专业排版升级",
         titleEn = "Hunter-Only On-Demand Pet Codex (ForeverTale_Pets), Categorized Heritage Codex, Level-Tiered Dungeon Guide & Global UI Overhaul",

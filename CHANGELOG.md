@@ -2,7 +2,7 @@
 
 All notable changes to **ForeverTale** will be documented in this file.
 
-## [1.7.0] - 2026-12-08
+## [1.6.1] - 2026-12-08
 
 ### Added
 - **Hunter-Only On-Demand Pet Codex (`ForeverTale_Pets`, `LoadOnDemand: 1`, `/ft pet`)**:
