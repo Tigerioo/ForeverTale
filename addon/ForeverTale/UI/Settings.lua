@@ -85,7 +85,7 @@ local function BuildSettingsPanel()
     end)
 
     local content = CreateFrame("Frame", nil, scrollFrame)
-    content:SetSize(580, 1252)
+    content:SetSize(580, 1328)
     scrollFrame:SetScrollChild(content)
 
     local title = content:CreateFontString(nil, "OVERLAY", "GameFontNormalLarge")
@@ -149,6 +149,16 @@ local function BuildSettingsPanel()
     CreateCheckbox(content, L["猎人指向野兽时提示可学技能与稀有图鉴"],
         L["仅对猎人角色生效：悬停野生野兽时标出未掌握的宠物技能等级与稀有明星宠提示（/ft pet tooltip）"], "beastTooltipHint", -628)
 
+    CreateCheckbox(content, L["在大地图与小地图绘制道路导航折线"],
+        L["内置双大陆道路拓扑自动沿大路/桥梁/山口连线，支持转向箭头指引（/ft nav lines）"], "navRouteLines", -666, function()
+            if AC.Navigator and AC.Navigator.ReapplyActiveRoute then AC.Navigator.ReapplyActiveRoute() end
+        end)
+
+    CreateCheckbox(content, L["检测到 Polestar / Shortest Path Forever 时优先联动地形寻路"],
+        L["已装外部地形寻路插件时自动移交路线并隐藏本插件箭头防重叠，关闭则使用内置道路线（/ft nav bridge）"], "navExternalBridge", -704, function()
+            if AC.Navigator and AC.Navigator.ReapplyActiveRoute then AC.Navigator.ReapplyActiveRoute() end
+        end)
+
     local function AddBtn(label, x, y, w, fn)
         local b = CreateFrame("Button", nil, content, "UIPanelButtonTemplate")
         b:SetSize(w, 24)
@@ -160,7 +170,7 @@ local function BuildSettingsPanel()
 
     -- Unified Audio & Sound Effects Section
     local soundHeader = content:CreateFontString(nil, "OVERLAY", "GameFontNormal")
-    soundHeader:SetPoint("TOPLEFT", 20, -672)
+    soundHeader:SetPoint("TOPLEFT", 20, -748)
     soundHeader:SetText(L["|cFFF0CB7E音效与听觉反馈|r"])
 
     local soundSubChecks = {}
@@ -186,18 +196,18 @@ local function BuildSettingsPanel()
     local masterSoundCb = CreateCheckbox(content,
         L["开启 ForeverTale 全局音效（暴雪原生提示音 · 智能防刷屏）"],
         L["支持按场景分组控制；宿敌预警与长途航旅落地在 SFX 模式下自动升至主音量防漏听"],
-        "alertSound", -694, function()
+        "alertSound", -770, function()
             SyncSoundSubControls()
         end)
 
-    table.insert(soundSubChecks, CreateCompactCheckbox(content, L["荣耀与成就（印章/传承/首杀）"], "soundGlory", 42, -736))
-    table.insert(soundSubChecks, CreateCompactCheckbox(content, L["雷达与安全（宿敌/爆本/长途落地）"], "soundRadar", 305, -736))
-    table.insert(soundSubChecks, CreateCompactCheckbox(content, L["轻提示反馈（外观+1/探索/冲刺）"], "soundSubtle", 42, -762))
-    table.insert(soundSubChecks, CreateCompactCheckbox(content, L["手账界面触感（翻书/盖章/试衣）"], "soundUI", 305, -762))
-    table.insert(soundSubChecks, CreateCompactCheckbox(content, L["战斗中静默非紧急音效（仅放行宿敌/爆本/成就）"], "soundCombatMute", 42, -788))
+    table.insert(soundSubChecks, CreateCompactCheckbox(content, L["荣耀与成就（印章/传承/首杀）"], "soundGlory", 42, -812))
+    table.insert(soundSubChecks, CreateCompactCheckbox(content, L["雷达与安全（宿敌/爆本/长途落地）"], "soundRadar", 305, -812))
+    table.insert(soundSubChecks, CreateCompactCheckbox(content, L["轻提示反馈（外观+1/探索/冲刺）"], "soundSubtle", 42, -838))
+    table.insert(soundSubChecks, CreateCompactCheckbox(content, L["手账界面触感（翻书/盖章/试衣）"], "soundUI", 305, -838))
+    table.insert(soundSubChecks, CreateCompactCheckbox(content, L["战斗中静默非紧急音效（仅放行宿敌/爆本/成就）"], "soundCombatMute", 42, -864))
 
     soundChannelLabel = content:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
-    soundChannelLabel:SetPoint("TOPLEFT", 44, -824)
+    soundChannelLabel:SetPoint("TOPLEFT", 44, -900)
     soundChannelLabel:SetTextColor(0.85, 0.78, 0.62)
     soundChannelLabel:SetText(L["音量通道（当前：SFX）："])
 
@@ -209,16 +219,16 @@ local function BuildSettingsPanel()
             AC.Print(string.format(L["音效通道已切换为 |cFFF0CB7E%s|r。"], ch))
         end
     end
-    AddBtn(L["SFX 推荐"], 204, -818, 78, function() SelectSoundChannel("SFX") end)
-    AddBtn("Master", 288, -818, 68, function() SelectSoundChannel("Master") end)
-    AddBtn("Dialog", 362, -818, 68, function() SelectSoundChannel("Dialog") end)
-    AddBtn(L["试听音效"], 442, -818, 84, function()
+    AddBtn(L["SFX 推荐"], 204, -894, 78, function() SelectSoundChannel("SFX") end)
+    AddBtn("Master", 288, -894, 68, function() SelectSoundChannel("Master") end)
+    AddBtn("Dialog", 362, -894, 68, function() SelectSoundChannel("Dialog") end)
+    AddBtn(L["试听音效"], 442, -894, 84, function()
         if AC.Audio and AC.Audio.PreviewCycle then AC.Audio.PreviewCycle() end
     end)
 
     -- Auto-Screenshot Section
     local shotHeader = content:CreateFontString(nil, "OVERLAY", "GameFontNormal")
-    shotHeader:SetPoint("TOPLEFT", 20, -866)
+    shotHeader:SetPoint("TOPLEFT", 20, -942)
     shotHeader:SetText(L["|cFFF0CB7E高光时刻自动截图|r"])
 
     local autoShotSubChecks = {}
@@ -239,22 +249,22 @@ local function BuildSettingsPanel()
     local masterShotCb = CreateCheckbox(content,
         L["开启关键时刻自动截图（默认关闭，保存至 Screenshots 文件夹）"],
         L["按下方勾选自动留影 · 内置 10 秒防连拍冷却，不隐藏游戏界面"],
-        "autoScreenshot", -888, function(checked)
+        "autoScreenshot", -964, function(checked)
             SyncAutoShotSubControls()
             if checked then
                 AC.Print(L["关键时刻自动截图已|cFF4ADE80开启|r（照片保存于魔兽 Screenshots 目录，可按需勾选具体事件）。"])
             end
         end)
 
-    table.insert(autoShotSubChecks, CreateCompactCheckbox(content, L["升级瞬间"], "autoShotLevelUp", 42, -930))
-    table.insert(autoShotSubChecks, CreateCompactCheckbox(content, L["传承成就与地图制霸"], "autoShotHeritage", 305, -930))
-    table.insert(autoShotSubChecks, CreateCompactCheckbox(content, L["副本尾王首杀"], "autoShotBossFirst", 42, -956))
-    table.insert(autoShotSubChecks, CreateCompactCheckbox(content, L["副本全部首领击杀"], "autoShotBossAll", 305, -956))
-    table.insert(autoShotSubChecks, CreateCompactCheckbox(content, L["野外首次击杀敌对玩家"], "autoShotPvpFirstKill", 42, -982))
-    table.insert(autoShotSubChecks, CreateCompactCheckbox(content, L["野外复仇反杀宿敌"], "autoShotPvpRevenge", 305, -982))
+    table.insert(autoShotSubChecks, CreateCompactCheckbox(content, L["升级瞬间"], "autoShotLevelUp", 42, -1006))
+    table.insert(autoShotSubChecks, CreateCompactCheckbox(content, L["传承成就与地图制霸"], "autoShotHeritage", 305, -1006))
+    table.insert(autoShotSubChecks, CreateCompactCheckbox(content, L["副本尾王首杀"], "autoShotBossFirst", 42, -1032))
+    table.insert(autoShotSubChecks, CreateCompactCheckbox(content, L["副本全部首领击杀"], "autoShotBossAll", 305, -1032))
+    table.insert(autoShotSubChecks, CreateCompactCheckbox(content, L["野外首次击杀敌对玩家"], "autoShotPvpFirstKill", 42, -1058))
+    table.insert(autoShotSubChecks, CreateCompactCheckbox(content, L["野外复仇反杀宿敌"], "autoShotPvpRevenge", 305, -1058))
 
     local shotHint = content:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
-    shotHint:SetPoint("TOPLEFT", content, "TOPLEFT", 46, -1012)
+    shotHint:SetPoint("TOPLEFT", content, "TOPLEFT", 46, -1088)
     shotHint:SetWidth(515)
     shotHint:SetJustifyH("LEFT")
     shotHint:SetWordWrap(true)
@@ -263,10 +273,10 @@ local function BuildSettingsPanel()
 
     -- Quick Tools Section
     local advLabel = content:CreateFontString(nil, "OVERLAY", "GameFontNormal")
-    advLabel:SetPoint("TOPLEFT", 20, -1050)
+    advLabel:SetPoint("TOPLEFT", 20, -1126)
     advLabel:SetText(L["|cFFF0CB7E旅行手账快捷工具|r"])
 
-    AddBtn(L["打开旅行手账"], 20, -1076, 108, function()
+    AddBtn(L["打开旅行手账"], 20, -1152, 108, function()
         local inCombat = (type(InCombatLockdown) == "function") and InCombatLockdown()
         if not inCombat and type(HideUIPanel) == "function" then
             if SettingsPanel and SettingsPanel.IsShown and SettingsPanel:IsShown() then
@@ -281,33 +291,33 @@ local function BuildSettingsPanel()
             AC.ToggleUI()
         end
     end)
-    AddBtn(L["生成手账卡片"], 136, -1076, 118, function() if AC.ShowPoster then AC.ShowPoster() end end)
-    AddBtn(L["晒数据到公会"], 262, -1076, 108, function()
+    AddBtn(L["生成手账卡片"], 136, -1152, 118, function() if AC.ShowPoster then AC.ShowPoster() end end)
+    AddBtn(L["晒数据到公会"], 262, -1152, 108, function()
         if AC.Alerts and AC.Alerts.ShareSummaryToChat then
             AC.Alerts.ShareSummaryToChat("GUILD")
         end
     end)
-    AddBtn(L["查看更新日志"], 378, -1076, 108, function()
+    AddBtn(L["查看更新日志"], 378, -1152, 108, function()
         if AC.ShowChangelog then AC.ShowChangelog(false) end
     end)
 
-    AddBtn(L["导出文字日志"], 20, -1108, 108, function() if AC.OpenExportDialog then AC.OpenExportDialog() end end)
-    AddBtn(L["清理旧流水瘦身"], 136, -1108, 118, function()
+    AddBtn(L["导出文字日志"], 20, -1184, 108, function() if AC.OpenExportDialog then AC.OpenExportDialog() end end)
+    AddBtn(L["清理旧流水瘦身"], 136, -1184, 118, function()
         if AC.PruneSavedVariables then
             local n = AC.PruneSavedVariables(120)
             AC.Print(string.format(L["已清理 %d 条历史流水，汇总统计、里程碑与随笔完整保留。"], n))
         end
     end)
-    AddBtn(L["重看新手导览"], 262, -1108, 108, function()
+    AddBtn(L["重看新手导览"], 262, -1184, 108, function()
         AC.SetSetting("onboardingDone", false)
         if AC.OpenTab then AC.OpenTab("overview") end
     end)
-    AddBtn(L["反馈与建议"], 378, -1108, 108, function()
+    AddBtn(L["反馈与建议"], 378, -1184, 108, function()
         if AC.ShowFeedbackDialog then AC.ShowFeedbackDialog() end
     end)
 
     local langLabel = content:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
-    langLabel:SetPoint("TOPLEFT", 20, -1148)
+    langLabel:SetPoint("TOPLEFT", 20, -1224)
     langLabel:SetTextColor(0.85, 0.78, 0.62)
     langLabel:SetText(L["界面语言："])
 
@@ -317,16 +327,16 @@ local function BuildSettingsPanel()
             AC.Print(string.format(L["语言已切换为 %s（部分静态标签 /reload 后完全刷新）。"], labelText))
         end
     end
-    AddBtn(L["自动"], 96, -1142, 68, function() SwitchLang("auto", L["自动"]) end)
-    AddBtn("简体中文", 170, -1142, 78, function() SwitchLang("zh", "简体中文") end)
-    AddBtn("English", 254, -1142, 78, function() SwitchLang("en", "English") end)
+    AddBtn(L["自动"], 96, -1218, 68, function() SwitchLang("auto", L["自动"]) end)
+    AddBtn("简体中文", 170, -1218, 78, function() SwitchLang("zh", "简体中文") end)
+    AddBtn("English", 254, -1218, 78, function() SwitchLang("en", "English") end)
 
     panel.perfText = content:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
-    panel.perfText:SetPoint("TOPLEFT", 350, -1148)
+    panel.perfText:SetPoint("TOPLEFT", 350, -1224)
     panel.perfText:SetTextColor(0.62, 0.72, 0.62)
 
     local communityHint = content:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
-    communityHint:SetPoint("TOPLEFT", 20, -1186)
+    communityHint:SetPoint("TOPLEFT", 20, -1262)
     communityHint:SetWidth(520)
     communityHint:SetJustifyH("LEFT")
     communityHint:SetTextColor(0.64, 0.76, 0.74)

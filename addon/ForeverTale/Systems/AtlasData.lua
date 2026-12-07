@@ -146,6 +146,8 @@ Atlas.CLASSIC_ZONE_MAP_IDS = {
     ["月光林地"] = 1450, ["希利苏斯"] = 1451, ["冬泉谷"] = 1452,
     ["暴风城"] = 1453, ["奥格瑞玛"] = 1454, ["铁炉堡"] = 1455, ["雷霆崖"] = 1456,
     ["达纳苏斯"] = 1457, ["幽暗城"] = 1458, ["奥特兰克山脉"] = 1416,
+    -- WoW Forever 1.60.1 new outdoor zones (official UiMap DB2 IDs)
+    ["海加尔山"] = 2482, ["泽风岛"] = 2521, ["河林"] = 2548, ["辛德拉"] = 2652,
 }
 
 local function DiscoverLiveZoneRects(viewMapID)

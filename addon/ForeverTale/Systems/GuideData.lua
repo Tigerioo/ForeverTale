@@ -126,7 +126,7 @@ local DUNGEON_GUIDES = {
     {
         key = "strat", name = "斯坦索姆", en = "Stratholme", boss = "瑞文戴尔男爵",
         aliases = { "斯坦索姆：血色区", "斯坦索姆：亡灵区", "斯坦索姆：正门", "斯坦索姆：侧门" },
-        lv = "58–60", minLv = 58, maxLv = 60, mapId = 1423, x = 43.5, y = 19.4, zone = "东瘟疫之地", isForever = false,
+        lv = "58–60", minLv = 58, maxLv = 60, mapId = 1423, x = 37.5, y = 13.7, zone = "东瘟疫之地", isForever = false,
         tip = "东瘟疫之地北端（血色正门 / 亡灵侧门）；侧门 45 分钟速通挑战、DK 坐骑「死亡军马的缰绳」产地！",
     },
     {
@@ -214,7 +214,7 @@ local VENDOR_WAYPOINTS = {
     { keys = { "污染者", "Defilers", "阿拉希盆地", "Arathi Basin" }, faction = "Horde", mapId = 1417, x = 73.2, y = 29.8, title = "阿拉希盆地部落军需官", zone = "阿拉希高地" },
     { keys = { "雷矛卫队", "Stormpike", "奥特兰克山谷", "Alterac Valley" }, faction = "Alliance", mapId = 1416, x = 44.6, y = 46.2, title = "奥特兰克山谷联盟军需官", zone = "奥特兰克山脉" },
     { keys = { "霜狼氏族", "Frostwolf", "奥特兰克山谷", "Alterac Valley" }, faction = "Horde", mapId = 1416, x = 62.2, y = 59.0, title = "奥特兰克山谷部落军需官", zone = "奥特兰克山脉" },
-    { keys = { "银色黎明", "Argent Dawn" }, mapId = 1423, x = 81.4, y = 59.8, title = "银色黎明军需官（圣光之愿）", zone = "东瘟疫之地" },
+    { keys = { "银色黎明", "Argent Dawn" }, mapId = 1423, x = 71.6, y = 50.1, title = "银色黎明军需官（圣光之愿）", zone = "东瘟疫之地" },
     { keys = { "瑟银兄弟会", "Thorium Brotherhood" }, mapId = 1427, x = 38.6, y = 28.4, title = "瑟银兄弟会营地（瑟银哨塔）", zone = "灼热峡谷" },
     { keys = { "木喉要塞", "Timbermaw" }, mapId = 1448, x = 64.8, y = 8.2, title = "木喉要塞军需官", zone = "费伍德森林" },
     { keys = { "塞纳里奥议会", "Cenarion Circle" }, mapId = 1451, x = 51.2, y = 38.6, title = "塞纳里奥要塞", zone = "希利苏斯" },
@@ -418,7 +418,7 @@ local QUEST_CHAINS = {
         id = "priest_benediction", cat = "class", class = "PRIEST", minLv = 60, recLv = "60",
         name = "牧师史诗：祈福 / 咒逐", reward = "经典史诗神杖「祈福」",
         steps = {
-            { qid = 7622, name = "光影平衡（东瘟疫之地试炼）", npc = "艾里斯·哈文法（东瘟疫之地）", mapId = 1423, x = 23.0, y = 20.0 },
+            { qid = 7622, name = "光影平衡（东瘟疫之地试炼）", npc = "艾里斯·哈文法（东瘟疫之地）", mapId = 1423, x = 19.0, y = 14.2 },
         },
     },
     {
@@ -536,7 +536,7 @@ local QUEST_CHAINS = {
         id = "raid_naxx", cat = "raid", dungeon = "纳克萨玛斯", minLv = 60, recLv = "60",
         name = "纳克萨玛斯门任务：恐怖之城", reward = "解锁纳克萨玛斯团队副本传送",
         steps = {
-            { qid = 9121, name = "恐怖之城——纳克萨玛斯", npc = "大法师安吉拉（圣光之愿礼拜堂）", mapId = 1423, x = 81.5, y = 58.2 },
+            { qid = 9121, name = "恐怖之城——纳克萨玛斯", npc = "大法师安吉拉（圣光之愿礼拜堂）", mapId = 1423, x = 71.7, y = 48.6 },
         },
     },
     {

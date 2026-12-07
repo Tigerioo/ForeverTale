@@ -7,6 +7,24 @@ local L = AC.L
 
 AC.CHANGELOG = {
     {
+        version = "1.6.2",
+        date = "2026-12-08",
+        titleZh = "双引擎道路折线导航（大地图/小地图）、Polestar 联动 & 暴雪 1.60.1 官方全图探索坐标大修复",
+        titleEn = "Dual-Engine Road Navigation Lines (WorldMap/Minimap), Polestar Bridge & Official 1.60.1 Exploration Coordinate Overhaul",
+        itemsZh = {
+            "【暴雪 1.60.1 官方 DB2 坐标全量重写（修复 74 处偏差 & 补全 206 处缺失）】彻底废弃旧版手写坐标，直接基于无限服 1.60.1 官方客户端 WorldMapOverlay / UiMapAssignment 重建全艾泽拉斯 43 张地图、全部 549 个官方探索点精确坐标（完整覆盖暮色森林黎明森林/阳光树林/静谧花园墓场/密斯特曼托庄园、湿地恐龙岭、艾尔文石碑湖、奥特兰克山头营地等全部经典区域，以及河林、海加尔山、辛德拉 3 张无限服新图），支持中英双语 O(1) 精确命中！",
+            "【东瘟疫之地 1.60.1 新阿瓦隆扩图画布校准】针对无限服 1.60.1 东瘟疫东侧扩图导致的整体坐标偏移，通过经典旧世到 1.60.1 精确世界坐标重投影，同步修复东瘟疫全部 22 处探索点、11 处道路节点以及斯坦索姆、圣光之愿礼拜堂、纳克萨玛斯、光影平衡与猎人瘟疫野猪坐标。",
+            "【内置双大陆道路拓扑 + A* 寻路 + 零污染大小地图折线】新增 295 节点 / 656 条双向道路网（严格走真实大路、桥梁、隧道、山口与千针升降梯），在大地图与小地图（支持缩放、旋转小地图与圆/方裁剪）绘制黑描边金青折线与离路虚线；悬浮罗盘升级为逐段拐点转向指引，无导航时 0% 空闲 CPU，绝不触发大地图污染！",
+            "【Polestar / Shortest Path Forever 公开 API 自动联动】检测到已安装 Polestar 或 Shortest Path Forever 时，点击 ForeverTale 任意导航目标可自动移交地形级寻路并自动隐藏本插件箭头与折线防重叠；全程防战斗锁定，支持设置面板与 /ft nav [lines|bridge|status|clear] 随时自由切换！",
+        },
+        itemsEn = {
+            "[Blizzard 1.60.1 Official DB2 Coordinate Overhaul (74 Severe Fixes + 206 Added)] Replaced legacy hand-typed landmark coordinates with 100% client-verified WorldMapOverlay / UiMapAssignment data covering all 43 exploration zones and all 549 official sub-zones (including Duskwood's Twilight Grove / Brightwood Grove / Tranquil Gardens / Manor Mistmantle, Wetlands' Raptors Ridge, Elwynn's Stone Cairn Lake, plus all WoW Forever new zones: Riverglades, Mount Hyjal & Shen'dralas) with instant ZH + EN exact lookup.",
+            "[Eastern Plaguelands 1.60.1 Canvas Re-Projection] Corrected the east-expansion coordinate shift caused by New Avalon in WoW Forever 1.60.1 across all 22 EPL exploration points, 11 EPL road nodes, Stratholme, Light's Hope Chapel, Naxxramas, Balance of Light and Shadow, and Plagued Swine hunter pet coords.",
+            "[Built-In Dual-Continent Road Graph, A* Routing & Zero-Taint WorldMap/Minimap Route Lines] Added a lightweight 295-node / 656-edge Azeroth road network (routing along real roads, bridges, tunnels, passes & the Great Lift) with read-only WorldMap & Minimap outlined polylines (zoom, rotating minimap & round/square clipping), solid road vs dashed off-road legs, turn-by-turn compass steering, 0% idle CPU, and zero WorldMapFrame taint.",
+            "[Optional Polestar & Shortest Path Forever Public API Bridge] Automatically hands off waypoints via official public runtime APIs when Polestar or Shortest Path Forever is installed (hiding ForeverTale's arrow/lines to prevent overlap), with full combat-lockdown safety and instant toggling in Settings or via /ft nav [lines|bridge|status|clear].",
+        },
+    },
+    {
         version = "1.6.1",
         date = "2026-12-08",
         titleZh = "猎人专属按需宠物图谱（ForeverTale_Pets）、分类传承图鉴、副本等级分层指南 & 全局专业排版升级",

@@ -2,6 +2,24 @@
 
 All notable changes to **ForeverTale** will be documented in this file.
 
+## [1.6.2] - 2026-12-08
+
+### Added
+- **Built-In Dual-Continent Road Graph, A* Solver & Zero-Taint Route Lines (`Systems/RoadGraph.lua`, `Systems/Navigator.lua`)**:
+  - Added an original, lightweight **295-node / 656-edge** Eastern Kingdoms & Kalimdor road topology (`58 KB`, MIT) connecting all Classic zones exclusively through real roads, bridges, tunnels, mountain passes, and lifts (Thandol Span, Dun Algaz, Thoradin's Wall, The Bulwark, Blackrock Mountain, Great Lift, Talondeep Path, Timbermaw Hold).
+  - Added **zero-taint read-only route line overlays** on both **WorldMap (`WorldMapFrame:GetCanvas()`)** and **Minimap (`Minimap`)** — never calls `AddDataProvider` or `AcquirePin`, draws dark-outlined gold/teal solid road lines + dashed off-road approach legs + walked-segment fade + destination marker, supports zoom scaling, Liang-Barsky edge clipping, rotating minimap (`rotateMinimap`), and round/square minimap clipping, with **0% idle `OnUpdate`** when cleared.
+  - Upgraded `ForeverTaleNavArrow` to **turn-by-turn road steering** (pointing to the next road junction with turn + total road distance, automatic junction advance, and throttled off-route rerouting).
+- **Optional Public API Bridge for Polestar & Shortest Path Forever (`Systems/Navigator.lua`, `UI/Settings.lua`, `Tools/Commands.lua`)**:
+  - Auto-detects installed `Polestar` (`Polestar.Nav.API` v1) or `Shortest Path Forever` (`ShortestPathForever.API` v1/v2) and cleanly hands off waypoints via their documented public APIs while hiding ForeverTale's own arrow & route lines to prevent overlap (zero code/data sharing; combat-lockdown safe with deferred post-combat cancellation).
+  - Added Settings toggles (`navRouteLines`, `navExternalBridge`) and `/ft nav [lines|bridge|status|clear]` slash commands for instant switching.
+
+### Fixed
+- **CRITICAL — 100% Blizzard `1.60.1.70450` DB2 Exploration Coordinate Overhaul (`Systems/Navigator.lua`, `Systems/AtlasData.lua`)**:
+  - Replaced all legacy hand-typed `EXPLORE_LANDMARKS` entries (which had **74 severe coordinate errors** up to 73 units off and **206 missing/mismatched subzones**, including Duskwood's Twilight Grove `黎明森林`, Brightwood Grove `阳光树林`, Tranquil Gardens Cemetery `静谧花园墓场`, Manor Mistmantle `密斯特曼托庄园`, Wetlands' Raptors Ridge `恐龙岭`, Elwynn's Stone Cairn Lake `石碑湖`, and Alterac's Uplands `山头营地`) with **100% client-verified Blizzard `1.60.1.70450` DB2 data** across all **43 exploration zones / 549 official sub-zones** (including WoW Forever's new zones `河林 [2548]`, `海加尔山 [2482]`, and `辛德拉 [2652]`) with O(1) **ZH + EN** exact lookup.
+  - Added official WoW Forever `1.60.1` `uiMapID` mappings (`2482`, `2521`, `2548`, `2652`) to `AtlasData.CLASSIC_ZONE_MAP_IDS`.
+- **Eastern Plaguelands `1.60.1` Expanded Canvas Re-Projection (`Systems/Navigator.lua`, `Systems/RoadGraph.lua`, `Systems/GuideData.lua`, `ForeverTale_Pets/HunterPetsData.lua`)**:
+  - Re-projected all Eastern Plaguelands `[1423]` coordinates from Classic Era `1.15.9` to WoW Forever `1.60.1`'s expanded New Avalon map bounds across all 22 exploration sub-zones, 11 road nodes, Stratholme, Light's Hope Chapel, Naxxramas, Balance of Light and Shadow, and Plagued Swine hunter pet coords.
+
 ## [1.6.1] - 2026-12-08
 
 ### Added

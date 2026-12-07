@@ -519,7 +519,7 @@ Data.NOTABLE_PETS = {
     {
         npcId = 16117, displayId = 4713, family = "boar", rarity = "skill",
         nameZh = "瘟疫野猪", nameEn = "Plagued Swine", level = 60, speed = 2.0,
-        mapId = 1423, zoneZh = "东瘟疫之地", zoneEn = "Eastern Plaguelands", x = 54, y = 66,
+        mapId = 1423, zoneZh = "东瘟疫之地", zoneEn = "Eastern Plaguelands", x = 47.0, y = 55.6,
         tags = { skill = true, pvp = true },
         skillsZh = "冲锋 (等级 6)", skillsEn = "Charge (Rank 6)",
         noteZh = "东瘟疫之地满级「冲锋 6 级」唯一导师，冲锋接冰冻陷阱的 PvP 神技来源。",
@@ -792,7 +792,7 @@ Data.BEAST_SKILLS = {
             { rank = 3, reqLv = 24, mobZh = "饱食者",         mobEn = "Bellygrub",              npcId = 345,   mapId = 1433, zoneZh = "赤脊山",       zoneEn = "Redridge Mountains",  x = 22, y = 62, mobLv = 24 },
             { rank = 4, reqLv = 36, noSource = true, mobZh = "经典旧世无野生来源", mobEn = "No wild source in Classic", npcId = 0, mapId = 0, zoneZh = "", zoneEn = "", x = 50, y = 50, mobLv = 0 },
             { rank = 5, reqLv = 48, mobZh = "灰鬃野猪",       mobEn = "Ashmane Boar",           npcId = 5992,  mapId = 1419, zoneZh = "诅咒之地",     zoneEn = "Blasted Lands",       x = 50, y = 32, mobLv = 48 },
-            { rank = 6, reqLv = 60, mobZh = "瘟疫野猪",       mobEn = "Plagued Swine",          npcId = 16117, mapId = 1423, zoneZh = "东瘟疫之地",   zoneEn = "Eastern Plaguelands", x = 54, y = 66, mobLv = 60 },
+            { rank = 6, reqLv = 60, mobZh = "瘟疫野猪",       mobEn = "Plagued Swine",          npcId = 16117, mapId = 1423, zoneZh = "东瘟疫之地",   zoneEn = "Eastern Plaguelands", x = 47.0, y = 55.6, mobLv = 60 },
         },
     },
     {

@@ -3820,6 +3820,27 @@ local EN = {
     ["当前 Lv.%d 暂无适龄副本，可切至「全部」浏览各等级段副本指南。"] = "No dungeons match Lv.%d yet — switch to 'All' to browse every level tier.",
     ["当前筛选条件下暂无副本记录。"] = "No dungeons match this filter.",
     ["战斗中无法打开系统设置，脱战后重试。"] = "Cannot open Blizzard Settings during combat; try again after combat.",
+
+    -- Dual-Engine Road Navigation, WorldMap/Minimap Route Lines & External Bridge
+    ["已联动 |cFF34D399%s|r 地形寻路：|cFFF0CB7E%s|r（%s%.1f, %.1f）"] = "Handed off to |cFF34D399%s|r terrain routing: |cFFF0CB7E%s|r (%s%.1f, %.1f)",
+    ["已规划道路导航：|cFFF0CB7E%s|r（%s%.1f, %.1f · 道路总程 %s · 左键开地图 / 右键取消）"] = "Road route active: |cFFF0CB7E%s|r (%s%.1f, %.1f · %s by road · Left-click map / Right-click clear)",
+    ["%d码"] = "%dyd",
+    ["拐点 %s · 总 %s%s"] = "Turn %s · Total %s%s",
+    ["前方道路拐点"] = "Next Road Junction",
+    ["沿道路导航 · 下一拐点：%s（%d 码）"] = "Following road · Next turn: %s (%d yd)",
+    ["在大地图与小地图绘制道路导航折线"] = "Draw road-following navigation lines on World Map & Minimap",
+    ["内置双大陆道路拓扑自动沿大路/桥梁/山口连线，支持转向箭头指引（/ft nav lines）"] = "Built-in Azeroth road graph routes along roads, bridges & passes with turn-by-turn arrow (/ft nav lines)",
+    ["检测到 Polestar / Shortest Path Forever 时优先联动地形寻路"] = "Auto-bridge to Polestar / Shortest Path Forever when installed",
+    ["已装外部地形寻路插件时自动移交路线并隐藏本插件箭头防重叠，关闭则使用内置道路线（/ft nav bridge）"] = "Automatically hands off waypoints to Polestar/SPF without overlapping arrows; disable to use built-in road lines (/ft nav bridge)",
+    ["大地图与小地图道路导航折线已|cFF4ADE80开启|r。"] = "World Map & Minimap road navigation lines |cFF4ADE80ON|r.",
+    ["大地图与小地图道路导航折线已|cFFF87171关闭|r。"] = "World Map & Minimap road navigation lines |cFFF87171OFF|r.",
+    ["外部地形寻路联动（Polestar / SPF）已|cFF4ADE80开启|r。"] = "External terrain routing bridge (Polestar / SPF) |cFF4ADE80ON|r.",
+    ["外部地形寻路联动已|cFFF87171关闭|r，将使用 ForeverTale 内置道路线。"] = "External terrain routing bridge |cFFF87171OFF|r — using ForeverTale built-in road lines.",
+    ["导航状态：地图道路线 %s · 外部联动 %s（检测到：%s）· 内置路网 %d 节点"] = "Nav status: Map Road Lines %s · External Bridge %s (Detected: %s) · Road Graph %d nodes",
+    ["  当前目标：|cFFF0CB7E%s|r（%s %.1f, %.1f · %s）"] = "  Active Target: |cFFF0CB7E%s|r (%s %.1f, %.1f · %s)",
+    ["道路规划中"] = "Road Routing",
+    ["直线指引"] = "Direct Bearing",
+    ["  |cFFFFD100/ft nav [lines|bridge|status|clear]|r — 道路导航折线 / Polestar联动开关 / 顺路探索"] = "  |cFFFFD100/ft nav [lines|bridge|status|clear]|r — Road lines / Polestar bridge toggle / explore chain",
 }
 
 local cachedClientIsEnglish = nil

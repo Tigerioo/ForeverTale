@@ -73,8 +73,49 @@ SlashCmdList["FOREVERTALE"] = function(msg)
         elseif sub == "heritage" or sub == "legacy" or sub == "ach" then gTab = "heritage" end
         if AC.OpenTab then AC.OpenTab("dungeons", "bosses") end
         if AC.Drill then AC.Drill.Push("adventure_guide", { tab = gTab }, L["冒险指引中心"]) end
-    elseif cmd == "explore" or cmd == "nav" then
+    elseif cmd == "explore" then
         if AC.Navigator and AC.Navigator.StartExplorationChain then
+            AC.Navigator.StartExplorationChain(rest ~= "" and rest or nil, { openMap = false })
+        end
+    elseif cmd == "nav" then
+        local firstTok, tail = rest:match("^(%S+)%s*(.-)$")
+        local sub = firstTok and firstTok:lower() or ""
+        local arg = (tail or ""):lower()
+        if sub == "lines" or sub == "line" or sub == "route" then
+            local cur = AC.GetSetting("navRouteLines") ~= false
+            local nxt = (arg == "on" or arg == "1") and true or ((arg == "off" or arg == "0") and false or (not cur))
+            AC.SetSetting("navRouteLines", nxt)
+            if AC.Navigator and AC.Navigator.ReapplyActiveRoute then AC.Navigator.ReapplyActiveRoute() end
+            AC.Print(nxt
+                and L["大地图与小地图道路导航折线已|cFF4ADE80开启|r。"]
+                or L["大地图与小地图道路导航折线已|cFFF87171关闭|r。"])
+        elseif sub == "bridge" or sub == "polestar" or sub == "spf" then
+            local cur = AC.GetSetting("navExternalBridge") ~= false
+            local nxt = (arg == "on" or arg == "1") and true or ((arg == "off" or arg == "0") and false or (not cur))
+            AC.SetSetting("navExternalBridge", nxt)
+            if AC.Navigator and AC.Navigator.ReapplyActiveRoute then AC.Navigator.ReapplyActiveRoute() end
+            AC.Print(nxt
+                and L["外部地形寻路联动（Polestar / SPF）已|cFF4ADE80开启|r。"]
+                or L["外部地形寻路联动已|cFFF87171关闭|r，将使用 ForeverTale 内置道路线。"])
+        elseif sub == "clear" or sub == "off" or sub == "stop" then
+            if AC.Navigator and AC.Navigator.ClearWaypoint then AC.Navigator.ClearWaypoint() end
+        elseif sub == "status" then
+            local linesOn = AC.GetSetting("navRouteLines") ~= false
+            local bridgeOn = AC.GetSetting("navExternalBridge") ~= false
+            local _, _, extName = AC.Navigator and AC.Navigator.DetectExternalEngine and AC.Navigator.DetectExternalEngine() or nil
+            local st = AC.RoadGraph and AC.RoadGraph.GetStats and AC.RoadGraph.GetStats() or {}
+            local active = AC.Navigator and AC.Navigator.GetActiveNav and AC.Navigator.GetActiveNav() or nil
+            AC.Print(string.format(L["导航状态：地图道路线 %s · 外部联动 %s（检测到：%s）· 内置路网 %d 节点"],
+                linesOn and "|cFF4ADE80ON|r" or "|cFF9CA3AFoff|r",
+                bridgeOn and "|cFF4ADE80ON|r" or "|cFF9CA3AFoff|r",
+                extName or L["无"],
+                st.compiledNodes or 0))
+            if active then
+                AC.Print(string.format(L["  当前目标：|cFFF0CB7E%s|r（%s %.1f, %.1f · %s）"],
+                    active.title or "", active.zoneKey or "", active.x or 50, active.y or 50,
+                    active.externalBridge and ("Bridge: " .. active.externalBridge) or (active.isRoadRoute and L["道路规划中"] or L["直线指引"])))
+            end
+        elseif AC.Navigator and AC.Navigator.StartExplorationChain then
             AC.Navigator.StartExplorationChain(rest ~= "" and rest or nil, { openMap = false })
         end
     elseif cmd == "clearnav" or cmd == "unnav" then
@@ -423,6 +464,7 @@ SlashCmdList["FOREVERTALE"] = function(msg)
         AC.Print(L["  |cFFFFD100/ft pet [stables|codex|skills|families|tooltip]|r — 猎人专属宠物图谱与野兽技能提示"])
         AC.Print(L["  |cFFFFD100/ft stamps|r — 打开艾泽拉斯火漆印章典藏簿与酒馆/通缉令"])
         AC.Print(L["  |cFFFFD100/ft deathmap|r — 打开「山河行纪 · 死亡修罗场」热力图与单图精确坐标"])
+        AC.Print(L["  |cFFFFD100/ft nav [lines|bridge|status|clear]|r — 道路导航折线 / Polestar联动开关 / 顺路探索"])
         AC.Print(L["  |cFFFFD100/ft feedback|r — 打开反馈建议与社区链接弹窗（CurseForge / GitHub）"])
         AC.Print(L["  |cFFFFD100/ft allies [note <玩家名> <备注>|test]|r — 同行战友录（副本队友档案 + 故人重逢提醒）"])
         AC.Print("  |cFFFFD100/ft journey|r / |cFFFFD100/ft gold|r / |cFFFFD100/ft armory|r / |cFFFFD100/ft profile|r / |cFFFFD100/ft bosses|r / |cFFFFD100/ft legacy|r")
