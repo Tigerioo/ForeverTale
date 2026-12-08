@@ -273,8 +273,8 @@ local function CreateMainPanel()
     f.charNameText:SetWordWrap(false)
 
     f.charArrow = charBtn:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
-    f.charArrow:SetPoint("TOPRIGHT", -8, -10)
-    f.charArrow:SetText("▾")
+    f.charArrow:SetPoint("TOPRIGHT", -10, -10)
+    f.charArrow:SetText("v")
     f.charArrow:SetTextColor(0.92, 0.76, 0.38)
 
     f.charMetaText = charBtn:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
@@ -377,7 +377,7 @@ local function CreateMainPanel()
         if hasChildren then
             nb.chev = nb:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
             nb.chev:SetPoint("RIGHT", -8, 0)
-            nb.chev:SetText("›")
+            nb.chev:SetText(">")
             nb.chev:SetTextColor(0.56, 0.50, 0.42)
         end
 
@@ -959,7 +959,7 @@ local function UpdateShellVisuals(tabOnly)
                     nb.label:SetTextColor(0.99, 0.91, 0.68)
                     if nb.badge then nb.badge:SetTextColor(0.94, 0.80, 0.44) end
                     if nb.chev then
-                        nb.chev:SetText("▾")
+                        nb.chev:SetText("v")
                         nb.chev:SetTextColor(0.96, 0.80, 0.42)
                     end
                 else
@@ -968,7 +968,7 @@ local function UpdateShellVisuals(tabOnly)
                     nb.label:SetTextColor(0.78, 0.72, 0.62)
                     if nb.badge then nb.badge:SetTextColor(0.56, 0.52, 0.44) end
                     if nb.chev then
-                        nb.chev:SetText("›")
+                        nb.chev:SetText(">")
                         nb.chev:SetTextColor(0.56, 0.50, 0.42)
                     end
                 end

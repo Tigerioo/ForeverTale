@@ -205,8 +205,8 @@ function Charts.CreateKPICard(parent, w, h, title, valColor, borderColor)
     card.sub:SetWordWrap(false)
 
     card.chevron = card:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
-    card.chevron:SetPoint("BOTTOMRIGHT", -7, 7)
-    card.chevron:SetText("›")
+    card.chevron:SetPoint("BOTTOMRIGHT", -8, 7)
+    card.chevron:SetText(">")
     card.chevron:SetTextColor(0.84, 0.68, 0.36)
     card.chevron:Hide()
 

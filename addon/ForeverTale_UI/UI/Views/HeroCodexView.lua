@@ -632,9 +632,9 @@ function VV.BuildHeroCodexView(parent, ctx)
         local near1 = hp.nearZones and hp.nearZones[1]
         if near1 then
             local rem = math.max(1, (near1.max or 1) - (near1.cur or 0))
-            self.tickRightTxt:SetText(string.format(L["探索 %s · 差 %d 处制霸 ›"], near1.zoneName or near1.name, rem))
+            self.tickRightTxt:SetText(string.format(L["探索 %s · 差 %d 处制霸 >"], near1.zoneName or near1.name, rem))
         else
-            self.tickRightTxt:SetText(L["探索双大陆 43 处秘境 ›"])
+            self.tickRightTxt:SetText(L["探索双大陆 43 处秘境 >"])
         end
 
         -- Refresh Context-Aware #1 "Next Best Action" Bar

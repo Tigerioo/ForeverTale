@@ -355,8 +355,9 @@ local function PopulateEntries(f, latestOnly)
     local isEn = AC.IsEnglish and AC.IsEnglish() or false
     local entries = AC.CHANGELOG or {}
     local count = latestOnly and math.min(1, #entries) or #entries
-    local y = -4
     local cardW = 472
+    local prevCard = nil
+    local totalContentH = 4
 
     for idx = 1, count do
         local rel = entries[idx]
@@ -366,7 +367,11 @@ local function PopulateEntries(f, latestOnly)
 
         local card = CreateFrame("Frame", nil, content)
         card:SetWidth(cardW)
-        card:SetPoint("TOPLEFT", content, "TOPLEFT", 2, y)
+        if prevCard then
+            card:SetPoint("TOPLEFT", prevCard, "BOTTOMLEFT", 0, -10)
+        else
+            card:SetPoint("TOPLEFT", content, "TOPLEFT", 2, -4)
+        end
         if isCurrent then
             ApplyBox(card, { 0.11, 0.095, 0.075, 0.96 }, { 0.78, 0.62, 0.28, 0.95 }, 1)
         else
@@ -391,33 +396,52 @@ local function PopulateEntries(f, latestOnly)
         titleText:SetWidth(cardW - 24)
         titleText:SetJustifyH("LEFT")
         titleText:SetWordWrap(true)
+        if titleText.SetSpacing then titleText:SetSpacing(2) end
         titleText:SetTextColor(0.97, 0.90, 0.74)
         titleText:SetText(headline)
 
-        local lineY = -50
-        local charsPerLine = isEn and 62 or 52
+        local titleChars = isEn and 52 or 38
+        local estTitleLines = EstimateWrappedLines(headline, titleChars)
+        local measuredTitle = titleText.GetStringHeight and titleText:GetStringHeight() or 0
+        local titleH = math.max(measuredTitle, estTitleLines * 18)
+
+        local titleDiv = card:CreateTexture(nil, "ARTWORK")
+        titleDiv:SetPoint("TOPLEFT", titleText, "BOTTOMLEFT", 0, -6)
+        titleDiv:SetSize(cardW - 24, 1)
+        titleDiv:SetColorTexture(isCurrent and 0.72 or 0.42, isCurrent and 0.56 or 0.34, isCurrent and 0.24 or 0.20, 0.36)
+
+        local totalH = 30 + titleH + 14
+        local prevAnchor = titleDiv
+        local charsPerLine = isEn and 56 or 42
         for j = 1, #items do
             local bullet = card:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
-            bullet:SetPoint("TOPLEFT", 14, lineY)
+            if j == 1 then
+                bullet:SetPoint("TOPLEFT", prevAnchor, "BOTTOMLEFT", 2, -7)
+            else
+                bullet:SetPoint("TOPLEFT", prevAnchor, "BOTTOMLEFT", 0, -7)
+            end
             bullet:SetWidth(cardW - 28)
             bullet:SetJustifyH("LEFT")
             bullet:SetWordWrap(true)
+            if bullet.SetSpacing then bullet:SetSpacing(2) end
             bullet:SetTextColor(0.84, 0.80, 0.72)
             bullet:SetText("· " .. items[j])
+            prevAnchor = bullet
 
-            local estLines = EstimateWrappedLines(items[j], charsPerLine)
+            local estLines = EstimateWrappedLines("· " .. items[j], charsPerLine)
             local measured = bullet.GetStringHeight and bullet:GetStringHeight() or 0
-            local h = math.max(measured, estLines * 15)
-            lineY = lineY - h - 6
+            local h = math.max(measured, estLines * 16)
+            totalH = totalH + h + 7
         end
 
-        local cardH = math.max(76, math.abs(lineY) + 8)
+        local cardH = math.max(82, math.ceil(totalH + 10))
         card:SetHeight(cardH)
         table.insert(f.entryFrames, card)
-        y = y - cardH - 10
+        prevCard = card
+        totalContentH = totalContentH + cardH + 10
     end
 
-    content:SetHeight(math.max(260, math.abs(y) + 8))
+    content:SetHeight(math.max(260, math.ceil(totalContentH + 8)))
     if f.scrollFrame and f.scrollFrame.SetVerticalScroll then
         f.scrollFrame:SetVerticalScroll(0)
     end
@@ -560,8 +584,8 @@ function AC.ShowChangelog(popupMode)
     if f.fbBtn then f.fbBtn.label:SetText(L["反馈与建议"]) end
     f.historyBtn.label:SetText(L["查看全部版本"])
 
-    PopulateEntries(f, isPopupMode)
     f:Show()
+    PopulateEntries(f, isPopupMode)
     if f.Raise then f:Raise() end
 end
 

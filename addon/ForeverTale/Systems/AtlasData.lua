@@ -14,6 +14,8 @@ Atlas.MAP_TEXTURE = nil -- Native C_Map art tiles + 0-KB ocean gradient fallback
 Atlas.WAX_TEXTURE = "Interface\\AddOns\\ForeverTale\\Media\\WaxSealRing.tga"
 Atlas.HALO_TEXTURE = "Interface\\AddOns\\ForeverTale\\Media\\GlowHalo.tga"
 Atlas.DOT_TEXTURE = "Interface\\AddOns\\ForeverTale\\Media\\DotSoft.tga"
+Atlas.ARROW_TEXTURE = "Interface\\AddOns\\ForeverTale\\Media\\NavArrow.tga"
+Atlas.RING_TEXTURE = "Interface\\AddOns\\ForeverTale\\Media\\RingTrack.tga"
 
 -- Classic / WoW Forever canonical uiMapIDs
 Atlas.MAP_IDS = {
@@ -684,14 +686,202 @@ function Atlas.BuildPins(charKey, viewMode, lensMode)
     return pins, arcs, stats, hasLiveMap
 end
 
+-- Detect player's live normalized (x, y) position on any uiMapID (World, Continent, or Zone), plus facing & current zone key
+function Atlas.GetPlayerPositionOnMap(targetMapID)
+    if not (C_Map and type(C_Map.GetBestMapForUnit) == "function") then
+        return nil
+    end
+    local curMap = AC.SafeNumber(AC.SafeCall(C_Map.GetBestMapForUnit, "player"), 0)
+    if curMap <= 0 then return nil end
+
+    local curZoneName = ""
+    if type(C_Map.GetMapInfo) == "function" then
+        local info = AC.SafeCall(C_Map.GetMapInfo, curMap)
+        if type(info) == "table" and type(info.name) == "string" then
+            curZoneName = AC.SafeString(info.name, "")
+        end
+    end
+    if curZoneName == "" and AC.GetPlayerMapInfo then
+        local _, zName = AC.GetPlayerMapInfo()
+        curZoneName = zName or ""
+    end
+    local curZoneKey = Atlas.ResolveCanonicalKey(curZoneName) or curZoneName
+    local curCont = Atlas.GetPlayerContinent and Atlas.GetPlayerContinent() or "EK"
+
+    local px, py = nil, nil
+    if targetMapID and targetMapID > 0 and type(C_Map.GetPlayerMapPosition) == "function" then
+        local pos = AC.SafeCall(C_Map.GetPlayerMapPosition, targetMapID, "player")
+        if type(pos) == "table" and type(pos.GetXY) == "function" then
+            local ok, x, y = pcall(pos.GetXY, pos)
+            if ok and type(x) == "number" and type(y) == "number" and x > 0 and x < 1 and y > 0 and y < 1 then
+                px, py = x, y
+            end
+        end
+    end
+    -- Fallback for Continent/World views when C_Map.GetPlayerMapPosition returns nil for parent maps
+    if (not px or not py) and curMap > 0 and targetMapID and targetMapID > 0 and curMap ~= targetMapID
+        and type(C_Map.GetPlayerMapPosition) == "function" and type(C_Map.GetMapRectOnMap) == "function" then
+        local pos = AC.SafeCall(C_Map.GetPlayerMapPosition, curMap, "player")
+        local minX, maxX, minY, maxY = AC.SafeCall(C_Map.GetMapRectOnMap, curMap, targetMapID)
+        if type(pos) == "table" and type(pos.GetXY) == "function"
+            and type(minX) == "number" and type(maxX) == "number" and type(minY) == "number" and type(maxY) == "number"
+            and maxX > minX and maxY > minY then
+            local ok, lx, ly = pcall(pos.GetXY, pos)
+            if ok and type(lx) == "number" and type(ly) == "number" and (lx > 0 or ly > 0) then
+                local gx = minX + lx * (maxX - minX)
+                local gy = minY + ly * (maxY - minY)
+                if gx > 0 and gx < 1 and gy > 0 and gy < 1 then
+                    px, py = gx, gy
+                end
+            end
+        end
+    end
+
+    local facing = (type(GetPlayerFacing) == "function") and AC.SafeNumber(AC.SafeCall(GetPlayerFacing), nil) or nil
+    return {
+        x = px,
+        y = py,
+        facing = facing,
+        curMapId = curMap,
+        curZoneKey = curZoneKey,
+        curZoneName = curZoneName ~= "" and curZoneName or (L[curZoneKey] or curZoneKey),
+        curCont = curCont,
+    }
+end
+
+-- Build complete sub-zone exploration dossier for a single zone (both missing AND explored, with exact 1.60.1 DB2 coordinates!)
+function Atlas.GetZoneSubzones(zoneKey, mapId, exploreId, charKey)
+    local key = Atlas.ResolveCanonicalKey(zoneKey or "") or zoneKey or ""
+    local mid = (type(mapId) == "number" and mapId > 0 and mapId) or Atlas.ResolveZoneMapID(key, charKey) or 0
+    local aid = exploreId
+    if (not aid or aid <= 0) and AC.DeepData and AC.DeepData.GetHeritagePillars then
+        local hp = AC.DeepData.GetHeritagePillars() or {}
+        for _, list in ipairs({ hp.ekZones or {}, hp.kalZones or {} }) do
+            for _, ch in ipairs(list) do
+                if Atlas.ResolveCanonicalKey(ch.zoneName or ch.name or "") == key then
+                    aid = ch.id
+                    break
+                end
+            end
+            if aid and aid > 0 then break end
+        end
+    end
+
+    local playerPos = (mid > 0) and Atlas.GetPlayerPositionOnMap(mid) or nil
+    local onSameMap = (playerPos ~= nil and playerPos.curMapId == mid and playerPos.x ~= nil and playerPos.y ~= nil)
+
+    local missing, done = {}, {}
+    local nav = AC.Navigator
+    if aid and aid > 0 and type(GetAchievementNumCriteria) == "function" and type(GetAchievementCriteriaInfo) == "function" then
+        local num = AC.SafeNumber(AC.SafeCall(GetAchievementNumCriteria, aid), 0)
+        local missIdx = 0
+        for ci = 1, num do
+            local cName, _, completed = AC.SafeCall(GetAchievementCriteriaInfo, aid, ci)
+            if type(cName) == "string" and cName ~= "" then
+                local isDone = (completed == true)
+                if not isDone then missIdx = missIdx + 1 end
+                local rMid, rx, ry, prec = mid, nil, nil, "none"
+                if nav and type(nav.ResolveExploreCoord) == "function" and mid > 0 then
+                    rMid, rx, ry, prec = nav.ResolveExploreCoord(key, cName, mid, isDone and ci or missIdx)
+                end
+                local distPct = nil
+                if onSameMap and rx and ry then
+                    local dx = (rx / 100) - playerPos.x
+                    local dy = (ry / 100) - playerPos.y
+                    distPct = math.sqrt(dx * dx + dy * dy) * 100
+                end
+                local entry = {
+                    name = cName,
+                    completed = isDone,
+                    mapId = rMid or mid,
+                    x = rx,       -- 0..100
+                    y = ry,       -- 0..100
+                    precision = prec or "none",
+                    distPct = distPct,
+                    approxYards = distPct and math.floor(distPct * 35 + 0.5) or nil,
+                    achId = aid,
+                    zoneKey = key,
+                }
+                if isDone then
+                    table.insert(done, entry)
+                else
+                    table.insert(missing, entry)
+                end
+            end
+        end
+    end
+
+    if onSameMap then
+        table.sort(missing, function(a, b)
+            return (a.distPct or 999) < (b.distPct or 999)
+        end)
+    end
+
+    return {
+        zoneKey = key,
+        mapId = mid,
+        exploreId = aid,
+        missing = missing,
+        done = done,
+        cur = #done,
+        total = #done + #missing,
+        completed = (#done + #missing) > 0 and (#missing == 0),
+        playerPos = onSameMap and playerPos or nil,
+    }
+end
+
+-- Greedy nearest-neighbor route order for single-zone exploration sweep preview
+function Atlas.BuildOptimalExploreOrder(missingList, startX, startY)
+    if type(missingList) ~= "table" or #missingList == 0 then return {} end
+    local pool = {}
+    for _, item in ipairs(missingList) do
+        if type(item.x) == "number" and type(item.y) == "number" then
+            table.insert(pool, item)
+        end
+    end
+    if #pool <= 1 then return pool end
+
+    local ordered = {}
+    local used = {}
+    local cx, cy = startX, startY
+    if not (cx and cy) then
+        -- Start from westernmost/northernmost point for a natural cartographic sweep
+        local firstIdx, bestScore = 1, 999999
+        for i, p in ipairs(pool) do
+            local sc = p.x + p.y * 0.7
+            if sc < bestScore then bestScore, firstIdx = sc, i end
+        end
+        used[firstIdx] = true
+        table.insert(ordered, pool[firstIdx])
+        cx, cy = pool[firstIdx].x, pool[firstIdx].y
+    end
+
+    while #ordered < #pool do
+        local bestIdx, bestD = nil, 999999
+        for i, p in ipairs(pool) do
+            if not used[i] then
+                local dx, dy = p.x - cx, p.y - cy
+                local d = dx * dx + dy * dy
+                if d < bestD then bestD, bestIdx = d, i end
+            end
+        end
+        if not bestIdx then break end
+        used[bestIdx] = true
+        table.insert(ordered, pool[bestIdx])
+        cx, cy = pool[bestIdx].x, pool[bestIdx].y
+    end
+    return ordered
+end
+
 -- Draw smooth curved quadratic Bezier dotted flight arc (TOPLEFT coordinate space matching Blizzard C_Map!)
-function Atlas.DrawFlightArcTopLeft(parent, dotPool, poolOffset, x1, y1, x2, y2, r, g, b, a, steps)
+function Atlas.DrawFlightArcTopLeft(parent, dotPool, poolOffset, x1, y1, x2, y2, r, g, b, a, steps, dotSize)
     steps = steps or 14
+    dotSize = dotSize or 4
     local mx = (x1 + x2) * 0.5
     local my = (y1 + y2) * 0.5
     local dx, dy = x2 - x1, y2 - y1
     local dist = math.sqrt(dx * dx + dy * dy)
-    local lift = math.min(40, math.max(12, dist * 0.22))
+    local lift = math.min(42, math.max(12, dist * 0.22))
     local cx = mx - (dy / math.max(1, dist)) * (lift * 0.25)
     local cy = my - lift
 
@@ -710,8 +900,40 @@ function Atlas.DrawFlightArcTopLeft(parent, dotPool, poolOffset, x1, y1, x2, y2,
             dotPool[used] = dot
         end
         dot:ClearAllPoints()
-        dot:SetSize(4, 4)
+        local sz = (i == steps - 1) and (dotSize + 1.5) or dotSize
+        dot:SetSize(sz, sz)
         dot:SetPoint("CENTER", parent, "TOPLEFT", px, -py)
+        if type(dot.SetBlendMode) == "function" then dot:SetBlendMode("ADD") end
+        dot:SetVertexColor(r, g, b, a)
+        dot:Show()
+    end
+    return used
+end
+
+-- Draw clean evenly-spaced dotted line between two map pixels (for optimal exploration route preview!)
+function Atlas.DrawDottedLineTopLeft(parent, dotPool, poolOffset, x1, y1, x2, y2, r, g, b, a, spacing, dotSize)
+    spacing = spacing or 11
+    dotSize = dotSize or 3.5
+    local dx, dy = x2 - x1, y2 - y1
+    local dist = math.sqrt(dx * dx + dy * dy)
+    if dist < spacing * 1.4 then return poolOffset end
+    local steps = math.min(28, math.max(2, math.floor(dist / spacing)))
+    local used = poolOffset
+    for i = 1, steps - 1 do
+        local t = i / steps
+        local px = x1 + dx * t
+        local py = y1 + dy * t
+        used = used + 1
+        local dot = dotPool[used]
+        if not dot then
+            dot = parent:CreateTexture(nil, "ARTWORK")
+            dot:SetTexture(Atlas.DOT_TEXTURE)
+            dotPool[used] = dot
+        end
+        dot:ClearAllPoints()
+        dot:SetSize(dotSize, dotSize)
+        dot:SetPoint("CENTER", parent, "TOPLEFT", px, -py)
+        if type(dot.SetBlendMode) == "function" then dot:SetBlendMode("ADD") end
         dot:SetVertexColor(r, g, b, a)
         dot:Show()
     end
