@@ -4,6 +4,8 @@ enable-nolib-creation: no
 
 move-folders:
   ForeverTale/addon/ForeverTale: ForeverTale
+  ForeverTale/addon/ForeverTale_UI: ForeverTale_UI
+  ForeverTale/addon/ForeverTale_LocaleEN: ForeverTale_LocaleEN
   ForeverTale/addon/ForeverTale_Pets: ForeverTale_Pets
 
 manual-changelog:

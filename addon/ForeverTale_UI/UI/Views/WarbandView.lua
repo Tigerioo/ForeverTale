@@ -1,6 +1,7 @@
 -- ForeverTale: View 07 — Campfire Warband Roster & Classic 19-Slot C-Key Alt Paperdoll (群英族谱)
 
-local _, AC = ...
+local AC = _G.ForeverTale
+if not AC then return end
 local L = AC.L
 
 local VV = AC.VisualViews

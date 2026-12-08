@@ -1,0 +1,44 @@
+## Interface: 16001, 16000, 11508
+## Title: |cFFC89B3CForeverTale|r - Main Journal UI
+## Title-zhCN: |cFFC89B3CForeverTale|r · 手账主界面（按需加载）
+## Title-zhTW: |cFFC89B3CForeverTale|r · 手帳主介面（按需載入）
+## Notes: On-demand main journal window, 3D Transmog Studio, Interactive Atlas, Wax Seal Codex, Quick-Search, Travel Postcard & Changelog UI for ForeverTale. Loaded automatically on first /ft open (0 KB main-window RAM while closed).
+## Notes-zhCN: ForeverTale 按需加载主窗口与全套可视化视图（含 3D 幻化试衣间、互动地图、火漆印章典藏、全局速搜、旅行手账卡片与更新日志）。首次打开 /ft 时自动加载，日常练级打本未打开面板时 0 内存占用。
+## Notes-zhTW: ForeverTale 按需載入主視窗與全套視覺化視圖（含 3D 幻化試衣間、互動地圖、火漆印章典藏、全域速搜、旅行手帳卡片與更新日誌）。首次開啟 /ft 時自動載入，日常練級打本未開啟面板時 0 記憶體佔用。
+## Author: Tigerio
+## Version: 1.6.2
+## Category: Collections
+## Category-zhCN: 藏品与日志
+## Group: ForeverTale
+## IconTexture: Interface\AddOns\ForeverTale\Media\Logo.tga
+## Dependencies: ForeverTale
+## LoadOnDemand: 1
+## X-License: MIT
+## X-Website: https://github.com/Tigerioo/ForeverTale
+
+# 1. Changelog & Transmog Studio Data
+Core\Changelog.lua
+Systems\OutfitStudioData.lua
+
+# 2. UI Widgets, Primitives, Dialogs & Drilldowns
+UI\Widgets\Charts.lua
+UI\Widgets\Primitives.lua
+UI\Dialogs\Dialogs.lua
+UI\Drilldown\Drilldown.lua
+UI\Drilldown\DrilldownViews.lua
+
+# 3. Domain Views, Quick-Search, Main Shell, Postcard & Audit
+UI\Views\HeroCodexView.lua
+UI\Views\AtlasView.lua
+UI\Views\OutfitStudioView.lua
+UI\Views\ArmoryView.lua
+UI\Views\LifeStampsView.lua
+UI\Views\TreasuryView.lua
+UI\Views\HeritageView.lua
+UI\Views\PvPView.lua
+UI\Views\WarbandView.lua
+UI\Views\ClassicViews.lua
+UI\QuickSearch.lua
+UI\Shell.lua
+UI\Poster.lua
+Tools\Audit.lua

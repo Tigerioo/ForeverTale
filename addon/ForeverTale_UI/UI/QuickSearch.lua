@@ -5,7 +5,8 @@
 --   Companions & Open-World PvP Rivals.
 -- Zero UISpecialFrames, zero CLEU, zero idle OnUpdate, 100% combat-safe ESC close.
 
-local _, AC = ...
+local AC = _G.ForeverTale
+if not AC then return end
 local L = AC.L
 
 local QS = {}
@@ -953,4 +954,12 @@ function QS.Toggle(initialQuery)
     else
         QS.Open(initialQuery)
     end
+end
+
+function AC.ShowQuickSearch(initialQuery)
+    return QS.Open(initialQuery)
+end
+
+function AC.ToggleQuickSearch(initialQuery)
+    return QS.Toggle(initialQuery)
 end

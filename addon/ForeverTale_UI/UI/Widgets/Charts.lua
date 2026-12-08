@@ -1,7 +1,8 @@
 -- Shared Native In-Game Visual Charts & Dark-Gold UI Widgets (ForeverTale & AzerothTale)
 -- 100% pure WoW API widgets (BackdropTemplate + Texture + ScrollFrame), zero taint, zero external libs.
 
-local _, AC = ...
+local AC = _G.ForeverTale
+if not AC then return end
 local L = AC.L
 
 local Charts = {}

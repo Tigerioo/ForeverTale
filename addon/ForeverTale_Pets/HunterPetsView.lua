@@ -3,14 +3,32 @@
 -- Beast Training skill checklist, Bond Chronicle & Retired Pet Memorial, and 17-Family Encyclopedia.
 
 local AC = _G.ForeverTale
-if not AC or not AC.VisualViews then return end
+if not AC then return end
 local L = AC.L
 
+-- Support loading ForeverTale_Pets at Hunter login BEFORE ForeverTale_UI is loaded on demand
+AC.VisualViews = AC.VisualViews or {}
 local VV = AC.VisualViews
-local CONTENT_W = VV.CONTENT_W
-local CONTENT_H = VV.CONTENT_H
-local ClearPool = VV.ClearPool
-local FormatShortDate = VV.FormatShortDate
+local CONTENT_W = VV.CONTENT_W or 854
+local CONTENT_H = VV.CONTENT_H or 600
+local function ClearPool(pool)
+    if VV.ClearPool then
+        return VV.ClearPool(pool)
+    end
+    if not pool then return end
+    for i = 1, #pool do
+        if pool[i] and pool[i].Hide then
+            pool[i]:Hide()
+        end
+    end
+end
+local function FormatShortDate(ts)
+    if VV.FormatShortDate then
+        return VV.FormatShortDate(ts)
+    end
+    if not ts or ts <= 0 then return "--" end
+    return date("%m-%d %H:%M", ts)
+end
 
 local function GetC()
     return AC.Charts

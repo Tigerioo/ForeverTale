@@ -390,25 +390,34 @@ local EXPLORE_LANDMARKS_RAW = {
     },
 }
 
--- Build dual-language (zhCN + enUS + lowercase) fast lookup index once on load
-local EXPLORE_LANDMARKS = {}
-local EXPLORE_LANDMARKS_LOW = {}
-for mid, list in pairs(EXPLORE_LANDMARKS_RAW) do
-    local exact, low = {}, {}
-    for i = 1, #list do
-        local e = list[i]
-        local xy = { e[3], e[4] }
-        if e[1] and e[1] ~= "" then
-            exact[e[1]] = xy
-            low[e[1]:lower()] = xy
-        end
-        if e[2] and e[2] ~= "" then
-            exact[e[2]] = xy
-            low[e[2]:lower()] = xy
-        end
+-- Build dual-language (zhCN + enUS + lowercase) fast lookup index lazily on first use
+-- (avoids allocating ~2,200 hash entries at cold load when player never opens explore navigation!)
+local EXPLORE_LANDMARKS = nil
+local EXPLORE_LANDMARKS_LOW = nil
+
+local function EnsureExploreIndex()
+    if EXPLORE_LANDMARKS then
+        return EXPLORE_LANDMARKS, EXPLORE_LANDMARKS_LOW
     end
-    EXPLORE_LANDMARKS[mid] = exact
-    EXPLORE_LANDMARKS_LOW[mid] = low
+    EXPLORE_LANDMARKS = {}
+    EXPLORE_LANDMARKS_LOW = {}
+    for mid, list in pairs(EXPLORE_LANDMARKS_RAW) do
+        local exact, low = {}, {}
+        for i = 1, #list do
+            local e = list[i]
+            if e[1] and e[1] ~= "" then
+                exact[e[1]] = e
+                low[e[1]:lower()] = e
+            end
+            if e[2] and e[2] ~= "" then
+                exact[e[2]] = e
+                low[e[2]:lower()] = e
+            end
+        end
+        EXPLORE_LANDMARKS[mid] = exact
+        EXPLORE_LANDMARKS_LOW[mid] = low
+    end
+    return EXPLORE_LANDMARKS, EXPLORE_LANDMARKS_LOW
 end
 
 function Nav.GetExploreLandmarksRaw()
@@ -518,18 +527,19 @@ function Nav.ResolveExploreCoord(zoneKey, subzoneName, mapId, fallbackIdx)
     local mid = mapId or (AC.AtlasData and AC.AtlasData.ResolveZoneMapID and AC.AtlasData.ResolveZoneMapID(zoneKey))
     if not mid or mid <= 0 then return nil, nil, nil, "none" end
 
-    local ztbl = EXPLORE_LANDMARKS[mid]
+    local landmarks, landmarksLow = EnsureExploreIndex()
+    local ztbl = landmarks[mid]
     if ztbl and type(subzoneName) == "string" and subzoneName ~= "" then
         local exact = ztbl[subzoneName]
-        if exact then return mid, exact[1], exact[2], "exact" end
+        if exact then return mid, exact[3], exact[4], "exact" end
         local low = subzoneName:lower()
-        local ltbl = EXPLORE_LANDMARKS_LOW[mid]
+        local ltbl = landmarksLow[mid]
         if ltbl and ltbl[low] then
-            return mid, ltbl[low][1], ltbl[low][2], "exact"
+            return mid, ltbl[low][3], ltbl[low][4], "exact"
         end
-        for k, xy in pairs(ztbl) do
+        for k, entry in pairs(ztbl) do
             if k:find(subzoneName, 1, true) or subzoneName:find(k, 1, true) then
-                return mid, xy[1], xy[2], "exact"
+                return mid, entry[3], entry[4], "exact"
             end
         end
     end
@@ -1703,6 +1713,7 @@ end
 
 local function GetUnexploredPinsForMap(viewMapId, charKey)
     if not viewMapId or viewMapId <= 0 then return {}, nil end
+    EnsureExploreIndex()
     local rawList = EXPLORE_LANDMARKS_RAW[viewMapId]
     local zoneKey = ResolveZoneKeyFromMapID(viewMapId)
     local ex = (zoneKey and zoneKey ~= "") and LookupZoneExploreUnified(zoneKey, charKey, false) or nil

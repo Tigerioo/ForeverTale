@@ -4,7 +4,8 @@
 -- and verifies ForeverTale's own SavedVariables self-consistency.
 -- Zero taint, zero UISpecialFrames mutation, zero combat overhead.
 
-local _, AC = ...
+local AC = _G.ForeverTale
+if not AC then return end
 local L = AC.L
 
 local Audit = {}

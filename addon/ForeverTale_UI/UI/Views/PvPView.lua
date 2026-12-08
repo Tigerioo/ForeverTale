@@ -1,7 +1,8 @@
 -- ForeverTale: Dedicated 3-Pillar PvP Combat Center (World PvP / Battlegrounds / 1v1 Duels)
 -- Spacious 854 x 600 layout, lazily instantiated on first visit, zero idle OnUpdate.
 
-local _, AC = ...
+local AC = _G.ForeverTale
+if not AC then return end
 local L = AC.L
 
 local VV = AC.VisualViews

@@ -1,7 +1,8 @@
 -- ForeverTale: Interactive 3D Transmog & Outfit Studio View + Searchable Per-Slot Picker
 -- Renders the 14-slot clickable 3D DressUp stage, Set Templates & Saved Outfits drawer, and floating picker.
 
-local _, AC = ...
+local AC = _G.ForeverTale
+if not AC then return end
 local L = AC.L
 
 local Studio = AC.OutfitStudio

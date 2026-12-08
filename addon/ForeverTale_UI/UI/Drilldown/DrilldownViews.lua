@@ -2,7 +2,8 @@
 -- Registers Journey, Gold Ledger, Bosses <-> Companions, Rivals, Rep/Prof,
 -- Heritage 65-Point Pillars + 43-Zone Atlas, Offline Alt Inspector, and Chronicle Archive.
 
-local _, AC = ...
+local AC = _G.ForeverTale
+if not AC then return end
 local L = AC.L
 local Drill = AC.Drill
 if not Drill then return end

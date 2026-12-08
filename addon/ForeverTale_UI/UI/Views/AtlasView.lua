@@ -1,6 +1,7 @@
 -- ForeverTale: View 02 — Interactive Zoomable Blizzard Atlas & Whole-Zone Heatmaps (山河行纪)
 
-local _, AC = ...
+local AC = _G.ForeverTale
+if not AC then return end
 local L = AC.L
 
 local VV = AC.VisualViews

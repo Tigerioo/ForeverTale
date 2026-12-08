@@ -1,6 +1,7 @@
 -- ForeverTale: View 05 — Goblin Treasury Balance Scale & Mount Dream Fund Vault (地精宝库)
 
-local _, AC = ...
+local AC = _G.ForeverTale
+if not AC then return end
 local L = AC.L
 
 local VV = AC.VisualViews

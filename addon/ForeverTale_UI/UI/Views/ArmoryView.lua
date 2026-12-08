@@ -1,6 +1,7 @@
 -- ForeverTale: View 03 — Time Mirror Snapshots, Weapon Evolution Lineage & 3D Mount Museum (兵器与藏品)
 
-local _, AC = ...
+local AC = _G.ForeverTale
+if not AC then return end
 local L = AC.L
 
 local VV = AC.VisualViews

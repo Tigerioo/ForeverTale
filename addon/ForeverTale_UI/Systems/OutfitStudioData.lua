@@ -5,7 +5,8 @@
 -- 4) Account-wide Saved Outfit Plans (ForeverTaleDB.savedOutfits: save, load, overwrite, delete)
 -- Zero CLEU, zero taint, zero idle OnUpdate, 100% real WoW Forever 1.60.1 / Classic APIs.
 
-local _, AC = ...
+local AC = _G.ForeverTale
+if not AC then return end
 local L = AC.L
 
 local Studio = {}

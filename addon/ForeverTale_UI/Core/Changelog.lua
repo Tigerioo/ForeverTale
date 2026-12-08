@@ -2,7 +2,8 @@
 -- Displays a once-per-version dark-gold update popup after login (combat-safe, account-wide seen state)
 -- and provides a scrollable multi-version history viewer accessible anytime via UI, Settings, or /ft changelog.
 
-local _, AC = ...
+local AC = _G.ForeverTale
+if not AC then return end
 local L = AC.L
 
 AC.CHANGELOG = {
@@ -535,7 +536,16 @@ local function EnsureChangelogFrame()
 
     f:Hide()
     changelogFrame = f
+    AC.changelogFrame = f
     return f
+end
+
+function AC.ToggleChangelog(popupMode)
+    if changelogFrame and changelogFrame.IsShown and changelogFrame:IsShown() then
+        changelogFrame:Hide()
+    else
+        AC.ShowChangelog(popupMode)
+    end
 end
 
 function AC.ShowChangelog(popupMode)
@@ -578,13 +588,8 @@ function AC.CheckAndShowUpdatePopup()
     return true, "shown"
 end
 
-AC.RegisterEvent("PLAYER_LOGIN", function()
-    if C_Timer and type(C_Timer.After) == "function" then
-        C_Timer.After(4.0, function()
-            AC.CheckAndShowUpdatePopup()
-        end)
-    end
-end)
+-- Note: Initial PLAYER_LOGIN popup check is handled lazily in kernel Core/UILoader.lua
+-- so ForeverTale_UI is NEVER loaded at login unless the player hasn't seen AC.VERSION yet.
 
 AC.RegisterEvent("PLAYER_REGEN_ENABLED", function()
     if pendingPopupAfterCombat then

@@ -1,7 +1,8 @@
 -- ForeverTale: Classic Data-Table Secondary Views (Catalog Search, Level Slices, Gold Ledger, Wardrobe, Official Stats)
 -- Mounted inside left-sidebar secondary sub-tabs across Journey, Armory, Life Saga, Treasury, and Heritage.
 
-local _, AC = ...
+local AC = _G.ForeverTale
+if not AC then return end
 local L = AC.L
 
 local VV = AC.VisualViews

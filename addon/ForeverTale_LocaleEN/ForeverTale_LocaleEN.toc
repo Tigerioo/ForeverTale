@@ -1,0 +1,19 @@
+## Interface: 16001, 16000, 11508
+## Title: |cFFC89B3CForeverTale|r - English Locale
+## Title-zhCN: |cFFC89B3CForeverTale|r · 英文语言包（按需加载）
+## Title-zhTW: |cFFC89B3CForeverTale|r · 英文語言包（按需載入）
+## Notes: On-demand English localization pack for ForeverTale. Automatically loaded on English clients or when switching to /ft lang en (0 KB RAM on Chinese clients).
+## Notes-zhCN: ForeverTale 按需加载英文语言包——仅英文客户端或输入 /ft lang en 时自动加载，中文客户端 0 内存占用。
+## Notes-zhTW: ForeverTale 按需載入英文語言包——僅英文客戶端或輸入 /ft lang en 時自動載入，中文客戶端 0 記憶體佔用。
+## Author: Tigerio
+## Version: 1.6.2
+## Category: Collections
+## Category-zhCN: 藏品与日志
+## Group: ForeverTale
+## IconTexture: Interface\AddOns\ForeverTale\Media\Logo.tga
+## Dependencies: ForeverTale
+## LoadOnDemand: 1
+## X-License: MIT
+## X-Website: https://github.com/Tigerioo/ForeverTale
+
+LocalesEN.lua

@@ -1,6 +1,7 @@
 -- ForeverTale: View 04 — Wax-Seal Mastery 2.0 (66-Seal Classic, Hardcore Compound, Grand Meta-Tree & Secret Feats)
 
-local _, AC = ...
+local AC = _G.ForeverTale
+if not AC then return end
 local L = AC.L
 
 local VV = AC.VisualViews

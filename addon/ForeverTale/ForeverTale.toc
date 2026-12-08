@@ -16,14 +16,14 @@
 ## SavedVariables: ForeverTaleDB
 ## SavedVariablesPerCharacter: ForeverTaleCharDB
 
-# 1. Core & Localization
+# 1. Core Kernel, Thin Localization & On-Demand UI Proxy Loader
 Core\Core.lua
 Locales\Locales.lua
-Core\Changelog.lua
+Core\UILoader.lua
 Core\Analytics.lua
 Core\Insights.lua
 
-# 2. Game Systems & Data Engines
+# 2. Always-Resident Game Systems & Passive Tracking Engines
 Systems\Audio.lua
 Systems\Heritage.lua
 Systems\Armory.lua
@@ -40,35 +40,11 @@ Systems\RoadGraph.lua
 Systems\Navigator.lua
 Systems\GuideData.lua
 Systems\NextAction.lua
-Systems\OutfitStudioData.lua
 Systems\LiveScene.lua
 Systems\Tracker.lua
 
-# 3. UI Widgets, Overlays, Dialogs & Drilldowns
-UI\Widgets\Charts.lua
-UI\Widgets\Primitives.lua
+# 3. Always-Resident Overlays, Settings Panel & Slash Commands
 UI\Alerts.lua
 UI\HUD.lua
-UI\Dialogs\Dialogs.lua
-UI\Drilldown\Drilldown.lua
-UI\Drilldown\DrilldownViews.lua
-
-# 4. Domain Views & Main Shell
-UI\Views\HeroCodexView.lua
-UI\Views\AtlasView.lua
-UI\Views\OutfitStudioView.lua
-UI\Views\ArmoryView.lua
-UI\Views\LifeStampsView.lua
-UI\Views\TreasuryView.lua
-UI\Views\HeritageView.lua
-UI\Views\PvPView.lua
-UI\Views\WarbandView.lua
-UI\Views\ClassicViews.lua
-UI\QuickSearch.lua
-UI\Shell.lua
-UI\Poster.lua
 UI\Settings.lua
-
-# 5. Diagnostics & Slash Commands
-Tools\Audit.lua
 Tools\Commands.lua

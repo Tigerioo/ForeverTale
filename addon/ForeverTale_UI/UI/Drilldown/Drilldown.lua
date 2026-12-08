@@ -3,7 +3,8 @@
 -- plus lazy-loaded Armory drill-downs: Mounts, Wardrobe (Collected + Missing + DressUp),
 -- Classic Transmog Sets Radar, Pets, Toys, and Per-Slot Lv.1-60 Gear Lineage.
 
-local _, AC = ...
+local AC = _G.ForeverTale
+if not AC then return end
 local L = AC.L
 
 local Drill = {}

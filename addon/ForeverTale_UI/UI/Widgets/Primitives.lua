@@ -1,10 +1,11 @@
 -- ForeverTale: Shared v2.0 UI Primitives, Visual Views Namespace & Shared Shell State
 -- Provides 3D rotatable DressUp/PlayerModel, C-key paperdoll slots, vector line segments, and pill layouts.
 
-local _, AC = ...
+local AC = _G.ForeverTale
+if not AC then return end
 local L = AC.L
 
-local VV = {}
+local VV = AC.VisualViews or {}
 AC.VisualViews = VV
 VV.CONTENT_W = 854
 VV.CONTENT_H = 600

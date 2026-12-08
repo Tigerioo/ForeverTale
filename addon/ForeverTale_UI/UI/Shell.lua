@@ -1,7 +1,8 @@
 -- ForeverTale: Main Window Shell, 2-Level Accordion Sidebar Navigation & View Router (1080 x 680)
 -- Clean shell only (~560 lines): delegates modals to UI/Dialogs/Dialogs.lua and views to UI/Views/*.lua.
 
-local _, AC = ...
+local AC = _G.ForeverTale
+if not AC then return end
 local L = AC.L
 
 local VV = AC.VisualViews
@@ -1208,3 +1209,5 @@ function AC.ToggleUI()
         end
     end
 end
+
+AC._uiLoaded = true

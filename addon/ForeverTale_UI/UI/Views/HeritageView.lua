@@ -2,7 +2,8 @@
 -- Replaces unlabeled monochrome dot-matrix with a 7-tab categorized, searchable named-card codex
 -- and a full-height live criteria + strategy dossier panel (854 x 600).
 
-local _, AC = ...
+local AC = _G.ForeverTale
+if not AC then return end
 local L = AC.L
 
 local VV = AC.VisualViews

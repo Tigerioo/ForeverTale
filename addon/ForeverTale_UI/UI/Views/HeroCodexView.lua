@@ -1,6 +1,7 @@
 -- ForeverTale: View 01 — Hero Codex 3D Living Cover (行者小传)
 
-local _, AC = ...
+local AC = _G.ForeverTale
+if not AC then return end
 local L = AC.L
 
 local VV = AC.VisualViews

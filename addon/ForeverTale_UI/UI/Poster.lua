@@ -2,7 +2,8 @@
 -- Museum-grade double-gold-bordered showcase card with one-click Clean Screenshot mode
 -- (temporarily hides buttons & main window for 0.35s and invokes native Screenshot()).
 
-local _, AC = ...
+local AC = _G.ForeverTale
+if not AC then return end
 local L = AC.L
 
 local CARD_W, CARD_H = 608, 586
