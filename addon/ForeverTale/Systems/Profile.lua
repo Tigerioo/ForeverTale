@@ -12,6 +12,45 @@ local L = AC.L
 
 local Profile = {}
 AC.Profile = Profile
+Profile._dataVersion = 1
+
+local function BumpProfileDataVersion()
+    Profile._dataVersion = (Profile._dataVersion or 1) + 1
+end
+
+local EMPTY_TBL = {}
+local NATIVE_STAT_SYNC_THROTTLE_SEC = 60
+local lastNativeStatSyncMono = 0
+local nativeStatSyncDirty = false
+
+local function GetMonoSec()
+    if type(GetTime) == "function" then
+        return AC.SafeNumber(AC.SafeCall(GetTime), AC.Now())
+    end
+    return AC.Now()
+end
+
+local function IsInCombatSafe()
+    if type(InCombatLockdown) == "function" then
+        return AC.SafeBool(AC.SafeCall(InCombatLockdown)) == true
+    end
+    return false
+end
+
+local function GetLangKey()
+    return (AC.IsEnglish and AC.IsEnglish()) and "en" or "zh"
+end
+
+local function CountTableKeys(tbl)
+    if type(tbl) ~= "table" then return 0 end
+    local n = 0
+    for _ in pairs(tbl) do n = n + 1 end
+    return n
+end
+
+local insightsCache = {}
+local summaryCache = {}
+local accountTotalsCache = nil
 
 local STANDING_LABELS = {
     [1] = "仇恨",
@@ -98,12 +137,14 @@ function Profile.ScanCompletedQuests()
     end
     if count > (sp.completedQuestsTotal or 0) then
         sp.completedQuestsTotal = count
+        BumpProfileDataVersion()
+        if AC.MarkDirty then AC.MarkDirty("profile", "stamps") end
     end
     return sp.completedQuestsTotal or 0
 end
 
 -- 2. Collections: Mounts, Battle Pets, Toys
-function Profile.ScanCollections()
+function Profile.ScanCollections(yieldInCoro)
     local sp = EnsureProfileDB()
     if not sp then return end
 
@@ -116,7 +157,7 @@ function Profile.ScanCollections()
             mRec.total = #ids
             local myFactionStr = AC.SafeString(AC.SafeCall(UnitFactionGroup, "player"), "")
             local myFactionNum = (myFactionStr == "Horde") and 0 or ((myFactionStr == "Alliance") and 1 or nil)
-            for _, mid in ipairs(ids) do
+            for idx, mid in ipairs(ids) do
                 local okI, name, spellId, icon, _, _, _, _, isFactionSpecific, factionNum, hideOnChar, isCollected = pcall(C_MountJournal.GetMountInfoByID, mid)
                 local wrongFaction = (okI and AC.IsSafeValue(isFactionSpecific) and isFactionSpecific == true
                     and myFactionNum ~= nil and AC.IsSafeValue(factionNum) and factionNum ~= myFactionNum)
@@ -132,6 +173,9 @@ function Profile.ScanCollections()
                     end
                 elseif okI and ((AC.IsSafeValue(hideOnChar) and hideOnChar == true) or wrongFaction) then
                     mRec.total = math.max(0, mRec.total - 1)
+                end
+                if yieldInCoro and (idx % 40 == 0) and AC.YieldIfOverBudget then
+                    AC.YieldIfOverBudget()
                 end
             end
         end
@@ -180,6 +224,9 @@ function Profile.ScanCollections()
                                 icon = AC.IsSafeValue(icon) and icon or "Interface\\Icons\\INV_Box_PetCarrier_01",
                             })
                         end
+                    end
+                    if yieldInCoro and (i % 40 == 0) and AC.YieldIfOverBudget then
+                        AC.YieldIfOverBudget()
                     end
                 end
             end
@@ -233,6 +280,9 @@ function Profile.ScanCollections()
                             end
                         end
                     end
+                    if yieldInCoro and (i % 40 == 0) and AC.YieldIfOverBudget then
+                        AC.YieldIfOverBudget()
+                    end
                 end
                 tRec.collected = col
             elseif okL then
@@ -241,6 +291,8 @@ function Profile.ScanCollections()
         end
     end
     sp.collections.toys = tRec
+    BumpProfileDataVersion()
+    if AC.MarkDirty then AC.MarkDirty("profile", "stamps") end
 end
 
 -- 3. Reputations (C_Reputation modern + GetFactionInfo classic dual compatibility)
@@ -319,6 +371,8 @@ function Profile.ScanReputations()
 
     if #list > 0 then
         sp.reputations = list
+        BumpProfileDataVersion()
+        if AC.MarkDirty then AC.MarkDirty("profile", "stamps") end
     end
 end
 
@@ -399,6 +453,8 @@ function Profile.ScanProfessions()
 
     if #profs > 0 then
         sp.professions = profs
+        BumpProfileDataVersion()
+        if AC.MarkDirty then AC.MarkDirty("profile", "stamps") end
     end
 end
 
@@ -520,6 +576,8 @@ function Profile.ScanPvP()
         rankName = rankName,
         rankProgress = rankPct,
     }
+    BumpProfileDataVersion()
+    if AC.MarkDirty then AC.MarkDirty("pvp", "profile", "stamps") end
 end
 
 -- 6. Native Blizzard Statistics, Snapshots, Official Recipes & 34-Boss Wall (v1.5.0)
@@ -584,6 +642,10 @@ function Profile.ParseLeadNumber(vStr)
     end
     if type(vStr) ~= "string" or vStr == "" or vStr == "--" then
         return 0
+    end
+    local direct = tonumber(vStr)
+    if direct then
+        return direct
     end
     if vStr:find("MoneyFrame", 1, true) then
         return Profile.ParseMoneyCopper(vStr)
@@ -810,7 +872,7 @@ function Profile.GetStatDelta(sp, statId, mode)
     return math.max(0, cur - (snap.vals[statId] or 0))
 end
 
-function Profile.ScanNativeStatistics()
+function Profile.ScanNativeStatistics(yieldInCoro)
     local sp = EnsureProfileDB()
     if not sp then return end
     if type(GetStatisticsCategoryList) ~= "function" or type(GetCategoryNumAchievements) ~= "function"
@@ -867,6 +929,12 @@ function Profile.ScanNativeStatistics()
                     })
                 end
             end
+            if yieldInCoro and (i % 20 == 0) and AC.YieldIfOverBudget then
+                AC.YieldIfOverBudget()
+            end
+        end
+        if yieldInCoro and AC.YieldIfOverBudget then
+            AC.YieldIfOverBudget()
         end
     end
 
@@ -892,27 +960,122 @@ function Profile.ScanNativeStatistics()
         sp.bosses = bosses
     end
     sp.statCatalog = nil
+    lastNativeStatSyncMono = GetMonoSec()
+    nativeStatSyncDirty = false
+    BumpProfileDataVersion()
+    if AC.MarkDirty then AC.MarkDirty("profile", "stamps") end
 end
 
 function Profile.ScanAll()
     local sp = EnsureProfileDB()
     if not sp then return nil end
     Profile.ScanCompletedQuests()
-    Profile.ScanCollections()
+    Profile.ScanCollections(false)
     Profile.ScanReputations()
     Profile.ScanProfessions()
     Profile.ScanPvP()
-    Profile.ScanNativeStatistics()
+    Profile.ScanNativeStatistics(false)
     sp.updatedAt = AC.Now()
+    BumpProfileDataVersion()
+    if AC.MarkDirty then AC.MarkDirty("profile", "pvp", "stamps") end
     return sp
+end
+
+-- Chunked combat-safe login scan invoked inside AC.RunLoginPipeline() coroutine (<= 1.8ms/frame)
+function Profile.ScanAllInCoroutine()
+    local sp = EnsureProfileDB()
+    if not sp then return nil end
+    Profile.ScanCompletedQuests()
+    if AC.YieldIfOverBudget then AC.YieldIfOverBudget() end
+    Profile.ScanCollections(true)
+    if AC.YieldIfOverBudget then AC.YieldIfOverBudget() end
+    Profile.ScanReputations()
+    if AC.YieldIfOverBudget then AC.YieldIfOverBudget() end
+    Profile.ScanProfessions()
+    if AC.YieldIfOverBudget then AC.YieldIfOverBudget() end
+    Profile.ScanPvP()
+    if AC.YieldIfOverBudget then AC.YieldIfOverBudget() end
+    Profile.ScanNativeStatistics(true)
+    sp.updatedAt = AC.Now()
+    BumpProfileDataVersion()
+    if AC.MarkDirty then AC.MarkDirty("profile", "pvp", "stamps") end
+    return sp
+end
+
+function Profile.MarkStatsDirty()
+    nativeStatSyncDirty = true
+    if AC.MarkDirty then AC.MarkDirty("profile", "stamps") end
+end
+
+function Profile.SyncNativeStatsIfDirty(force)
+    if not force and not nativeStatSyncDirty then
+        return false
+    end
+    if IsInCombatSafe() then
+        nativeStatSyncDirty = true
+        return false
+    end
+    local nowMono = GetMonoSec()
+    if not force and (nowMono - lastNativeStatSyncMono) < NATIVE_STAT_SYNC_THROTTLE_SEC then
+        return false
+    end
+    nativeStatSyncDirty = false
+    lastNativeStatSyncMono = nowMono
+    if force == "sync" or not AC.RunSlicedJob then
+        Profile.ScanCompletedQuests()
+        Profile.ScanNativeStatistics(false)
+        if AC.Goals and AC.Goals.CheckCompletion then AC.Goals.CheckCompletion() end
+    else
+        AC.RunSlicedJob("profile_stat_sync", function()
+            Profile.ScanCompletedQuests()
+            if AC.YieldIfOverBudget then AC.YieldIfOverBudget() end
+            Profile.ScanNativeStatistics(true)
+            if AC.Goals and AC.Goals.CheckCompletion then AC.Goals.CheckCompletion() end
+        end, { budgetMs = 1.8, replace = true })
+    end
+    return true
 end
 
 function Profile.GetCareerInsights(charKey, deltaMode)
     local db, isLive = AC.Analytics.GetCharacterDB(charKey)
     if isLive and db and (not db.serverProfile or (db.serverProfile.updatedAt or 0) == 0) then
         Profile.ScanAll()
+    elseif isLive and nativeStatSyncDirty then
+        Profile.SyncNativeStatsIfDirty(false)
     end
-    local sp = (db and db.serverProfile) or {}
+    local effKey = charKey or AC.charKey or "__live__"
+    local mode = deltaMode or "daily"
+    local lang = GetLangKey()
+    local sp = (db and db.serverProfile) or EMPTY_TBL
+    local dataVer = Profile._dataVersion or 1
+    local epHeritage = AC.GetEpoch and AC.GetEpoch("heritage") or 0
+    local epMeta = AC.GetEpoch and AC.GetEpoch("meta") or 0
+
+    local totalPlayedSec = (db and db.summary and db.summary.totalPlayedSec) or 0
+    if isLive and AC.GetLivePlayedSeconds then
+        totalPlayedSec = select(1, AC.GetLivePlayedSeconds())
+    end
+    local playerLv = (db and db.summary and db.summary.currentLevel) or AC.SafeNumber(AC.SafeCall(UnitLevel, "player"), 1)
+    if not playerLv or playerLv < 1 then playerLv = 1 end
+
+    local localBossKills = (db and db.summary and db.summary.bossFirstKills) or EMPTY_TBL
+    local bfkCount = CountTableKeys(localBossKills)
+    local spUpdated = sp.updatedAt or 0
+    local spStatsLen = #(sp.statistics or EMPTY_TBL)
+    local spBossLen = #(sp.bosses or EMPTY_TBL)
+    local ahRef = ForeverTaleDB and ForeverTaleDB.accountHeritage or nil
+    local playedBucket = math.floor(totalPlayedSec / 600)
+
+    local byMode = insightsCache[effKey]
+    local slot = byMode and byMode[mode] or nil
+    if slot and slot.db == db and slot.isLive == isLive and slot.lang == lang
+        and slot.sp == sp and slot.spUpdated == spUpdated and slot.spStatsLen == spStatsLen and slot.spBossLen == spBossLen
+        and slot.bfkCount == bfkCount and slot.playerLv == playerLv and slot.ahRef == ahRef
+        and slot.dataVer == dataVer and slot.epHeritage == epHeritage and slot.epMeta == epMeta
+        and (slot.camps == 0 or slot.playedBucket == playedBucket) then
+        return slot.result
+    end
+
     local sm = sp.statMap or {}
     -- Backfill statMap from sp.statistics for older SavedVariables before v1.1.0
     if next(sm) == nil and #(sp.statistics or {}) > 0 then
@@ -923,12 +1086,7 @@ function Profile.GetCareerInsights(charKey, deltaMode)
     end
     local function N(id) return Profile.ParseLeadNumber(sm[id]) end
     local function M(id) return Profile.ParseMoneyCopper(sm[id]) end
-    local function D(id) return Profile.GetStatDelta(sp, id, deltaMode or "daily") end
-
-    local totalPlayedSec = (db and db.summary and db.summary.totalPlayedSec) or 0
-    if isLive and AC.GetLivePlayedSeconds then
-        totalPlayedSec = select(1, AC.GetLivePlayedSeconds())
-    end
+    local function D(id) return Profile.GetStatDelta(sp, id, mode) end
 
     local mobsKilled = N(107)
     local topMobType = Profile.ParseParenLabel(sm[1336])
@@ -1025,16 +1183,44 @@ function Profile.GetCareerInsights(charKey, deltaMode)
     end
 
     -- Collect completed dungeon criteria from Blizzard's official Delver achievements (62031/62032/62033)
-    -- so Forever dungeons omitted from [消灭首领] (e.g. 挖掘场：湿地) immediately light up when cleared!
+    -- Supports both Schema v8 ForeverTaleDB.accountHeritage (zero-allocation direct scan of LP doneNames!) and legacy db.legacySnapshot.
     local legacyDoneDungeons = {}
-    for _, ach in pairs((db and db.legacySnapshot) or {}) do
-        if type(ach) == "table" and type(ach.doneNames) == "table" then
-            for _, dn in ipairs(ach.doneNames) do
-                if type(dn) == "string" and dn ~= "" then
-                    legacyDoneDungeons[dn] = true
-                    legacyDoneDungeons[dn:lower()] = true
+    local function recordDoneName(dn)
+        if type(dn) == "string" and dn ~= "" then
+            legacyDoneDungeons[dn] = true
+            legacyDoneDungeons[dn:lower()] = true
+        end
+    end
+    local function recordPipeDone(pipeStr)
+        if type(pipeStr) ~= "string" or pipeStr == "" then return end
+        local start = 1
+        local len = #pipeStr
+        while start <= len do
+            local pos = pipeStr:find("|", start, true)
+            if not pos then
+                recordDoneName(pipeStr:sub(start))
+                break
+            end
+            recordDoneName(pipeStr:sub(start, pos - 1))
+            start = pos + 1
+        end
+    end
+    if type(ahRef) == "table" then
+        for _, ae in pairs(ahRef) do
+            if type(ae) == "table" and not rawget(ae, "ze") and not rawget(ae, "em")
+                and not rawget(ae, "isZoneExplore") and not rawget(ae, "isExploreMeta") then
+                local isDone = (rawget(ae, "done") == true) or (rawget(ae, "completed") == true)
+                if isDone then
+                    recordPipeDone(rawget(ae, "cr") or rawget(ae, "criteria"))
+                else
+                    recordPipeDone(rawget(ae, "dn") or rawget(ae, "doneNames"))
                 end
             end
+        end
+    end
+    for _, ach in pairs((db and db.legacySnapshot) or EMPTY_TBL) do
+        if type(ach) == "table" and type(ach.doneNames) == "table" then
+            for _, dn in ipairs(ach.doneNames) do recordDoneName(dn) end
         end
     end
     local function IsClearedInDelverLegacy(dungeonName, legacyKey, aliases)
@@ -1077,8 +1263,6 @@ function Profile.GetCareerInsights(charKey, deltaMode)
     local foreverCleared, foreverTotal = 0, 0
     local fitBossCount, fitTodoCount = 0, 0
     local fitUniqueSeen, fitTodoNames, fitDoneNames = {}, {}, {}
-    local playerLv = (db and db.summary and db.summary.currentLevel) or AC.SafeNumber(AC.SafeCall(UnitLevel, "player"), 1)
-    if not playerLv or playerLv < 1 then playerLv = 1 end
 
     for _, b in ipairs(rawBosses) do
         local bn = b.boss or b.bossName or ""
@@ -1292,9 +1476,9 @@ function Profile.GetCareerInsights(charKey, deltaMode)
         and (L["★ 生活彩蛋："] .. table.concat(parts, " · "))
         or L["★ 正在书写属于自己的无限服旅途物语"]
 
-    return {
+    local res = {
         isLive = isLive,
-        deltaMode = deltaMode or "daily",
+        deltaMode = mode,
         mobsKilled = mobsKilled,
         mobsDelta = D(107),
         topMobType = topMobType,
@@ -1346,13 +1530,44 @@ function Profile.GetCareerInsights(charKey, deltaMode)
         statSnapshots = sp.statSnapshots or {},
         easterEggLine = easterEggLine,
     }
+    byMode = byMode or {}
+    insightsCache[effKey] = byMode
+    byMode[mode] = {
+        db = db,
+        isLive = isLive,
+        lang = lang,
+        sp = sp,
+        spUpdated = spUpdated,
+        spStatsLen = spStatsLen,
+        spBossLen = spBossLen,
+        bfkCount = bfkCount,
+        playerLv = playerLv,
+        ahRef = ahRef,
+        dataVer = dataVer,
+        epHeritage = epHeritage,
+        epMeta = epMeta,
+        camps = camps,
+        playedBucket = playedBucket,
+        result = res,
+    }
+    return res
 end
 
 function Profile.GetAccountCareerTotals()
+    local chars = ForeverTaleDB and ForeverTaleDB.characters or nil
+    local charCount = CountTableKeys(chars)
+    local lang = GetLangKey()
+    local epProfile = AC.GetEpoch and AC.GetEpoch("profile") or 0
+    local epMeta = AC.GetEpoch and AC.GetEpoch("meta") or 0
+    if accountTotalsCache and accountTotalsCache.chars == chars and accountTotalsCache.charCount == charCount
+        and accountTotalsCache.lang == lang and accountTotalsCache.epProfile == epProfile and accountTotalsCache.epMeta == epMeta then
+        return accountTotalsCache.result
+    end
+
     local totalMobs, totalCamps, totalGold, totalDeaths, totalBosses = 0, 0, 0, 0, 0
     local topSlayer, topCamper, topEarner = nil, nil, nil
-    if ForeverTaleDB and ForeverTaleDB.characters then
-        for guid, cdb in pairs(ForeverTaleDB.characters) do
+    if chars then
+        for guid, cdb in pairs(chars) do
             local name = (cdb.meta and cdb.meta.name) or L["未知角色"]
             local ins = Profile.GetCareerInsights(guid, "daily")
             totalMobs = totalMobs + (ins.mobsKilled or 0)
@@ -1371,7 +1586,7 @@ function Profile.GetAccountCareerTotals()
             end
         end
     end
-    return {
+    local out = {
         totalMobs = totalMobs,
         totalCamps = totalCamps,
         totalGold = totalGold,
@@ -1381,6 +1596,15 @@ function Profile.GetAccountCareerTotals()
         topCamper = topCamper,
         topEarner = topEarner,
     }
+    accountTotalsCache = {
+        chars = chars,
+        charCount = charCount,
+        lang = lang,
+        epProfile = epProfile,
+        epMeta = epMeta,
+        result = out,
+    }
+    return out
 end
 
 function Profile.GetSummary(charKey)
@@ -1388,7 +1612,19 @@ function Profile.GetSummary(charKey)
     if isLive and db and (not db.serverProfile or (db.serverProfile.updatedAt or 0) == 0) then
         Profile.ScanAll()
     end
-    local sp = (db and db.serverProfile) or {}
+    local effKey = charKey or AC.charKey or "__live__"
+    local lang = GetLangKey()
+    local sp = (db and db.serverProfile) or EMPTY_TBL
+    local epProfile = AC.GetEpoch and AC.GetEpoch("profile") or 0
+    local epPvp = AC.GetEpoch and AC.GetEpoch("pvp") or 0
+    local epMeta = AC.GetEpoch and AC.GetEpoch("meta") or 0
+    local slot = summaryCache[effKey]
+    if slot and slot.db == db and slot.isLive == isLive and slot.lang == lang and slot.sp == sp
+        and slot.spUpdated == (sp.updatedAt or 0) and slot.repLen == #(sp.reputations or EMPTY_TBL)
+        and slot.epProfile == epProfile and slot.epPvp == epPvp and slot.epMeta == epMeta then
+        return slot.result
+    end
+
     local reps = sp.reputations or {}
     local exaltedCount, reveredCount = 0, 0
     for _, r in ipairs(reps) do
@@ -1404,7 +1640,7 @@ function Profile.GetSummary(charKey)
     local pets   = cols.pets   or { available = false, collected = 0, total = 0, items = {} }
     local toys   = cols.toys   or { available = false, collected = 0, total = 0, items = {} }
 
-    return {
+    local out = {
         isLive = isLive,
         updatedAt = sp.updatedAt or 0,
         completedQuestsTotal = sp.completedQuestsTotal or 0,
@@ -1416,21 +1652,24 @@ function Profile.GetSummary(charKey)
         collections = { mounts = mounts, pets = pets, toys = toys },
         statistics = sp.statistics or {},
     }
+    summaryCache[effKey] = {
+        db = db,
+        isLive = isLive,
+        lang = lang,
+        sp = sp,
+        spUpdated = sp.updatedAt or 0,
+        repLen = #reps,
+        epProfile = epProfile,
+        epPvp = epPvp,
+        epMeta = epMeta,
+        result = out,
+    }
+    return out
 end
 
 -- Event Wiring (Strictly Passive, Zero Combat Overhead)
-AC.RegisterEvent("PLAYER_LOGIN", function()
-    if C_Timer and C_Timer.After then
-        C_Timer.After(5, function()
-            Profile.ScanAll()
-            if AC.RefreshUI and AC.uiFrame and AC.uiFrame:IsShown() then
-                AC.RefreshUI()
-            end
-        end)
-    else
-        Profile.ScanAll()
-    end
-end)
+-- Note: Initial login scan is orchestrated in strict deterministic order (Heritage -> Profile -> Stamps)
+-- by AC.RunLoginPipeline() via combat-safe frame-budget coroutine slicing!
 
 AC.RegisterEvent("UPDATE_FACTION", function()
     Profile.ScanReputations()
@@ -1454,31 +1693,42 @@ AC.RegisterEvent("PLAYER_PVP_KILLS_CHANGED", function()
     Profile.ScanPvP()
 end)
 
+-- Deferred Native Stat Sync: NEVER rescan all completed quests + 197 Blizzard stats on every quest turn-in!
+-- Instead mark profile dirty and defer full native stat sync to zone/level/boss/UI-open/logout or throttled >= 60s window.
 AC.RegisterEvent("QUEST_TURNED_IN", function()
-    if C_Timer and C_Timer.After then
-        C_Timer.After(1.0, function()
-            Profile.ScanCompletedQuests()
-            Profile.ScanNativeStatistics()
-            if AC.Goals and AC.Goals.CheckCompletion then AC.Goals.CheckCompletion() end
-        end)
+    Profile.MarkStatsDirty()
+    if AC.Goals and AC.Goals.CheckCompletion then AC.Goals.CheckCompletion() end
+end)
+
+AC.RegisterEvent("ZONE_CHANGED_NEW_AREA", function()
+    Profile.SyncNativeStatsIfDirty(false)
+end)
+
+AC.RegisterEvent("PLAYER_LOGOUT", function()
+    if nativeStatSyncDirty and not IsInCombatSafe() then
+        Profile.SyncNativeStatsIfDirty("sync")
     end
 end)
 
 AC.RegisterEvent("PLAYER_LEVEL_UP", function()
+    Profile.MarkStatsDirty()
     if C_Timer and C_Timer.After then
         C_Timer.After(1.5, function()
-            Profile.ScanNativeStatistics()
-            if AC.Goals and AC.Goals.CheckCompletion then AC.Goals.CheckCompletion() end
+            Profile.SyncNativeStatsIfDirty(true)
         end)
+    else
+        Profile.SyncNativeStatsIfDirty(true)
     end
 end)
 
 AC.RegisterEvent("BOSS_KILL", function()
+    Profile.MarkStatsDirty()
     if C_Timer and C_Timer.After then
         C_Timer.After(2.0, function()
-            Profile.ScanNativeStatistics()
-            if AC.Goals and AC.Goals.CheckCompletion then AC.Goals.CheckCompletion() end
+            Profile.SyncNativeStatsIfDirty(true)
         end)
+    else
+        Profile.SyncNativeStatsIfDirty(true)
     end
 end)
 

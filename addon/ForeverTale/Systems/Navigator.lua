@@ -411,6 +411,38 @@ for mid, list in pairs(EXPLORE_LANDMARKS_RAW) do
     EXPLORE_LANDMARKS_LOW[mid] = low
 end
 
+function Nav.GetExploreLandmarksRaw()
+    return EXPLORE_LANDMARKS_RAW
+end
+
+local mapIdToZoneKey = nil
+local function ResolveZoneKeyFromMapID(mapId)
+    if not mapId or mapId <= 0 then return nil end
+    if not mapIdToZoneKey then
+        mapIdToZoneKey = {}
+        if AC.AtlasData and type(AC.AtlasData.CLASSIC_ZONE_MAP_IDS) == "table" then
+            for zKey, mid in pairs(AC.AtlasData.CLASSIC_ZONE_MAP_IDS) do
+                mapIdToZoneKey[mid] = zKey
+            end
+        end
+    end
+    if mapIdToZoneKey[mapId] then
+        return mapIdToZoneKey[mapId]
+    end
+    if C_Map and type(C_Map.GetMapInfo) == "function" then
+        local info = AC.SafeCall(C_Map.GetMapInfo, mapId)
+        local nm = type(info) == "table" and AC.SafeString(info.name, "") or ""
+        if nm ~= "" then
+            local canon = (AC.AtlasData and AC.AtlasData.ResolveCanonicalKey)
+                and AC.AtlasData.ResolveCanonicalKey(nm) or nm
+            mapIdToZoneKey[mapId] = canon
+            return canon
+        end
+    end
+    return nil
+end
+Nav.ResolveZoneKeyFromMapID = ResolveZoneKeyFromMapID
+
 local function GetCurrentPlayerCoord(targetMapId)
     if not (C_Map and type(C_Map.GetBestMapForUnit) == "function" and type(C_Map.GetPlayerMapPosition) == "function") then
         return nil, nil, nil
@@ -692,9 +724,11 @@ function Nav.GetExternalBridge()
     return activeExternalBridge
 end
 
--- Forward declarations for route overlays (defined right below arrow UI)
+-- Forward declarations for route & fog-pin overlays (defined right below arrow UI)
 local RefreshRouteOverlays
 local HideRouteOverlays
+local RefreshWorldMapPins
+local HideWorldMapPins
 
 -- Unified 1-Click Waypoint Setter (Auto-Bridges Polestar/SPF OR Built-in RoadGraph + WorldMap/Minimap Lines)
 function Nav.SetWaypoint(mapId, xPct, yPct, title, opts)
@@ -808,6 +842,7 @@ function Nav.SetWaypoint(mapId, xPct, yPct, title, opts)
         end
     end
     if AC.RefreshHUD then AC.RefreshHUD() end
+    if RefreshWorldMapPins then RefreshWorldMapPins() end
     return okNative or true
 end
 
@@ -840,6 +875,7 @@ function Nav.ClearWaypoint(quiet)
         AC.Print(L["已清除当前导航路标。"])
     end
     if AC.RefreshHUD then AC.RefreshHUD() end
+    if RefreshWorldMapPins then RefreshWorldMapPins() end
 end
 
 -- Re-evaluate active target when user toggles navRouteLines or navExternalBridge in Settings / slash command
@@ -1605,12 +1641,366 @@ local function EnsureWorldMapOverlay()
                 worldOverlay:Show()
                 RenderWorldMapRoute()
             end
+            if RefreshWorldMapPins then RefreshWorldMapPins() end
         end)
         WorldMapFrame:HookScript("OnHide", function()
             if worldOverlay then worldOverlay:Hide() end
+            if HideWorldMapPins then HideWorldMapPins() end
         end)
     end
     return f
+end
+
+-- ============================================================================
+-- Read-Only WorldMap Unexplored Fog Pins Layer (0 AddDataProvider / 0 AcquirePin)
+-- Reuses the 549 Blizzard 1.60.1 DB2 coordinates in EXPLORE_LANDMARKS_RAW +
+-- Heritage / C_MapExplorationInfo live fog check. Zero idle OnUpdate!
+-- ============================================================================
+local worldFogOverlay = nil
+local worldFogPins = {}
+local worldFogHooksInstalled = false
+local lastFogMapId = nil
+local MAX_WORLD_FOG_PINS = 32
+
+local function IsWorldPinsEnabled()
+    if AC.GetSetting then
+        return AC.GetSetting("navWorldPins") ~= false
+    end
+    return true
+end
+
+local function FindZoneExploreFromList(list, zoneKey, canon, allowPartial)
+    if type(list) ~= "table" then return nil end
+    for _, entry in pairs(list) do
+        if type(entry) == "table" and (entry.isZoneExplore or (type(entry.name) == "string" and (entry.name:find("^探索") or entry.name:find("^Explore ")))) then
+            local zk = entry.zoneKey or (entry.name and entry.name:gsub("^探索", ""):gsub("^Explore%s+", "")) or ""
+            if zk == zoneKey or zk == canon
+                or (allowPartial and zk ~= "" and (zoneKey:find(zk, 1, true) or zk:find(zoneKey, 1, true))) then
+                return entry
+            end
+        end
+    end
+    return nil
+end
+
+local function LookupZoneExploreUnified(zoneKey, charKey, allowPartial)
+    if not zoneKey or zoneKey == "" then return nil end
+    if AC.Heritage and AC.Heritage.GetExploreByZone then
+        local hit = AC.Heritage.GetExploreByZone(zoneKey)
+        if hit then return hit end
+    end
+    local canon = (AC.AtlasData and AC.AtlasData.ResolveCanonicalKey) and AC.AtlasData.ResolveCanonicalKey(zoneKey) or zoneKey
+    -- Schema v8 & v7 unified fallback via Analytics.GetAccountLegacyProgress("all")
+    if AC.Analytics and AC.Analytics.GetAccountLegacyProgress then
+        local leg = AC.Analytics.GetAccountLegacyProgress("all")
+        local hit = leg and FindZoneExploreFromList(leg.challenges, zoneKey, canon, allowPartial) or nil
+        if hit then return hit end
+    end
+    -- Legacy direct SavedVariables fallback (when Analytics isn't loaded in isolated tests)
+    local db = (AC.Analytics and AC.Analytics.GetCharacterDB) and select(1, AC.Analytics.GetCharacterDB(charKey)) or AC.db
+    return FindZoneExploreFromList(db and db.legacySnapshot, zoneKey, canon, allowPartial)
+end
+
+local function GetUnexploredPinsForMap(viewMapId, charKey)
+    if not viewMapId or viewMapId <= 0 then return {}, nil end
+    local rawList = EXPLORE_LANDMARKS_RAW[viewMapId]
+    local zoneKey = ResolveZoneKeyFromMapID(viewMapId)
+    local ex = (zoneKey and zoneKey ~= "") and LookupZoneExploreUnified(zoneKey, charKey, false) or nil
+
+    local pins = {}
+    local isEn = (AC.IsEnglish and AC.IsEnglish()) == true
+
+    -- Path 1: Official Heritage achievement has active missing criteria (most authoritative!)
+    if ex and not ex.completed and #(ex.missing or {}) > 0 then
+        for idx, subName in ipairs(ex.missing) do
+            if #pins >= MAX_WORLD_FOG_PINS then break end
+            local rMid, rx, ry, prec = Nav.ResolveExploreCoord(zoneKey, subName, viewMapId, idx)
+            if rx and ry then
+                pins[#pins + 1] = {
+                    mapId = rMid or viewMapId,
+                    x = rx,
+                    y = ry,
+                    subzone = subName,
+                    label = subName,
+                    zoneKey = zoneKey or ex.zoneKey or "",
+                    achId = ex.id,
+                    cur = ex.cur,
+                    max = ex.max,
+                    precision = prec,
+                }
+            end
+        end
+        return pins, ex
+    end
+
+    -- Path 2: DB2 EXPLORE_LANDMARKS_RAW filtered by live per-character C_MapExplorationInfo fog boxes
+    -- Handles both pre-scan state AND alts whose own map still has fog after account-wide Heritage completion!
+    if not rawList or #rawList == 0 then
+        return pins, ex
+    end
+
+    local hasFogAPI = (C_MapExplorationInfo and type(C_MapExplorationInfo.GetExploredMapTextures) == "function") == true
+    -- If Heritage is already completed AND live fog API is unavailable, assume explored (0 clutter)
+    if ex and ex.completed and not hasFogAPI then
+        return pins, ex
+    end
+
+    local explored = nil
+    local lw, lh = 1002, 668
+    if hasFogAPI then
+        local okE, list = pcall(C_MapExplorationInfo.GetExploredMapTextures, viewMapId)
+        if okE and type(list) == "table" then
+            explored = list
+        end
+        if C_Map and type(C_Map.GetMapArtLayers) == "function" then
+            local okL, layers = pcall(C_Map.GetMapArtLayers, viewMapId)
+            local layer = okL and type(layers) == "table" and layers[1] or nil
+            if layer then
+                lw = tonumber(layer.layerWidth) or lw
+                lh = tonumber(layer.layerHeight) or lh
+            end
+        end
+    end
+
+    for i = 1, #rawList do
+        if #pins >= MAX_WORLD_FOG_PINS then break end
+        local e = rawList[i]
+        local rx, ry = e[3], e[4]
+        local covered = false
+        if explored then
+            local px = (rx / 100) * lw
+            local py = (ry / 100) * lh
+            for j = 1, #explored do
+                local t = explored[j]
+                if type(t) == "table" and t.offsetX and t.offsetY and t.textureWidth and t.textureHeight then
+                    if px >= t.offsetX and px <= (t.offsetX + t.textureWidth)
+                        and py >= t.offsetY and py <= (t.offsetY + t.textureHeight) then
+                        covered = true
+                        break
+                    end
+                end
+            end
+        end
+        if not covered then
+            local nm = (isEn and e[2] and e[2] ~= "") and e[2] or e[1]
+            pins[#pins + 1] = {
+                mapId = viewMapId,
+                x = rx,
+                y = ry,
+                subzone = nm,
+                label = nm,
+                zoneKey = zoneKey or "",
+                altFogOnly = (ex ~= nil and ex.completed == true),
+                precision = "exact",
+            }
+        end
+    end
+    return pins, ex
+end
+
+local function ApplyFogPinStyle(pin, hovered)
+    local active = pin._isActiveTarget == true
+    if hovered then
+        pin.halo:SetVertexColor(1.0, 0.90, 0.44, 0.92)
+        pin.core:SetVertexColor(1.0, 0.98, 0.78, 1.0)
+    elseif active then
+        pin.halo:SetVertexColor(0.32, 0.96, 0.88, 0.88)
+        pin.core:SetVertexColor(0.46, 0.98, 0.92, 1.0)
+    else
+        pin.halo:SetVertexColor(0.96, 0.76, 0.28, 0.72)
+        pin.core:SetVertexColor(0.99, 0.86, 0.44, 0.98)
+    end
+end
+
+local function AcquireFogPin(parent, idx)
+    local pin = worldFogPins[idx]
+    if pin then return pin end
+
+    pin = CreateFrame("Button", nil, parent)
+    pin:SetSize(18, 18)
+    if type(pin.RegisterForClicks) == "function" then
+        pin:RegisterForClicks("LeftButtonUp")
+    end
+
+    pin.halo = pin:CreateTexture(nil, "BACKGROUND")
+    pin.halo:SetPoint("CENTER", 0, 0)
+    pin.halo:SetTexture("Interface\\AddOns\\ForeverTale\\Media\\GlowHalo.tga")
+
+    pin.bg = pin:CreateTexture(nil, "ARTWORK")
+    pin.bg:SetPoint("CENTER", 0, 0)
+    pin.bg:SetTexture("Interface\\AddOns\\ForeverTale\\Media\\DotSoft.tga")
+    pin.bg:SetVertexColor(0.06, 0.05, 0.04, 0.94)
+
+    pin.core = pin:CreateTexture(nil, "OVERLAY")
+    pin.core:SetPoint("CENTER", 0, 0)
+    pin.core:SetTexture("Interface\\AddOns\\ForeverTale\\Media\\DotSoft.tga")
+
+    pin:SetScript("OnEnter", function(self)
+        ApplyFogPinStyle(self, true)
+        local p = self._pinData
+        if not (GameTooltip and p) then return end
+        GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
+        GameTooltip:AddLine("★ " .. (p.label or ""), 0.98, 0.86, 0.48)
+        local zLbl = (p.zoneKey and p.zoneKey ~= "" and (L[p.zoneKey] or p.zoneKey)) or ""
+        local coordStr = string.format("(%.1f, %.1f)", p.x or 50, p.y or 50)
+        if p.cur and p.max and p.max > 0 then
+            GameTooltip:AddLine(string.format("%s %s · %d/%d", zLbl, coordStr, p.cur, p.max), 0.74, 0.70, 0.62)
+        elseif zLbl ~= "" then
+            GameTooltip:AddLine(zLbl .. " " .. coordStr, 0.74, 0.70, 0.62)
+        else
+            GameTooltip:AddLine(coordStr, 0.74, 0.70, 0.62)
+        end
+        GameTooltip:AddLine(L["左键：道路导航至此"], 0.46, 0.94, 0.64)
+        GameTooltip:Show()
+    end)
+    pin:SetScript("OnLeave", function(self)
+        ApplyFogPinStyle(self, false)
+        if GameTooltip then GameTooltip:Hide() end
+    end)
+    pin:SetScript("OnClick", function(self, btn)
+        if btn and btn ~= "LeftButton" then return end
+        local p = self._pinData
+        if not p then return end
+        local title = p.label or p.subzone or L["探索点"]
+        if p.cur and p.max and p.max > 0 then
+            title = string.format("%s (%d/%d)", title, p.cur + 1, p.max)
+        end
+        Nav.SetWaypoint(p.mapId, p.x, p.y, title, {
+            zoneKey = p.zoneKey,
+            subzone = p.subzone,
+            achId = p.achId,
+            kind = "explore_chain",
+        })
+        if RefreshWorldMapPins then RefreshWorldMapPins() end
+    end)
+
+    pin:Hide()
+    worldFogPins[idx] = pin
+    return pin
+end
+
+local function EnsureWorldMapFogOverlay()
+    if worldFogOverlay then return worldFogOverlay end
+    if not (WorldMapFrame and type(WorldMapFrame.GetCanvas) == "function") then return nil end
+    local canvas = AC.SafeCall(WorldMapFrame.GetCanvas, WorldMapFrame)
+    if not canvas then return nil end
+
+    -- Read-only child frame on canvas: ZERO AddDataProvider / AcquirePin taint, ZERO OnUpdate!
+    local f = CreateFrame("Frame", "ForeverTaleWorldFogPinsOverlay", canvas)
+    f:SetAllPoints(canvas)
+    if type(canvas.GetFrameLevel) == "function" then
+        f:SetFrameLevel((AC.SafeNumber(AC.SafeCall(canvas.GetFrameLevel, canvas), 1)) + 14)
+    end
+    if type(f.EnableMouse) == "function" then f:EnableMouse(false) end
+    f:Hide()
+    worldFogOverlay = f
+    AC.worldFogPinsOverlay = f
+    return f
+end
+
+HideWorldMapPins = function()
+    lastFogMapId = nil
+    HidePoolFrom(worldFogPins, 1)
+    if worldFogOverlay then
+        worldFogOverlay:Hide()
+    end
+end
+
+RefreshWorldMapPins = function()
+    if not IsWorldPinsEnabled() then
+        HideWorldMapPins()
+        return 0
+    end
+    if not (WorldMapFrame and type(WorldMapFrame.IsShown) == "function" and WorldMapFrame:IsShown()) then
+        HideWorldMapPins()
+        return 0
+    end
+    local canvas = (type(WorldMapFrame.GetCanvas) == "function") and AC.SafeCall(WorldMapFrame.GetCanvas, WorldMapFrame) or nil
+    if not canvas then
+        HideWorldMapPins()
+        return 0
+    end
+    local viewMapId = (type(WorldMapFrame.GetMapID) == "function") and AC.SafeNumber(AC.SafeCall(WorldMapFrame.GetMapID, WorldMapFrame), 0) or 0
+    local cw = (type(canvas.GetWidth) == "function") and AC.SafeNumber(AC.SafeCall(canvas.GetWidth, canvas), 0) or 0
+    local ch = (type(canvas.GetHeight) == "function") and AC.SafeNumber(AC.SafeCall(canvas.GetHeight, canvas), 0) or 0
+    if viewMapId <= 0 or cw < 10 or ch < 10 then
+        HideWorldMapPins()
+        return 0
+    end
+
+    local pins = GetUnexploredPinsForMap(viewMapId)
+    if #pins == 0 then
+        HideWorldMapPins()
+        return 0
+    end
+
+    local f = EnsureWorldMapFogOverlay()
+    if not f then return 0 end
+    lastFogMapId = viewMapId
+
+    local canvasScale = (type(WorldMapFrame.GetCanvasScale) == "function")
+        and AC.SafeNumber(AC.SafeCall(WorldMapFrame.GetCanvasScale, WorldMapFrame), 1) or 1
+    if canvasScale < 0.3 then canvasScale = 1 end
+    local invScale = math.max(0.65, math.min(1.45, 1 / math.sqrt(canvasScale)))
+
+    local activeNav = AC.db and AC.db.activeNav or nil
+    local hitSz = math.max(14, math.min(24, math.floor(18 * invScale + 0.5)))
+    local haloSz = math.floor(24 * invScale + 0.5)
+    local bgSz = math.floor(13 * invScale + 0.5)
+    local coreSz = math.floor(8.5 * invScale + 0.5)
+
+    for i = 1, #pins do
+        local p = pins[i]
+        local pin = AcquireFogPin(f, i)
+        pin._pinData = p
+        pin._isActiveTarget = (activeNav ~= nil and activeNav.mapId == p.mapId
+            and activeNav.subzone ~= "" and activeNav.subzone == p.subzone)
+        pin:SetSize(hitSz, hitSz)
+        pin.halo:SetSize(haloSz, haloSz)
+        pin.bg:SetSize(bgSz, bgSz)
+        pin.core:SetSize(coreSz, coreSz)
+        pin:ClearAllPoints()
+        pin:SetPoint("CENTER", f, "TOPLEFT", (p.x / 100) * cw, -(p.y / 100) * ch)
+        ApplyFogPinStyle(pin, false)
+        pin:Show()
+    end
+    HidePoolFrom(worldFogPins, #pins + 1)
+    f:Show()
+    return #pins
+end
+
+local function EnsureWorldMapFogHooks()
+    if worldFogHooksInstalled or not WorldMapFrame then return end
+    worldFogHooksInstalled = true
+    if type(WorldMapFrame.HookScript) == "function" then
+        WorldMapFrame:HookScript("OnShow", function()
+            if RefreshWorldMapPins then RefreshWorldMapPins() end
+        end)
+        WorldMapFrame:HookScript("OnHide", function()
+            if HideWorldMapPins then HideWorldMapPins() end
+        end)
+    end
+    if type(hooksecurefunc) == "function" then
+        if type(WorldMapFrame.SetMapID) == "function" then
+            pcall(hooksecurefunc, WorldMapFrame, "SetMapID", function()
+                if RefreshWorldMapPins then RefreshWorldMapPins() end
+            end)
+        end
+        if type(WorldMapFrame.OnMapChanged) == "function" then
+            pcall(hooksecurefunc, WorldMapFrame, "OnMapChanged", function()
+                if RefreshWorldMapPins then RefreshWorldMapPins() end
+            end)
+        end
+        if type(WorldMapFrame.OnCanvasScaleChanged) == "function" then
+            pcall(hooksecurefunc, WorldMapFrame, "OnCanvasScaleChanged", function()
+                if RefreshWorldMapPins then RefreshWorldMapPins() end
+            end)
+        end
+    end
+end
+
+if WorldMapFrame then
+    EnsureWorldMapFogHooks()
 end
 
 local function GetMinimapViewRadiusYards()
@@ -1766,30 +2156,14 @@ end
 Nav.RenderWorldMapRoute = RenderWorldMapRoute
 Nav.RenderMinimapRoute = RenderMinimapRoute
 Nav.RefreshRouteOverlays = RefreshRouteOverlays
+Nav.RefreshWorldMapPins = RefreshWorldMapPins
+Nav.HideWorldMapPins = HideWorldMapPins
+Nav.GetUnexploredPinsForMap = GetUnexploredPinsForMap
 Nav.ClipSegmentToRect = ClipSegmentToRect
 Nav.ClipSegmentToCircle = ClipSegmentToCircle
 
 local function LookupZoneExplore(zoneKey, charKey)
-    if not zoneKey or zoneKey == "" then return nil end
-    if AC.Heritage and AC.Heritage.GetExploreByZone then
-        local hit = AC.Heritage.GetExploreByZone(zoneKey)
-        if hit then return hit end
-    end
-    -- Fallback directly to SavedVariables legacySnapshot (works before ScanAll finishes & for offline alts)
-    local db = (AC.Analytics and AC.Analytics.GetCharacterDB) and select(1, AC.Analytics.GetCharacterDB(charKey)) or AC.db
-    local snap = db and db.legacySnapshot
-    if type(snap) == "table" then
-        local canon = (AC.AtlasData and AC.AtlasData.ResolveCanonicalKey) and AC.AtlasData.ResolveCanonicalKey(zoneKey) or zoneKey
-        for _, entry in pairs(snap) do
-            if type(entry) == "table" and (entry.isZoneExplore or (type(entry.name) == "string" and (entry.name:find("^探索") or entry.name:find("^Explore ")))) then
-                local zk = entry.zoneKey or (entry.name and entry.name:gsub("^探索", ""):gsub("^Explore%s+", "")) or ""
-                if zk == zoneKey or zk == canon or (zk ~= "" and (zoneKey:find(zk, 1, true) or zk:find(zoneKey, 1, true))) then
-                    return entry
-                end
-            end
-        end
-    end
-    return nil
+    return LookupZoneExploreUnified(zoneKey, charKey, true)
 end
 
 -- Build distance-sorted list of all missing exploration sub-zones for a zone
@@ -1919,6 +2293,7 @@ local function CheckExplorationChainAdvance()
 end
 
 AC.RegisterEvent("PLAYER_LOGIN", function()
+    EnsureWorldMapFogHooks()
     if AC.db and AC.db.activeNav and AC.db.activeNav.mapId and (AC.Now() - (AC.db.activeNav.setAt or 0)) <= 21600 then
         Nav.ReapplyActiveRoute()
     end
@@ -1928,7 +2303,13 @@ AC.RegisterEvent("PLAYER_REGEN_ENABLED", function()
         CancelExternalBridge()
     end
 end)
-AC.RegisterEvent("CRITERIA_UPDATE", CheckExplorationChainAdvance)
-AC.RegisterEvent("ACHIEVEMENT_EARNED", CheckExplorationChainAdvance)
-AC.RegisterEvent("ZONE_CHANGED", CheckExplorationChainAdvance)
-AC.RegisterEvent("ZONE_CHANGED_NEW_AREA", CheckExplorationChainAdvance)
+local function OnExploreProgressEvent()
+    CheckExplorationChainAdvance()
+    if RefreshWorldMapPins and WorldMapFrame and type(WorldMapFrame.IsShown) == "function" and WorldMapFrame:IsShown() then
+        RefreshWorldMapPins()
+    end
+end
+AC.RegisterEvent("CRITERIA_UPDATE", OnExploreProgressEvent)
+AC.RegisterEvent("ACHIEVEMENT_EARNED", OnExploreProgressEvent)
+AC.RegisterEvent("ZONE_CHANGED", OnExploreProgressEvent)
+AC.RegisterEvent("ZONE_CHANGED_NEW_AREA", OnExploreProgressEvent)

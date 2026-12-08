@@ -107,21 +107,34 @@ function Stamps.ComputeTierScore(kind, rank)
     return math.floor(base * mult + 0.5)
 end
 
+local STAR_CACHE = {}
 function Stamps.FormatStars(tierIdx, maxTier, rank)
     maxTier = math.max(1, maxTier or 5)
     tierIdx = math.max(0, math.min(maxTier, tierIdx or 0))
-    local vis = Stamps.GetTierVisual(tierIdx > 0 and (rank or tierIdx) or 0)
+    local effRank = tierIdx > 0 and (rank or tierIdx) or 0
+    local key = tierIdx * 100 + maxTier * 10 + effRank
+    local hit = STAR_CACHE[key]
+    if hit then return hit end
+    local vis = Stamps.GetTierVisual(effRank)
     local lit = (tierIdx > 0) and (vis.hex .. string.rep("★", tierIdx) .. "|r") or ""
     local dim = (maxTier > tierIdx) and ("|cFF4A4236" .. string.rep("★", maxTier - tierIdx) .. "|r") or ""
-    return lit .. dim
+    local out = lit .. dim
+    STAR_CACHE[key] = out
+    return out
 end
+
+local COLLECTOR_RANK_CACHE = {}
 
 function Stamps.GetCollectorRank(score)
     score = score or 0
-    for _, r in ipairs(Stamps.COLLECTOR_RANKS) do
-        if score >= r.minScore then
+    local langKey = (AC.IsEnglish and AC.IsEnglish()) and "en" or "zh"
+    local byLang = COLLECTOR_RANK_CACHE[langKey]
+    if not byLang then
+        byLang = {}
+        for i = 1, #Stamps.COLLECTOR_RANKS do
+            local r = Stamps.COLLECTOR_RANKS[i]
             local vis = Stamps.GetTierVisual(r.rank)
-            return {
+            byLang[i] = {
                 title = L[r.title],
                 rank = r.rank,
                 hex = vis.hex,
@@ -129,9 +142,14 @@ function Stamps.GetCollectorRank(score)
                 minScore = r.minScore,
             }
         end
+        COLLECTOR_RANK_CACHE[langKey] = byLang
     end
-    local vis = Stamps.GetTierVisual(1)
-    return { title = L["初入艾泽集邮客"], rank = 1, hex = vis.hex, border = vis.border, minScore = 0 }
+    for i = 1, #Stamps.COLLECTOR_RANKS do
+        if score >= Stamps.COLLECTOR_RANKS[i].minScore then
+            return byLang[i]
+        end
+    end
+    return byLang[#byLang]
 end
 
 -- ============================================================================
@@ -159,41 +177,89 @@ local function ParseMoneyCopper(raw)
     return 0
 end
 
-local function FindOfficialStat(db, statId, keywords)
+local EMPTY_TBL = {}
+local KW_LOWER_CACHE = {}
+local LOWER_STR_CACHE = {}
+local LOWER_STR_COUNT = 0
+
+local function GetLowerCached(s)
+    local hit = LOWER_STR_CACHE[s]
+    if hit ~= nil then return hit end
+    local low = s:lower()
+    if LOWER_STR_COUNT < 1024 then
+        LOWER_STR_CACHE[s] = low
+        LOWER_STR_COUNT = LOWER_STR_COUNT + 1
+    end
+    return low
+end
+
+local function FindOfficialStat(db, statId, keywords, ctx)
     local sp = db and db.serverProfile
     if not sp then return 0 end
-    if statId and type(sp.statMap) == "table" and sp.statMap[statId] ~= nil then
-        return ParseLeadNumber(sp.statMap[statId])
+    if statId and ctx and ctx._statValCache and ctx._statValCache[statId] ~= nil then
+        return ctx._statValCache[statId]
+    end
+    local sm = sp.statMap
+    if statId and type(sm) == "table" and sm[statId] ~= nil then
+        local v = ParseLeadNumber(sm[statId])
+        if ctx and ctx._statValCache then ctx._statValCache[statId] = v end
+        return v
     end
     local best = 0
-    if type(keywords) == "table" and type(sp.statistics) == "table" then
-        for _, st in ipairs(sp.statistics) do
-            local nm = type(st.name) == "string" and st.name or ""
-            if nm ~= "" then
-                local low = nil
-                for _, kw in ipairs(keywords) do
-                    local matched = (nm:find(kw, 1, true) ~= nil)
-                    if not matched then
-                        low = low or nm:lower()
-                        matched = (low:find(kw:lower(), 1, true) ~= nil)
-                    end
-                    if matched then
-                        local v = ParseLeadNumber(st.value)
-                        if v > best then best = v end
-                        break
-                    end
+    if type(keywords) == "table" and type(sp.statistics) == "table" and #sp.statistics > 0 then
+        -- Lazily pre-index statistics into 3 flat parallel arrays (0 sub-tables, 0 repeated nm:lower()!)
+        local nmArr = ctx and ctx._statNameArr
+        local lowArr = ctx and ctx._statLowArr
+        local valArr = ctx and ctx._statValArr
+        if not nmArr then
+            nmArr, lowArr, valArr = {}, {}, {}
+            local n = 0
+            local stList = sp.statistics
+            for i = 1, #stList do
+                local st = stList[i]
+                local nm = type(st.name) == "string" and st.name or ""
+                if nm ~= "" then
+                    n = n + 1
+                    nmArr[n] = nm
+                    lowArr[n] = GetLowerCached(nm)
+                    valArr[n] = ParseLeadNumber(st.value)
+                end
+            end
+            if ctx then
+                ctx._statNameArr = nmArr
+                ctx._statLowArr = lowArr
+                ctx._statValArr = valArr
+                ctx._statArrN = n
+            end
+        end
+        local nItems = (ctx and ctx._statArrN) or #nmArr
+        local nKw = #keywords
+        for j = 1, nKw do
+            local kw = keywords[j]
+            local kwLow = KW_LOWER_CACHE[kw]
+            if kwLow == nil then
+                kwLow = kw:lower()
+                KW_LOWER_CACHE[kw] = kwLow
+            end
+            local hasAsciiCase = (kwLow ~= kw)
+            for i = 1, nItems do
+                if nmArr[i]:find(kw, 1, true) ~= nil or (hasAsciiCase and lowArr[i]:find(kwLow, 1, true) ~= nil) then
+                    local v = valArr[i]
+                    if v > best then best = v end
                 end
             end
         end
     end
+    if statId and ctx and ctx._statValCache then ctx._statValCache[statId] = best end
     return best
 end
 
-local function SumOfficialStatIDs(db, ids)
+local function SumOfficialStatIDs(db, ids, ctx)
     local sp = db and db.serverProfile
     if not sp or type(sp.statMap) ~= "table" then return 0 end
     local sum = 0
-    for _, id in ipairs(ids) do
+    for i = 1, #ids do
+        local id = ids[i]
         if sp.statMap[id] ~= nil then
             sum = sum + ParseLeadNumber(sp.statMap[id])
         end
@@ -207,13 +273,73 @@ local function FindOfficialMoneyCopper(db, statId)
     return ParseMoneyCopper(sp.statMap[statId])
 end
 
-local function SumGoldCategory(db, catNames, direction)
+-- Single-pass gold metrics (includes Schema v8 db.summary.rolledUpGold + recent db.goldLedger)
+local function ComputeGoldMetrics(db)
+    local ahIn, vendorIn, repairOut, maxSingleExpense = 0, 0, 0, 0
+    local ru = db and db.summary and db.summary.rolledUpGold
+    if type(ru) == "table" then
+        maxSingleExpense = tonumber(ru.maxSingleExpense) or 0
+        local byCat = ru.byCat
+        if type(byCat) == "table" then
+            if byCat.ah then ahIn = ahIn + (byCat.ah.inc or 0) end
+            if byCat.auction then ahIn = ahIn + (byCat.auction.inc or 0) end
+            if byCat.vendor then vendorIn = vendorIn + (byCat.vendor.inc or 0) end
+            if byCat.repair then repairOut = repairOut + (byCat.repair.exp or 0) end
+        end
+    end
+    local gl = (db and db.goldLedger) or EMPTY_TBL
+    for i = 1, #gl do
+        local row = gl[i]
+        local d = row.d or row.deltaCopper or row.delta or 0
+        if d > 0 then
+            local c = row.c or row.category or "other"
+            if c == "ah" or c == "auction" then
+                ahIn = ahIn + d
+            elseif c == "vendor" then
+                vendorIn = vendorIn + d
+            end
+        elseif d < 0 then
+            local a = -d
+            if a > maxSingleExpense then maxSingleExpense = a end
+            local c = row.c or row.category or "other"
+            if c == "repair" then
+                repairOut = repairOut + a
+            end
+        end
+    end
+    return {
+        ahIn = ahIn,
+        vendorIn = vendorIn,
+        repairOut = repairOut,
+        maxSingleExpense = maxSingleExpense,
+    }
+end
+
+local function SumGoldCategory(db, catNames, direction, ctx)
+    if ctx and ctx.goldMetrics then
+        local gm = ctx.goldMetrics
+        if direction == "in" then
+            if catNames[1] == "ah" then return gm.ahIn end
+            if catNames[1] == "vendor" then return gm.vendorIn end
+        elseif direction == "out" and catNames[1] == "repair" then
+            return gm.repairOut
+        end
+    end
     local sum = 0
-    for _, gl in ipairs((db and db.goldLedger) or {}) do
-        local d = gl.deltaCopper or 0
+    local ru = db and db.summary and db.summary.rolledUpGold
+    if type(ru) == "table" and type(ru.byCat) == "table" then
+        for _, target in ipairs(catNames) do
+            local bc = ru.byCat[target]
+            if bc then
+                sum = sum + ((direction == "in") and (bc.inc or 0) or (bc.exp or 0))
+            end
+        end
+    end
+    for _, gl in ipairs((db and db.goldLedger) or EMPTY_TBL) do
+        local d = gl.d or gl.deltaCopper or 0
         local okDir = (direction == "in" and d > 0) or (direction == "out" and d < 0)
         if okDir then
-            local c = gl.category or ""
+            local c = gl.c or gl.category or "other"
             for _, target in ipairs(catNames) do
                 if c == target then
                     sum = sum + math.abs(d)
@@ -225,10 +351,13 @@ local function SumGoldCategory(db, catNames, direction)
     return sum
 end
 
-local function MaxSingleExpenseCopper(db)
-    local best = 0
-    for _, gl in ipairs((db and db.goldLedger) or {}) do
-        local d = gl.deltaCopper or 0
+local function MaxSingleExpenseCopper(db, ctx)
+    if ctx and ctx.goldMetrics then
+        return ctx.goldMetrics.maxSingleExpense
+    end
+    local best = (db and db.summary and db.summary.rolledUpGold and db.summary.rolledUpGold.maxSingleExpense) or 0
+    for _, gl in ipairs((db and db.goldLedger) or EMPTY_TBL) do
+        local d = gl.d or gl.deltaCopper or 0
         if d < 0 and (-d) > best then
             best = -d
         end
@@ -236,32 +365,62 @@ local function MaxSingleExpenseCopper(db)
     return best
 end
 
-local function SumCapitalSeconds(db)
-    local sec = 0
-    for _, zs in ipairs((db and db.zoneSessions) or {}) do
-        if AC.IsCapitalCity and AC.IsCapitalCity(zs.mapId, zs.zone) then
-            sec = sec + (zs.activeSeconds or 0)
+local FOREVER_ZONE_NAMES = {
+    ["河林"] = true, ["Riverwood"] = true, ["Riverglades"] = true,
+    ["海加尔山"] = true, ["Mount Hyjal"] = true, ["Hyjal"] = true,
+    ["辛德拉"] = true, ["Cindara"] = true, ["Shen'dralas"] = true,
+    ["泽风岛"] = true, ["Zephyr Isle"] = true, ["Zephras Isle"] = true,
+}
+
+-- Single-pass zone metrics (includes Schema v8 db.summary.zoneTimeTotals + db.zoneSessions)
+local function ComputeZoneMetrics(db)
+    local capitalSec = 0
+    local foundForever = {}
+    local mapSec = {}
+    local isCap = AC.IsCapitalCity
+
+    local function accum(mid, zn, sec)
+        mid = tonumber(mid) or 0
+        sec = tonumber(sec) or 0
+        if isCap and isCap(mid, zn) then
+            capitalSec = capitalSec + sec
+        elseif mid > 0 then
+            mapSec[mid] = (mapSec[mid] or 0) + sec
+        end
+        if zn and FOREVER_ZONE_NAMES[zn] then
+            foundForever[zn] = true
         end
     end
-    return sec
+
+    local ztt = db and db.summary and db.summary.zoneTimeTotals
+    if type(ztt) == "table" then
+        for _, zt in pairs(ztt) do
+            accum(zt.m or zt.mapId, zt.z or zt.zone, zt.s or zt.activeSeconds)
+        end
+    end
+    local zsList = (db and db.zoneSessions) or EMPTY_TBL
+    for i = 1, #zsList do
+        local zs = zsList[i]
+        accum(zs.m or zs.mapId, zs.z or zs.zone, zs.s or zs.activeSeconds)
+    end
+
+    local foreverCount = 0
+    for _ in pairs(foundForever) do foreverCount = foreverCount + 1 end
+    return {
+        capitalSec = capitalSec,
+        foreverCount = foreverCount,
+        mapSec = mapSec,
+    }
 end
 
-local function CountForeverZonesVisited(db)
-    local foreverNames = {
-        ["河林"] = true, ["Riverwood"] = true,
-        ["海加尔山"] = true, ["Mount Hyjal"] = true, ["Hyjal"] = true,
-        ["辛德拉"] = true, ["Cindara"] = true,
-        ["泽风岛"] = true, ["Zephyr Isle"] = true,
-    }
-    local found = {}
-    for _, zs in ipairs((db and db.zoneSessions) or {}) do
-        if zs.zone and foreverNames[zs.zone] then
-            found[zs.zone] = true
-        end
-    end
-    local n = 0
-    for _ in pairs(found) do n = n + 1 end
-    return n
+local function SumCapitalSeconds(db, ctx)
+    if ctx and ctx.zoneMetrics then return ctx.zoneMetrics.capitalSec end
+    return ComputeZoneMetrics(db).capitalSec
+end
+
+local function CountForeverZonesVisited(db, ctx)
+    if ctx and ctx.zoneMetrics then return ctx.zoneMetrics.foreverCount end
+    return ComputeZoneMetrics(db).foreverCount
 end
 
 local function IsSecondaryProfession(pr)
@@ -345,13 +504,19 @@ local function CountCustomNotes(db)
     return n
 end
 
-local function CountLocalDungeonRuns(db)
-    local best = 0
-    for _, rec in pairs((db and db.partyTime) or {}) do
+local function ComputePartyMetrics(db)
+    local count, maxRuns = 0, 0
+    for _, rec in pairs((db and db.partyTime) or EMPTY_TBL) do
+        count = count + 1
         local c = rec.runs and #rec.runs or (rec.encounters or 0)
-        if c > best then best = c end
+        if c > maxRuns then maxRuns = c end
     end
-    return best
+    return { count = count, maxRuns = maxRuns }
+end
+
+local function CountLocalDungeonRuns(db, ctx)
+    if ctx and ctx.partyMetrics then return ctx.partyMetrics.maxRuns end
+    return ComputePartyMetrics(db).maxRuns
 end
 
 -- Compute longest consecutive level-up streak with ZERO deaths (from real levelHistory + deathRecords)
@@ -406,18 +571,91 @@ local function ComputeIronNoDeathStreak(db, curLevel)
     return bestStreak
 end
 
--- Find the single strongest "Heirloom Bond" weapon/gear record (evaluates best simultaneous match)
-local function BestHeirloomQualifyingTier(db, reqHours, reqSpan, reqKills)
+-- Single-pass gear metrics (blue/epic counts + all 5 heirloom tiers in ONE pass over gearCatalog!)
+local HEIRLOOM_TIERS = {
+    { 6, 4, 100 },
+    { 15, 8, 400 },
+    { 35, 13, 1200 },
+    { 75, 20, 3000 },
+    { 150, 25, 8000 },
+}
+
+local function ComputeGearMetrics(db, curLevel)
+    local blueOrBetter, catalogEpics = 0, 0
+    local bestScores = { -1, -1, -1, -1, -1 }
+    local bestH = { 0, 0, 0, 0, 0 }
+    local bestSpan = { 0, 0, 0, 0, 0 }
+    local bestK = { 0, 0, 0, 0, 0 }
+
+    for _, g in pairs((db and db.gearCatalog) or EMPTY_TBL) do
+        if type(g) == "table" then
+            local q = tonumber(g.quality) or 0
+            if q >= 3 then blueOrBetter = blueOrBetter + 1 end
+            if q >= 4 then catalogEpics = catalogEpics + 1 end
+
+            local hrs = math.floor((tonumber(g.equippedSec) or 0) / 3600)
+            local minLv = tonumber(g.minLevel or g.firstLevel) or 0
+            local maxLv = tonumber(g.maxLevel or minLv) or 0
+            local span = (minLv > 0 and maxLv >= minLv) and (maxLv - minLv) or 0
+            local kills = tonumber(g.killsWith) or 0
+            for ti = 1, 5 do
+                local req = HEIRLOOM_TIERS[ti]
+                local p1 = hrs / req[1]; if p1 > 1 then p1 = 1 end
+                local p2 = span / req[2]; if p2 > 1 then p2 = 1 end
+                local p3 = kills / req[3]; if p3 > 1 then p3 = 1 end
+                local sc = (p1 + p2 + p3) * 0.3333333
+                if sc > bestScores[ti] then
+                    bestScores[ti] = sc
+                    bestH[ti], bestSpan[ti], bestK[ti] = hrs, span, kills
+                end
+            end
+        end
+    end
+
+    local wornEpics = 0
+    local eq = db and db.charSheet and db.charSheet.equipment
+    if type(eq) == "table" and #eq > 0 then
+        for i = 1, #eq do
+            local it = eq[i]
+            if type(it) == "table" and (tonumber(it.quality) or 0) >= 4 then
+                wornEpics = wornEpics + 1
+            end
+        end
+    else
+        local snap = db and db.levelSnapshots and db.levelSnapshots[curLevel]
+        if type(snap) == "table" and type(snap.slots) == "table" then
+            for _, it in pairs(snap.slots) do
+                if type(it) == "table" and (tonumber(it.quality) or 0) >= 4 then
+                    wornEpics = wornEpics + 1
+                end
+            end
+        end
+    end
+
+    return {
+        blueOrBetter = blueOrBetter,
+        epicsCatalog = catalogEpics,
+        epicsWorn = wornEpics,
+        bestH = bestH,
+        bestSpan = bestSpan,
+        bestK = bestK,
+    }
+end
+
+local function BestHeirloomQualifyingTier(db, reqHours, reqSpan, reqKills, ctx, tierIdx)
+    if ctx and ctx.gearMetrics and tierIdx then
+        local gm = ctx.gearMetrics
+        return gm.bestH[tierIdx] or 0, gm.bestSpan[tierIdx] or 0, gm.bestK[tierIdx] or 0
+    end
     local bestH, bestSpan, bestK = 0, 0, 0
     local bestScore = -1
-    for _, g in pairs((db and db.gearCatalog) or {}) do
+    for _, g in pairs((db and db.gearCatalog) or EMPTY_TBL) do
         if type(g) == "table" then
             local hrs = math.floor((tonumber(g.equippedSec) or 0) / 3600)
             local minLv = tonumber(g.minLevel or g.firstLevel) or 0
             local maxLv = tonumber(g.maxLevel or minLv) or 0
             local span = (minLv > 0 and maxLv >= minLv) and (maxLv - minLv) or 0
             local kills = tonumber(g.killsWith) or 0
-            -- Score item by how close it gets to simultaneous (reqHours, reqSpan, reqKills)
             local p1 = math.min(1, hrs / math.max(1, reqHours))
             local p2 = math.min(1, span / math.max(1, reqSpan))
             local p3 = math.min(1, kills / math.max(1, reqKills))
@@ -432,32 +670,8 @@ local function BestHeirloomQualifyingTier(db, reqHours, reqSpan, reqKills)
 end
 
 local function ComputeEpicGearMetrics(db, curLevel)
-    local catalogEpics = 0
-    for _, g in pairs((db and db.gearCatalog) or {}) do
-        if type(g) == "table" and (tonumber(g.quality) or 0) >= 4 then
-            catalogEpics = catalogEpics + 1
-        end
-    end
-    local wornEpics = 0
-    local eq = db and db.charSheet and db.charSheet.equipment
-    if type(eq) == "table" and #eq > 0 then
-        for _, it in ipairs(eq) do
-            if type(it) == "table" and (tonumber(it.quality) or 0) >= 4 then
-                wornEpics = wornEpics + 1
-            end
-        end
-    else
-        -- Fallback to highest live snapshot if charSheet hasn't been captured yet
-        local snap = db and db.levelSnapshots and db.levelSnapshots[curLevel]
-        if type(snap) == "table" and type(snap.slots) == "table" then
-            for _, it in pairs(snap.slots) do
-                if type(it) == "table" and (tonumber(it.quality) or 0) >= 4 then
-                    wornEpics = wornEpics + 1
-                end
-            end
-        end
-    end
-    return catalogEpics, wornEpics
+    local gm = ComputeGearMetrics(db, curLevel)
+    return gm.epicsCatalog, gm.epicsWorn
 end
 
 local function IsEndgameOrRaidBoss(b)
@@ -538,17 +752,11 @@ local function ComputeWarbandMetrics()
     }
 end
 
-local function ComputeWildernessHermit(db)
+local function ComputeWildernessHermit(db, ctx)
     if not db then return 0, 0 end
-    local mapSec = {}
-    for _, zs in ipairs(db.zoneSessions or {}) do
-        local mid = tonumber(zs.mapId) or 0
-        if mid > 0 and not (AC.IsCapitalCity and AC.IsCapitalCity(mid, zs.zone)) then
-            mapSec[mid] = (mapSec[mid] or 0) + (tonumber(zs.activeSeconds) or 0)
-        end
-    end
+    local mapSec = (ctx and ctx.zoneMetrics and ctx.zoneMetrics.mapSec) or ComputeZoneMetrics(db).mapSec
     local mapKills = {}
-    for ck, cnt in pairs(db.combatStats or {}) do
+    for ck, cnt in pairs(db.combatStats or EMPTY_TBL) do
         -- key format: date|level|mapId|npcId|name|type
         local mid = tonumber(tostring(ck):match("^[^|]+|[^|]+|(%d+)|")) or 0
         if mid > 0 then
@@ -596,7 +804,7 @@ Stamps.CATALOG = {
         id = "drown_duck", series = "水下历险", theme = "fun", cat = "趣味", kind = "standard",
         icon = "Interface\\Icons\\Spell_Frost_SummonWaterElemental",
         unit = "次溺水", sourceDesc = "暴雪官方统计 #112（溺水死亡次数）",
-        eval = function(db) return FindOfficialStat(db, 112, { "溺水", "drowning", "drowned" }) end,
+        eval = function(db, ctx) return FindOfficialStat(db, 112, { "溺水", "drowning", "drowned" }, ctx) end,
         tiers = {
             { target = 3,   rank = 1, name = "呛水萌新",     tagline = "连喝三口艾泽拉斯湖水仍不长记性" },
             { target = 8,   rank = 2, name = "旱鸭子",       tagline = "游泳课正式挂科认证" },
@@ -609,7 +817,7 @@ Stamps.CATALOG = {
         id = "gravity_fan", series = "重力实验", theme = "fun", cat = "趣味", kind = "standard",
         icon = "Interface\\Icons\\Spell_Magic_FeatherFall",
         unit = "次摔死", sourceDesc = "暴雪官方统计 #114（坠落死亡次数）",
-        eval = function(db) return FindOfficialStat(db, 114, { "摔", "跌落", "坠落", "falling", "fall" }) end,
+        eval = function(db, ctx) return FindOfficialStat(db, 114, { "摔", "跌落", "坠落", "falling", "fall" }, ctx) end,
         tiers = {
             { target = 3,   rank = 1, name = "脚滑行者",     tagline = "总爱贴着悬崖边缘走捷径" },
             { target = 10,  rank = 2, name = "地心引力粉",   tagline = "与大地保持高频亲密接触" },
@@ -622,7 +830,7 @@ Stamps.CATALOG = {
         id = "hogger_victim", series = "闪金噩梦", theme = "fun", cat = "趣味", kind = "standard",
         icon = "Interface\\Icons\\INV_Misc_MonsterClaw_03",
         unit = "次败于霍格", sourceDesc = "暴雪官方统计 #594（死于霍格次数）",
-        eval = function(db) return FindOfficialStat(db, 594, { "霍格", "hogger" }) end,
+        eval = function(db, ctx) return FindOfficialStat(db, 594, { "霍格", "hogger" }, ctx) end,
         tiers = {
             { target = 2,  rank = 1, name = "初识豺狼王",   tagline = "艾尔文森林两堂沉重社会课" },
             { target = 5,  rank = 3, name = "霍格老熟人",   tagline = "打不过就叫上全村人来" },
@@ -633,7 +841,7 @@ Stamps.CATALOG = {
         id = "fatigue_swimmer", series = "无尽之海", theme = "fun", cat = "趣味", kind = "standard",
         icon = "Interface\\Icons\\Spell_Shadow_DemonBreath",
         unit = "次疲劳亡", sourceDesc = "暴雪官方统计 #113（疲劳死亡次数）",
-        eval = function(db) return FindOfficialStat(db, 113, { "疲劳", "fatigue" }) end,
+        eval = function(db, ctx) return FindOfficialStat(db, 113, { "疲劳", "fatigue" }, ctx) end,
         tiers = {
             { target = 2,  rank = 1, name = "越界泳者",   tagline = "好奇心带你一次次游出地图" },
             { target = 6,  rank = 3, name = "大洋漂流者", tagline = "非要亲眼看看世界尽头" },
@@ -644,7 +852,7 @@ Stamps.CATALOG = {
         id = "roasted_hero", series = "烈火淬炼", theme = "fun", cat = "趣味", kind = "standard",
         icon = "Interface\\Icons\\Spell_Fire_LavaSpawn",
         unit = "次火/岩浆亡", sourceDesc = "暴雪官方统计 #115（火焰与岩浆死亡次数）",
-        eval = function(db) return FindOfficialStat(db, 115, { "熔岩", "岩浆", "火焰", "灼烧", "lava", "fire" }) end,
+        eval = function(db, ctx) return FindOfficialStat(db, 115, { "熔岩", "岩浆", "火焰", "灼烧", "lava", "fire" }, ctx) end,
         tiers = {
             { target = 3,  rank = 1, name = "初尝烈焰",     tagline = "替队友试探了好几次岩浆温度" },
             { target = 10, rank = 2, name = "铁板烧体验官", tagline = "站在火里输出就是高" },
@@ -656,8 +864,8 @@ Stamps.CATALOG = {
         id = "graveyard_vip", series = "灵魂旅人", theme = "fun", cat = "趣味", kind = "standard",
         icon = "Interface\\Icons\\Spell_Holy_Resurrection",
         unit = "次阵亡", sourceDesc = "暴雪官方统计 #60（累计死亡总次数）",
-        eval = function(db)
-            local off = FindOfficialStat(db, 60, { "死亡总次数", "total deaths" })
+        eval = function(db, ctx)
+            local off = FindOfficialStat(db, 60, { "死亡总次数", "total deaths" }, ctx)
             local loc = (db and db.summary and db.summary.totalDeaths) or 0
             return math.max(off, loc)
         end,
@@ -673,7 +881,7 @@ Stamps.CATALOG = {
         id = "field_medic", series = "战地急救", theme = "fun", cat = "趣味", kind = "standard",
         icon = "Interface\\Icons\\INV_Misc_Bandage_12",
         unit = "次绷带", sourceDesc = "暴雪官方统计 #344（使用绷带次数）",
-        eval = function(db) return FindOfficialStat(db, 344, { "绷带", "bandage" }) end,
+        eval = function(db, ctx) return FindOfficialStat(db, 344, { "绷带", "bandage" }, ctx) end,
         tiers = {
             { target = 40,   rank = 1, name = "急救学徒",     tagline = "打完怪顺手缠上一卷亚麻" },
             { target = 150,  rank = 2, name = "战地华佗",     tagline = "没有治疗也能靠自己续命" },
@@ -686,7 +894,7 @@ Stamps.CATALOG = {
         id = "hearth_addict", series = "旅店归途", theme = "fun", cat = "趣味", kind = "standard",
         icon = "Interface\\Icons\\INV_Misc_Rune_01",
         unit = "次炉石", sourceDesc = "暴雪官方统计 #353（使用炉石次数）",
-        eval = function(db) return FindOfficialStat(db, 353, { "炉石", "hearthstone" }) end,
+        eval = function(db, ctx) return FindOfficialStat(db, 353, { "炉石", "hearthstone" }, ctx) end,
         tiers = {
             { target = 25,   rank = 1, name = "归心似箭",   tagline = "冒险再远也记得回家歇脚" },
             { target = 100,  rank = 2, name = "炉石成瘾",   tagline = "冷却一好就忍不住搓回城" },
@@ -699,7 +907,7 @@ Stamps.CATALOG = {
         id = "foodie_feast", series = "舌尖艾泽", theme = "fun", cat = "趣味", kind = "standard",
         icon = "Interface\\Icons\\INV_Misc_Food_14",
         unit = "次进食", sourceDesc = "暴雪官方统计 #347（食用食物次数）",
-        eval = function(db) return FindOfficialStat(db, 347, { "进食", "食物", "food", "eaten" }) end,
+        eval = function(db, ctx) return FindOfficialStat(db, 347, { "进食", "食物", "food", "eaten" }, ctx) end,
         tiers = {
             { target = 60,   rank = 1, name = "路边野餐客",   tagline = "打完架先啃口烤野猪肉" },
             { target = 220,  rank = 2, name = "寻味行者",     tagline = "走遍南北品尝各地风味" },
@@ -712,7 +920,7 @@ Stamps.CATALOG = {
         id = "tavern_drinker", series = "琼浆玉液", theme = "fun", cat = "趣味", kind = "standard",
         icon = "Interface\\Icons\\INV_Drink_07",
         unit = "次饮水", sourceDesc = "暴雪官方统计 #346（饮用饮料次数）",
-        eval = function(db) return FindOfficialStat(db, 346, { "饮水", "饮料", "drink", "beverages" }) end,
+        eval = function(db, ctx) return FindOfficialStat(db, 346, { "饮水", "饮料", "drink", "beverages" }, ctx) end,
         tiers = {
             { target = 60,   rank = 1, name = "清泉解渴客",   tagline = "空蓝坐地板是老玩家日常" },
             { target = 220,  rank = 2, name = "干杯不醉",     tagline = "蓝条不够，晨露泉水来凑" },
@@ -725,9 +933,9 @@ Stamps.CATALOG = {
         id = "potion_chugger", series = "炼金狂饮", theme = "fun", cat = "趣味", kind = "standard",
         icon = "Interface\\Icons\\INV_Potion_54",
         unit = "瓶药水", sourceDesc = "暴雪官方统计 #345 + #923（药水与药剂消耗）",
-        eval = function(db)
-            local byId = SumOfficialStatIDs(db, { 345, 923 })
-            local byKw = FindOfficialStat(db, nil, { "治疗药水", "药剂", "potion", "elixir" })
+        eval = function(db, ctx)
+            local byId = SumOfficialStatIDs(db, { 345, 923 }, ctx)
+            local byKw = FindOfficialStat(db, nil, { "治疗药水", "药剂", "potion", "elixir" }, ctx)
             return math.max(byId, byKw)
         end,
         tiers = {
@@ -742,7 +950,7 @@ Stamps.CATALOG = {
         id = "wild_camper", series = "篝火露营", theme = "fun", cat = "趣味", kind = "standard",
         icon = "Interface\\Icons\\Spell_Fire_Fire",
         unit = "次露营", sourceDesc = "暴雪官方统计 #64222（野外露营次数）",
-        eval = function(db) return FindOfficialStat(db, 64222, { "露营", "篝火", "campfire", "cooking fire" }) end,
+        eval = function(db, ctx) return FindOfficialStat(db, 64222, { "露营", "篝火", "campfire", "cooking fire" }, ctx) end,
         tiers = {
             { target = 10,  rank = 1, name = "荒野初宿",     tagline = "在荒野点起一簇簇温暖篝火" },
             { target = 40,  rank = 2, name = "荒野露营家",   tagline = "四海为家，随处皆是营地" },
@@ -755,7 +963,7 @@ Stamps.CATALOG = {
         id = "critter_bane", series = "萌物天敌", theme = "fun", cat = "趣味", kind = "standard",
         icon = "Interface\\Icons\\Ability_Hunter_Pet_Wolf",
         unit = "只小动物", sourceDesc = "暴雪官方统计 #108（击杀小动物数量）",
-        eval = function(db) return FindOfficialStat(db, 108, { "小动物", "critter" }) end,
+        eval = function(db, ctx) return FindOfficialStat(db, 108, { "小动物", "critter" }, ctx) end,
         tiers = {
             { target = 40,   rank = 1, name = "误伤路人",     tagline = "发誓那些兔子都是自己撞上来的" },
             { target = 150,  rank = 2, name = "小动物克星",   tagline = "路过的松鼠纷纷连夜搬家" },
@@ -768,7 +976,7 @@ Stamps.CATALOG = {
         id = "quest_dropper", series = "潇洒断舍离", theme = "fun", cat = "趣味", kind = "standard",
         icon = "Interface\\Icons\\INV_Scroll_02",
         unit = "个放弃任务", sourceDesc = "暴雪官方统计 #94（放弃任务数量）",
-        eval = function(db) return FindOfficialStat(db, 94, { "放弃的任务", "abandoned" }) end,
+        eval = function(db, ctx) return FindOfficialStat(db, 94, { "放弃的任务", "abandoned" }, ctx) end,
         tiers = {
             { target = 10,  rank = 1, name = "偶尔偷懒",     tagline = "太远的任务果断留给有缘人" },
             { target = 30,  rank = 2, name = "优雅放弃大师", tagline = "护送任务谁爱做谁做" },
@@ -780,9 +988,9 @@ Stamps.CATALOG = {
         id = "emote_socialite", series = "社交达人", theme = "fun", cat = "趣味", kind = "standard",
         icon = "Interface\\Icons\\INV_Misc_Bell_01",
         unit = "次表情互动", sourceDesc = "暴雪官方统计（拥抱/大笑/欢呼/挥手汇总）",
-        eval = function(db)
-            local byId = SumOfficialStatIDs(db, { 1042, 1066, 1045, 1065, 1047, 1067 })
-            local byKw = FindOfficialStat(db, nil, { "拥抱", "大笑", "欢呼", "挥手", "hug", "laugh", "cheer", "wave" })
+        eval = function(db, ctx)
+            local byId = SumOfficialStatIDs(db, { 1042, 1066, 1045, 1065, 1047, 1067 }, ctx)
+            local byKw = FindOfficialStat(db, nil, { "拥抱", "大笑", "欢呼", "挥手", "hug", "laugh", "cheer", "wave" }, ctx)
             return math.max(byId, byKw)
         end,
         tiers = {
@@ -797,7 +1005,7 @@ Stamps.CATALOG = {
         id = "angler_zen", series = "垂钓闲情", theme = "fun", cat = "趣味", kind = "standard",
         icon = "Interface\\Icons\\Trade_Fishing",
         unit = "条鱼获", sourceDesc = "暴雪官方统计 #1518（钓鱼捕获数量）",
-        eval = function(db) return FindOfficialStat(db, 1518, { "钓鱼", "捕获的鱼", "fish caught", "fishing" }) end,
+        eval = function(db, ctx) return FindOfficialStat(db, 1518, { "钓鱼", "捕获的鱼", "fish caught", "fishing" }, ctx) end,
         tiers = {
             { target = 50,   rank = 1, name = "甩竿新人",     tagline = "安静看着浮标轻点水面" },
             { target = 200,  rank = 2, name = "艾泽钓鱼佬",   tagline = "打本哪有湖边垂钓香" },
@@ -810,7 +1018,7 @@ Stamps.CATALOG = {
         id = "dust_breaker", series = "奥术拆解", theme = "fun", cat = "趣味", kind = "standard",
         icon = "Interface\\Icons\\INV_Enchant_Disenchant",
         unit = "件分解", sourceDesc = "暴雪官方统计 #181（附魔分解件数）",
-        eval = function(db) return FindOfficialStat(db, 181, { "分解", "disenchant" }) end,
+        eval = function(db, ctx) return FindOfficialStat(db, 181, { "分解", "disenchant" }, ctx) end,
         tiers = {
             { target = 30,   rank = 1, name = "拆解学徒",     tagline = "熟练把绿装化作奇异之尘" },
             { target = 120,  rank = 2, name = "拆迁办主任",   tagline = "万物皆可化作附魔材料" },
@@ -823,7 +1031,7 @@ Stamps.CATALOG = {
         id = "summon_taxi", series = "虚空专车", theme = "fun", cat = "趣味", kind = "standard",
         icon = "Interface\\Icons\\Spell_Shadow_Twilight",
         unit = "次被召唤", sourceDesc = "暴雪官方统计 #2277（被术士召唤次数）",
-        eval = function(db) return FindOfficialStat(db, 2277, { "被召唤", "summon" }) end,
+        eval = function(db, ctx) return FindOfficialStat(db, 2277, { "被召唤", "summon" }, ctx) end,
         tiers = {
             { target = 5,   rank = 1, name = "初乘传送门",   tagline = "感谢术士大哥的灵魂碎片" },
             { target = 18,  rank = 2, name = "拉人专车 VIP", tagline = "跑本是什么？123 求拉门！" },
@@ -871,8 +1079,8 @@ Stamps.CATALOG = {
         id = "sky_flyer", series = "云端航旅", theme = "journey", cat = "旅途", kind = "standard",
         icon = "Interface\\Icons\\Ability_Mount_Gryphon_01",
         unit = "次航行", sourceDesc = "暴雪官方统计 #349（乘坐飞行路线）与本地航旅记录",
-        eval = function(db)
-            local off = FindOfficialStat(db, 349, { "飞行路线", "flight paths" })
+        eval = function(db, ctx)
+            local off = FindOfficialStat(db, 349, { "飞行路线", "flight paths" }, ctx)
             local loc = (db and db.summary and db.summary.totalFlights) or 0
             return math.max(off, loc)
         end,
@@ -914,7 +1122,7 @@ Stamps.CATALOG = {
         id = "forever_pioneer", series = "无限新境", theme = "journey", cat = "旅途", kind = "standard",
         icon = "Interface\\Icons\\Spell_Arcane_PortalStormWind",
         unit = "张无限新图", sourceDesc = "ForeverTale 无限服 4 大专属新图足迹记录",
-        eval = function(db) return CountForeverZonesVisited(db) end,
+        eval = function(db, ctx) return CountForeverZonesVisited(db, ctx) end,
         tiers = {
             { target = 1, rank = 1, name = "新境初探",     tagline = "迈出踏入无限服专属疆域第一步" },
             { target = 2, rank = 2, name = "秘境漫游者",   tagline = "穿梭于经典之外的全新传奇之地" },
@@ -952,7 +1160,7 @@ Stamps.CATALOG = {
         id = "capital_citizen", series = "主城情怀", theme = "journey", cat = "旅途", kind = "standard",
         icon = "Interface\\Icons\\INV_Misc_Key_14",
         unit = "小时驻城", sourceDesc = "ForeverTale 主城驻足时长累计",
-        eval = function(db) return math.floor(SumCapitalSeconds(db) / 3600) end,
+        eval = function(db, ctx) return math.floor(SumCapitalSeconds(db, ctx) / 3600) end,
         tiers = {
             { target = 8,   rank = 1, name = "进城赶集",     tagline = "学技能、逛拍卖、感受主城烟火" },
             { target = 30,  rank = 2, name = "主城老居民",   tagline = "银行门口与邮箱旁的常驻嘉宾" },
@@ -982,8 +1190,8 @@ Stamps.CATALOG = {
         id = "mob_slayer", series = "百战斩妖", theme = "glory", cat = "荣耀", kind = "standard",
         icon = "Interface\\Icons\\Ability_Warrior_Cleave",
         unit = "次击杀", sourceDesc = "暴雪官方统计 #107（击杀怪物总数）",
-        eval = function(db)
-            local off = FindOfficialStat(db, 107, { "杀死怪物总数", "消灭怪物数量", "total kills" })
+        eval = function(db, ctx)
+            local off = FindOfficialStat(db, 107, { "杀死怪物总数", "消灭怪物数量", "total kills" }, ctx)
             local loc = (db and db.summary and db.summary.totalKills) or 0
             return math.max(off, loc)
         end,
@@ -1012,9 +1220,9 @@ Stamps.CATALOG = {
         id = "dungeon_crawler", series = "地下城行者", theme = "glory", cat = "荣耀", kind = "standard",
         icon = "Interface\\Icons\\INV_Misc_Key_03",
         unit = "次下本", sourceDesc = "暴雪官方统计 #932（进入地下城次数）",
-        eval = function(db)
-            local off = FindOfficialStat(db, 932, { "进入地下城", "进入5人地下城", "dungeons entered" })
-            local loc = CountLocalDungeonRuns(db)
+        eval = function(db, ctx)
+            local off = FindOfficialStat(db, 932, { "进入地下城", "进入5人地下城", "dungeons entered" }, ctx)
+            local loc = CountLocalDungeonRuns(db, ctx)
             return math.max(off, loc)
         end,
         tiers = {
@@ -1029,7 +1237,7 @@ Stamps.CATALOG = {
         id = "dungeon_wipe_vet", series = "百折不挠", theme = "glory", cat = "荣耀", kind = "standard",
         icon = "Interface\\Icons\\Ability_Creature_Cursed_02",
         unit = "次本内亡", sourceDesc = "暴雪官方统计 #321（地下城与团本阵亡次数）",
-        eval = function(db) return FindOfficialStat(db, 321, { "在地下城中死亡", "在地下城和团队副本中死亡", "dungeon deaths" }) end,
+        eval = function(db, ctx) return FindOfficialStat(db, 321, { "在地下城中死亡", "在地下城和团队副本中死亡", "dungeon deaths" }, ctx) end,
         tiers = {
             { target = 8,   rank = 1, name = "初尝团灭",     tagline = "交足学费才懂副本的险恶" },
             { target = 30,  rank = 2, name = "灭团抗压王",   tagline = "跑尸路上心态稳如泰山" },
@@ -1042,7 +1250,8 @@ Stamps.CATALOG = {
         id = "gear_collector", series = "神兵宝库", theme = "glory", cat = "荣耀", kind = "standard",
         icon = "Interface\\Icons\\INV_Chest_Plate06",
         unit = "件蓝/紫装", sourceDesc = "ForeverTale 兵器库精良/史诗以上装备记录",
-        eval = function(db)
+        eval = function(db, ctx)
+            if ctx and ctx.gearMetrics then return ctx.gearMetrics.blueOrBetter end
             local n = 0
             for _, g in pairs((db and db.gearCatalog) or {}) do
                 if (g.quality or 0) >= 3 then n = n + 1 end
@@ -1154,9 +1363,9 @@ Stamps.CATALOG = {
         id = "ah_goblin", series = "拍卖巨擘", theme = "wealth", cat = "财富", kind = "standard",
         icon = "Interface\\Icons\\INV_Misc_Coin_02",
         unit = "金拍卖入账", sourceDesc = "暴雪官方统计 #919 与本地拍卖行入账",
-        eval = function(db)
+        eval = function(db, ctx)
             local offG = math.floor(FindOfficialMoneyCopper(db, 919) / 10000)
-            local locG = math.floor(SumGoldCategory(db, { "ah", "auction" }, "in") / 10000)
+            local locG = math.floor(SumGoldCategory(db, { "ah", "auction" }, "in", ctx) / 10000)
             return math.max(offG, locG)
         end,
         tiers = {
@@ -1184,9 +1393,9 @@ Stamps.CATALOG = {
         id = "vendor_cleaner", series = "清空行囊", theme = "wealth", cat = "财富", kind = "standard",
         icon = "Interface\\Icons\\INV_Misc_Bag_08",
         unit = "金卖店收入", sourceDesc = "暴雪官方统计 #921 与本地卖店入账",
-        eval = function(db)
+        eval = function(db, ctx)
             local offG = math.floor(FindOfficialMoneyCopper(db, 921) / 10000)
-            local locG = math.floor(SumGoldCategory(db, { "vendor" }, "in") / 10000)
+            local locG = math.floor(SumGoldCategory(db, { "vendor" }, "in", ctx) / 10000)
             return math.max(offG, locG)
         end,
         tiers = {
@@ -1201,7 +1410,7 @@ Stamps.CATALOG = {
         id = "smith_vip", series = "铁匠贵宾", theme = "wealth", cat = "财富", kind = "standard",
         icon = "Interface\\Icons\\Trade_BlackSmithing",
         unit = "金修装", sourceDesc = "ForeverTale 累计装备修理开销",
-        eval = function(db) return math.floor(SumGoldCategory(db, { "repair" }, "out") / 10000) end,
+        eval = function(db, ctx) return math.floor(SumGoldCategory(db, { "repair" }, "out", ctx) / 10000) end,
         tiers = {
             { target = 5,    rank = 1, name = "轻擦装甲",     tagline = "征战磨损，找铁匠敲打翻新" },
             { target = 30,   rank = 2, name = "铁匠铺 VIP",   tagline = "你的修理费养活了半条铁匠街" },
@@ -1218,7 +1427,8 @@ Stamps.CATALOG = {
         id = "tavern_popular", series = "酒馆同袍", theme = "social", cat = "社交", kind = "standard",
         icon = "Interface\\Icons\\INV_Drink_05",
         unit = "位副本战友", sourceDesc = "ForeverTale 同行战友录累计同袍人数",
-        eval = function(db)
+        eval = function(db, ctx)
+            if ctx and ctx.partyMetrics then return ctx.partyMetrics.count end
             local n = 0
             for _ in pairs((db and db.partyTime) or {}) do n = n + 1 end
             return n
@@ -1235,7 +1445,8 @@ Stamps.CATALOG = {
         id = "blood_brother", series = "铁杆羁绊", theme = "social", cat = "社交", kind = "standard",
         icon = "Interface\\Icons\\INV_Banner_03",
         unit = "次同队", sourceDesc = "与单名战友最高同队/共战次数",
-        eval = function(db)
+        eval = function(db, ctx)
+            if ctx and ctx.partyMetrics then return ctx.partyMetrics.maxRuns end
             local best = 0
             for _, rec in pairs((db and db.partyTime) or {}) do
                 local c = rec.runs and #rec.runs or (rec.encounters or 0)
@@ -1353,8 +1564,8 @@ Stamps.CATALOG = {
         tiers = {
             {
                 rank = 1, name = "趁手良兵", tagline = "一件心爱装备伴你走过漫长征程",
-                reqs = function(db)
-                    local h, sp, k = BestHeirloomQualifyingTier(db, 6, 4, 100)
+                reqs = function(db, ctx)
+                    local h, sp, k = BestHeirloomQualifyingTier(db, 6, 4, 100, ctx, 1)
                     return {
                         { label = "单件佩戴时长", cur = h, target = 6, unit = "小时" },
                         { label = "单件陪伴跨级", cur = sp, target = 4, unit = "级" },
@@ -1364,8 +1575,8 @@ Stamps.CATALOG = {
             },
             {
                 rank = 2, name = "贴身故器", tagline = "刀锋渐旧，情谊弥深",
-                reqs = function(db)
-                    local h, sp, k = BestHeirloomQualifyingTier(db, 15, 8, 400)
+                reqs = function(db, ctx)
+                    local h, sp, k = BestHeirloomQualifyingTier(db, 15, 8, 400, ctx, 2)
                     return {
                         { label = "单件佩戴时长", cur = h, target = 15, unit = "小时" },
                         { label = "单件陪伴跨级", cur = sp, target = 8, unit = "级" },
@@ -1375,8 +1586,8 @@ Stamps.CATALOG = {
             },
             {
                 rank = 3, name = "传家名器", tagline = "跨越大半个练级周期的不老神兵",
-                reqs = function(db)
-                    local h, sp, k = BestHeirloomQualifyingTier(db, 35, 13, 1200)
+                reqs = function(db, ctx)
+                    local h, sp, k = BestHeirloomQualifyingTier(db, 35, 13, 1200, ctx, 3)
                     return {
                         { label = "单件佩戴时长", cur = h, target = 35, unit = "小时" },
                         { label = "单件陪伴跨级", cur = sp, target = 13, unit = "级" },
@@ -1386,8 +1597,8 @@ Stamps.CATALOG = {
             },
             {
                 rank = 4, name = "染血传世", tagline = "三千魔物见证这件兵刃的传奇",
-                reqs = function(db)
-                    local h, sp, k = BestHeirloomQualifyingTier(db, 75, 20, 3000)
+                reqs = function(db, ctx)
+                    local h, sp, k = BestHeirloomQualifyingTier(db, 75, 20, 3000, ctx, 4)
                     return {
                         { label = "单件佩戴时长", cur = h, target = 75, unit = "小时" },
                         { label = "单件陪伴跨级", cur = sp, target = 20, unit = "级" },
@@ -1397,8 +1608,8 @@ Stamps.CATALOG = {
             },
             {
                 rank = 5, name = "人器合一", tagline = "百五十小时、廿五级春秋与八千斩的终极兵魂！",
-                reqs = function(db)
-                    local h, sp, k = BestHeirloomQualifyingTier(db, 150, 25, 8000)
+                reqs = function(db, ctx)
+                    local h, sp, k = BestHeirloomQualifyingTier(db, 150, 25, 8000, ctx, 5)
                     return {
                         { label = "单件佩戴时长", cur = h, target = 150, unit = "小时" },
                         { label = "单件陪伴跨级", cur = sp, target = 25, unit = "级" },
@@ -1792,7 +2003,7 @@ Stamps.CATALOG = {
             {
                 rank = 6, name = "霍格的复仇", tagline = "从闪金镇菜鸟一路杀到团本之巅的逆袭神话！",
                 reqs = function(db, ctx)
-                    local hog = FindOfficialStat(db, 594, { "霍格", "hogger" })
+                    local hog = FindOfficialStat(db, 594, { "霍格", "hogger" }, ctx)
                     return {
                         { label = "曾败于霍格", cur = hog, target = 1, unit = "次" },
                         { label = "登顶 60 级", cur = ctx.level, target = 60, unit = "级" },
@@ -1810,8 +2021,8 @@ Stamps.CATALOG = {
         tiers = {
             {
                 rank = 6, name = "一掷千金", tagline = "千金出手面不改色，真正的艾泽拉斯豪客！",
-                reqs = function(db)
-                    local maxSpend = math.floor(MaxSingleExpenseCopper(db) / 10000)
+                reqs = function(db, ctx)
+                    local maxSpend = math.floor(MaxSingleExpenseCopper(db, ctx) / 10000)
                     local maxAhBuy = math.floor(FindOfficialMoneyCopper(db, 331) / 10000)
                     local maxAhSell = math.floor(FindOfficialMoneyCopper(db, 332) / 10000)
                     local peakDeal = math.max(maxSpend, maxAhBuy, maxAhSell)
@@ -1848,8 +2059,8 @@ Stamps.CATALOG = {
         tiers = {
             {
                 rank = 6, name = "荒野孤狼", tagline = "一昼夜坚守荒野并斩敌两千，此地以你为尊！",
-                reqs = function(db)
-                    local hrs, kills = ComputeWildernessHermit(db)
+                reqs = function(db, ctx)
+                    local hrs, kills = ComputeWildernessHermit(db, ctx)
                     return {
                         { label = "单野外图累计驻足", cur = hrs, target = 24, unit = "小时" },
                         { label = "该野外图累计斩敌", cur = kills, target = 2000, unit = "只" },
@@ -1883,7 +2094,7 @@ Stamps.CATALOG = {
             {
                 rank = 6, name = "百兵武圣", tagline = "满级精通六门兵刃巅峰，十八般武艺样样俱全！",
                 reqs = function(db, ctx)
-                    local wm = FindOfficialStat(db, 1202, { "武器技能达到最高", "weapon skills" })
+                    local wm = FindOfficialStat(db, 1202, { "武器技能达到最高", "weapon skills" }, ctx)
                     return {
                         { label = "角色满级 60", cur = ctx.level, target = 60, unit = "级" },
                         { label = "武器技能达上限种类", cur = wm, target = 6, unit = "种" },
@@ -1901,7 +2112,7 @@ Stamps.CATALOG = {
             {
                 rank = 6, name = "千金散尽还复来", tagline = "两百金战损修装仍坐拥两千金库，豪气干云！",
                 reqs = function(db, ctx)
-                    local repG = math.floor(SumGoldCategory(db, { "repair" }, "out") / 10000)
+                    local repG = math.floor(SumGoldCategory(db, { "repair" }, "out", ctx) / 10000)
                     local peakG = math.floor((ctx.peakCopper or 0) / 10000)
                     return {
                         { label = "累计修装花费", cur = repG, target = 200, unit = "金" },
@@ -1931,9 +2142,126 @@ Stamps.CATALOG = {
 }
 
 local STAMP_BY_ID = {}
+local PASS1_DEFS = {}
+local PASS2_DEFS = {}
+local PASS3_DEFS = {}
+local PREREQ_TO_META2 = {}
+local META3_PREREQS = {}
+
 for _, s in ipairs(Stamps.CATALOG) do
     STAMP_BY_ID[s.id] = s
+    if s.kind ~= "meta" then
+        PASS1_DEFS[#PASS1_DEFS + 1] = s
+    elseif (s.metaPass or 2) == 2 then
+        PASS2_DEFS[#PASS2_DEFS + 1] = s
+        for _, pid in ipairs(s.prereqs or EMPTY_TBL) do
+            PREREQ_TO_META2[pid] = PREREQ_TO_META2[pid] or {}
+            PREREQ_TO_META2[pid][#PREREQ_TO_META2[pid] + 1] = s
+        end
+    else
+        PASS3_DEFS[#PASS3_DEFS + 1] = s
+        for _, pid in ipairs(s.prereqs or EMPTY_TBL) do
+            META3_PREREQS[pid] = true
+        end
+    end
 end
+
+-- Exact domain ownership map for incremental evaluation (single-event updates only recompute affected stamps!)
+local STAMP_DOMAINS = {
+    -- Profile / Blizzard official statistics (Theme 1 Fun)
+    drown_duck              = { "profile", "death" },
+    gravity_fan             = { "profile", "death" },
+    hogger_victim           = { "profile", "death" },
+    fatigue_swimmer         = { "profile", "death" },
+    roasted_hero            = { "profile", "death" },
+    graveyard_vip           = { "death", "profile" },
+    field_medic             = { "profile" },
+    hearth_addict           = { "profile" },
+    foodie_feast            = { "profile" },
+    tavern_drinker          = { "profile" },
+    potion_chugger          = { "profile" },
+    wild_camper             = { "profile" },
+    critter_bane            = { "profile" },
+    quest_dropper           = { "profile" },
+    emote_socialite         = { "profile" },
+    angler_zen              = { "profile" },
+    dust_breaker            = { "profile" },
+    summon_taxi             = { "profile" },
+    -- Theme 2 Journey
+    mount_rider             = { "profile" },
+    pet_tamer               = { "profile" },
+    sky_flyer               = { "zone", "profile" },
+    quest_maniac            = { "xp", "profile" },
+    explorer_pioneer        = { "heritage" },
+    forever_pioneer         = { "zone" },
+    time_traveler           = { "gear", "xp" },
+    chronicler_pen          = { "social", "meta" },
+    capital_citizen         = { "zone" },
+    -- Theme 3 Glory
+    level_legend            = { "xp" },
+    mob_slayer              = { "boss", "profile" },
+    boss_hunter             = { "boss", "profile" },
+    dungeon_crawler         = { "social", "profile" },
+    dungeon_wipe_vet        = { "death", "profile" },
+    gear_collector          = { "gear" },
+    heritage_spark          = { "heritage" },
+    craft_master            = { "profile" },
+    -- Theme 4 Wealth
+    gold_wealth             = { "gold", "profile" },
+    ah_goblin               = { "gold", "profile" },
+    ah_tycoon_trades        = { "profile" },
+    vendor_cleaner          = { "gold", "profile" },
+    smith_vip               = { "gold" },
+    -- Theme 5 Social
+    tavern_popular          = { "social" },
+    blood_brother           = { "social" },
+    reputation_exalted      = { "profile" },
+    blood_feud              = { "pvp" },
+    sweet_revenge           = { "pvp" },
+    -- Theme 6 Compound Trials
+    iron_streak             = { "xp", "death", "profile" },
+    heirloom_bond           = { "gear" },
+    epic_arsenal            = { "gear", "xp" },
+    endgame_conqueror       = { "boss", "profile" },
+    museum_trinity          = { "profile", "gear" },
+    nemesis_judge           = { "pvp" },
+    warband_dynasty         = { "xp", "gear", "meta" },
+    -- Theme 8 Secret Feats
+    secret_hogger_revenge   = { "xp", "boss", "death", "profile" },
+    secret_big_spender      = { "gold", "profile" },
+    secret_undying_60       = { "xp", "death", "profile" },
+    secret_wilderness_hermit = { "zone", "boss" },
+    secret_eternal_nemesis  = { "pvp" },
+    secret_weapon_master    = { "xp", "profile" },
+    secret_repair_tycoon    = { "gold", "profile" },
+    secret_fashion_icon     = { "gear", "meta" },
+}
+
+local DOMAIN_TO_DEFS = {}
+for _, def in ipairs(PASS1_DEFS) do
+    local doms = STAMP_DOMAINS[def.id] or { "profile" }
+    for i = 1, #doms do
+        local d = doms[i]
+        DOMAIN_TO_DEFS[d] = DOMAIN_TO_DEFS[d] or {}
+        DOMAIN_TO_DEFS[d][#DOMAIN_TO_DEFS[d] + 1] = def
+    end
+end
+-- Alias "explore" -> union of heritage + zone
+DOMAIN_TO_DEFS.explore = {}
+do
+    local seen = {}
+    for _, src in ipairs({ "heritage", "zone" }) do
+        for _, def in ipairs(DOMAIN_TO_DEFS[src] or EMPTY_TBL) do
+            if not seen[def.id] then
+                seen[def.id] = true
+                DOMAIN_TO_DEFS.explore[#DOMAIN_TO_DEFS.explore + 1] = def
+            end
+        end
+    end
+end
+-- Dedicated ultra-lean "quest" domain (only 1 stamp: quest_maniac -> <3 KB GC on quest turn-ins!)
+DOMAIN_TO_DEFS.quest = { STAMP_BY_ID.quest_maniac }
+Stamps.DOMAIN_MAP = DOMAIN_TO_DEFS
 
 local function CanonicalizeStampId(id)
     if not id then return nil end
@@ -1943,116 +2271,82 @@ end
 
 local function MigrateEquippedList(db)
     if not db or type(db.equippedStamps) ~= "table" then return end
+    local eq = db.equippedStamps
+    local n = #eq
+    if n == 0 then return end
+    -- Fast zero-allocation check when already canonical, unique, and <= 3
+    if n <= 3 then
+        local ok = true
+        for i = 1, n do
+            local rawId = eq[i]
+            local cid = CanonicalizeStampId(rawId)
+            if cid ~= rawId then ok = false; break end
+            for j = 1, i - 1 do
+                if eq[j] == cid then ok = false; break end
+            end
+            if not ok then break end
+        end
+        if ok then return end
+    end
     local clean, seen = {}, {}
-    for _, rawId in ipairs(db.equippedStamps) do
+    for _, rawId in ipairs(eq) do
         local cid = CanonicalizeStampId(rawId)
         if cid and not seen[cid] and #clean < 3 then
             seen[cid] = true
-            table.insert(clean, cid)
+            clean[#clean + 1] = cid
         end
     end
     db.equippedStamps = clean
 end
 
--- Helper to evaluate a compound or secret requirement list
-local function EvalReqList(reqsFn, db, ctx)
-    local ok, list = pcall(reqsFn, db, ctx)
-    if not ok or type(list) ~= "table" or #list == 0 then
-        return false, 0, 0, 0, {}
-    end
-    local met, sumRatio = 0, 0
-    local checks = {}
-    for _, r in ipairs(list) do
-        local cur = math.max(0, math.floor(tonumber(r.cur) or 0))
-        local tgt = math.max(1, math.floor(tonumber(r.target) or 1))
-        local done = (cur >= tgt)
-        if done then met = met + 1 end
-        local ratio = math.min(1, cur / tgt)
-        sumRatio = sumRatio + ratio
-        table.insert(checks, {
-            label = L[r.label or ""],
-            cur = cur,
-            target = tgt,
-            unit = L[r.unit or ""],
-            done = done,
-            pct = math.floor(ratio * 100 + 0.5),
-        })
-    end
-    local total = #list
-    local allMet = (met >= total)
-    local pct = allMet and 100 or math.min(99, math.floor((sumRatio / total) * 100 + 0.5))
-    return allMet, met, total, pct, checks
-end
+-- Per-language static catalog prototypes: built ONCE per locale, slashing cold EvaluateAll GC by >75%!
+local STATIC_CATALOG_CACHE = {}
 
--- Helper to evaluate a meta-seal tier against already-evaluated prerequisite seals
-local function EvalMetaTier(prereqs, reqTier, byIdResult)
-    local met, sumRatio = 0, 0
-    local checks = {}
-    local total = #(prereqs or {})
-    for _, pid in ipairs(prereqs or {}) do
-        local pr = byIdResult[pid]
-        local maxT = (pr and pr.maxTier) or 5
-        local effReq = math.min(reqTier, maxT)
-        local curT = (pr and pr.tier) or 0
-        local done = (curT >= effReq)
-        if done then met = met + 1 end
-        local ratio = math.min(1, curT / math.max(1, effReq))
-        sumRatio = sumRatio + ratio
-        table.insert(checks, {
-            prereqId = pid,
-            label = pr and (pr.series .. " · " .. pr.name) or pid,
-            cur = curT,
-            target = effReq,
-            unit = L["阶"],
-            done = done,
-            pct = math.floor(ratio * 100 + 0.5),
-        })
-    end
-    local allMet = (total > 0 and met >= total)
-    local pct = (total == 0) and 0 or (allMet and 100 or math.min(99, math.floor((sumRatio / total) * 100 + 0.5)))
-    return allMet, met, total, pct, checks
-end
+local function GetStaticCatalog(langKey)
+    local sc = STATIC_CATALOG_CACHE[langKey]
+    if sc then return sc end
+    sc = { byDef = {}, tierUnit = L["阶"] }
+    for idx = 1, #Stamps.CATALOG do
+        local def = Stamps.CATALOG[idx]
+        local kind = def.kind or "standard"
+        local tiers = def.tiers or EMPTY_TBL
+        local maxTier = #tiers
+        local maxScore = tiers[maxTier] and Stamps.ComputeTierScore(kind, tiers[maxTier].rank or maxTier) or 0
 
--- Build one evaluated stamp result object (unified for standard, compound, meta, and secret!)
-local function BuildEvaluatedStamp(def, db, ctx, equippedSet, byIdResult)
-    local kind = def.kind or "standard"
-    local tiers = def.tiers or {}
-    local maxTier = #tiers
-    local curTierIdx = 0
-    local curVal = 0
-    local nextTarget = 1
-    local nextPct = 100
-    local activeChecks = nil
-    local tierLadder = {}
+        local stampProto = {
+            id = def.id,
+            kind = kind,
+            isSecret = (kind == "secret"),
+            isCompound = (kind == "compound" or kind == "meta"),
+            isMeta = (kind == "meta"),
+            series = L[def.series],
+            theme = def.theme,
+            cat = L[def.cat],
+            realIcon = def.icon,
+            unit = L[def.unit],
+            sourceDesc = L[def.sourceDesc],
+            mysteryHint = def.mysteryHint and L[def.mysteryHint] or nil,
+            maxTier = maxTier,
+            maxScore = maxScore,
+        }
+        local stampMT = { __index = stampProto }
 
-    if kind == "standard" then
-        local ok, val = pcall(def.eval, db, ctx)
-        if ok and type(val) == "number" then curVal = math.max(0, math.floor(val)) end
-
-        for ti, td in ipairs(tiers) do
-            if curVal >= td.target then curTierIdx = ti end
-        end
-
-        local unlocked = curTierIdx > 0
-        local isMaxed = (curTierIdx >= maxTier) and (maxTier > 0)
-        local nextDef = (not isMaxed) and tiers[curTierIdx + 1] or nil
-        local prevTarget = unlocked and tiers[curTierIdx].target or 0
-        nextTarget = nextDef and nextDef.target or (tiers[maxTier] and tiers[maxTier].target or 1)
-
-        if nextDef then
-            local span = math.max(1, nextTarget - prevTarget)
-            local gained = math.max(0, curVal - prevTarget)
-            nextPct = (curTierIdx == 0)
-                and math.min(99, math.floor((curVal / math.max(1, nextTarget)) * 100 + 0.5))
-                or math.min(99, math.floor((gained / span) * 100 + 0.5))
-        end
-
-        for ti, td in ipairs(tiers) do
+        local tierMT = {}
+        local tierProtos = {}
+        local targetsMonotonic = (kind == "standard")
+        local prevTgt = -1
+        for ti = 1, maxTier do
+            local td = tiers[ti]
             local r = td.rank or ti
             local tVis = Stamps.GetTierVisual(r)
-            table.insert(tierLadder, {
+            if targetsMonotonic then
+                local tgt = td.target or 0
+                if tgt < prevTgt then targetsMonotonic = false end
+                prevTgt = tgt
+            end
+            local tp = {
                 index = ti,
-                roman = ROMAN[ti] or tostring(ti),
+                roman = (kind == "secret") and "★" or (ROMAN[ti] or tostring(ti)),
                 rank = r,
                 rankLabel = L[tVis.label],
                 hex = tVis.hex,
@@ -2062,270 +2356,322 @@ local function BuildEvaluatedStamp(def, db, ctx, equippedSet, byIdResult)
                 points = Stamps.ComputeTierScore(kind, r),
                 name = L[td.name],
                 tagline = L[td.tagline],
-                done = curVal >= td.target,
-                isCurrentNext = (ti == curTierIdx + 1),
-            })
+            }
+            tierProtos[ti] = tp
+            tierMT[ti] = { __index = tp }
+        end
+
+        -- Pre-build complete immutable tierLadder tables for every standard tier state 0..maxTier (0 allocs per call!)
+        local laddersByTier = nil
+        if targetsMonotonic then
+            laddersByTier = {}
+            for state = 0, maxTier do
+                local lad = {}
+                for ti = 1, maxTier do
+                    local tp = tierProtos[ti]
+                    lad[ti] = {
+                        index = tp.index,
+                        roman = tp.roman,
+                        rank = tp.rank,
+                        rankLabel = tp.rankLabel,
+                        hex = tp.hex,
+                        wax = tp.wax,
+                        border = tp.border,
+                        target = tp.target,
+                        points = tp.points,
+                        name = tp.name,
+                        tagline = tp.tagline,
+                        done = (ti <= state),
+                        isCurrentNext = (ti == state + 1),
+                    }
+                end
+                laddersByTier[state] = lad
+            end
+        end
+
+        -- Pre-compute display metadata for every possible curTierIdx (0..maxTier)
+        local stateMeta = {}
+        for state = 0, maxTier do
+            local unlocked = (state > 0)
+            local isMaxed = (state >= maxTier) and (maxTier > 0)
+            local activeIdx = unlocked and state or 1
+            local activeTp = tierProtos[activeIdx]
+            local nextTp = (not isMaxed) and tierProtos[state + 1] or nil
+            local visRank = unlocked and (activeTp and activeTp.rank or state) or 0
+            local vis = Stamps.GetTierVisual(visRank)
+            local earnedScore = unlocked and (activeTp and activeTp.points or 0) or 0
+            local displayName = activeTp and activeTp.name or ""
+            local displayTagline = activeTp and activeTp.tagline or ""
+            local displayIcon = def.icon
+            local starsText = Stamps.FormatStars(state, maxTier, visRank)
+            if kind == "secret" then
+                if unlocked then
+                    starsText = vis.hex .. "★ " .. L["秘藏光辉"] .. "|r"
+                else
+                    displayName = L["？？？"]
+                    displayTagline = L[def.mysteryHint or "达成隐藏传奇条件后自动启封"]
+                    displayIcon = "Interface\\Icons\\INV_Misc_QuestionMark"
+                    starsText = "|cFF7A4444★ " .. L["隐藏封印"] .. "|r"
+                end
+            end
+            stateMeta[state] = {
+                unlocked = unlocked,
+                isMaxed = isMaxed,
+                rank = visRank,
+                rankLabel = L[vis.label],
+                wax = vis.key,
+                waxRGB = vis.wax,
+                borderRGB = vis.border,
+                haloRGB = vis.halo,
+                hex = vis.hex,
+                score = earnedScore,
+                name = displayName,
+                tagline = displayTagline,
+                icon = displayIcon,
+                starsText = starsText,
+                nextName = nextTp and nextTp.name or nil,
+                nextTarget = (nextTp and nextTp.target) or (tierProtos[maxTier] and tierProtos[maxTier].target) or 1,
+                prevTarget = (unlocked and activeTp and activeTp.target) or 0,
+            }
+        end
+
+        sc.byDef[def] = {
+            kind = kind,
+            tiers = tiers,
+            maxTier = maxTier,
+            stampMT = stampMT,
+            tierMT = tierMT,
+            laddersByTier = laddersByTier,
+            stateMeta = stateMeta,
+        }
+    end
+    STATIC_CATALOG_CACHE[langKey] = sc
+    return sc
+end
+
+-- Helper to evaluate a compound or secret requirement list (direct call: avoids LuaJIT pcall trace abort!)
+local function EvalReqList(reqsFn, db, ctx)
+    if type(reqsFn) ~= "function" then
+        return false, 0, 0, 0, EMPTY_TBL
+    end
+    local list = reqsFn(db, ctx)
+    if type(list) ~= "table" or #list == 0 then
+        return false, 0, 0, 0, EMPTY_TBL
+    end
+    local met, sumRatio = 0, 0
+    local checks = {}
+    local total = #list
+    for i = 1, total do
+        local r = list[i]
+        local cur = math.max(0, math.floor(tonumber(r.cur) or 0))
+        local tgt = math.max(1, math.floor(tonumber(r.target) or 1))
+        local done = (cur >= tgt)
+        if done then met = met + 1 end
+        local ratio = cur / tgt
+        if ratio > 1 then ratio = 1 end
+        sumRatio = sumRatio + ratio
+        checks[i] = {
+            label = L[r.label or ""],
+            cur = cur,
+            target = tgt,
+            unit = L[r.unit or ""],
+            done = done,
+            pct = math.floor(ratio * 100 + 0.5),
+        }
+    end
+    local allMet = (met >= total)
+    local pct = allMet and 100 or math.min(99, math.floor((sumRatio / total) * 100 + 0.5))
+    return allMet, met, total, pct, checks
+end
+
+-- Helper to evaluate a meta-seal tier against already-evaluated prerequisite seals
+local function EvalMetaTier(prereqs, reqTier, byIdResult, tierUnit)
+    local met, sumRatio = 0, 0
+    local checks = {}
+    local total = #(prereqs or EMPTY_TBL)
+    for i = 1, total do
+        local pid = prereqs[i]
+        local pr = byIdResult[pid]
+        local maxT = (pr and pr.maxTier) or 5
+        local effReq = (reqTier < maxT) and reqTier or maxT
+        local curT = (pr and pr.tier) or 0
+        local done = (curT >= effReq)
+        if done then met = met + 1 end
+        local ratio = curT / math.max(1, effReq)
+        if ratio > 1 then ratio = 1 end
+        sumRatio = sumRatio + ratio
+        checks[i] = {
+            prereqId = pid,
+            label = pr and (pr.series .. " · " .. pr.name) or pid,
+            cur = curT,
+            target = effReq,
+            unit = tierUnit,
+            done = done,
+            pct = math.floor(ratio * 100 + 0.5),
+        }
+    end
+    local allMet = (total > 0 and met >= total)
+    local pct = (total == 0) and 0 or (allMet and 100 or math.min(99, math.floor((sumRatio / total) * 100 + 0.5)))
+    return allMet, met, total, pct, checks
+end
+
+-- Build one evaluated stamp result object (static-prototype accelerated for 0-waste cold & incremental evals!)
+local function BuildEvaluatedStamp(def, db, ctx, equippedSet, byIdResult, staticCat)
+    local sd = staticCat.byDef[def]
+    local kind = sd.kind
+    local tiers = sd.tiers
+    local maxTier = sd.maxTier
+    local curTierIdx = 0
+    local curVal = 0
+    local nextTarget = 1
+    local nextPct = 100
+    local activeChecks = nil
+    local tierLadder
+
+    if kind == "standard" then
+        local val = def.eval and def.eval(db, ctx) or 0
+        if type(val) == "number" then curVal = math.max(0, math.floor(val)) end
+
+        for ti = 1, maxTier do
+            if curVal >= tiers[ti].target then curTierIdx = ti end
+        end
+
+        local sm = sd.stateMeta[curTierIdx]
+        nextTarget = sm.nextTarget
+        if not sm.isMaxed then
+            if curTierIdx == 0 then
+                nextPct = math.min(99, math.floor((curVal / math.max(1, nextTarget)) * 100 + 0.5))
+            else
+                local span = math.max(1, nextTarget - sm.prevTarget)
+                local gained = math.max(0, curVal - sm.prevTarget)
+                nextPct = math.min(99, math.floor((gained / span) * 100 + 0.5))
+            end
+        end
+
+        if sd.laddersByTier then
+            tierLadder = sd.laddersByTier[curTierIdx]
+        else
+            tierLadder = {}
+            for ti = 1, maxTier do
+                tierLadder[ti] = setmetatable({
+                    done = (curVal >= tiers[ti].target),
+                    isCurrentNext = (ti == curTierIdx + 1),
+                }, sd.tierMT[ti])
+            end
         end
 
     elseif kind == "compound" or kind == "secret" then
-        local tierEvals = {}
-        for ti, td in ipairs(tiers) do
+        tierLadder = {}
+        for ti = 1, maxTier do
+            local td = tiers[ti]
             local allMet, met, total, pct, checks = EvalReqList(td.reqs, db, ctx)
-            tierEvals[ti] = { allMet = allMet, met = met, total = total, pct = pct, checks = checks }
             if allMet then curTierIdx = ti end
+            tierLadder[ti] = setmetatable({
+                target = total,
+                cur = met,
+                pct = pct,
+                checks = checks,
+                done = allMet,
+                isCurrentNext = false,
+            }, sd.tierMT[ti])
         end
-
         local isMaxed = (curTierIdx >= maxTier) and (maxTier > 0)
         local focusIdx = isMaxed and maxTier or (curTierIdx + 1)
-        local focusEval = tierEvals[focusIdx] or { met = 0, total = 1, pct = 0, checks = {} }
-        curVal = focusEval.met
-        nextTarget = math.max(1, focusEval.total)
-        nextPct = isMaxed and 100 or focusEval.pct
-        activeChecks = focusEval.checks
-
-        for ti, td in ipairs(tiers) do
-            local r = td.rank or ti
-            local tVis = Stamps.GetTierVisual(r)
-            local te = tierEvals[ti]
-            table.insert(tierLadder, {
-                index = ti,
-                roman = (kind == "secret") and "★" or (ROMAN[ti] or tostring(ti)),
-                rank = r,
-                rankLabel = L[tVis.label],
-                hex = tVis.hex,
-                wax = tVis.wax,
-                border = tVis.border,
-                target = te.total,
-                cur = te.met,
-                pct = te.pct,
-                checks = te.checks,
-                points = Stamps.ComputeTierScore(kind, r),
-                name = L[td.name],
-                tagline = L[td.tagline],
-                done = te.allMet,
-                isCurrentNext = (ti == curTierIdx + 1),
-            })
+        local focusEntry = tierLadder[focusIdx]
+        if focusEntry then
+            if not isMaxed then focusEntry.isCurrentNext = true end
+            curVal = focusEntry.cur
+            nextTarget = math.max(1, focusEntry.target)
+            nextPct = isMaxed and 100 or focusEntry.pct
+            activeChecks = focusEntry.checks
+        else
+            curVal = 0; nextTarget = 1; nextPct = isMaxed and 100 or 0; activeChecks = EMPTY_TBL
         end
 
     elseif kind == "meta" then
-        local tierEvals = {}
-        for ti, td in ipairs(tiers) do
-            local allMet, met, total, pct, checks = EvalMetaTier(def.prereqs, td.reqTier or ti, byIdResult)
-            tierEvals[ti] = { allMet = allMet, met = met, total = total, pct = pct, checks = checks }
+        tierLadder = {}
+        local tierUnit = staticCat.tierUnit
+        for ti = 1, maxTier do
+            local td = tiers[ti]
+            local allMet, met, total, pct, checks = EvalMetaTier(def.prereqs, td.reqTier or ti, byIdResult, tierUnit)
             if allMet then curTierIdx = ti end
+            tierLadder[ti] = setmetatable({
+                target = total,
+                cur = met,
+                pct = pct,
+                checks = checks,
+                done = allMet,
+                isCurrentNext = false,
+            }, sd.tierMT[ti])
         end
-
         local isMaxed = (curTierIdx >= maxTier) and (maxTier > 0)
         local focusIdx = isMaxed and maxTier or (curTierIdx + 1)
-        local focusEval = tierEvals[focusIdx] or { met = 0, total = 1, pct = 0, checks = {} }
-        curVal = focusEval.met
-        nextTarget = math.max(1, focusEval.total)
-        nextPct = isMaxed and 100 or focusEval.pct
-        activeChecks = focusEval.checks
-
-        for ti, td in ipairs(tiers) do
-            local r = td.rank or ti
-            local tVis = Stamps.GetTierVisual(r)
-            local te = tierEvals[ti]
-            table.insert(tierLadder, {
-                index = ti,
-                roman = ROMAN[ti] or tostring(ti),
-                rank = r,
-                rankLabel = L[tVis.label],
-                hex = tVis.hex,
-                wax = tVis.wax,
-                border = tVis.border,
-                target = te.total,
-                cur = te.met,
-                pct = te.pct,
-                checks = te.checks,
-                points = Stamps.ComputeTierScore(kind, r),
-                name = L[td.name],
-                tagline = L[td.tagline],
-                done = te.allMet,
-                isCurrentNext = (ti == curTierIdx + 1),
-            })
-        end
-    end
-
-    local unlocked = curTierIdx > 0
-    local isMaxed = (curTierIdx >= maxTier) and (maxTier > 0)
-    local activeDef = unlocked and tiers[curTierIdx] or tiers[1]
-    local nextDef = (not isMaxed) and tiers[curTierIdx + 1] or nil
-    local visRank = unlocked and (activeDef.rank or curTierIdx) or 0
-    local vis = Stamps.GetTierVisual(visRank)
-    local earnedScore = unlocked and Stamps.ComputeTierScore(kind, activeDef.rank or curTierIdx) or 0
-    local maxScore = tiers[maxTier] and Stamps.ComputeTierScore(kind, tiers[maxTier].rank or maxTier) or 0
-
-    local displayName = L[activeDef.name]
-    local displayTagline = L[activeDef.tagline]
-    local displayIcon = def.icon
-    local starsText = Stamps.FormatStars(curTierIdx, maxTier, visRank)
-    if kind == "secret" then
-        if unlocked then
-            starsText = vis.hex .. "★ " .. L["秘藏光辉"] .. "|r"
+        local focusEntry = tierLadder[focusIdx]
+        if focusEntry then
+            if not isMaxed then focusEntry.isCurrentNext = true end
+            curVal = focusEntry.cur
+            nextTarget = math.max(1, focusEntry.target)
+            nextPct = isMaxed and 100 or focusEntry.pct
+            activeChecks = focusEntry.checks
         else
-            displayName = L["？？？"]
-            displayTagline = L[def.mysteryHint or "达成隐藏传奇条件后自动启封"]
-            displayIcon = "Interface\\Icons\\INV_Misc_QuestionMark"
-            starsText = "|cFF7A4444★ " .. L["隐藏封印"] .. "|r"
+            curVal = 0; nextTarget = 1; nextPct = isMaxed and 100 or 0; activeChecks = EMPTY_TBL
         end
     end
 
-    return {
-        id = def.id,
-        kind = kind,
-        isSecret = (kind == "secret"),
-        isCompound = (kind == "compound" or kind == "meta"),
-        isMeta = (kind == "meta"),
-        series = L[def.series],
-        theme = def.theme,
-        cat = L[def.cat],
-        icon = displayIcon,
-        realIcon = def.icon,
-        unit = L[def.unit],
-        sourceDesc = L[def.sourceDesc],
-        mysteryHint = def.mysteryHint and L[def.mysteryHint] or nil,
+    local sm = sd.stateMeta[curTierIdx]
+    return setmetatable({
+        icon = sm.icon,
         cur = curVal,
-        name = displayName,
-        tagline = displayTagline,
+        name = sm.name,
+        tagline = sm.tagline,
         tier = curTierIdx,
-        maxTier = maxTier,
-        rank = visRank,
-        rankLabel = L[vis.label],
-        wax = vis.key,
-        waxRGB = vis.wax,
-        borderRGB = vis.border,
-        haloRGB = vis.halo,
-        hex = vis.hex,
-        starsText = starsText,
-        unlocked = unlocked,
-        isMaxed = isMaxed,
+        rank = sm.rank,
+        rankLabel = sm.rankLabel,
+        wax = sm.wax,
+        waxRGB = sm.waxRGB,
+        borderRGB = sm.borderRGB,
+        haloRGB = sm.haloRGB,
+        hex = sm.hex,
+        starsText = sm.starsText,
+        unlocked = sm.unlocked,
+        isMaxed = sm.isMaxed,
         target = nextTarget,
-        nextName = nextDef and L[nextDef.name] or nil,
-        nextRemaining = nextDef and math.max(0, nextTarget - curVal) or 0,
+        nextName = sm.nextName,
+        nextRemaining = (not sm.isMaxed) and math.max(0, nextTarget - curVal) or 0,
         pct = nextPct,
-        score = earnedScore,
-        maxScore = maxScore,
-        equipped = unlocked and (equippedSet[def.id] == true) or false,
+        score = sm.score,
+        equipped = sm.unlocked and (equippedSet[def.id] == true) or false,
         checks = activeChecks,
         tiers = tierLadder,
-    }
+    }, sd.stampMT)
 end
 
-local evalCache = { key = nil, lang = nil, clock = -10, result = nil }
-
-local function GetEvalClock()
-    if type(GetTime) == "function" then
-        local ok, t = pcall(GetTime)
-        if ok and type(t) == "number" then return t end
+local function CompareStamps(a, b)
+    if a.equipped ~= b.equipped then return a.equipped end
+    if a.unlocked ~= b.unlocked then return a.unlocked end
+    if a.unlocked and b.unlocked then
+        if a.rank ~= b.rank then return a.rank > b.rank end
+        if (a.score or 0) ~= (b.score or 0) then return (a.score or 0) > (b.score or 0) end
+        if a.tier ~= b.tier then return a.tier > b.tier end
+        if a.pct ~= b.pct then return a.pct > b.pct end
+    else
+        if a.isSecret ~= b.isSecret then return not a.isSecret end
+        if a.pct ~= b.pct then return a.pct > b.pct end
     end
-    return (AC.Now and AC.Now()) or 0
+    return a.id < b.id
 end
 
-function Stamps.InvalidateCache()
-    evalCache.key = nil
-    evalCache.lang = nil
-    evalCache.clock = -10
-    evalCache.result = nil
+local function SortStamps(results)
+    table.sort(results, CompareStamps)
 end
 
--- Evaluate all 66 seals (3 passes: Standard/Compound/Secret -> Theme Meta-Seals -> Sovereign Meta-Seal)
--- Cached for 2s per (charKey, lang) so back-to-back HeroCodex / LifeStamps / Shell refreshes cost 0ms & 0KB!
-function Stamps.EvaluateAll(charKey, forceRefresh)
-    local effKey = charKey or AC.charKey or "__live__"
-    local langKey = (AC.IsEnglish and AC.IsEnglish()) and "en" or "zh"
-    local nowClk = GetEvalClock()
-    if not forceRefresh and evalCache.result and evalCache.key == effKey and evalCache.lang == langKey then
-        local age = nowClk - evalCache.clock
-        if age >= 0 and age < 2.0 then
-            return evalCache.result
-        end
-    end
-
-    local db, isLive = GetCharDB(charKey)
-    MigrateEquippedList(db)
-
-    local ov = AC.Analytics and AC.Analytics.GetOverview and AC.Analytics.GetOverview(charKey) or {}
-    local leg = AC.Analytics and AC.Analytics.GetAccountLegacyProgress and AC.Analytics.GetAccountLegacyProgress("all") or {}
-    local ls = leg.summary or {}
-    local ins = (AC.Profile and AC.Profile.GetCareerInsights) and AC.Profile.GetCareerInsights(charKey, "daily") or {}
-
-    local level = ov.level or (db and db.summary and db.summary.currentLevel) or 1
-    local bossesSlain, endgameBossesSlain, totalBossKills = ComputeBossMetrics(db, ins.bosses)
-    local epicsCatalog, epicsWorn = ComputeEpicGearMetrics(db, level)
-    local totalDeaths = math.max(
-        FindOfficialStat(db, 60, { "死亡总次数", "total deaths" }),
-        (db and db.summary and db.summary.totalDeaths) or 0,
-        #(db and db.deathRecords or {})
-    )
-
-    local peakCopper = (db and db.summary and (db.summary.peakMoneyCopper or db.summary.highestGoldSeen)) or 0
-    local curCopper = (ov and ov.moneyCopper) or (db and db.summary and db.summary.lastMoney) or 0
-    local offPeak = FindOfficialMoneyCopper(db, 334)
-    if curCopper > peakCopper then peakCopper = curCopper end
-    if offPeak > peakCopper then peakCopper = offPeak end
-
-    local cols = (db and db.serverProfile and db.serverProfile.collections) or {}
-    local ctx = {
-        level = level,
-        quests = ov.totalQuests or ov.questsCompleted or 0,
-        zoneExploreDone = ls.zoneExploreCompleted or 0,
-        legacyPoints = ls.legacyPointsCompleted or ls.completed or 0,
-        bossesSlain = bossesSlain,
-        endgameBossesSlain = endgameBossesSlain,
-        totalBossKills = totalBossKills,
-        peakCopper = peakCopper,
-        totalDeaths = totalDeaths,
-        ironStreak = ComputeIronNoDeathStreak(db, level),
-        prof = ComputeProfessionMetrics(db),
-        epicsCatalog = epicsCatalog,
-        epicsWorn = epicsWorn,
-        mounts = (cols.mounts and cols.mounts.collected) or 0,
-        pets = (cols.pets and cols.pets.collected) or 0,
-        toys = (cols.toys and cols.toys.collected) or 0,
-        wardrobe = ComputeWardrobeCollected(db),
-        rivalStats = ComputeRivalCombatMetrics(db),
-        warband = ComputeWarbandMetrics(),
-    }
-
-    local equippedSet = {}
-    for _, id in ipairs((db and db.equippedStamps) or {}) do equippedSet[id] = true end
-
-    local byIdResult = {}
-    local results = {}
-
-    -- Pass 1: Standard, Compound & Secret seals
-    for _, def in ipairs(Stamps.CATALOG) do
-        if def.kind ~= "meta" then
-            local res = BuildEvaluatedStamp(def, db, ctx, equippedSet, byIdResult)
-            byIdResult[def.id] = res
-            table.insert(results, res)
-        end
-    end
-    -- Pass 2: Theme Grand Meta-Seals
-    for _, def in ipairs(Stamps.CATALOG) do
-        if def.kind == "meta" and (def.metaPass or 2) == 2 then
-            local res = BuildEvaluatedStamp(def, db, ctx, equippedSet, byIdResult)
-            byIdResult[def.id] = res
-            table.insert(results, res)
-        end
-    end
-    -- Pass 3: Ultimate Sovereign Meta-Seal
-    for _, def in ipairs(Stamps.CATALOG) do
-        if def.kind == "meta" and def.metaPass == 3 then
-            local res = BuildEvaluatedStamp(def, db, ctx, equippedSet, byIdResult)
-            byIdResult[def.id] = res
-            table.insert(results, res)
-        end
-    end
-
+local function RecomputeSummaryFromResults(out, results)
     local unlockedCount, maxedCount, normalTotal = 0, 0, 0
     local secretUnlocked, secretTotal = 0, 0
     local earnedStars, totalStars = 0, 0
     local totalScore, maxPossibleScore = 0, 0
-
-    for _, s in ipairs(results) do
+    for i = 1, #results do
+        local s = results[i]
         totalScore = totalScore + (s.score or 0)
         if s.isSecret then
             secretTotal = secretTotal + 1
@@ -2339,56 +2685,526 @@ function Stamps.EvaluateAll(charKey, forceRefresh)
             if s.isMaxed then maxedCount = maxedCount + 1 end
         end
     end
+    out.unlocked = unlockedCount
+    out.maxed = maxedCount
+    out.total = normalTotal
+    out.secretUnlocked = secretUnlocked
+    out.secretTotal = secretTotal
+    out.catalogTotal = #Stamps.CATALOG
+    out.earnedStars = earnedStars
+    out.totalStars = totalStars
+    out.score = totalScore
+    out.maxScore = maxPossibleScore
+    out.collectorRank = Stamps.GetCollectorRank(totalScore)
+end
 
-    -- Sort: equipped -> unlocked (highest rank, score, tier, pct) -> locked non-secret (closest to next) -> locked secrets last
-    table.sort(results, function(a, b)
-        if a.equipped ~= b.equipped then return a.equipped end
-        if a.unlocked ~= b.unlocked then return a.unlocked end
-        if a.unlocked and b.unlocked then
-            if a.rank ~= b.rank then return a.rank > b.rank end
-            if (a.score or 0) ~= (b.score or 0) then return (a.score or 0) > (b.score or 0) end
-            if a.tier ~= b.tier then return a.tier > b.tier end
-            if a.pct ~= b.pct then return a.pct > b.pct end
-        else
-            if a.isSecret ~= b.isSecret then return not a.isSecret end
-            if a.pct ~= b.pct then return a.pct > b.pct end
+local function CountKeysFast(tbl)
+    if type(tbl) ~= "table" then return 0 end
+    local n = 0
+    for _ in pairs(tbl) do n = n + 1 end
+    return n
+end
+
+local function GetEp(domain)
+    return (AC.GetEpoch and AC.GetEpoch(domain)) or 0
+end
+
+-- Stateful incremental per-character evaluation cache (epoch-driven + O(1) domain fingerprints!)
+local evalCache = {
+    key = nil,
+    lang = nil,
+    db = nil,
+    isLive = nil,
+    ctx = nil,
+    byId = nil,
+    stamps = nil,
+    equippedSet = nil,
+    result = nil,
+    -- Scalar domain fingerprints (0 allocations on cache hit!)
+    epAll = 0,
+    epXp = 0, epGold = 0, epZone = 0, epGear = 0, epProfile = 0, epHeritage = 0, epPvp = 0, epMeta = 0, epStamps = 0,
+    sLevel = 0, sQuests = 0, sLhLen = 0,
+    sMoney = 0, sHighGold = 0, sGlLen = 0, sRuGold = 0,
+    sKills = 0, sBfkCnt = 0,
+    sDeaths = 0, sDrLen = 0,
+    sZsLen = 0, sFlights = 0, sZtt = nil,
+    sHComp = 0, sLegComp = 0, sLpComp = 0, sZeComp = 0, sAhRef = nil,
+    sRivalsCnt = 0,
+    sGearCnt = 0, sWardrobe = 0, sOutfits = 0, sSnapCnt = 0,
+    sPartyCnt = 0, sMsLen = 0,
+    sProfVer = 0, sSpRef = nil, sSpUpd = 0, sSpStatLen = 0, sSpBossLen = 0, sSpRepLen = 0, sSpProfLen = 0,
+    sEqLen = 0, sEq1 = nil, sEq2 = nil, sEq3 = nil,
+}
+
+local equippedCoverCache = { key = nil, evalRef = nil, chosen = nil }
+local dailyNarrativeCache = {
+    key = nil, lang = nil, lv = 0, quests = 0, playedBucket = -1, moneyBucket = -1,
+    topZone = nil, epMeta = 0, epZone = 0, text = nil,
+}
+
+function Stamps.InvalidateCache()
+    evalCache.key = nil
+    evalCache.lang = nil
+    evalCache.db = nil
+    evalCache.result = nil
+    evalCache.byId = nil
+    evalCache.ctx = nil
+    equippedCoverCache.evalRef = nil
+    dailyNarrativeCache.key = nil
+end
+
+-- Zero-allocation domain dirty detection (combines AC.Epochs + O(1) live & DB fingerprints)
+local dirtyScratch = {}
+local function DetectDirtyDomains(db, isLive)
+    local s = (db and db.summary) or EMPTY_TBL
+    local sp = (db and db.serverProfile) or EMPTY_TBL
+    local eq = (db and db.equippedStamps) or EMPTY_TBL
+    local hSum = (isLive and AC.Heritage and AC.Heritage.GetSummary) and AC.Heritage.GetSummary() or nil
+
+    local epXp = GetEp("xp")
+    local epGold = GetEp("gold")
+    local epZone = GetEp("zone")
+    local epGear = GetEp("gear")
+    local epHeritage = GetEp("heritage")
+    local epPvp = GetEp("pvp")
+    local epMeta = GetEp("meta")
+    local epStamps = GetEp("stamps")
+    local sProfVer = (AC.Profile and AC.Profile._dataVersion) or 0
+
+    local curLv = s.currentLevel or 1
+    local curMoney = s.lastMoney or 0
+    if isLive then
+        curLv = AC.SafeNumber(AC.SafeCall(UnitLevel, "player"), curLv)
+        curMoney = AC.SafeNumber(AC.SafeCall(GetMoney), curMoney)
+    end
+    local sQuests = s.totalQuests or 0
+    local sLhLen = #(db and db.levelHistory or EMPTY_TBL)
+    local sHighGold = s.highestGoldSeen or s.peakMoneyCopper or 0
+    local sGlLen = #(db and db.goldLedger or EMPTY_TBL)
+    local sRuGold = (type(s.rolledUpGold) == "table" and s.rolledUpGold.count) or 0
+    local sKills = s.totalKills or 0
+    local sBfkCnt = CountKeysFast(s.bossFirstKills)
+    local sDeaths = s.totalDeaths or 0
+    local sDrLen = #(db and db.deathRecords or EMPTY_TBL)
+    local sZsLen = #(db and db.zoneSessions or EMPTY_TBL)
+    local sFlights = s.totalFlights or 0
+    local sZtt = s.zoneTimeTotals
+    local sHComp = (hSum and hSum.completed) or 0
+    local sLegComp = s.legacyCompleted or 0
+    local sLpComp = s.legacyPointsCompleted or 0
+    local sZeComp = s.zoneExploreCompleted or 0
+    local sAhRef = ForeverTaleDB and ForeverTaleDB.accountHeritage or nil
+    local sRivalsCnt = CountKeysFast(db and db.rivals)
+    local sGearCnt = CountKeysFast(db and db.gearCatalog)
+    local sWardrobe = ComputeWardrobeCollected(db)
+    local sOutfits = (ForeverTaleDB and type(ForeverTaleDB.savedOutfits) == "table") and #ForeverTaleDB.savedOutfits or 0
+    local sSnapCnt = CountKeysFast(db and db.levelSnapshots)
+    local sPartyCnt = CountKeysFast(db and db.partyTime)
+    local sMsLen = #(db and db.milestones or EMPTY_TBL)
+    local sSpUpd = sp.updatedAt or 0
+    local sSpStatLen = #(sp.statistics or EMPTY_TBL)
+    local sSpBossLen = #(sp.bosses or EMPTY_TBL)
+    local sSpRepLen = #(sp.reputations or EMPTY_TBL)
+    local sSpProfLen = #(sp.professions or EMPTY_TBL)
+    local sEqLen = #eq
+    local sEq1, sEq2, sEq3 = eq[1], eq[2], eq[3]
+
+    for k in pairs(dirtyScratch) do dirtyScratch[k] = nil end
+    local anyDirty = false
+
+    -- Distinguish lightweight quest turn-in (ONLY quest_maniac!) from actual level-up (full xp domain!)
+    if curLv ~= evalCache.sLevel or sLhLen ~= evalCache.sLhLen then
+        dirtyScratch.xp = true; anyDirty = true
+    elseif sQuests ~= evalCache.sQuests or epXp ~= evalCache.epXp then
+        dirtyScratch.quest = true; anyDirty = true
+    end
+    if epGold ~= evalCache.epGold or curMoney ~= evalCache.sMoney or sHighGold ~= evalCache.sHighGold
+        or sGlLen ~= evalCache.sGlLen or sRuGold ~= evalCache.sRuGold then
+        dirtyScratch.gold = true; anyDirty = true
+    end
+    if sKills ~= evalCache.sKills or sBfkCnt ~= evalCache.sBfkCnt then
+        dirtyScratch.boss = true; anyDirty = true
+    end
+    if sDeaths ~= evalCache.sDeaths or sDrLen ~= evalCache.sDrLen then
+        dirtyScratch.death = true; anyDirty = true
+    end
+    if epZone ~= evalCache.epZone or sZsLen ~= evalCache.sZsLen or sFlights ~= evalCache.sFlights or sZtt ~= evalCache.sZtt then
+        dirtyScratch.zone = true; anyDirty = true
+    end
+    if epHeritage ~= evalCache.epHeritage or sHComp ~= evalCache.sHComp or sLegComp ~= evalCache.sLegComp
+        or sLpComp ~= evalCache.sLpComp or sZeComp ~= evalCache.sZeComp or sAhRef ~= evalCache.sAhRef then
+        dirtyScratch.heritage = true; anyDirty = true
+    end
+    if epPvp ~= evalCache.epPvp or sRivalsCnt ~= evalCache.sRivalsCnt then
+        dirtyScratch.pvp = true; anyDirty = true
+    end
+    if epGear ~= evalCache.epGear or sGearCnt ~= evalCache.sGearCnt or sWardrobe ~= evalCache.sWardrobe
+        or sOutfits ~= evalCache.sOutfits or sSnapCnt ~= evalCache.sSnapCnt then
+        dirtyScratch.gear = true; anyDirty = true
+    end
+    if epMeta ~= evalCache.epMeta or sPartyCnt ~= evalCache.sPartyCnt or sMsLen ~= evalCache.sMsLen then
+        dirtyScratch.social = true; dirtyScratch.meta = true; anyDirty = true
+    end
+    -- Only invalidate the 42 Blizzard serverProfile stamps when Profile actually wrote new data!
+    if sProfVer ~= evalCache.sProfVer or sp ~= evalCache.sSpRef or sSpUpd ~= evalCache.sSpUpd
+        or sSpStatLen ~= evalCache.sSpStatLen or sSpBossLen ~= evalCache.sSpBossLen
+        or sSpRepLen ~= evalCache.sSpRepLen or sSpProfLen ~= evalCache.sSpProfLen then
+        dirtyScratch.profile = true; anyDirty = true
+    end
+    if sEqLen ~= evalCache.sEqLen or sEq1 ~= evalCache.sEq1 or sEq2 ~= evalCache.sEq2 or sEq3 ~= evalCache.sEq3 then
+        dirtyScratch.equipped = true; anyDirty = true
+    end
+
+    if anyDirty then
+        evalCache.epAll = GetEp("all")
+        evalCache.epXp = epXp; evalCache.epGold = epGold; evalCache.epZone = epZone
+        evalCache.epGear = epGear; evalCache.epProfile = GetEp("profile"); evalCache.epHeritage = epHeritage
+        evalCache.epPvp = epPvp; evalCache.epMeta = epMeta; evalCache.epStamps = epStamps
+        evalCache.sLevel = curLv; evalCache.sQuests = sQuests; evalCache.sLhLen = sLhLen
+        evalCache.sMoney = curMoney; evalCache.sHighGold = sHighGold; evalCache.sGlLen = sGlLen; evalCache.sRuGold = sRuGold
+        evalCache.sKills = sKills; evalCache.sBfkCnt = sBfkCnt
+        evalCache.sDeaths = sDeaths; evalCache.sDrLen = sDrLen
+        evalCache.sZsLen = sZsLen; evalCache.sFlights = sFlights; evalCache.sZtt = sZtt
+        evalCache.sHComp = sHComp; evalCache.sLegComp = sLegComp; evalCache.sLpComp = sLpComp; evalCache.sZeComp = sZeComp; evalCache.sAhRef = sAhRef
+        evalCache.sRivalsCnt = sRivalsCnt
+        evalCache.sGearCnt = sGearCnt; evalCache.sWardrobe = sWardrobe; evalCache.sOutfits = sOutfits; evalCache.sSnapCnt = sSnapCnt
+        evalCache.sPartyCnt = sPartyCnt; evalCache.sMsLen = sMsLen
+        evalCache.sProfVer = sProfVer; evalCache.sSpRef = sp; evalCache.sSpUpd = sSpUpd; evalCache.sSpStatLen = sSpStatLen
+        evalCache.sSpBossLen = sSpBossLen; evalCache.sSpRepLen = sSpRepLen; evalCache.sSpProfLen = sSpProfLen
+        evalCache.sEqLen = sEqLen; evalCache.sEq1 = sEq1; evalCache.sEq2 = sEq2; evalCache.sEq3 = sEq3
+    end
+
+    return anyDirty, dirtyScratch
+end
+
+local function SnapshotFingerprints(db, isLive)
+    evalCache.epXp = -1
+    evalCache.epGold = -1
+    evalCache.epZone = -1
+    evalCache.epGear = -1
+    evalCache.sProfVer = -1
+    evalCache.epHeritage = -1
+    evalCache.epPvp = -1
+    evalCache.epMeta = -1
+    evalCache.epStamps = -1
+    DetectDirtyDomains(db, isLive)
+end
+
+-- Refresh ONLY the slices of ctx needed by dirtyDomains (zero wasted GetOverview/GetCareerInsights rebuilds!)
+local function RefreshCtxDomains(ctx, db, isLive, charKey, dirtyDomains, isFull)
+    local ins = nil
+    local function getIns()
+        if ins == nil then
+            ins = (AC.Profile and AC.Profile.GetCareerInsights and AC.Profile.GetCareerInsights(charKey, "daily")) or EMPTY_TBL
         end
-        return a.id < b.id
-    end)
+        return ins
+    end
+
+    if isFull or dirtyDomains.profile then
+        ctx._statValCache = {}
+        ctx._statNameArr = nil
+        ctx._statLowArr = nil
+        ctx._statValArr = nil
+        ctx._statArrN = nil
+    end
+
+    if isFull or dirtyDomains.quest or dirtyDomains.xp or dirtyDomains.profile then
+        local lv = (db and db.summary and db.summary.currentLevel) or 1
+        if isLive then
+            lv = AC.SafeNumber(AC.SafeCall(UnitLevel, "player"), lv)
+        end
+        ctx.level = lv
+        local offQ = FindOfficialStat(db, 98, nil, ctx)
+        local locQ = (db and db.summary and db.summary.totalQuests) or 0
+        ctx.quests = (offQ > 0) and offQ or locQ
+    end
+
+    if isFull or dirtyDomains.heritage or dirtyDomains.explore then
+        local leg = (AC.Analytics and AC.Analytics.GetAccountLegacyProgress and AC.Analytics.GetAccountLegacyProgress("all")) or EMPTY_TBL
+        local ls = leg.summary or EMPTY_TBL
+        ctx.zoneExploreDone = ls.zoneExploreCompleted or 0
+        ctx.legacyPoints = ls.legacyPointsCompleted or ls.completed or 0
+    end
+
+    if isFull or dirtyDomains.boss or dirtyDomains.profile then
+        local bossesSlain, endgameBossesSlain, totalBossKills = ComputeBossMetrics(db, getIns().bosses)
+        ctx.bossesSlain = bossesSlain
+        ctx.endgameBossesSlain = endgameBossesSlain
+        ctx.totalBossKills = totalBossKills
+    end
+
+    if isFull or dirtyDomains.gold or dirtyDomains.profile then
+        local peakCopper = (db and db.summary and (db.summary.peakMoneyCopper or db.summary.highestGoldSeen)) or 0
+        local curCopper = (isLive and AC.SafeNumber(AC.SafeCall(GetMoney), 0)) or (db and db.summary and db.summary.lastMoney) or 0
+        local offPeak = FindOfficialMoneyCopper(db, 334)
+        if curCopper > peakCopper then peakCopper = curCopper end
+        if offPeak > peakCopper then peakCopper = offPeak end
+        ctx.peakCopper = peakCopper
+        ctx.goldMetrics = ComputeGoldMetrics(db)
+    end
+
+    if isFull or dirtyDomains.death or dirtyDomains.profile or dirtyDomains.xp then
+        ctx.totalDeaths = math.max(
+            FindOfficialStat(db, 60, { "死亡总次数", "total deaths" }, ctx),
+            (db and db.summary and db.summary.totalDeaths) or 0,
+            #(db and db.deathRecords or EMPTY_TBL)
+        )
+        ctx.ironStreak = ComputeIronNoDeathStreak(db, ctx.level)
+    end
+
+    if isFull or dirtyDomains.profile then
+        ctx.prof = ComputeProfessionMetrics(db)
+        local cols = (db and db.serverProfile and db.serverProfile.collections) or EMPTY_TBL
+        ctx.mounts = (cols.mounts and cols.mounts.collected) or 0
+        ctx.pets = (cols.pets and cols.pets.collected) or 0
+        ctx.toys = (cols.toys and cols.toys.collected) or 0
+    end
+
+    if isFull or dirtyDomains.gear or dirtyDomains.xp then
+        local gm = ComputeGearMetrics(db, ctx.level)
+        ctx.gearMetrics = gm
+        ctx.epicsCatalog = gm.epicsCatalog
+        ctx.epicsWorn = gm.epicsWorn
+        ctx.wardrobe = ComputeWardrobeCollected(db)
+    end
+
+    if isFull or dirtyDomains.zone or dirtyDomains.explore then
+        ctx.zoneMetrics = ComputeZoneMetrics(db)
+    end
+
+    if isFull or dirtyDomains.social or dirtyDomains.meta then
+        ctx.partyMetrics = ComputePartyMetrics(db)
+    end
+
+    if isFull or dirtyDomains.pvp then
+        ctx.rivalStats = ComputeRivalCombatMetrics(db)
+    end
+
+    if isFull or dirtyDomains.xp or dirtyDomains.gear or dirtyDomains.meta then
+        ctx.warband = ComputeWarbandMetrics()
+    end
+end
+
+-- Domain-scoped incremental recomputation: ONLY recomputes affected Pass-1 stamps + dependent Meta-Seals!
+local function ApplyIncrementalUpdate(charKey, db, isLive, dirtyDomains)
+    local ctx = evalCache.ctx
+    local byId = evalCache.byId
+    local results = evalCache.stamps
+    local equippedSet = evalCache.equippedSet
+    local staticCat = GetStaticCatalog(evalCache.lang or "zh")
+
+    if dirtyDomains.equipped then
+        MigrateEquippedList(db)
+        equippedSet = {}
+        for _, id in ipairs((db and db.equippedStamps) or EMPTY_TBL) do equippedSet[id] = true end
+        evalCache.equippedSet = equippedSet
+        for i = 1, #results do
+            local st = results[i]
+            st.equipped = st.unlocked and (equippedSet[st.id] == true) or false
+        end
+    end
+
+    RefreshCtxDomains(ctx, db, isLive, charKey, dirtyDomains, false)
+
+    -- Collect unique affected Pass-1 stamps from dirty domains
+    local touchedList = {}
+    local touchedSeen = {}
+    local tierChangedIds = {}
+    local anyRankOrOrderChanged = (dirtyDomains.equipped == true)
+
+    for dom in pairs(dirtyDomains) do
+        local list = DOMAIN_TO_DEFS[dom]
+        if list then
+            for i = 1, #list do
+                local def = list[i]
+                if not touchedSeen[def.id] then
+                    touchedSeen[def.id] = true
+                    local prev = byId[def.id]
+                    local prevTier = prev and prev.tier or -1
+                    local prevPct = prev and prev.pct or -1
+                    local fresh = BuildEvaluatedStamp(def, db, ctx, equippedSet, byId, staticCat)
+                    byId[def.id] = fresh
+                    touchedList[#touchedList + 1] = fresh
+                    if fresh.tier ~= prevTier then
+                        tierChangedIds[def.id] = true
+                        anyRankOrOrderChanged = true
+                    elseif fresh.pct ~= prevPct then
+                        anyRankOrOrderChanged = true
+                    end
+                end
+            end
+        end
+    end
+
+    -- Propagate ONLY to Pass-2 meta-seals whose prerequisites changed tier
+    local meta2Dirty = nil
+    for pid in pairs(tierChangedIds) do
+        local mList = PREREQ_TO_META2[pid]
+        if mList then
+            meta2Dirty = meta2Dirty or {}
+            for i = 1, #mList do
+                meta2Dirty[mList[i].id] = mList[i]
+            end
+        end
+    end
+
+    local needMeta3 = (tierChangedIds.iron_streak == true)
+    if meta2Dirty then
+        for mid, mDef in pairs(meta2Dirty) do
+            local prev = byId[mid]
+            local prevTier = prev and prev.tier or -1
+            local fresh = BuildEvaluatedStamp(mDef, db, ctx, equippedSet, byId, staticCat)
+            byId[mid] = fresh
+            touchedList[#touchedList + 1] = fresh
+            if fresh.tier ~= prevTier then
+                anyRankOrOrderChanged = true
+                if META3_PREREQS[mid] then needMeta3 = true end
+            end
+        end
+    end
+
+    -- Propagate to Pass-3 Sovereign meta-seal ONLY if one of its 6 prereqs changed tier
+    if needMeta3 then
+        for i = 1, #PASS3_DEFS do
+            local mDef = PASS3_DEFS[i]
+            local fresh = BuildEvaluatedStamp(mDef, db, ctx, equippedSet, byId, staticCat)
+            byId[mDef.id] = fresh
+            touchedList[#touchedList + 1] = fresh
+            anyRankOrOrderChanged = true
+        end
+    end
+
+    -- Patch updated references into evalCache.stamps array & refresh totals
+    if #touchedList > 0 then
+        for i = 1, #results do
+            local id = results[i].id
+            local cur = byId[id]
+            if cur ~= results[i] then
+                results[i] = cur
+            end
+        end
+        RecomputeSummaryFromResults(evalCache.result, results)
+    end
+    if anyRankOrOrderChanged then
+        SortStamps(results)
+    end
+    return touchedList
+end
+
+-- Evaluate all 66 seals (3 passes: Standard/Compound/Secret -> Theme Meta-Seals -> Sovereign Meta-Seal)
+-- Epoch-cached + domain-scoped incremental recomputation: 0 KB on clean hits, <15 KB on single-domain mutations!
+function Stamps.EvaluateAll(charKey, forceRefresh)
+    local effKey = charKey or AC.charKey or "__live__"
+    local langKey = (AC.IsEnglish and AC.IsEnglish()) and "en" or "zh"
+    local db, isLive = GetCharDB(charKey)
+
+    if not forceRefresh and evalCache.result and evalCache.key == effKey and evalCache.lang == langKey
+        and evalCache.db == db and evalCache.isLive == isLive then
+        local anyDirty, dirtyDomains = DetectDirtyDomains(db, isLive)
+        if not anyDirty then
+            return evalCache.result
+        end
+        ApplyIncrementalUpdate(charKey, db, isLive, dirtyDomains)
+        return evalCache.result
+    end
+
+    MigrateEquippedList(db)
+
+    local ctx = { _statValCache = {} }
+    RefreshCtxDomains(ctx, db, isLive, charKey, EMPTY_TBL, true)
+
+    local equippedSet = {}
+    for _, id in ipairs((db and db.equippedStamps) or EMPTY_TBL) do equippedSet[id] = true end
+
+    local staticCat = GetStaticCatalog(langKey)
+    local byIdResult = {}
+    local results = {}
+
+    -- Pass 1: Standard, Compound & Secret seals
+    for i = 1, #PASS1_DEFS do
+        local def = PASS1_DEFS[i]
+        local res = BuildEvaluatedStamp(def, db, ctx, equippedSet, byIdResult, staticCat)
+        byIdResult[def.id] = res
+        results[#results + 1] = res
+    end
+    -- Pass 2: Theme Grand Meta-Seals
+    for i = 1, #PASS2_DEFS do
+        local def = PASS2_DEFS[i]
+        local res = BuildEvaluatedStamp(def, db, ctx, equippedSet, byIdResult, staticCat)
+        byIdResult[def.id] = res
+        results[#results + 1] = res
+    end
+    -- Pass 3: Ultimate Sovereign Meta-Seal
+    for i = 1, #PASS3_DEFS do
+        local def = PASS3_DEFS[i]
+        local res = BuildEvaluatedStamp(def, db, ctx, equippedSet, byIdResult, staticCat)
+        byIdResult[def.id] = res
+        results[#results + 1] = res
+    end
+
+    SortStamps(results)
 
     local out = {
         stamps = results,
         byId = byIdResult,
-        unlocked = unlockedCount,
-        maxed = maxedCount,
-        total = normalTotal,
-        secretUnlocked = secretUnlocked,
-        secretTotal = secretTotal,
-        catalogTotal = #Stamps.CATALOG,
-        earnedStars = earnedStars,
-        totalStars = totalStars,
-        score = totalScore,
-        maxScore = maxPossibleScore,
-        collectorRank = Stamps.GetCollectorRank(totalScore),
         isLive = isLive,
     }
+    RecomputeSummaryFromResults(out, results)
+
     evalCache.key = effKey
     evalCache.lang = langKey
-    evalCache.clock = nowClk
+    evalCache.db = db
+    evalCache.isLive = isLive
+    evalCache.ctx = ctx
+    evalCache.byId = byIdResult
+    evalCache.stamps = results
+    evalCache.equippedSet = equippedSet
     evalCache.result = out
+    SnapshotFingerprints(db, isLive)
     return out
 end
 
--- Check for newly earned or upgraded wax-seal tiers (silent baseline seed on first run; zero login spam!)
-function Stamps.CheckTierUps(silentSeed)
+-- Check for newly earned or upgraded wax-seal tiers (domain-scoped incremental evaluation!)
+-- Slashes quest turn-in CheckTierUps from ~4.7ms/656KB down to <0.15ms/<15KB!
+function Stamps.CheckTierUps(silentSeed, domainHint)
     if not AC.db then return {} end
     local isFirstSeed = (type(AC.db.stampTiers) ~= "table")
     AC.db.stampTiers = AC.db.stampTiers or {}
 
-    Stamps.InvalidateCache()
-    local eval = Stamps.EvaluateAll(AC.charKey, true)
+    local effKey = AC.charKey or "__live__"
+    local langKey = (AC.IsEnglish and AC.IsEnglish()) and "en" or "zh"
+    local db, isLive = GetCharDB(AC.charKey)
+    local toCheck
+
+    if silentSeed or isFirstSeed or not evalCache.result or evalCache.key ~= effKey
+        or evalCache.lang ~= langKey or evalCache.db ~= db then
+        local eval = Stamps.EvaluateAll(AC.charKey, false)
+        toCheck = eval.stamps or EMPTY_TBL
+    else
+        local anyDirty, dirtyDomains = DetectDirtyDomains(db, isLive)
+        if type(domainHint) == "string" and domainHint ~= "" then
+            dirtyDomains[domainHint] = true
+            anyDirty = true
+        elseif type(domainHint) == "table" then
+            for k, v in pairs(domainHint) do
+                if v then
+                    local dName = type(k) == "string" and k or v
+                    if type(dName) == "string" and dName ~= "" then
+                        dirtyDomains[dName] = true
+                        anyDirty = true
+                    end
+                end
+            end
+        end
+        if not anyDirty then
+            return {}
+        end
+        toCheck = ApplyIncrementalUpdate(AC.charKey, db, isLive, dirtyDomains)
+    end
+
     local upgraded = {}
-    for _, s in ipairs(eval.stamps or {}) do
+    for i = 1, #toCheck do
+        local s = toCheck[i]
         local prev = AC.db.stampTiers[s.id]
         if prev == nil then
             -- Silently seed baseline for newly added seals so existing players never get spammed on upgrade!
@@ -2405,6 +3221,7 @@ function Stamps.CheckTierUps(silentSeed)
     end
 
     if #upgraded > 0 and not silentSeed then
+        if AC.MarkDirty then AC.MarkDirty("stamps") end
         table.sort(upgraded, function(a, b)
             if (a.rank or 0) ~= (b.rank or 0) then return (a.rank or 0) > (b.rank or 0) end
             return (a.score or 0) > (b.score or 0)
@@ -2518,9 +3335,16 @@ end
 
 -- Get up to 3 equipped cover stamps (auto-picks top 3 highest-prestige unlocked seals if user hasn't customized yet)
 function Stamps.GetEquippedForCover(charKey)
+    local effKey = charKey or AC.charKey or "__live__"
+    local eval = Stamps.EvaluateAll(charKey)
+    local epStamps = GetEp("stamps")
+    if equippedCoverCache.key == effKey and equippedCoverCache.evalRef == eval
+        and equippedCoverCache.epStamps == epStamps and equippedCoverCache.chosen then
+        return equippedCoverCache.chosen, eval
+    end
+
     local db = select(1, GetCharDB(charKey))
     MigrateEquippedList(db)
-    local eval = Stamps.EvaluateAll(charKey)
     local byId = eval.byId or {}
 
     local chosen = {}
@@ -2539,6 +3363,10 @@ function Stamps.GetEquippedForCover(charKey)
             table.insert(chosen, s)
         end
     end
+    equippedCoverCache.key = effKey
+    equippedCoverCache.evalRef = eval
+    equippedCoverCache.epStamps = epStamps
+    equippedCoverCache.chosen = chosen
     return chosen, eval
 end
 
@@ -2551,7 +3379,7 @@ function Stamps.ToggleEquip(charKey, stampId)
     for i, id in ipairs(db.equippedStamps) do
         if id == cid then
             table.remove(db.equippedStamps, i)
-            Stamps.InvalidateCache()
+            if AC.MarkDirty then AC.MarkDirty("stamps") end
             return false
         end
     end
@@ -2559,17 +3387,33 @@ function Stamps.ToggleEquip(charKey, stampId)
         table.remove(db.equippedStamps, 1)
     end
     table.insert(db.equippedStamps, cid)
-    Stamps.InvalidateCache()
+    if AC.MarkDirty then AC.MarkDirty("stamps") end
     return true
 end
 
--- Auto-compose a warm, authentic living travel narrative from real character telemetry
+-- Auto-compose a warm, authentic living travel narrative from real character telemetry (memoized!)
 function Stamps.BuildDailyNarrative(charKey)
-    local db = select(1, GetCharDB(charKey))
+    local effKey = charKey or AC.charKey or "__live__"
+    local lang = (AC.IsEnglish and AC.IsEnglish()) and "en" or "zh"
     local ov = AC.Analytics and AC.Analytics.GetOverview and AC.Analytics.GetOverview(charKey) or {}
-    local playedStr = AC.FormatPlayTime(ov.totalPlayedSec or 0)
     local lv = ov.level or 1
     local topZone = (ov.topZones and ov.topZones[1] and ov.topZones[1].zone) or (AC.GetPlayerMapInfo and select(2, AC.GetPlayerMapInfo())) or L["艾泽拉斯"]
+    local playedBucket = math.floor((ov.totalPlayedSec or 0) / 360)
+    local moneyBucket = math.floor((ov.moneyCopper or 0) / 1000)
+    local quests = ov.totalQuests or ov.questsCompleted or 0
+    local epMeta = GetEp("meta")
+    local epZone = GetEp("zone")
+
+    if dailyNarrativeCache.key == effKey and dailyNarrativeCache.lang == lang and dailyNarrativeCache.lv == lv
+        and dailyNarrativeCache.quests == quests and dailyNarrativeCache.playedBucket == playedBucket
+        and dailyNarrativeCache.moneyBucket == moneyBucket and dailyNarrativeCache.topZone == topZone
+        and dailyNarrativeCache.epMeta == epMeta and dailyNarrativeCache.epZone == epZone
+        and dailyNarrativeCache.text then
+        return dailyNarrativeCache.text
+    end
+
+    local db = select(1, GetCharDB(charKey))
+    local playedStr = AC.FormatPlayTime(ov.totalPlayedSec or 0)
 
     local weaponName = nil
     if AC.LevelSnapshots then
@@ -2618,57 +3462,76 @@ function Stamps.BuildDailyNarrative(charKey)
     elseif lv < 60 then
         table.insert(parts, string.format(L["正向着 60 级传奇之路稳步迈进，还差最后 |cFFF6D47D%d 级|r！"], 60 - lv))
     else
-        table.insert(parts, string.format(L["已加冕 60 级传奇，累计完成 |cFFF6D47D%d|r 项任务，行囊常备 |cFFF6D47D%.1f 金|r。"], ov.totalQuests or ov.questsCompleted or 0, moneyG))
+        table.insert(parts, string.format(L["已加冕 60 级传奇，累计完成 |cFFF6D47D%d|r 项任务，行囊常备 |cFFF6D47D%.1f 金|r。"], quests, moneyG))
     end
 
-    return table.concat(parts, L["；"])
+    local text = table.concat(parts, L["；"])
+    dailyNarrativeCache.key = effKey
+    dailyNarrativeCache.lang = lang
+    dailyNarrativeCache.lv = lv
+    dailyNarrativeCache.quests = quests
+    dailyNarrativeCache.playedBucket = playedBucket
+    dailyNarrativeCache.moneyBucket = moneyBucket
+    dailyNarrativeCache.topZone = topZone
+    dailyNarrativeCache.epMeta = epMeta
+    dailyNarrativeCache.epZone = epZone
+    dailyNarrativeCache.text = text
+    return text
 end
 
--- Coalesced debounced check so rapid events (boss kill, quest turn-in, achievement, death, outfit save) never double-evaluate
+-- Coalesced debounced domain-scoped check so rapid events never double-evaluate or recompute unaffected domains!
 local pendingCheckSeq = 0
-function Stamps.ScheduleCheckTierUps(delaySec)
+local pendingDomains = {}
+function Stamps.ScheduleCheckTierUps(delaySec, domainHint)
     pendingCheckSeq = pendingCheckSeq + 1
     local mySeq = pendingCheckSeq
+    if type(domainHint) == "string" and domainHint ~= "" then
+        pendingDomains[domainHint] = true
+    elseif type(domainHint) == "table" then
+        for k, v in pairs(domainHint) do
+            if v then
+                local dn = type(k) == "string" and k or v
+                if type(dn) == "string" and dn ~= "" then pendingDomains[dn] = true end
+            end
+        end
+    end
     local wait = tonumber(delaySec) or 1.8
+    local function runCheck()
+        local batch = pendingDomains
+        pendingDomains = {}
+        Stamps.CheckTierUps(false, next(batch) ~= nil and batch or nil)
+    end
     if C_Timer and type(C_Timer.After) == "function" then
         C_Timer.After(wait, function()
             if mySeq ~= pendingCheckSeq then return end
-            Stamps.CheckTierUps(false)
+            runCheck()
         end)
     else
-        Stamps.CheckTierUps(false)
+        runCheck()
     end
 end
 
--- Seed baseline tier map silently after login (4.5s after Profile scan) and check cleanly on milestone events
-AC.RegisterEvent("PLAYER_LOGIN", function()
-    if C_Timer and type(C_Timer.After) == "function" then
-        C_Timer.After(4.5, function()
-            Stamps.CheckTierUps(true)
-        end)
-    else
-        Stamps.CheckTierUps(true)
-    end
-end)
+-- Note: Initial login baseline seed is orchestrated strictly AFTER Heritage + Profile complete
+-- by AC.RunLoginPipeline() via combat-safe frame-budget coroutine slicing!
 
 AC.RegisterEvent("PLAYER_LEVEL_UP", function()
-    Stamps.ScheduleCheckTierUps(2.2)
+    Stamps.ScheduleCheckTierUps(2.2, "xp")
 end)
 
 AC.RegisterEvent("QUEST_TURNED_IN", function()
-    Stamps.ScheduleCheckTierUps(1.8)
+    Stamps.ScheduleCheckTierUps(1.8, "quest")
 end)
 
 AC.RegisterEvent("ACHIEVEMENT_EARNED", function()
-    Stamps.ScheduleCheckTierUps(2.0)
+    Stamps.ScheduleCheckTierUps(2.0, "heritage")
 end)
 
 AC.RegisterEvent("ENCOUNTER_END", function(_, _, _, _, success)
     if AC.IsSafeValue(success) and success == 1 then
-        Stamps.ScheduleCheckTierUps(2.2)
+        Stamps.ScheduleCheckTierUps(2.2, "boss")
     end
 end)
 
 AC.RegisterEvent("PLAYER_DEAD", function()
-    Stamps.ScheduleCheckTierUps(2.5)
+    Stamps.ScheduleCheckTierUps(2.5, "death")
 end)

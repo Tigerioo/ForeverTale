@@ -102,7 +102,7 @@ function VV.BuildHeroCodexView(parent, ctx)
 
         sb:SetScript("OnClick", function(self)
             if self._stamp and AC.ShowStampDetail then
-                AC.ShowStampDetail(self._stamp, ctx.getCharKey(), function() v:Refresh() end)
+                AC.ShowStampDetail(self._stamp, ctx.getCharKey(), function() v:Refresh(false, true) end)
             elseif AC.OpenTab then
                 AC.OpenTab("achievements", "stamps")
             end
@@ -140,32 +140,32 @@ function VV.BuildHeroCodexView(parent, ctx)
     v.microStats:SetWordWrap(false)
     v.microStats:SetTextColor(0.84, 0.76, 0.60)
 
-    -- Right Column (564px wide!)
-    -- Right Top (564 x 162): Auto-Narrated Living Travel Scroll + Latest Note
-    local storyCard = C.CreateCard(v, 564, 162, C.COLORS.borderGold)
+    -- Right Column (564px wide, exact 600px vertical budget: 148 + 8 + 222 + 8 + 36 + 8 + 170 = 600!)
+    -- Right Top (564 x 148): Auto-Narrated Living Travel Scroll + Latest Note
+    local storyCard = C.CreateCard(v, 564, 148, C.COLORS.borderGold)
     storyCard:SetPoint("TOPLEFT", 290, 0)
     C.ApplyBox(storyCard, { 0.115, 0.095, 0.072, 0.96 }, C.COLORS.borderGold, 1)
 
     local storyTitle = storyCard:CreateFontString(nil, "OVERLAY", "GameFontNormal")
-    storyTitle:SetPoint("TOPLEFT", 14, -12)
+    storyTitle:SetPoint("TOPLEFT", 14, -10)
     storyTitle:SetText(L["今日旅途手记 · 活体编年史"])
     storyTitle:SetTextColor(0.96, 0.82, 0.46)
 
     local storySub = storyCard:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
-    storySub:SetPoint("TOPRIGHT", -14, -13)
+    storySub:SetPoint("TOPRIGHT", -14, -11)
     storySub:SetText((type(date) == "function") and date("%Y-%m-%d") or "")
     storySub:SetTextColor(0.58, 0.52, 0.44)
 
     v.storyText = storyCard:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
-    v.storyText:SetPoint("TOPLEFT", 14, -38)
+    v.storyText:SetPoint("TOPLEFT", 14, -32)
     v.storyText:SetWidth(536)
     v.storyText:SetJustifyH("LEFT")
-    v.storyText:SetSpacing(5)
+    v.storyText:SetSpacing(4)
     v.storyText:SetTextColor(0.93, 0.88, 0.77)
 
     local noteBar = CreateFrame("Frame", nil, storyCard, BackdropTemplateMixin and "BackdropTemplate" or nil)
-    noteBar:SetPoint("BOTTOMLEFT", 12, 12)
-    noteBar:SetSize(540, 38)
+    noteBar:SetPoint("BOTTOMLEFT", 12, 10)
+    noteBar:SetSize(540, 34)
     C.ApplyBox(noteBar, { 0.055, 0.048, 0.040, 0.92 }, { 0.36, 0.28, 0.18, 0.65 }, 1)
 
     local noteAccent = noteBar:CreateTexture(nil, "OVERLAY")
@@ -181,38 +181,38 @@ function VV.BuildHeroCodexView(parent, ctx)
     v.latestNote:SetWordWrap(false)
     v.latestNote:SetTextColor(0.80, 0.73, 0.60)
 
-    local exportBtn = C.CreatePillButton(noteBar, L["★ 纪念手账"], 98, 26, function()
+    local exportBtn = C.CreatePillButton(noteBar, L["★ 纪念手账"], 98, 24, function()
         if AC.ShowPoster then AC.ShowPoster(ctx.getCharKey()) end
     end, true)
     exportBtn:SetPoint("RIGHT", -8, 0)
 
-    -- Right Middle (564 x 244): Lv.1 -> Lv.60 Horizontal Illustrated Adventure Scroll
-    local ribCard = C.CreateCard(v, 564, 244, C.COLORS.borderSubtle)
-    ribCard:SetPoint("TOPLEFT", 290, -174)
+    -- Right Middle (564 x 222): Lv.1 -> Lv.60 Horizontal Illustrated Adventure Scroll
+    local ribCard = C.CreateCard(v, 564, 222, C.COLORS.borderSubtle)
+    ribCard:SetPoint("TOPLEFT", 290, -156)
 
     local ribTitle = ribCard:CreateFontString(nil, "OVERLAY", "GameFontNormal")
-    ribTitle:SetPoint("TOPLEFT", 14, -12)
+    ribTitle:SetPoint("TOPLEFT", 14, -10)
     ribTitle:SetText(L["Lv.1 -> Lv.60 史诗成长长卷轴"])
     ribTitle:SetTextColor(0.94, 0.80, 0.46)
 
     local ribHint = ribCard:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
-    ribHint:SetPoint("TOPRIGHT", -14, -13)
+    ribHint:SetPoint("TOPRIGHT", -14, -11)
     ribHint:SetText(L["点击节点查看快照"])
     ribHint:SetTextColor(0.50, 0.88, 0.84)
 
     v.ribbonStage = CreateFrame("Frame", nil, ribCard)
-    v.ribbonStage:SetPoint("TOPLEFT", 14, -38)
-    v.ribbonStage:SetSize(536, 152)
+    v.ribbonStage:SetPoint("TOPLEFT", 14, -32)
+    v.ribbonStage:SetSize(536, 142)
     v.ribbonLines = {}
     v.ribbonNodes = {}
 
     v.nowCallout = v.ribbonStage:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
-    v.nowCallout:SetPoint("TOP", 0, -4)
+    v.nowCallout:SetPoint("TOP", 0, -2)
     v.nowCallout:SetTextColor(0.98, 0.88, 0.56)
 
     v.tickLeft = CreateFrame("Button", nil, ribCard, BackdropTemplateMixin and "BackdropTemplate" or nil)
-    v.tickLeft:SetSize(262, 32)
-    v.tickLeft:SetPoint("BOTTOMLEFT", 14, 12)
+    v.tickLeft:SetSize(262, 30)
+    v.tickLeft:SetPoint("BOTTOMLEFT", 14, 10)
     C.ApplyBox(v.tickLeft, { 0.075, 0.066, 0.056, 0.94 }, { 0.36, 0.29, 0.19, 0.72 }, 1)
     v.tickLeftTxt = v.tickLeft:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
     v.tickLeftTxt:SetPoint("LEFT", 10, 0)
@@ -224,8 +224,8 @@ function VV.BuildHeroCodexView(parent, ctx)
     end)
 
     v.tickRight = CreateFrame("Button", nil, ribCard, BackdropTemplateMixin and "BackdropTemplate" or nil)
-    v.tickRight:SetSize(262, 32)
-    v.tickRight:SetPoint("BOTTOMRIGHT", -14, 12)
+    v.tickRight:SetSize(262, 30)
+    v.tickRight:SetPoint("BOTTOMRIGHT", -14, 10)
     C.ApplyBox(v.tickRight, { 0.062, 0.095, 0.092, 0.94 }, { 0.26, 0.58, 0.55, 0.78 }, 1)
     v.tickRightTxt = v.tickRight:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
     v.tickRightTxt:SetPoint("LEFT", 10, 0)
@@ -235,6 +235,74 @@ function VV.BuildHeroCodexView(parent, ctx)
     v.tickRight:SetScript("OnClick", function()
         if AC.OpenTab then AC.OpenTab("journey") end
     end)
+
+    -- Context-Aware "Next Best Action" 1-Line Clickable Bar (564 x 36, y = -386..-422, ZERO overlap!)
+    local naBar = CreateFrame("Button", nil, v, BackdropTemplateMixin and "BackdropTemplate" or nil)
+    naBar:SetSize(564, 36)
+    naBar:SetPoint("TOPLEFT", 290, -386)
+    if type(naBar.RegisterForClicks) == "function" then
+        naBar:RegisterForClicks("LeftButtonUp", "RightButtonUp")
+    end
+    C.ApplyBox(naBar, { 0.068, 0.102, 0.098, 0.96 }, { 0.32, 0.74, 0.68, 0.88 }, 1)
+
+    naBar.stripe = naBar:CreateTexture(nil, "OVERLAY")
+    naBar.stripe:SetPoint("TOPLEFT", 1, -1)
+    naBar.stripe:SetPoint("BOTTOMLEFT", 1, 1)
+    naBar.stripe:SetWidth(3)
+    naBar.stripe:SetColorTexture(0.36, 0.92, 0.84, 0.98)
+
+    naBar.pill = CreateFrame("Frame", nil, naBar, BackdropTemplateMixin and "BackdropTemplate" or nil)
+    naBar.pill:SetSize(68, 20)
+    naBar.pill:SetPoint("LEFT", 10, 0)
+    C.ApplyBox(naBar.pill, { 0.10, 0.18, 0.17, 0.96 }, { 0.34, 0.78, 0.72, 0.90 }, 1)
+    naBar.pillTxt = naBar.pill:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+    naBar.pillTxt:SetPoint("CENTER", 0, 0)
+    naBar.pillTxt:SetTextColor(0.52, 0.96, 0.88)
+
+    naBar.title = naBar:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+    naBar.title:SetPoint("LEFT", 86, 0)
+    naBar.title:SetWidth(374)
+    naBar.title:SetJustifyH("LEFT")
+    naBar.title:SetWordWrap(false)
+    naBar.title:SetTextColor(0.96, 0.92, 0.80)
+
+    naBar.cta = naBar:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+    naBar.cta:SetPoint("RIGHT", -12, 0)
+    naBar.cta:SetJustifyH("RIGHT")
+    naBar.cta:SetTextColor(0.46, 0.94, 0.86)
+
+    naBar:SetScript("OnEnter", function(self)
+        local rec = self._rec
+        self:SetBackdropBorderColor(0.98, 0.82, 0.38, 1.0)
+        if GameTooltip and rec then
+            GameTooltip:SetOwner(self, "ANCHOR_TOP")
+            GameTooltip:AddLine("★ " .. (rec.badge or L["下一步建议"]) .. " · " .. (rec.title or ""), 0.98, 0.86, 0.48)
+            if rec.detail and rec.detail ~= "" then
+                GameTooltip:AddLine(rec.detail, 0.86, 0.82, 0.74, true)
+            end
+            if rec.canNav then
+                GameTooltip:AddLine(L["左键：立即开启道路导航 | 右键：打开详情档案"], 0.46, 0.94, 0.64)
+            else
+                GameTooltip:AddLine(L["左键：立即前往查看详情"], 0.46, 0.94, 0.86)
+            end
+            GameTooltip:Show()
+        end
+    end)
+    naBar:SetScript("OnLeave", function(self)
+        local isTeal = (self._rec and self._rec.accent == "teal")
+        if isTeal then
+            self:SetBackdropBorderColor(0.32, 0.74, 0.68, 0.88)
+        else
+            self:SetBackdropBorderColor(0.76, 0.60, 0.26, 0.90)
+        end
+        if GameTooltip then GameTooltip:Hide() end
+    end)
+    naBar:SetScript("OnClick", function(self, btn)
+        if self._rec and AC.NextAction and AC.NextAction.Execute then
+            AC.NextAction.Execute(self._rec, btn == "RightButton")
+        end
+    end)
+    v.nextActionBar = naBar
 
     -- Right Bottom (564 x 170): 3 Spacious Medallion Doors (180 x 170 each!)
     v.doors = {}
@@ -296,8 +364,28 @@ function VV.BuildHeroCodexView(parent, ctx)
         end
     end)
 
-    function v:Refresh()
+    function v:Refresh(isHeartbeat, force)
         local charKey = ctx.getCharKey()
+        local curLocale = (AC.IsEnglish and AC.IsEnglish()) and "en" or "zh"
+        local curEpoch = (AC.GetEpoch and AC.GetEpoch("all")) or nil
+        local now = (AC.Now and AC.Now()) or 0
+
+        if (not force) and self._renderedOnce
+            and self._lastCharKey == charKey
+            and self._lastLocale == curLocale
+            and ((curEpoch ~= nil and self._lastEpoch == curEpoch)
+                or (isHeartbeat == true and curEpoch == nil and (now - (self._lastAt or 0)) < 15)) then
+            local _, isLiveFast = AC.Analytics.GetCharacterDB(charKey)
+            if isLiveFast and self.heroModel and not self.heroModel._unitBound and type(self.heroModel.SetUnit) == "function" then
+                self.offlineCrest:Hide()
+                self.heroModel:Show()
+                pcall(self.heroModel.SetUnit, self.heroModel, "player")
+                self.heroModel._unitBound = true
+                self.heroModel:ResetCamera(0.22, 1.0)
+            end
+            return
+        end
+
         local db, isLive = AC.Analytics.GetCharacterDB(charKey)
         local ov = AC.Analytics.GetOverview(charKey) or {}
         local meta = ov.meta or {}
@@ -405,8 +493,8 @@ function VV.BuildHeroCodexView(parent, ctx)
         local nNodes = #anchors
         for i, a in ipairs(anchors) do
             local x = 36 + (i - 1) * (464 / math.max(1, nNodes - 1))
-            local wave = (i % 2 == 0) and 86 or 58
-            if a.state == "current" then wave = 76 end
+            local wave = (i % 2 == 0) and 78 or 52
+            if a.state == "current" then wave = 68 end
             coords[i] = { x = x, y = wave }
         end
 
@@ -502,6 +590,35 @@ function VV.BuildHeroCodexView(parent, ctx)
             self.tickRightTxt:SetText(L["|cFF56E8DC◎|r 探索双大陆 43 处秘境 >"])
         end
 
+        -- Refresh Context-Aware #1 "Next Best Action" Bar
+        if self.nextActionBar then
+            local topRec = (AC.NextAction and AC.NextAction.GetTopAction)
+                and AC.NextAction.GetTopAction(charKey) or nil
+            self.nextActionBar._rec = topRec
+            if topRec then
+                local isTeal = (topRec.accent == "teal")
+                if isTeal then
+                    C.ApplyBox(self.nextActionBar, { 0.068, 0.102, 0.098, 0.96 }, { 0.32, 0.74, 0.68, 0.88 }, 1)
+                    self.nextActionBar.stripe:SetColorTexture(0.36, 0.92, 0.84, 0.98)
+                    C.ApplyBox(self.nextActionBar.pill, { 0.10, 0.18, 0.17, 0.96 }, { 0.34, 0.78, 0.72, 0.90 }, 1)
+                    self.nextActionBar.pillTxt:SetTextColor(0.52, 0.96, 0.88)
+                    self.nextActionBar.cta:SetTextColor(0.46, 0.94, 0.86)
+                else
+                    C.ApplyBox(self.nextActionBar, { 0.120, 0.096, 0.064, 0.96 }, { 0.76, 0.60, 0.26, 0.90 }, 1)
+                    self.nextActionBar.stripe:SetColorTexture(0.95, 0.78, 0.36, 0.98)
+                    C.ApplyBox(self.nextActionBar.pill, { 0.20, 0.15, 0.07, 0.96 }, { 0.86, 0.66, 0.28, 0.92 }, 1)
+                    self.nextActionBar.pillTxt:SetTextColor(0.99, 0.88, 0.54)
+                    self.nextActionBar.cta:SetTextColor(0.98, 0.84, 0.44)
+                end
+                self.nextActionBar.pillTxt:SetText(topRec.badge or L["下一步建议"])
+                self.nextActionBar.title:SetText(topRec.title or "")
+                self.nextActionBar.cta:SetText(topRec.ctaLabel or L["立即前往 >"])
+                self.nextActionBar:Show()
+            else
+                self.nextActionBar:Hide()
+            end
+        end
+
         local secTag = ((eval.secretUnlocked or 0) > 0) and string.format(" |cFFFF6E6E+%d|r", eval.secretUnlocked) or ""
         self.doors[1].big:SetText(string.format("%d |cFF8A7E6A/ %d|r", eval.unlocked or 0, eval.total or 58) .. secTag)
         local nextSeal = nil
@@ -523,6 +640,12 @@ function VV.BuildHeroCodexView(parent, ctx)
         self.doors[3].big:SetText(string.format("%d |cFF8A7E6A%s|r", #snapLevels, L["级定格"]))
         self.doors[3].mid:SetText(L["3D 还原每级全身穿搭"])
         self.doors[3].foot:SetText(L["支持 1->60 变装回放"])
+
+        self._renderedOnce = true
+        self._lastCharKey = charKey
+        self._lastLocale = curLocale
+        self._lastEpoch = curEpoch
+        self._lastAt = now
     end
 
     return v

@@ -16,6 +16,168 @@ local Dialogs = {}
 AC.Dialogs = Dialogs
 
 -- ============================================================================
+-- 0. Zero-Taint Combat-Safe ESC Hierarchical Close Helper (0 UISpecialFrames!)
+-- ============================================================================
+-- NEVER touches UISpecialFrames. Uses OnKeyDown + SetPropagateKeyboardInput ONLY
+-- while out of combat, and automatically suspends keyboard capture on combat start.
+
+local safeEscFrames = {}
+local safeEscEventsHooked = false
+
+local function IsInCombatLockdownSafe()
+    return type(InCombatLockdown) == "function"
+        and AC.SafeBool(AC.SafeCall(InCombatLockdown)) == true
+end
+
+local function SafeHookScript(frame, eventName, handler)
+    if not frame then return end
+    if type(frame.HookScript) == "function" then
+        local ok = pcall(frame.HookScript, frame, eventName, handler)
+        if ok then return end
+    end
+    local prev = type(frame.GetScript) == "function" and frame:GetScript(eventName) or nil
+    if type(frame.SetScript) == "function" then
+        frame:SetScript(eventName, function(self, ...)
+            if prev then prev(self, ...) end
+            handler(self, ...)
+        end)
+    end
+end
+
+local function SyncFrameKeyboardCapture(frame, shouldEnable)
+    if not frame or IsInCombatLockdownSafe() then
+        if frame and not shouldEnable then
+            frame._safeEscActive = false
+        end
+        return
+    end
+    frame._safeEscNeedsRestore = false
+    if shouldEnable then
+        if type(frame.EnableKeyboard) == "function" then
+            pcall(frame.EnableKeyboard, frame, true)
+        end
+        if type(frame.SetPropagateKeyboardInput) == "function" then
+            pcall(frame.SetPropagateKeyboardInput, frame, true)
+        end
+        frame._safeEscActive = true
+    else
+        if type(frame.SetPropagateKeyboardInput) == "function" then
+            pcall(frame.SetPropagateKeyboardInput, frame, true)
+        end
+        if type(frame.EnableKeyboard) == "function" then
+            pcall(frame.EnableKeyboard, frame, false)
+        end
+        frame._safeEscActive = false
+    end
+end
+
+-- Always restore SetPropagateKeyboardInput(true) at rest after consuming a single key
+-- so entering combat while the frame remains open can NEVER swallow player WASD/spell hotkeys!
+local function RestorePropagateAtRest(frame)
+    if not frame or not frame._safeEscNeedsRestore then return end
+    if IsInCombatLockdownSafe() then return end
+    frame._safeEscNeedsRestore = false
+    if type(frame.SetPropagateKeyboardInput) == "function" then
+        pcall(frame.SetPropagateKeyboardInput, frame, true)
+    end
+end
+
+local function ConsumeKeyAndRestoreAtRest(frame)
+    if not frame or IsInCombatLockdownSafe() then return end
+    if type(frame.SetPropagateKeyboardInput) == "function" then
+        pcall(frame.SetPropagateKeyboardInput, frame, false)
+    end
+    frame._safeEscNeedsRestore = true
+    if C_Timer and type(C_Timer.After) == "function" then
+        C_Timer.After(0, function()
+            RestorePropagateAtRest(frame)
+        end)
+    end
+end
+
+local function EnsureSafeEscEvents()
+    if safeEscEventsHooked or not AC.RegisterEvent then return end
+    safeEscEventsHooked = true
+    AC.RegisterEvent("PLAYER_REGEN_DISABLED", function()
+        for i = 1, #safeEscFrames do
+            local f = safeEscFrames[i]
+            if f then
+                SyncFrameKeyboardCapture(f, false)
+                f._safeEscActive = false
+            end
+        end
+    end)
+    AC.RegisterEvent("PLAYER_REGEN_ENABLED", function()
+        if IsInCombatLockdownSafe() then return end
+        for i = 1, #safeEscFrames do
+            local f = safeEscFrames[i]
+            if f then
+                if f.IsShown and f:IsShown() then
+                    SyncFrameKeyboardCapture(f, true)
+                else
+                    SyncFrameKeyboardCapture(f, false)
+                end
+            end
+        end
+    end)
+end
+
+function AC.EnableSafeEscapeClose(frame, onEscape, opts)
+    if not frame then return frame end
+    opts = opts or {}
+    EnsureSafeEscEvents()
+
+    local escapeFn = type(onEscape) == "function" and onEscape or function(self) self:Hide() end
+    local customKeyFn = type(opts.onKeyDown) == "function" and opts.onKeyDown or nil
+
+    if not frame._safeEscRegistered then
+        frame._safeEscRegistered = true
+        safeEscFrames[#safeEscFrames + 1] = frame
+        SafeHookScript(frame, "OnShow", function(self)
+            SyncFrameKeyboardCapture(self, true)
+        end)
+        SafeHookScript(frame, "OnHide", function(self)
+            SyncFrameKeyboardCapture(self, false)
+        end)
+        SafeHookScript(frame, "OnKeyUp", function(self)
+            RestorePropagateAtRest(self)
+        end)
+    end
+
+    frame._safeEscHandler = escapeFn
+    frame._safeEscKeyHandler = customKeyFn
+
+    if type(frame.SetScript) == "function" then
+        frame:SetScript("OnKeyDown", function(self, key)
+            -- Strict combat guard: NEVER call protected SetPropagateKeyboardInput in combat!
+            if IsInCombatLockdownSafe() then
+                return
+            end
+            if key == "ESCAPE" then
+                ConsumeKeyAndRestoreAtRest(self)
+                if self._safeEscHandler then
+                    self._safeEscHandler(self)
+                end
+                return
+            end
+            if self._safeEscKeyHandler and self._safeEscKeyHandler(self, key) == true then
+                ConsumeKeyAndRestoreAtRest(self)
+                return
+            end
+            self._safeEscNeedsRestore = false
+            if type(self.SetPropagateKeyboardInput) == "function" then
+                pcall(self.SetPropagateKeyboardInput, self, true)
+            end
+        end)
+    end
+
+    if frame.IsShown and frame:IsShown() then
+        SyncFrameKeyboardCapture(frame, true)
+    end
+    return frame
+end
+
+-- ============================================================================
 -- 1. Utility Modals: Quick Note & Export Recap
 -- ============================================================================
 
@@ -70,6 +232,7 @@ local function ShowNoteDialog()
         cancelBtn:SetPoint("RIGHT", saveBtn, "LEFT", -8, 0)
 
         d.editBox = eb
+        AC.EnableSafeEscapeClose(d, function() d:Hide() end)
         AC.noteDialog = d
     end
     AC.noteDialog.editBox:SetText("")
@@ -114,6 +277,7 @@ local function ShowExportDialog()
         closeBtn:SetPoint("BOTTOMRIGHT", -16, 12)
 
         d.editBox = eb
+        AC.EnableSafeEscapeClose(d, function() d:Hide() end)
         AC.exportDialog = d
     end
 
@@ -251,6 +415,7 @@ function AC.ShowFeedbackDialog()
         local okBtn = C.CreatePillButton(d, L["关闭"], 78, 26, function() d:Hide() end)
         okBtn:SetPoint("BOTTOMRIGHT", -16, 12)
 
+        AC.EnableSafeEscapeClose(d, function() d:Hide() end)
         AC.feedbackDialog = d
     end
 
@@ -332,6 +497,7 @@ local function ShowAddRivalDialog()
 
         d.nameBox = nameBox
         d.noteBox = noteBox
+        AC.EnableSafeEscapeClose(d, function() d:Hide() end)
         AC.addRivalDialog = d
     end
 
@@ -397,6 +563,7 @@ local function ShowAllyNoteDialog(allyName, currentNote)
         cancelBtn:SetPoint("RIGHT", saveBtn, "LEFT", -8, 0)
 
         d.noteBox = eb
+        AC.EnableSafeEscapeClose(d, function() d:Hide() end)
         AC.allyNoteDialog = d
     end
 
@@ -584,6 +751,7 @@ local function ShowGoalDialog()
         d.histScroll:SetPoint("TOPLEFT", 10, -32)
         d.histPool = {}
 
+        AC.EnableSafeEscapeClose(d, function() d:Hide() end)
         AC.goalDialog = d
     end
 
@@ -739,6 +907,10 @@ local function ShowOnboarding(stepIdx)
         box.nextBtn:SetPoint("BOTTOMRIGHT", -18, 16)
 
         ov.box = box
+        AC.EnableSafeEscapeClose(ov, function()
+            AC.SetSetting("onboardingDone", true)
+            ov:Hide()
+        end)
         onboardingOverlay = ov
     end
 
@@ -756,6 +928,29 @@ local function ShowOnboarding(stepIdx)
     onboardingOverlay:Show()
 end
 
+
+function Dialogs.CloseTopmost()
+    local order = {
+        AC.noteDialog,
+        AC.addRivalDialog,
+        AC.allyNoteDialog,
+        AC.goalDialog,
+        AC.feedbackDialog,
+        AC.exportDialog,
+        onboardingOverlay,
+    }
+    for i = 1, #order do
+        local f = order[i]
+        if f and f.IsShown and f:IsShown() then
+            if f == onboardingOverlay then
+                AC.SetSetting("onboardingDone", true)
+            end
+            f:Hide()
+            return true
+        end
+    end
+    return false
+end
 
 Dialogs.ShowNote = ShowNoteDialog
 Dialogs.ShowExport = ShowExportDialog

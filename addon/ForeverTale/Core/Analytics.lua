@@ -8,6 +8,50 @@ local L = AC.L
 local Analytics = {}
 AC.Analytics = Analytics
 
+local EMPTY_TBL = {}
+
+local function GetLangKey()
+    return (AC.IsEnglish and AC.IsEnglish()) and "en" or "zh"
+end
+
+local function GetEpochSafe(domain)
+    return (AC.GetEpoch and AC.GetEpoch(domain)) or 0
+end
+
+local function CountKeys(tbl)
+    if type(tbl) ~= "table" then return 0 end
+    local n = 0
+    for _ in pairs(tbl) do n = n + 1 end
+    return n
+end
+
+-- Per-function zero-allocation memoization caches (invalidated by AC.Epochs + O(1) structural guards)
+local listCharsCache = nil
+local warbandCache = nil
+local zonesCache = {}
+local zfCache = {}
+local overviewCache = {}
+local levelJourneyCache = {}
+local nemesisCache = {}
+local goldCache = {}
+local legacyBaseCache = nil
+local legacyQueryCache = {}
+local legacyQueryCount = 0
+
+function Analytics.InvalidateCaches()
+    listCharsCache = nil
+    warbandCache = nil
+    zonesCache = {}
+    zfCache = {}
+    overviewCache = {}
+    levelJourneyCache = {}
+    nemesisCache = {}
+    goldCache = {}
+    legacyBaseCache = nil
+    legacyQueryCache = {}
+    legacyQueryCount = 0
+end
+
 local GOLD_CAT_LABELS = {
     quest   = "任务赏金",
     loot    = "拾取与掉落",
@@ -127,23 +171,58 @@ function Analytics.ProjectRestedXP(db, isLive, now)
 end
 
 function Analytics.ListCharacters()
-    local list = {}
-    if not ForeverTaleDB or not ForeverTaleDB.characters then
-        return list
+    local chars = ForeverTaleDB and ForeverTaleDB.characters or nil
+    if not chars then
+        return {}
     end
     local now = AC.Now()
-    for guid, db in pairs(ForeverTaleDB.characters) do
-        local isLive = (guid == AC.charKey)
+    local minuteBucket = math.floor(now / 60)
+    local lang = GetLangKey()
+    local liveKey = AC.charKey
+    local epMeta = GetEpochSafe("meta")
+    local epGold = GetEpochSafe("gold")
+    local epXp = GetEpochSafe("xp")
+    local liveMoney = AC.SafeNumber(AC.SafeCall(GetMoney), 0)
+    local liveLv = AC.SafeNumber(AC.SafeCall(UnitLevel, "player"), 0)
+
+    local charCount, sig = 0, 0
+    for guid, db in pairs(chars) do
+        charCount = charCount + 1
+        local s = db and db.summary or EMPTY_TBL
+        if guid ~= liveKey then
+            sig = sig + (s.lastMoney or 0) + (s.currentLevel or 1) * 131 + (s.totalPlayedSec or 0) * 7
+        end
+    end
+
+    if listCharsCache and listCharsCache.chars == chars and listCharsCache.charCount == charCount
+        and listCharsCache.sig == sig and listCharsCache.liveKey == liveKey and listCharsCache.lang == lang
+        and listCharsCache.epMeta == epMeta and listCharsCache.epGold == epGold and listCharsCache.epXp == epXp
+        and listCharsCache.minuteBucket == minuteBucket and listCharsCache.liveLv == liveLv then
+        local liveRow = listCharsCache.liveRow
+        if liveRow then
+            if AC.GetLivePlayedSeconds then
+                liveRow.totalPlayedSec = select(1, AC.GetLivePlayedSeconds())
+            end
+            liveRow.moneyCopper = liveMoney
+            liveRow.lastSeenAt = now
+        end
+        return listCharsCache.result
+    end
+
+    local list = {}
+    local liveRowRef = nil
+    for guid, db in pairs(chars) do
+        local isLive = (guid == liveKey)
         local meta = db.meta or {}
         local s = db.summary or {}
         local totalPlayed = s.totalPlayedSec or 0
         local level = s.currentLevel or 1
         if isLive and AC.GetLivePlayedSeconds then
             totalPlayed = select(1, AC.GetLivePlayedSeconds())
-            level = AC.SafeNumber(AC.SafeCall(UnitLevel, "player"), level)
+            level = (liveLv > 0) and liveLv or AC.SafeNumber(AC.SafeCall(UnitLevel, "player"), level)
         end
         local rested = Analytics.ProjectRestedXP(db, isLive, now)
-        table.insert(list, {
+        local row = {
             guid = guid,
             isLive = isLive,
             name = meta.name or L["未知角色"],
@@ -158,7 +237,9 @@ function Analytics.ListCharacters()
             rested = rested,
             restedPct = rested and rested.pct or 0,
             lastSeenAt = isLive and now or (s.lastLogoutAt or s.restedSavedAt or 0),
-        })
+        }
+        if isLive then liveRowRef = row end
+        table.insert(list, row)
     end
     table.sort(list, function(a, b)
         if a.isLive ~= b.isLive then
@@ -169,6 +250,21 @@ function Analytics.ListCharacters()
         end
         return a.name < b.name
     end)
+
+    listCharsCache = {
+        chars = chars,
+        charCount = charCount,
+        sig = sig,
+        liveKey = liveKey,
+        lang = lang,
+        epMeta = epMeta,
+        epGold = epGold,
+        epXp = epXp,
+        minuteBucket = minuteBucket,
+        liveLv = liveLv,
+        liveRow = liveRowRef,
+        result = list,
+    }
     return list
 end
 
@@ -176,12 +272,22 @@ function Analytics.GetWarbandGoldSummary()
     local chars = Analytics.ListCharacters()
     local totalCopper = 0
     local totalPlayedSec = 0
-    local realms = {}
-    local realmCount = 0
-    for _, ch in ipairs(chars) do
+    local charCount = #chars
+    for i = 1, charCount do
+        local ch = chars[i]
         totalCopper = totalCopper + (ch.moneyCopper or 0)
         totalPlayedSec = totalPlayedSec + (ch.totalPlayedSec or 0)
-        local rm = ch.realm or ""
+    end
+
+    if warbandCache and warbandCache.chars == chars and warbandCache.charCount == charCount
+        and warbandCache.totalCopper == totalCopper and warbandCache.totalPlayedSec == totalPlayedSec then
+        return warbandCache.result
+    end
+
+    local realms = {}
+    local realmCount = 0
+    for i = 1, charCount do
+        local rm = chars[i].realm or ""
         if rm ~= "" and not realms[rm] then
             realms[rm] = true
             realmCount = realmCount + 1
@@ -189,10 +295,11 @@ function Analytics.GetWarbandGoldSummary()
     end
 
     local rows = {}
-    for _, ch in ipairs(chars) do
+    for i = 1, charCount do
+        local ch = chars[i]
         local copper = ch.moneyCopper or 0
         local pct = (totalCopper > 0) and math.floor((copper / totalCopper) * 100 + 0.5) or 0
-        table.insert(rows, {
+        rows[i] = {
             guid = ch.guid,
             name = ch.name,
             realm = ch.realm or "",
@@ -203,7 +310,7 @@ function Analytics.GetWarbandGoldSummary()
             moneyCopper = copper,
             pct = pct,
             totalPlayedSec = ch.totalPlayedSec or 0,
-        })
+        }
     end
     table.sort(rows, function(a, b)
         if a.moneyCopper ~= b.moneyCopper then
@@ -218,13 +325,21 @@ function Analytics.GetWarbandGoldSummary()
         return (a.name or "") < (b.name or "")
     end)
 
-    return {
+    local out = {
         totalCopper = totalCopper,
         totalPlayedSec = totalPlayedSec,
         charCount = #rows,
         multiRealm = realmCount > 1,
         rows = rows,
     }
+    warbandCache = {
+        chars = chars,
+        charCount = charCount,
+        totalCopper = totalCopper,
+        totalPlayedSec = totalPlayedSec,
+        result = out,
+    }
+    return out
 end
 
 function Analytics.AppendWarbandGoldTooltip(tooltip, summary, opts)
@@ -290,9 +405,47 @@ function Analytics.AppendWarbandGoldTooltip(tooltip, summary, opts)
     end
 end
 
-local function CollectZonesMap(db, isLive)
+local function CollectZonesMap(db, isLive, charKey)
+    if not db then return {} end
+    local effKey = charKey or (isLive and (AC.charKey or "__live__")) or tostring(db)
+    local lang = GetLangKey()
+    local epZone = GetEpochSafe("zone")
+    local epMeta = GetEpochSafe("meta")
+    local zsList = db.zoneSessions or EMPTY_TBL
+    local qeList = db.questEvents or EMPTY_TBL
+    local drList = db.deathRecords or EMPTY_TBL
+    local ztt = db.summary and db.summary.zoneTimeTotals or nil
+    local cz = (isLive and AC.state and AC.state.currentZone) or nil
+    local czMapId = cz and cz.mapId or 0
+    local czZone = cz and cz.zone or ""
+    local czLv = cz and cz.level or 0
+    local czSec = cz and (cz.activeSeconds or 0) or 0
+
+    local slot = zonesCache[effKey]
+    if slot and slot.db == db and slot.isLive == isLive and slot.lang == lang
+        and slot.epZone == epZone and slot.epMeta == epMeta
+        and slot.zsLen == #zsList and slot.qeLen == #qeList and slot.drLen == #drList and slot.ztt == ztt
+        and slot.czMapId == czMapId and slot.czZone == czZone and slot.czLv == czLv then
+        if isLive and czSec ~= slot.lastCzSec then
+            slot.lastCzSec = czSec
+            local liveRow = slot.liveZoneRow
+            if liveRow then
+                liveRow.activeSec = (slot.liveZoneBaseSec or 0) + czSec
+                local idx = slot.liveZoneIdx
+                local sorted = slot.result
+                while idx and idx > 1 and sorted[idx].activeSec > sorted[idx - 1].activeSec do
+                    sorted[idx], sorted[idx - 1] = sorted[idx - 1], sorted[idx]
+                    idx = idx - 1
+                end
+                slot.liveZoneIdx = idx
+            end
+        end
+        return slot.result
+    end
+
     local byKey = {}
     local mapIdToName = {}
+    local nameToMapId = {}
     local mapIdZoneScore = {}
     local zoneMeta = (AC.Heritage and AC.Heritage.ZONE_META) or {}
 
@@ -300,10 +453,14 @@ local function CollectZonesMap(db, isLive)
         if type(mapId) ~= "number" or mapId <= 0 or type(name) ~= "string" or name == "" or name == L["未知区域"] then
             return
         end
+        if not nameToMapId[name] then
+            nameToMapId[name] = mapId
+        end
         if not mapIdToName[mapId] and C_Map and C_Map.GetMapInfo and AC.ResolveCanonicalZone then
             local _, cname = AC.ResolveCanonicalZone(mapId, "")
             if cname ~= "" and cname ~= L["未知区域"] then
                 mapIdToName[mapId] = cname
+                nameToMapId[cname] = mapId
                 return
             end
         end
@@ -313,17 +470,21 @@ local function CollectZonesMap(db, isLive)
         mapIdZoneScore[mapId][name] = (mapIdZoneScore[mapId][name] or 0) + score
     end
 
-    for _, zs in ipairs(db.zoneSessions or {}) do
+    if type(ztt) == "table" then
+        for _, zt in pairs(ztt) do
+            registerNameCandidate(zt.m or zt.mapId, zt.z or zt.zone, (zt.s or zt.activeSeconds or 1) + 1)
+        end
+    end
+    for _, zs in ipairs(zsList) do
         registerNameCandidate(zs.mapId, zs.zone, (zs.activeSeconds or 1) + 1)
     end
-    if isLive and AC.state and AC.state.currentZone then
-        local cz = AC.state.currentZone
+    if cz then
         registerNameCandidate(cz.mapId, cz.zone, (cz.activeSeconds or 1) + 1)
     end
-    for _, q in ipairs(db.questEvents or {}) do
+    for _, q in ipairs(qeList) do
         registerNameCandidate(q.mapId, q.zone, 5)
     end
-    for _, d in ipairs(db.deathRecords or {}) do
+    for _, d in ipairs(drList) do
         registerNameCandidate(d.mapId, d.zone, 5)
     end
 
@@ -338,12 +499,16 @@ local function CollectZonesMap(db, isLive)
             end
             if bestName then
                 mapIdToName[mapId] = bestName
+                nameToMapId[bestName] = mapId
             end
         end
     end
 
     local function resolveKeyAndName(mapId, rawZone)
         local mid = (type(mapId) == "number" and mapId > 0) and mapId or 0
+        if mid == 0 and type(rawZone) == "string" and rawZone ~= "" and nameToMapId[rawZone] then
+            mid = nameToMapId[rawZone]
+        end
         local canonicalId = mid
         local canonicalName = ""
         if mid > 0 then
@@ -364,17 +529,17 @@ local function CollectZonesMap(db, isLive)
         end
         -- Strictly one entry per map: unify by canonical mapId when known, else by zone name
         local aggKey = (canonicalId > 0) and ("map:" .. tostring(canonicalId)) or ("name:" .. canonicalName)
-        return aggKey, canonicalName
+        return aggKey, canonicalName, canonicalId
     end
 
     local function ensure(mapId, rawZone)
-        local key, zName = resolveKeyAndName(mapId, rawZone)
+        local key, zName, cid = resolveKeyAndName(mapId, rawZone)
         if not key then
             return nil
         end
         if not byKey[key] then
             byKey[key] = {
-                mapId = (type(mapId) == "number" and mapId > 0) and mapId or 0,
+                mapId = (cid and cid > 0) and cid or ((type(mapId) == "number" and mapId > 0) and mapId or 0),
                 zone = zName,
                 activeSec = 0,
                 visits = 0,
@@ -387,22 +552,39 @@ local function CollectZonesMap(db, isLive)
         return byKey[key]
     end
 
-    for _, zs in ipairs(db.zoneSessions or {}) do
+    -- Include lossless Schema v8 rolled-up zone totals first
+    if type(ztt) == "table" then
+        for _, zt in pairs(ztt) do
+            local row = ensure(zt.m or zt.mapId, zt.z or zt.zone)
+            if row then
+                row.activeSec = row.activeSec + (zt.s or zt.activeSeconds or 0)
+                row.visits = row.visits + (zt.v or zt.visits or 1)
+                local lo = zt.lo or zt.minLv or 1
+                local hi = zt.hi or zt.maxLv or lo
+                if lo < row.minLv then row.minLv = lo end
+                if hi > row.maxLv then row.maxLv = hi end
+            end
+        end
+    end
+
+    for _, zs in ipairs(zsList) do
         local row = ensure(zs.mapId, zs.zone)
         if row then
             row.activeSec = row.activeSec + (zs.activeSeconds or 0)
-            row.visits = row.visits + 1
+            row.visits = row.visits + (zs.visits or 1)
             local lv = zs.level or 1
             if lv < row.minLv then row.minLv = lv end
             if lv > row.maxLv then row.maxLv = lv end
         end
     end
 
-    if isLive and AC.state and AC.state.currentZone and AC.state.currentZone.zone then
-        local cz = AC.state.currentZone
+    local liveZoneRow, liveZoneBaseSec = nil, 0
+    if cz and cz.zone then
         local row = ensure(cz.mapId, cz.zone)
         if row then
-            row.activeSec = row.activeSec + (cz.activeSeconds or 0)
+            liveZoneRow = row
+            liveZoneBaseSec = row.activeSec
+            row.activeSec = row.activeSec + czSec
             local lv = cz.level or 1
             if lv < row.minLv then row.minLv = lv end
             if lv > row.maxLv then row.maxLv = lv end
@@ -410,14 +592,14 @@ local function CollectZonesMap(db, isLive)
         end
     end
 
-    for _, q in ipairs(db.questEvents or {}) do
+    for _, q in ipairs(qeList) do
         local row = ensure(q.mapId, q.zone)
         if row then
             row.quests = row.quests + 1
         end
     end
 
-    for _, d in ipairs(db.deathRecords or {}) do
+    for _, d in ipairs(drList) do
         local row = ensure(d.mapId, d.zone)
         if row then
             row.deaths = row.deaths + 1
@@ -437,7 +619,45 @@ local function CollectZonesMap(db, isLive)
         end
         return a.quests > b.quests
     end)
+
+    local liveZoneIdx = nil
+    if liveZoneRow then
+        for i = 1, #sorted do
+            if sorted[i] == liveZoneRow then
+                liveZoneIdx = i
+                break
+            end
+        end
+    end
+
+    zonesCache[effKey] = {
+        db = db,
+        isLive = isLive,
+        lang = lang,
+        epZone = epZone,
+        epMeta = epMeta,
+        zsLen = #zsList,
+        qeLen = #qeList,
+        drLen = #drList,
+        ztt = ztt,
+        czMapId = czMapId,
+        czZone = czZone,
+        czLv = czLv,
+        lastCzSec = czSec,
+        liveZoneRow = liveZoneRow,
+        liveZoneBaseSec = liveZoneBaseSec,
+        liveZoneIdx = liveZoneIdx,
+        result = sorted,
+    }
     return sorted
+end
+
+function Analytics.GetZoneFootprint(charKey)
+    local db, isLive = Analytics.GetCharacterDB(charKey)
+    if not db then
+        return {}
+    end
+    return CollectZonesMap(db, isLive, charKey)
 end
 
 local function ComputeArchetype(db, isLive, level, totalPlayedSec, zones, legacyDone, flightsCount)
@@ -496,8 +716,10 @@ function Analytics.GetOverview(charKey)
     if not db then
         return nil
     end
-    local meta = db.meta or {}
-    local s = db.summary or {}
+    local effKey = charKey or AC.charKey or "__live__"
+    local lang = GetLangKey()
+    local meta = db.meta or EMPTY_TBL
+    local s = db.summary or EMPTY_TBL
 
     local totalPlayedSec = s.totalPlayedSec or 0
     local levelPlayedSec = s.levelPlayedSec or 0
@@ -518,7 +740,51 @@ function Analytics.GetOverview(charKey)
         end
     end
 
-    local zones = CollectZonesMap(db, isLive)
+    local epZone = GetEpochSafe("zone")
+    local epHeritage = GetEpochSafe("heritage")
+    local epMeta = GetEpochSafe("meta")
+    local profVer = (AC.Profile and AC.Profile._dataVersion) or 0
+    local hSum = (isLive and AC.Heritage and AC.Heritage.GetSummary) and AC.Heritage.GetSummary() or nil
+    local hScanned = (hSum and hSum.scanned == true) or false
+    local hComp = (hSum and hSum.completed) or 0
+    local msLen = #(db.milestones or EMPTY_TBL)
+    local zsLen = #(db.zoneSessions or EMPTY_TBL)
+    local flLen = #(db.flightRecords or EMPTY_TBL)
+    local spUpdated = (db.serverProfile and db.serverProfile.updatedAt) or 0
+    local ahRef = ForeverTaleDB and ForeverTaleDB.accountHeritage or nil
+    local curTrackedQuests = s.totalQuests or 0
+
+    local slot = overviewCache[effKey]
+    if slot and slot.db == db and slot.isLive == isLive and slot.lang == lang and slot.level == level
+        and slot.epZone == epZone and slot.profVer == profVer
+        and slot.epHeritage == epHeritage and slot.epMeta == epMeta
+        and slot.hScanned == hScanned and slot.hComp == hComp and slot.msLen == msLen
+        and slot.zsLen == zsLen and slot.flLen == flLen and slot.spUpdated == spUpdated and slot.ahRef == ahRef
+        and slot.tKills == (s.totalKills or 0)
+        and slot.tDeaths == (s.totalDeaths or 0) and slot.tFlights == (s.totalFlights or 0)
+        and slot.legComp == (s.legacyCompleted or 0) and slot.lpComp == (s.legacyPointsCompleted or 0)
+        and slot.zeComp == (s.zoneExploreCompleted or 0)
+        and ((curTrackedQuests >= 120) == (slot.tQuests >= 120)) then
+        -- Lightweight live overlay (0 allocations!)
+        local out = slot.result
+        out.totalPlayedSec = totalPlayedSec
+        out.levelPlayedSec = levelPlayedSec
+        out.moneyCopper = moneyCopper
+        out.xpPct = xpPct
+        if curTrackedQuests ~= slot.tQuests then
+            slot.tQuests = curTrackedQuests
+            out.trackedQuests = curTrackedQuests
+            if (out.officialQuests or 0) <= 0 then
+                out.totalQuests = curTrackedQuests
+            end
+        end
+        if isLive then
+            CollectZonesMap(db, true, charKey)
+        end
+        return out
+    end
+
+    local zones = CollectZonesMap(db, isLive, charKey)
     local legacyCompleted = s.legacyCompleted or 0
     local legacyTotal = s.legacyTotal or 0
     local legacyPointsCompleted = s.legacyPointsCompleted or 0
@@ -526,36 +792,51 @@ function Analytics.GetOverview(charKey)
     local zoneExploreCompleted = s.zoneExploreCompleted or 0
     local zoneExploreTotal = s.zoneExploreTotal or 0
 
-    if isLive and AC.Heritage then
-        local hSum = AC.Heritage.GetSummary()
-        if hSum and hSum.scanned then
-            legacyCompleted = hSum.completed
-            legacyTotal = hSum.total
-            legacyPointsCompleted = hSum.legacyPointsCompleted or 0
-            legacyPointsTotal = hSum.legacyPointsTotal or 0
-            zoneExploreCompleted = hSum.zoneExploreCompleted or 0
-            zoneExploreTotal = hSum.zoneExploreTotal or 0
-        end
-    elseif legacyPointsTotal == 0 and #(db.legacySnapshot or {}) > 0 and AC.Heritage and AC.Heritage.ClassifyEntry then
-        for _, snap in ipairs(db.legacySnapshot) do
-            local isZ, _, isLP = AC.Heritage.ClassifyEntry(snap.name, snap.catName)
-            if isLP then
-                legacyPointsTotal = legacyPointsTotal + 1
-                if snap.completed then legacyPointsCompleted = legacyPointsCompleted + 1 end
-            elseif isZ then
-                zoneExploreTotal = zoneExploreTotal + 1
-                if snap.completed then zoneExploreCompleted = zoneExploreCompleted + 1 end
+    if hScanned and hSum then
+        legacyCompleted = hSum.completed
+        legacyTotal = hSum.total
+        legacyPointsCompleted = hSum.legacyPointsCompleted or 0
+        legacyPointsTotal = hSum.legacyPointsTotal or 0
+        zoneExploreCompleted = hSum.zoneExploreCompleted or 0
+        zoneExploreTotal = hSum.zoneExploreTotal or 0
+    elseif legacyPointsTotal == 0 then
+        if type(ahRef) == "table" and next(ahRef) ~= nil and AC.ExpandHeritageEntry then
+            local es = db.exploreState
+            for id, ae in pairs(ahRef) do
+                local exp = AC.ExpandHeritageEntry(id, ae, es)
+                if exp then
+                    legacyTotal = legacyTotal + 1
+                    if exp.completed then legacyCompleted = legacyCompleted + 1 end
+                    if exp.isLegacyPoint then
+                        legacyPointsTotal = legacyPointsTotal + 1
+                        if exp.completed then legacyPointsCompleted = legacyPointsCompleted + 1 end
+                    elseif exp.isZoneExplore then
+                        zoneExploreTotal = zoneExploreTotal + 1
+                        if exp.completed then zoneExploreCompleted = zoneExploreCompleted + 1 end
+                    end
+                end
+            end
+        elseif #(db.legacySnapshot or EMPTY_TBL) > 0 and AC.Heritage and AC.Heritage.ClassifyEntry then
+            for _, snap in ipairs(db.legacySnapshot) do
+                local isZ, _, isLP = AC.Heritage.ClassifyEntry(snap.name, snap.catName)
+                if isLP then
+                    legacyPointsTotal = legacyPointsTotal + 1
+                    if snap.completed then legacyPointsCompleted = legacyPointsCompleted + 1 end
+                elseif isZ then
+                    zoneExploreTotal = zoneExploreTotal + 1
+                    if snap.completed then zoneExploreCompleted = zoneExploreCompleted + 1 end
+                end
             end
         end
     end
 
-    local flightsCount = math.max(s.totalFlights or 0, #(db.flightRecords or {}))
+    local flightsCount = math.max(s.totalFlights or 0, flLen)
     local archetypeTitle, traits = ComputeArchetype(db, isLive, level, totalPlayedSec, zones,
         legacyPointsTotal > 0 and legacyPointsCompleted or legacyCompleted, flightsCount)
 
     -- Recent milestones (newest first)
     local recentMilestones = {}
-    local msList = db.milestones or {}
+    local msList = db.milestones or EMPTY_TBL
     for i = #msList, math.max(1, #msList - 7), -1 do
         table.insert(recentMilestones, msList[i])
     end
@@ -566,10 +847,7 @@ function Analytics.GetOverview(charKey)
         topZones[i] = zones[i]
     end
 
-    -- Unified Lifetime Truth Policy:
-    -- Official Blizzard server statistics are authoritative for lifetime Quests / Kills / Deaths.
-    -- Addon counters are preserved separately as "tracked*" (period since ForeverTale install).
-    -- Never conflate C_QuestLog.GetAllCompletedQuestIDs() (includes hidden tracking flags) with player quest counts.
+    -- Unified Lifetime Truth Policy
     local ins = (AC.Profile and AC.Profile.GetCareerInsights) and AC.Profile.GetCareerInsights(charKey, "daily") or nil
     local officialQuests = (ins and ins.officialQuests) or 0
     local officialKills  = (ins and ins.mobsKilled) or 0
@@ -584,7 +862,7 @@ function Analytics.GetOverview(charKey)
     local effectiveDeaths = (officialDeaths > 0) and officialDeaths or trackedDeaths
     local hasOfficialStats = (officialQuests > 0 or officialKills > 0 or officialDeaths > 0)
 
-    return {
+    local out = {
         isLive = isLive,
         meta = meta,
         level = level,
@@ -616,6 +894,32 @@ function Analytics.GetOverview(charKey)
         recentMilestones = recentMilestones,
         zonesVisited = #zones,
     }
+    overviewCache[effKey] = {
+        db = db,
+        isLive = isLive,
+        lang = lang,
+        level = level,
+        epZone = epZone,
+        profVer = profVer,
+        epHeritage = epHeritage,
+        epMeta = epMeta,
+        hScanned = hScanned,
+        hComp = hComp,
+        msLen = msLen,
+        zsLen = zsLen,
+        flLen = flLen,
+        spUpdated = spUpdated,
+        ahRef = ahRef,
+        tQuests = trackedQuests,
+        tKills = trackedKills,
+        tDeaths = trackedDeaths,
+        tFlights = s.totalFlights or 0,
+        legComp = s.legacyCompleted or 0,
+        lpComp = s.legacyPointsCompleted or 0,
+        zeComp = s.zoneExploreCompleted or 0,
+        result = out,
+    }
+    return out
 end
 
 function Analytics.GetLevelJourney(charKey, fromLv, toLv)
@@ -625,11 +929,10 @@ function Analytics.GetLevelJourney(charKey, fromLv, toLv)
     end
     fromLv = fromLv or 1
     toLv = toLv or 60
-
-    local rows = {}
-    local bars = {}
-    local totalSec = 0
-    local fastest, slowest = nil, nil
+    local effKey = charKey or AC.charKey or "__live__"
+    local lang = GetLangKey()
+    local epXp = GetEpochSafe("xp")
+    local epMeta = GetEpochSafe("meta")
 
     local curLv = (db.summary and db.summary.currentLevel) or 1
     local curSec = (db.summary and db.summary.levelPlayedSec) or 0
@@ -639,11 +942,28 @@ function Analytics.GetLevelJourney(charKey, fromLv, toLv)
             curSec = select(2, AC.GetLivePlayedSeconds())
         end
     end
+    local lhList = db.levelHistory or EMPTY_TBL
+    local minBucket = math.floor(curSec / 60)
+
+    local slot = levelJourneyCache[effKey]
+    if slot and slot.db == db and slot.isLive == isLive and slot.lang == lang
+        and slot.fromLv == fromLv and slot.toLv == toLv
+        and slot.epXp == epXp and slot.epMeta == epMeta
+        and slot.lhLen == #lhList and slot.curLv == curLv and slot.minBucket == minBucket then
+        if slot.liveBar then
+            slot.liveBar.value = curSec / 3600
+        end
+        return slot.result
+    end
+
+    local rows = {}
+    local bars = {}
+    local totalSec = 0
+    local fastest, slowest = nil, nil
 
     local seenBarLv = {}
-    for _, lv in ipairs(db.levelHistory or {}) do
+    for _, lv in ipairs(lhList) do
         local reachedLv = lv.level or 1
-        -- levelPlayedSec is the time spent at the PREVIOUS level (e.g. Lv.27 -> reached Lv.28)
         local completedLv = math.max(1, reachedLv - 1)
         if completedLv >= fromLv and completedLv <= toLv and not seenBarLv[completedLv] then
             seenBarLv[completedLv] = true
@@ -680,9 +1000,9 @@ function Analytics.GetLevelJourney(charKey, fromLv, toLv)
         end
     end
 
-    -- Include current in-progress level bar so even players with 0-1 recorded level-ups see a crisp visual!
+    local liveBarRef = nil
     if curLv >= fromLv and curLv <= toLv and curSec > 0 then
-        table.insert(bars, {
+        liveBarRef = {
             label = tostring(curLv) .. "*",
             value = curSec / 3600,
             displayValue = AC.FormatDuration(curSec),
@@ -692,10 +1012,10 @@ function Analytics.GetLevelJourney(charKey, fromLv, toLv)
                 L["本级已耗时："] .. AC.FormatDuration(curSec),
                 L["提示：升级后将正式刻入编年史"],
             },
-        })
+        }
+        table.insert(bars, liveBarRef)
     end
 
-    -- Keep at most 18 latest bars in chart view for crisp readability
     if #bars > 18 then
         local sliced = {}
         for i = #bars - 17, #bars do
@@ -705,7 +1025,7 @@ function Analytics.GetLevelJourney(charKey, fromLv, toLv)
     end
 
     local avgSec = (#rows > 0) and math.floor(totalSec / #rows) or 0
-    return {
+    local out = {
         rows = rows,
         bars = bars,
         count = #rows,
@@ -714,6 +1034,21 @@ function Analytics.GetLevelJourney(charKey, fromLv, toLv)
         fastest = fastest,
         slowest = slowest,
     }
+    levelJourneyCache[effKey] = {
+        db = db,
+        isLive = isLive,
+        lang = lang,
+        fromLv = fromLv,
+        toLv = toLv,
+        epXp = epXp,
+        epMeta = epMeta,
+        lhLen = #lhList,
+        curLv = curLv,
+        minBucket = minBucket,
+        liveBar = liveBarRef,
+        result = out,
+    }
+    return out
 end
 
 function Analytics.GetZonesAndFlights(charKey)
@@ -722,9 +1057,21 @@ function Analytics.GetZonesAndFlights(charKey)
         return { zones = {}, flights = { totalFlights = 0, totalSeconds = 0, totalCostCopper = 0, routes = {}, recent = {} } }
     end
 
-    local zones = CollectZonesMap(db, isLive)
+    local zones = CollectZonesMap(db, isLive, charKey)
+    local effKey = charKey or AC.charKey or "__live__"
+    local lang = GetLangKey()
+    local epZone = GetEpochSafe("zone")
+    local epMeta = GetEpochSafe("meta")
+    local records = db.flightRecords or EMPTY_TBL
+    local s = db.summary or EMPTY_TBL
 
-    local records = db.flightRecords or {}
+    local slot = zfCache[effKey]
+    if slot and slot.db == db and slot.zones == zones and slot.lang == lang
+        and slot.epZone == epZone and slot.epMeta == epMeta
+        and slot.flLen == #records and slot.tFl == (s.totalFlights or 0) and slot.tFlSec == (s.totalFlightSeconds or 0) then
+        return slot.result
+    end
+
     local totalFlights = #records
     local totalSec = 0
     local totalCost = 0
@@ -763,17 +1110,29 @@ function Analytics.GetZonesAndFlights(charKey)
         table.insert(recent, records[i])
     end
 
-    return {
+    local out = {
         zones = zones,
         flights = {
-            totalFlights = math.max(totalFlights, (db.summary and db.summary.totalFlights) or 0),
-            totalSeconds = math.max(totalSec, (db.summary and db.summary.totalFlightSeconds) or 0),
+            totalFlights = math.max(totalFlights, s.totalFlights or 0),
+            totalSeconds = math.max(totalSec, s.totalFlightSeconds or 0),
             totalCostCopper = totalCost,
             topRoute = routes[1] and routes[1].route or L["暂无航线"],
             routes = routes,
             recent = recent,
         },
     }
+    zfCache[effKey] = {
+        db = db,
+        zones = zones,
+        lang = lang,
+        epZone = epZone,
+        epMeta = epMeta,
+        flLen = #records,
+        tFl = s.totalFlights or 0,
+        tFlSec = s.totalFlightSeconds or 0,
+        result = out,
+    }
+    return out
 end
 
 function Analytics.GetNemesisAndCompanions(charKey)
@@ -781,11 +1140,26 @@ function Analytics.GetNemesisAndCompanions(charKey)
     if not db then
         return { nemeses = {}, companions = {}, hunted = {}, recentDeaths = {} }
     end
+    local effKey = charKey or AC.charKey or "__live__"
+    local lang = GetLangKey()
+    local epProfile = GetEpochSafe("profile")
+    local epZone = GetEpochSafe("zone")
+    local epMeta = GetEpochSafe("meta")
+    local deaths = db.deathRecords or EMPTY_TBL
+    local s = db.summary or EMPTY_TBL
+    local partyCnt = CountKeys(db.partyTime)
+
+    local slot = nemesisCache[effKey]
+    if slot and slot.db == db and slot.lang == lang and slot.epProfile == epProfile
+        and slot.epZone == epZone and slot.epMeta == epMeta and slot.dLen == #deaths
+        and slot.tKills == (s.totalKills or 0) and slot.partyCnt == partyCnt then
+        return slot.result
+    end
 
     -- Parse combatStats: "date|level|mapID|npcId|npcName|rank"
     local killsByName = {}
     local rankByName = {}
-    for key, count in pairs(db.combatStats or {}) do
+    for key, count in pairs(db.combatStats or EMPTY_TBL) do
         local _, _, _, _, npcName, rank = strsplit("|", key)
         if npcName and npcName ~= "" then
             killsByName[npcName] = (killsByName[npcName] or 0) + (count or 0)
@@ -806,7 +1180,6 @@ function Analytics.GetNemesisAndCompanions(charKey)
 
     -- Nemeses from deathRecords
     local nemMap = {}
-    local deaths = db.deathRecords or {}
     for _, d in ipairs(deaths) do
         local killer = d.killerName or L["环境 / 未知敌人"]
         if killer ~= L["环境 / 未知敌人"] and killer ~= "" then
@@ -839,7 +1212,7 @@ function Analytics.GetNemesisAndCompanions(charKey)
 
     -- Party Companions
     local companions = {}
-    for name, rec in pairs(db.partyTime or {}) do
+    for name, rec in pairs(db.partyTime or EMPTY_TBL) do
         if (rec.seconds or 0) >= 30 then
             table.insert(companions, {
                 name = name,
@@ -853,12 +1226,24 @@ function Analytics.GetNemesisAndCompanions(charKey)
         return a.seconds > b.seconds
     end)
 
-    return {
+    local out = {
         nemeses = nemeses,
         companions = companions,
         hunted = hunted,
         recentDeaths = recentDeaths,
     }
+    nemesisCache[effKey] = {
+        db = db,
+        lang = lang,
+        epProfile = epProfile,
+        epZone = epZone,
+        epMeta = epMeta,
+        dLen = #deaths,
+        tKills = s.totalKills or 0,
+        partyCnt = partyCnt,
+        result = out,
+    }
+    return out
 end
 
 function Analytics.GetGoldAnalytics(charKey)
@@ -875,15 +1260,79 @@ function Analytics.GetGoldAnalytics(charKey)
         currentCopper = AC.SafeNumber(AC.SafeCall(GetMoney), currentCopper)
     end
 
+    local effKey = charKey or AC.charKey or "__live__"
+    local lang = GetLangKey()
+    local epGold = GetEpochSafe("gold")
+    local epMeta = GetEpochSafe("meta")
+    local gl = db.goldLedger or EMPTY_TBL
+    local glLen = #gl
+    local lastRow = gl[glLen]
+    local lastDelta = lastRow and (lastRow.d or lastRow.deltaCopper or 0) or 0
+    local ru = db.summary and db.summary.rolledUpGold or nil
+    local ruCount = (type(ru) == "table" and ru.count) or 0
+
+    local slot = goldCache[effKey]
+    if slot and slot.db == db and slot.isLive == isLive and slot.lang == lang
+        and slot.epGold == epGold and slot.epMeta == epMeta
+        and slot.glLen == glLen and slot.lastRow == lastRow and slot.lastDelta == lastDelta
+        and slot.ru == ru and slot.ruCount == ruCount then
+        slot.result.currentCopper = currentCopper
+        return slot.result
+    end
+
     local totalIn, totalOut = 0, 0
     local catMap = {}
     local dayNet = {}
     local levelBalance = {}
     local expenses = {}
 
-    for _, row in ipairs(db.goldLedger or {}) do
-        local delta = row.deltaCopper or 0
-        local cat = row.category or "other"
+    -- 1. Seed lossless Schema v8 rolled-up historical gold buckets first
+    if type(ru) == "table" then
+        totalIn = ru.totalIn or 0
+        totalOut = ru.totalOut or 0
+        for cat, bc in pairs(ru.byCat or EMPTY_TBL) do
+            catMap[cat] = {
+                category = cat,
+                label = Analytics.GetGoldCategoryLabel(cat),
+                income = bc.inc or 0,
+                expense = bc.exp or 0,
+                net = bc.net or 0,
+                count = bc.cnt or 0,
+            }
+        end
+        for dk, net in pairs(ru.dayNet or EMPTY_TBL) do
+            dayNet[dk] = (dayNet[dk] or 0) + net
+        end
+        for lv, bal in pairs(ru.byLevel or EMPTY_TBL) do
+            local nLv = tonumber(lv)
+            if nLv and bal > 0 then
+                levelBalance[nLv] = bal
+            end
+        end
+        for _, ex in ipairs(ru.topExpenses or EMPTY_TBL) do
+            local cat = ex.c or ex.category or "other"
+            table.insert(expenses, {
+                category = cat,
+                label = Analytics.GetGoldCategoryLabel(cat),
+                amount = ex.a or ex.amount or 0,
+                level = ex.l or ex.level or 1,
+                zone = (ex.z and ex.z ~= "" and ex.z) or ex.zone or L["未知区域"],
+                recordedAt = ex.t or ex.recordedAt or 0,
+            })
+        end
+    end
+
+    -- 2. Accumulate recent granular goldLedger rows (supports both short & long keys)
+    for i = 1, glLen do
+        local row = gl[i]
+        local delta = row.d or row.deltaCopper or row.delta or 0
+        local cat = row.c or row.category or "other"
+        local ts = row.t or row.recordedAt or row.ts or 0
+        local lv = row.l or row.level or 1
+        local bal = row.b or row.balanceCopper or 0
+        local zn = row.z or row.zone
+        if not zn or zn == "" then zn = L["未知区域"] end
+
         local cRec = catMap[cat]
         if not cRec then
             cRec = { category = cat, label = Analytics.GetGoldCategoryLabel(cat), income = 0, expense = 0, net = 0, count = 0 }
@@ -895,24 +1344,24 @@ function Analytics.GetGoldAnalytics(charKey)
             totalIn = totalIn + delta
             cRec.income = cRec.income + delta
         else
-            totalOut = totalOut + math.abs(delta)
-            cRec.expense = cRec.expense + math.abs(delta)
+            local absD = -delta
+            totalOut = totalOut + absD
+            cRec.expense = cRec.expense + absD
             table.insert(expenses, {
                 category = cat,
                 label = Analytics.GetGoldCategoryLabel(cat),
-                amount = math.abs(delta),
-                level = row.level or 1,
-                zone = row.zone or L["未知区域"],
-                recordedAt = row.recordedAt or 0,
+                amount = absD,
+                level = lv,
+                zone = zn,
+                recordedAt = ts,
             })
         end
 
-        local dayKey = FormatDayKey(row.recordedAt)
+        local dayKey = FormatDayKey(ts)
         dayNet[dayKey] = (dayNet[dayKey] or 0) + delta
 
-        local lv = row.level or 1
-        if (row.balanceCopper or 0) > 0 then
-            levelBalance[lv] = row.balanceCopper
+        if bal > 0 then
+            levelBalance[lv] = bal
         end
     end
 
@@ -940,7 +1389,6 @@ function Analytics.GetGoldAnalytics(charKey)
         end
     end
 
-    -- Build level balance vertical chart bars
     local lvKeys = {}
     for lv in pairs(levelBalance) do
         table.insert(lvKeys, lv)
@@ -968,7 +1416,7 @@ function Analytics.GetGoldAnalytics(charKey)
         })
     end
 
-    return {
+    local out = {
         currentCopper = currentCopper,
         totalIn = totalIn,
         totalOut = totalOut,
@@ -979,6 +1427,20 @@ function Analytics.GetGoldAnalytics(charKey)
         biggestExpenses = biggestExpenses,
         levelBars = levelBars,
     }
+    goldCache[effKey] = {
+        db = db,
+        isLive = isLive,
+        lang = lang,
+        epGold = epGold,
+        epMeta = epMeta,
+        glLen = glLen,
+        lastRow = lastRow,
+        lastDelta = lastDelta,
+        ru = ru,
+        ruCount = ruCount,
+        result = out,
+    }
+    return out
 end
 
 local function ComputeHeritageRank(completed, total)
@@ -992,14 +1454,33 @@ local function ComputeHeritageRank(completed, total)
     return L["初入无限服"]
 end
 
-function Analytics.GetAccountLegacyProgress(filterMode, searchText, currentZone, playerLevel)
-    filterMode = filterMode or "nearby" -- "nearby" | "sprint" | "all" | "explore" | "done" | "unfinished"
-    local q = type(searchText) == "string" and searchText:match("^%s*(.-)%s*$"):lower() or ""
-    if not currentZone and AC.GetPlayerMapInfo then
-        currentZone = select(2, AC.GetPlayerMapInfo())
+local function BuildAccountLegacyBase()
+    local lang = GetLangKey()
+    local epHeritage = GetEpochSafe("heritage")
+    local epMeta = GetEpochSafe("meta")
+    local chars = (ForeverTaleDB and ForeverTaleDB.characters) or EMPTY_TBL
+    local ah = (ForeverTaleDB and ForeverTaleDB.accountHeritage) or nil
+    local hSum = (AC.Heritage and AC.Heritage.GetSummary) and AC.Heritage.GetSummary() or nil
+    local hScanned = (hSum and hSum.scanned == true) or false
+    local hCompleted = (hSum and hSum.completed) or 0
+
+    local charCount, unlockSig = 0, 0
+    for _, cdb in pairs(chars) do
+        charCount = charCount + 1
+        unlockSig = unlockSig + #(cdb.legacyUnlocks or EMPTY_TBL) + #(cdb.milestones or EMPTY_TBL) * 13 + #(cdb.legacySnapshot or EMPTY_TBL) * 31
     end
-    if not playerLevel then
-        playerLevel = AC.SafeNumber(AC.SafeCall(UnitLevel, "player"), (AC.db and AC.db.summary and AC.db.summary.currentLevel) or 1)
+    local ahCount = CountKeys(ah)
+
+    if legacyBaseCache and legacyBaseCache.lang == lang and legacyBaseCache.epHeritage == epHeritage
+        and legacyBaseCache.epMeta == epMeta and legacyBaseCache.chars == chars
+        and legacyBaseCache.charCount == charCount and legacyBaseCache.ah == ah and legacyBaseCache.ahCount == ahCount
+        and legacyBaseCache.hScanned == hScanned and legacyBaseCache.hCompleted == hCompleted
+        and legacyBaseCache.unlockSig == unlockSig then
+        local liveFam = legacyBaseCache.liveFamRow
+        if liveFam and AC.GetLivePlayedSeconds then
+            liveFam.playedSec = select(1, AC.GetLivePlayedSeconds())
+        end
+        return legacyBaseCache
     end
 
     local mergedById = {}
@@ -1030,7 +1511,7 @@ function Analytics.GetAccountLegacyProgress(filterMode, searchText, currentZone,
         else
             if (entry.desc or "") ~= "" and cur.desc == "" then cur.desc = entry.desc end
             if entry.icon and cur.icon == "Interface\\Icons\\Achievement_General" then cur.icon = entry.icon end
-            if #(entry.doneNames or {}) > #(cur.doneNames or {}) then cur.doneNames = entry.doneNames end
+            if #(entry.doneNames or EMPTY_TBL) > #(cur.doneNames or EMPTY_TBL) then cur.doneNames = entry.doneNames end
             if entry.completed and not cur.completed then
                 cur.completed = true
                 cur.pct = 100
@@ -1056,8 +1537,15 @@ function Analytics.GetAccountLegacyProgress(filterMode, searchText, currentZone,
         end
     end
 
-    -- 2. Aggregate across ALL characters in ForeverTaleDB.characters
-    local chars = (ForeverTaleDB and ForeverTaleDB.characters) or {}
+    -- 2. Schema v8 shared ForeverTaleDB.accountHeritage (65 LP + 43 ZE + 3 Meta)
+    if type(ah) == "table" and AC.ExpandHeritageEntry then
+        for id, ae in pairs(ah) do
+            mergeChallenge(AC.ExpandHeritageEntry(id, ae, nil))
+        end
+    end
+
+    -- 3. Aggregate across ALL characters in ForeverTaleDB.characters (per-char exploreState + legacy legacySnapshot)
+    local liveFamRow = nil
     for guid, cdb in pairs(chars) do
         local meta = cdb.meta or {}
         local charName = meta.name or L["未知角色"]
@@ -1072,7 +1560,15 @@ function Analytics.GetAccountLegacyProgress(filterMode, searchText, currentZone,
             end
         end
 
-        for _, snap in ipairs(cdb.legacySnapshot or {}) do
+        if type(ah) == "table" and type(cdb.exploreState) == "table" and AC.ExpandHeritageEntry then
+            for id in pairs(cdb.exploreState) do
+                local ae = ah[id]
+                if ae then
+                    mergeChallenge(AC.ExpandHeritageEntry(id, ae, cdb.exploreState))
+                end
+            end
+        end
+        for _, snap in ipairs(cdb.legacySnapshot or EMPTY_TBL) do
             mergeChallenge(snap)
         end
 
@@ -1104,10 +1600,10 @@ function Analytics.GetAccountLegacyProgress(filterMode, searchText, currentZone,
             end
         end
 
-        for _, u in ipairs(cdb.legacyUnlocks or {}) do
+        for _, u in ipairs(cdb.legacyUnlocks or EMPTY_TBL) do
             pushUnlock(u.name, u.catName, u.isExplore, u.level, u.zone, u.subzone, u.unlockedAt)
         end
-        for _, m in ipairs(cdb.milestones or {}) do
+        for _, m in ipairs(cdb.milestones or EMPTY_TBL) do
             if m.type == "achievement" or m.type == "heritage_explore" or m.type == "heritage_challenge" then
                 local clean = (m.title or "")
                     :gsub("^达成成就：", "")
@@ -1120,7 +1616,7 @@ function Analytics.GetAccountLegacyProgress(filterMode, searchText, currentZone,
             end
         end
 
-        table.insert(familyList, {
+        local fRow = {
             guid = guid,
             charName = charName,
             className = className,
@@ -1129,7 +1625,9 @@ function Analytics.GetAccountLegacyProgress(filterMode, searchText, currentZone,
             playedSec = playedSec,
             count = #charItems,
             items = charItems,
-        })
+        }
+        if guid == AC.charKey then liveFamRow = fRow end
+        table.insert(familyList, fRow)
     end
 
     table.sort(familyList, function(a, b)
@@ -1144,24 +1642,14 @@ function Analytics.GetAccountLegacyProgress(filterMode, searchText, currentZone,
     local total, completed, expTotal, expDone, sprintCount = 0, 0, 0, 0, 0
     local lpTotal, lpDone, zoneExpTotal, zoneExpDone = 0, 0, 0, 0
     local catMap = {}
-    local filtered = {}
-    local targetCat = filterMode:match("^cat:(.+)$")
-
-    local function MatchesSearch(ch)
-        if q == "" then return true end
-        if (ch.name or ""):lower():find(q, 1, true) then return true end
-        if (ch.catName or ""):lower():find(q, 1, true) then return true end
-        if (ch.desc or ""):lower():find(q, 1, true) then return true end
-        for _, m in ipairs(ch.missing or {}) do
-            if tostring(m):lower():find(q, 1, true) then return true end
-        end
-        return false
-    end
+    local allItems = {}
 
     for _, ch in pairs(mergedById) do
         local isZ, isMeta, isLP = false, false, true
         if AC.Heritage and AC.Heritage.ClassifyEntry then
             isZ, isMeta, isLP = AC.Heritage.ClassifyEntry(ch.name, ch.catName)
+        elseif AC.ClassifyHeritageEntry then
+            isZ, isMeta, isLP = AC.ClassifyHeritageEntry(ch.name, ch.catName)
         else
             isZ = ch.isExplore == true
             isLP = not isZ
@@ -1198,45 +1686,7 @@ function Analytics.GetAccountLegacyProgress(filterMode, searchText, currentZone,
         end
         cRec.total = cRec.total + 1
         if ch.completed then cRec.completed = cRec.completed + 1 end
-
-        local proxRank, proxTag = 4, nil
-        if ch.isExplore and ch.zoneKey and ch.zoneKey ~= "" and AC.Heritage and AC.Heritage.GetZoneProximity then
-            proxRank, proxTag = AC.Heritage.GetZoneProximity(currentZone, ch.zoneKey, playerLevel)
-        elseif not ch.completed and ch.pct >= 65 then
-            proxRank = 2
-            proxTag = L["快完成"]
-        end
-        ch.proxRank = proxRank
-        ch.proxTag = proxTag
-
-        local match = false
-        if targetCat then
-            match = (cName == targetCat)
-        elseif filterMode == "nearby" then
-            match = (not ch.completed) and (proxRank <= 2 or ch.pct >= 60)
-        elseif filterMode == "all" then
-            match = true
-        elseif filterMode == "sprint" then
-            match = (not ch.completed) and ch.pct >= 50
-        elseif filterMode == "explore" then
-            match = ch.isExplore
-        elseif filterMode == "unfinished" then
-            match = not ch.completed
-        elseif filterMode == "done" then
-            match = ch.completed
-        end
-        if match and MatchesSearch(ch) then
-            table.insert(filtered, ch)
-        end
-    end
-
-    -- Fallback: if "nearby" yielded 0 items (e.g. player in unmapped zone with low progress), show top unfinished
-    if filterMode == "nearby" and #filtered == 0 and q == "" then
-        for _, ch in pairs(mergedById) do
-            if not ch.completed then
-                table.insert(filtered, ch)
-            end
-        end
+        allItems[#allItems + 1] = ch
     end
 
     if completed < #unlockHistory and total == 0 then
@@ -1253,7 +1703,6 @@ function Analytics.GetAccountLegacyProgress(filterMode, searchText, currentZone,
         return a.name < b.name
     end)
 
-    -- Build native vertical bar chart data for Heritage Category Progress
     local categoryBars = {}
     local barAccents = { "gold", "teal", "blue" }
     for i = 1, math.min(10, #categories) do
@@ -1275,6 +1724,140 @@ function Analytics.GetAccountLegacyProgress(filterMode, searchText, currentZone,
         })
     end
 
+    local summary = {
+        total = total,
+        completed = completed,
+        pct = total > 0 and math.floor((completed / total) * 100 + 0.5) or 0,
+        legacyPointsTotal = lpTotal,
+        legacyPointsCompleted = lpDone,
+        legacyPointsPct = lpTotal > 0 and math.floor((lpDone / lpTotal) * 100 + 0.5) or 0,
+        exploreTotal = expTotal,
+        exploreCompleted = expDone,
+        zoneExploreTotal = zoneExpTotal,
+        zoneExploreCompleted = zoneExpDone,
+        sprintCount = sprintCount,
+        familyChars = #familyList,
+        unlockCount = #unlockHistory,
+        heritageRank = ComputeHeritageRank(lpTotal > 0 and lpDone or completed, lpTotal > 0 and lpTotal or total),
+    }
+
+    legacyBaseCache = {
+        lang = lang,
+        epHeritage = epHeritage,
+        epMeta = epMeta,
+        chars = chars,
+        charCount = charCount,
+        ah = ah,
+        ahCount = ahCount,
+        hScanned = hScanned,
+        hCompleted = hCompleted,
+        unlockSig = unlockSig,
+        liveFamRow = liveFamRow,
+        allItems = allItems,
+        summary = summary,
+        categories = categories,
+        categoryBars = categoryBars,
+        familyContributions = familyList,
+        unlockHistory = unlockHistory,
+        proxZone = nil,
+        proxLv = nil,
+        version = ((legacyBaseCache and legacyBaseCache.version) or 0) + 1,
+    }
+    legacyQueryCache = {}
+    legacyQueryCount = 0
+    return legacyBaseCache
+end
+
+function Analytics.GetAccountLegacyProgress(filterMode, searchText, currentZone, playerLevel)
+    filterMode = filterMode or "nearby" -- "nearby" | "sprint" | "all" | "explore" | "done" | "unfinished"
+    local q = (type(searchText) == "string" and searchText ~= "") and searchText:match("^%s*(.-)%s*$"):lower() or ""
+    if not currentZone and AC.GetPlayerMapInfo then
+        currentZone = select(2, AC.GetPlayerMapInfo())
+    end
+    currentZone = currentZone or ""
+    if not playerLevel then
+        playerLevel = AC.SafeNumber(AC.SafeCall(UnitLevel, "player"), (AC.db and AC.db.summary and AC.db.summary.currentLevel) or 1)
+    end
+
+    local base = BuildAccountLegacyBase()
+
+    -- Fast Level-2 query hit (zero string concat when q == ""!)
+    if base.proxZone == currentZone and base.proxLv == playerLevel then
+        local byFilter = legacyQueryCache[filterMode]
+        local hit = byFilter and byFilter[q] or nil
+        if hit then
+            return hit
+        end
+    else
+        -- Recompute proximity tags cleanly for the new (currentZone, playerLevel)
+        local allItems = base.allItems
+        local getProx = AC.Heritage and AC.Heritage.GetZoneProximity or nil
+        for i = 1, #allItems do
+            local ch = allItems[i]
+            local proxRank, proxTag = 4, nil
+            if ch.isExplore and ch.zoneKey and ch.zoneKey ~= "" and getProx then
+                proxRank, proxTag = getProx(currentZone, ch.zoneKey, playerLevel)
+            elseif not ch.completed and ch.pct >= 65 then
+                proxRank = 2
+                proxTag = L["快完成"]
+            end
+            ch.proxRank = proxRank
+            ch.proxTag = proxTag
+        end
+        base.proxZone = currentZone
+        base.proxLv = playerLevel
+        legacyQueryCache = {}
+        legacyQueryCount = 0
+    end
+
+    local filtered = {}
+    local targetCat = filterMode:match("^cat:(.+)$")
+
+    local function MatchesSearch(ch)
+        if q == "" then return true end
+        if (ch.name or ""):lower():find(q, 1, true) then return true end
+        if (ch.catName or ""):lower():find(q, 1, true) then return true end
+        if (ch.desc or ""):lower():find(q, 1, true) then return true end
+        for _, m in ipairs(ch.missing or EMPTY_TBL) do
+            if tostring(m):lower():find(q, 1, true) then return true end
+        end
+        return false
+    end
+
+    local allItems = base.allItems
+    for i = 1, #allItems do
+        local ch = allItems[i]
+        local cName = ch.catName or L["综合"]
+        local match = false
+        if targetCat then
+            match = (cName == targetCat)
+        elseif filterMode == "nearby" then
+            match = (not ch.completed) and ((ch.proxRank or 4) <= 2 or ch.pct >= 60)
+        elseif filterMode == "all" then
+            match = true
+        elseif filterMode == "sprint" then
+            match = (not ch.completed) and ch.pct >= 50
+        elseif filterMode == "explore" then
+            match = ch.isExplore
+        elseif filterMode == "unfinished" then
+            match = not ch.completed
+        elseif filterMode == "done" then
+            match = ch.completed
+        end
+        if match and MatchesSearch(ch) then
+            filtered[#filtered + 1] = ch
+        end
+    end
+
+    if filterMode == "nearby" and #filtered == 0 and q == "" then
+        for i = 1, #allItems do
+            local ch = allItems[i]
+            if not ch.completed then
+                filtered[#filtered + 1] = ch
+            end
+        end
+    end
+
     table.sort(filtered, function(a, b)
         if filterMode == "done" then
             return (a.earnedDate or "") > (b.earnedDate or "")
@@ -1282,7 +1865,6 @@ function Analytics.GetAccountLegacyProgress(filterMode, searchText, currentZone,
         if a.completed ~= b.completed then
             return not a.completed
         end
-        -- Proximity-first ordering ("离我最近" -> 当前地图 -> 相邻地图 -> 适合本级 -> 进度最高)
         if (filterMode == "nearby" or filterMode == "explore") and (a.proxRank or 4) ~= (b.proxRank or 4) then
             return (a.proxRank or 4) < (b.proxRank or 4)
         end
@@ -1292,29 +1874,22 @@ function Analytics.GetAccountLegacyProgress(filterMode, searchText, currentZone,
         return a.id < b.id
     end)
 
-    return {
-        summary = {
-            total = total,
-            completed = completed,
-            pct = total > 0 and math.floor((completed / total) * 100 + 0.5) or 0,
-            legacyPointsTotal = lpTotal,
-            legacyPointsCompleted = lpDone,
-            legacyPointsPct = lpTotal > 0 and math.floor((lpDone / lpTotal) * 100 + 0.5) or 0,
-            exploreTotal = expTotal,
-            exploreCompleted = expDone,
-            zoneExploreTotal = zoneExpTotal,
-            zoneExploreCompleted = zoneExpDone,
-            sprintCount = sprintCount,
-            familyChars = #familyList,
-            unlockCount = #unlockHistory,
-            heritageRank = ComputeHeritageRank(lpTotal > 0 and lpDone or completed, lpTotal > 0 and lpTotal or total),
-        },
-        categories = categories,
-        categoryBars = categoryBars,
-        familyContributions = familyList,
+    local out = {
+        summary = base.summary,
+        categories = base.categories,
+        categoryBars = base.categoryBars,
+        familyContributions = base.familyContributions,
         challenges = filtered,
-        unlockHistory = unlockHistory,
+        unlockHistory = base.unlockHistory,
     }
+    if legacyQueryCount >= 12 then
+        legacyQueryCache = {}
+        legacyQueryCount = 0
+    end
+    legacyQueryCache[filterMode] = legacyQueryCache[filterMode] or {}
+    legacyQueryCache[filterMode][q] = out
+    legacyQueryCount = legacyQueryCount + 1
+    return out
 end
 
 function Analytics.BuildMarkdownRecap(charKey)

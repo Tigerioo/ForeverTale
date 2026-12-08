@@ -183,6 +183,7 @@ function AC.AddMilestone(milestoneType, title, detail, takeScreenshot, explicitL
         detail = detail or {},
     }
     table.insert(AC.db.milestones, entry)
+    if AC.MarkDirty then AC.MarkDirty("meta", "stamps") end
 
     if AC.RefreshUI and AC.uiFrame and AC.uiFrame:IsShown() then
         AC.RefreshUI()
@@ -198,6 +199,7 @@ function AC.DeleteCustomNote(noteId, occurredAt, title)
         if m.type == "custom_note" then
             if (noteId and m.id == noteId) or (occurredAt and m.occurredAt == occurredAt and m.title == title) then
                 table.remove(ms, i)
+                if AC.MarkDirty then AC.MarkDirty("meta", "stamps") end
                 if AC.RefreshUI then AC.RefreshUI() end
                 return true
             end
@@ -208,6 +210,14 @@ end
 
 local function BuildLoginCaches()
     local known = {}
+    if AC.db.summary and type(AC.db.summary.zoneTimeTotals) == "table" then
+        for _, zt in pairs(AC.db.summary.zoneTimeTotals) do
+            local zn = zt and (zt.z or zt.zone)
+            if zn and zn ~= "" then
+                known[zn] = true
+            end
+        end
+    end
     for _, zs in ipairs(AC.db.zoneSessions or {}) do
         if zs.zone and zs.zone ~= "" then
             known[zs.zone] = true
@@ -243,19 +253,32 @@ local function FlushCurrentZone(now)
         -- Merge with previous entry if same session, canonical map, and level
         local list = AC.db.zoneSessions
         local last = list[#list]
+        local curSid = AC.state.session and AC.state.session.sessionId or ""
         local sameMap = last and (((cz.mapId or 0) > 0 and last.mapId == cz.mapId) or last.zone == cz.zone)
-        if last and last.sessionId == (AC.state.session and AC.state.session.sessionId or "")
-            and sameMap and last.level == cz.level then
-            last.leftAt = now
-            last.zone = cz.zone
-            last.activeSeconds = (last.activeSeconds or 0) + cz.activeSeconds
-            if cz.subzone ~= "" then
-                last.subzone = cz.subzone
+        if last and last.sessionId == curSid and sameMap and last.level == cz.level then
+            if rawget(last, "s") ~= nil then
+                last.b = now
+                last.z = cz.zone
+                last.s = (last.s or 0) + cz.activeSeconds
+                if cz.subzone ~= "" and cz.subzone ~= cz.zone then
+                    last.sz = cz.subzone
+                end
+            else
+                last.leftAt = now
+                last.zone = cz.zone
+                last.activeSeconds = (last.activeSeconds or 0) + cz.activeSeconds
+                if cz.subzone ~= "" then
+                    last.subzone = cz.subzone
+                end
             end
+        elseif AC.MakeZoneRow then
+            table.insert(list, AC.MakeZoneRow(
+                cz.mapId, cz.zone, cz.subzone, cz.level, cz.activeSeconds, cz.enteredAt, now, curSid, 1
+            ))
         else
             table.insert(list, {
                 id = AC.NextEventId(),
-                sessionId = AC.state.session and AC.state.session.sessionId or "",
+                sessionId = curSid,
                 level = cz.level,
                 mapId = cz.mapId,
                 zone = cz.zone,
@@ -265,6 +288,7 @@ local function FlushCurrentZone(now)
                 activeSeconds = cz.activeSeconds,
             })
         end
+        if AC.MarkDirty then AC.MarkDirty("zone") end
     end
     AC.state.currentZone = nil
 end
@@ -296,6 +320,7 @@ local function SwitchZoneIfNeeded(now)
         enteredAt = now,
         activeSeconds = 0,
     }
+    if AC.MarkDirty then AC.MarkDirty("zone") end
     AC.ScheduleHUDRefresh()
 end
 
@@ -453,38 +478,41 @@ local function RecordMoneyChange()
     -- Coalesce rapid identical-category non-quest transactions within 3 seconds (e.g. selling 20 grey items).
     -- Never coalesce distinct quest rewards so each quest keeps its exact questId & title!
     if category ~= "quest" and last and last.category == category and last.level == lv and (now - (last.recordedAt or 0)) <= 3 then
-        last.deltaCopper = (last.deltaCopper or 0) + delta
-        last.balanceCopper = current
-        last.recordedAt = now
+        if rawget(last, "t") ~= nil then
+            last.d = (last.d or 0) + delta
+            last.b = current
+            last.t = now
+        else
+            last.deltaCopper = (last.deltaCopper or 0) + delta
+            last.balanceCopper = current
+            last.recordedAt = now
+        end
     else
         local mapID, zone = AC.GetPlayerMapInfo()
-        local entry = {
-            id = AC.NextEventId(),
-            level = lv,
-            mapId = mapID,
-            zone = zone,
-            recordedAt = now,
-            deltaCopper = delta,
-            balanceCopper = current,
-            category = category,
-        }
-        if matchedQuest then
-            if (matchedQuest.questId or 0) > 0 then
-                entry.questId = matchedQuest.questId
+        if AC.MakeGoldRow then
+            table.insert(list, AC.MakeGoldRow(now, delta, current, category, lv, zone, mapID, matchedQuest))
+        else
+            local entry = {
+                id = AC.NextEventId(),
+                level = lv,
+                mapId = mapID,
+                zone = zone,
+                recordedAt = now,
+                deltaCopper = delta,
+                balanceCopper = current,
+                category = category,
+            }
+            if matchedQuest then
+                if (matchedQuest.questId or 0) > 0 then entry.questId = matchedQuest.questId end
+                if type(matchedQuest.questTitle) == "string" and matchedQuest.questTitle ~= "" then entry.questTitle = matchedQuest.questTitle end
+                if (matchedQuest.xpReward or 0) > 0 then entry.xpReward = matchedQuest.xpReward end
+                if (matchedQuest.acceptedAt or 0) > 0 then entry.acceptedAt = matchedQuest.acceptedAt end
             end
-            if type(matchedQuest.questTitle) == "string" and matchedQuest.questTitle ~= "" then
-                entry.questTitle = matchedQuest.questTitle
-            end
-            if (matchedQuest.xpReward or 0) > 0 then
-                entry.xpReward = matchedQuest.xpReward
-            end
-            if (matchedQuest.acceptedAt or 0) > 0 then
-                entry.acceptedAt = matchedQuest.acceptedAt
-            end
+            table.insert(list, entry)
         end
-        table.insert(list, entry)
     end
 
+    if AC.MarkDirty then AC.MarkDirty("gold", "stamps") end
     if AC.LiveScene and AC.LiveScene.OnMoneyDelta then
         AC.LiveScene.OnMoneyDelta(delta, category)
     end
@@ -522,6 +550,7 @@ local function RecordMobKill(npcId, npcName, rank)
     if AC.HunterPets and AC.HunterPets.OnKillCredit then
         AC.HunterPets.OnKillCredit(false)
     end
+    if AC.MarkDirty then AC.MarkDirty("profile", "stamps") end
     if AC.LiveScene and AC.LiveScene.OnMobKill then
         AC.LiveScene.OnMobKill()
     end
@@ -597,6 +626,7 @@ AC.RegisterEvent("ENCOUNTER_END", function(encounterID, encounterName, _, groupS
             and AC.Profile.GetOfficialBossKills(name) or nil
         local isFirst = (not firstKills[name]) and (officialBefore == nil or officialBefore == 0)
         firstKills[name] = (firstKills[name] or 0) + 1
+        if AC.MarkDirty then AC.MarkDirty("profile", "stamps", "meta") end
         local isFinalBoss = (AC.Profile and AC.Profile.IsFinalBoss and AC.Profile.IsFinalBoss(name)) == true
         if AC.Companions and AC.Companions.OnBossKill then
             AC.Companions.OnBossKill(name)
@@ -666,23 +696,29 @@ AC.RegisterEvent("PLAYER_DEAD", function()
         px, py = AC.GetPlayerMapPositionSafe(mapID)
     end
 
-    table.insert(AC.db.deathRecords, {
-        id = AC.NextEventId(),
-        level = AC.SafeNumber(AC.SafeCall(UnitLevel, "player"), 1),
-        mapId = mapID,
-        zone = zone,
-        subzone = subzone,
-        x = px,
-        y = py,
-        inInstance = isInst,
-        diedAt = AC.Now(),
-        killerName = "",
-        killingSpell = "",
-        damageAmount = 0,
-    })
+    local lvNow = AC.SafeNumber(AC.SafeCall(UnitLevel, "player"), 1)
+    if AC.MakeDeathRow then
+        table.insert(AC.db.deathRecords, AC.MakeDeathRow(lvNow, mapID, zone, subzone, px, py, isInst, AC.Now(), "", "", 0))
+    else
+        table.insert(AC.db.deathRecords, {
+            id = AC.NextEventId(),
+            level = lvNow,
+            mapId = mapID,
+            zone = zone,
+            subzone = subzone,
+            x = px,
+            y = py,
+            inInstance = isInst,
+            diedAt = AC.Now(),
+            killerName = "",
+            killingSpell = "",
+            damageAmount = 0,
+        })
+    end
     AC.db.summary.totalDeaths = (AC.db.summary.totalDeaths or 0) + 1
     AC.db.summary.levelDeaths = (AC.db.summary.levelDeaths or 0) + 1
     AC.state.sessionDeaths = AC.state.sessionDeaths + 1
+    if AC.MarkDirty then AC.MarkDirty("zone", "profile", "stamps") end
     if AC.LiveScene and AC.LiveScene.OnDeath then
         AC.LiveScene.OnDeath()
     end
@@ -706,6 +742,7 @@ AC.RegisterEvent("PLAYER_EQUIPMENT_CHANGED", function(slot)
     local prev = AC.db.summary.highestItemQualitySeen or 0
     if q > prev and (q == 3 or q == 4) then
         AC.db.summary.highestItemQualitySeen = q
+        if AC.MarkDirty then AC.MarkDirty("gear", "stamps") end
         local link = AC.SafeString(AC.SafeCall(GetInventoryItemLink, "player", slot), "")
         local qLabel = (q == 4) and L["史诗紫装"] or L["精良蓝装"]
         AC.AddMilestone("gear_breakthrough", L["装备跃迁：首次穿戴"] .. qLabel, {
@@ -947,26 +984,35 @@ FinishActiveFlight = function(forceFlush)
         end
     end
 
-    table.insert(AC.db.flightRecords, {
-        id = AC.NextEventId(),
-        level = fl.level,
-        startedAt = fl.startedAt,
-        landedAt = now,
-        durationSec = duration,
-        fromMapId = fl.fromMapId,
-        fromZone = fl.fromZone,
-        fromSubzone = fl.fromSubzone,
-        fromNode = fl.fromNode,
-        toMapId = toMapID,
-        toZone = toZone,
-        toSubzone = toSubzone,
-        toNode = fl.toNode,
-        costCopper = fl.costCopper or 0,
-    })
+    if AC.MakeFlightRow then
+        table.insert(AC.db.flightRecords, AC.MakeFlightRow(
+            fl.level, fl.startedAt, now, duration,
+            fl.fromMapId, fl.fromZone, fl.fromSubzone, fl.fromNode,
+            toMapID, toZone, toSubzone, fl.toNode, fl.costCopper or 0
+        ))
+    else
+        table.insert(AC.db.flightRecords, {
+            id = AC.NextEventId(),
+            level = fl.level,
+            startedAt = fl.startedAt,
+            landedAt = now,
+            durationSec = duration,
+            fromMapId = fl.fromMapId,
+            fromZone = fl.fromZone,
+            fromSubzone = fl.fromSubzone,
+            fromNode = fl.fromNode,
+            toMapId = toMapID,
+            toZone = toZone,
+            toSubzone = toSubzone,
+            toNode = fl.toNode,
+            costCopper = fl.costCopper or 0,
+        })
+    end
 
     AC.db.summary.totalFlights = (AC.db.summary.totalFlights or 0) + 1
     AC.db.summary.totalFlightSeconds = (AC.db.summary.totalFlightSeconds or 0) + duration
     AC.state.sessionFlights = (AC.state.sessionFlights or 0) + 1
+    if AC.MarkDirty then AC.MarkDirty("zone", "stamps") end
     -- If this was a first-time long flight (>= 60s) with no prior ETA, chime cleanly on landing!
     if not forceFlush and not fl.landingChimed and duration >= 60 and (tonumber(fl.estimatedSec) or 0) == 0 then
         if AC.Audio and AC.Audio.Play then
@@ -1107,6 +1153,17 @@ AC.RegisterEvent("PLAYER_LOGIN", function()
     StartHeartbeat()
     AC.RequestPlayedTimeSafe()
 
+    -- Schedule ordered, combat-safe frame-budget login pipeline: Heritage -> Profile -> Stamps
+    if AC.RunLoginPipeline then
+        if C_Timer and type(C_Timer.After) == "function" then
+            C_Timer.After(2.5, function()
+                AC.RunLoginPipeline()
+            end)
+        else
+            AC.RunLoginPipeline()
+        end
+    end
+
     AC.Print(string.format(L["v%s 已就绪，正在静默记录你的艾泽拉斯旅程。输入 |cFFFFD100/ft|r 打开旅行手账，|cFFFFD100/ft help|r 查看命令。"], AC.VERSION))
     if AC.GetSetting("guildAnnounce") then
         AC.Print(L["公会高光通告已开启（升级/传承/首杀/目标/雪耻自动报喜），如需关闭可输入 |cFFFFD100/ft announce off|r 或在「设置」中取消勾选。"])
@@ -1144,6 +1201,13 @@ AC.RegisterEvent("PLAYER_LOGOUT", function()
         local cachedLv = AC.db.summary.currentLevel or AC.state.session.endLevel or 1
         AC.state.session.endLevel = cachedLv
     end
+    -- Keep SavedVariables permanently compact via lossless rollup on logout
+    if AC.RollupGoldLedger and type(AC.db.goldLedger) == "table" and #AC.db.goldLedger > 400 then
+        AC.RollupGoldLedger(AC.db, now)
+    end
+    if AC.RollupZoneSessions and type(AC.db.zoneSessions) == "table" and #AC.db.zoneSessions > 300 then
+        AC.RollupZoneSessions(AC.db)
+    end
 end)
 
 AC.RegisterEvent("TIME_PLAYED_MSG", function(totalTime, levelTime)
@@ -1169,6 +1233,7 @@ AC.RegisterEvent("TIME_PLAYED_MSG", function(totalTime, levelTime)
 
     AC.db.summary.totalPlayedSec = total
     AC.db.summary.levelPlayedSec = lvl
+    if AC.MarkDirty then AC.MarkDirty("meta") end
     AC.ScheduleHUDRefresh()
 end)
 
@@ -1185,6 +1250,7 @@ AC.RegisterEvent("PLAYER_XP_UPDATE", function()
         if AC.state.session then
             AC.state.session.xpGained = (AC.state.session.xpGained or 0) + gain
         end
+        if AC.MarkDirty then AC.MarkDirty("xp") end
         if AC.LiveScene and AC.LiveScene.OnXpGain then
             AC.LiveScene.OnXpGain(gain)
         end
@@ -1245,6 +1311,7 @@ AC.RegisterEvent("PLAYER_LEVEL_UP", function(newLevel)
     AC.db.summary.levelKills = 0
     AC.db.summary.levelDeaths = 0
     AC.db.summary.levelGoldDelta = 0
+    if AC.MarkDirty then AC.MarkDirty("xp", "profile", "stamps", "zone", "meta") end
 
     local ms = AC.AddMilestone("level_up", string.format(L["晋升至 Lv.%d（%s）"], newLevel, zone), {
         level = newLevel,
@@ -1341,23 +1408,30 @@ AC.RegisterEvent("QUEST_TURNED_IN", function(questID, xpReward, moneyReward)
         xpReward = AC.SafeNumber(xpReward, 0),
         acceptedAt = acceptedAt,
     }
-    table.insert(AC.db.questEvents, {
-        id = AC.NextEventId(),
-        questId = questID,
-        title = title,
-        level = AC.SafeNumber(AC.SafeCall(UnitLevel, "player"), 1),
-        mapId = mapID,
-        zone = zone,
-        acceptedAt = acceptedAt,
-        turnedInAt = now,
-        xpReward = AC.SafeNumber(xpReward, 0),
-        copperReward = rewardCopper,
-    })
+    local lvNow = AC.SafeNumber(AC.SafeCall(UnitLevel, "player"), 1)
+    local xpVal = AC.SafeNumber(xpReward, 0)
+    if AC.MakeQuestRow then
+        table.insert(AC.db.questEvents, AC.MakeQuestRow(questID, title, lvNow, mapID, zone, now, acceptedAt, xpVal, rewardCopper))
+    else
+        table.insert(AC.db.questEvents, {
+            id = AC.NextEventId(),
+            questId = questID,
+            title = title,
+            level = lvNow,
+            mapId = mapID,
+            zone = zone,
+            acceptedAt = acceptedAt,
+            turnedInAt = now,
+            xpReward = xpVal,
+            copperReward = rewardCopper,
+        })
+    end
 
     AC.db.summary.totalQuests = (AC.db.summary.totalQuests or 0) + 1
     AC.db.summary.levelQuests = (AC.db.summary.levelQuests or 0) + 1
     AC.state.sessionQuests = AC.state.sessionQuests + 1
     AC.state.lastTriggerSource = { kind = "quest", label = L["完成任务："] .. title }
+    if AC.MarkDirty then AC.MarkDirty("xp", "profile", "stamps", "zone") end
 
     if AC.db.summary.totalQuests % 50 == 0 then
         local cnt = AC.db.summary.totalQuests
@@ -1454,5 +1528,6 @@ function AC.PruneSavedVariables(keepLast)
     AC.db.zoneSessions = trimArray(AC.db.zoneSessions) or AC.db.zoneSessions
     AC.db.questEvents = trimArray(AC.db.questEvents) or AC.db.questEvents
     AC.db.sessions = trimArray(AC.db.sessions) or AC.db.sessions
+    if AC.MarkDirty then AC.MarkDirty("gold", "zone", "profile", "stamps", "meta") end
     return removed
 end

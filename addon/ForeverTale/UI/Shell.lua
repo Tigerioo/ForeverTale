@@ -49,6 +49,31 @@ local navTreeDefs = nil
 local charDropdown = nil
 local idleCleanSeq = 0
 
+-- Shell summary & sidebar-badge memo cache (avoids redundant Stamps/Profile/Analytics rebuilds on pure tab switches!)
+local shellCache = {
+    valid = false,
+    charKey = nil,
+    locale = nil,
+    epoch = nil,
+    at = 0,
+    selClass = "",
+    hasAlts = false,
+    badges = {},
+    lastNavTab = nil,
+    lastNavSub = nil,
+    lastNavClass = nil,
+    lastNavLocale = nil,
+}
+
+function AC.InvalidateShellCache()
+    shellCache.valid = false
+    for _, vw in pairs(views) do
+        if type(vw) == "table" then
+            vw._ftStampEpoch = nil
+        end
+    end
+end
+
 local function EnsureView(tabKey, subKey)
     local vKey = ResolveViewKey(tabKey, subKey)
     if views[vKey] then return views[vKey] end
@@ -419,21 +444,21 @@ local function CreateMainPanel()
     cfgBtn:SetPoint("LEFT", noteBtn, "RIGHT", 8, 0)
     f.cfgBtn = cfgBtn
 
-    -- Top Headline Strip (Travel Summary + Feedback + ? Guide + × Close)
-    local topStrip = C.CreateCard(f, CONTENT_W - 122, 44, C.COLORS.borderGold)
+    -- Top Headline Strip (Travel Summary + Search + Feedback + ? Guide + × Close)
+    local topStrip = C.CreateCard(f, CONTENT_W - 210, 44, C.COLORS.borderGold)
     topStrip:SetPoint("TOPLEFT", CONTENT_X, -12)
 
     f.statPlayed = topStrip:CreateFontString(nil, "OVERLAY", "GameFontNormalLarge")
-    f.statPlayed:SetPoint("LEFT", 16, 0)
+    f.statPlayed:SetPoint("LEFT", 14, 0)
     f.statPlayed:SetTextColor(0.96, 0.80, 0.42)
 
     f.statFootprint = topStrip:CreateFontString(nil, "OVERLAY", "GameFontNormalLarge")
-    f.statFootprint:SetPoint("CENTER", 0, 0)
+    f.statFootprint:SetPoint("CENTER", -6, 0)
     f.statFootprint:SetTextColor(0.48, 0.88, 0.84)
 
     local legacyStatBtn = CreateFrame("Button", nil, topStrip)
-    legacyStatBtn:SetSize(184, 32)
-    legacyStatBtn:SetPoint("RIGHT", -12, 0)
+    legacyStatBtn:SetSize(164, 32)
+    legacyStatBtn:SetPoint("RIGHT", -10, 0)
     f.statLegacy = legacyStatBtn:CreateFontString(nil, "OVERLAY", "GameFontNormalLarge")
     f.statLegacy:SetPoint("RIGHT", 0, 0)
     f.statLegacy:SetTextColor(0.44, 0.89, 0.60)
@@ -463,10 +488,20 @@ local function CreateMainPanel()
         if GameTooltip then GameTooltip:Hide() end
     end)
 
+    local closeBtn = C.CreatePillButton(f, "×", 26, 26, function()
+        f:Hide()
+    end)
+    closeBtn:SetPoint("TOPRIGHT", -12, -21)
+
+    local helpBtn = C.CreatePillButton(f, "?", 26, 26, function()
+        AC.Dialogs.ShowOnboarding(1)
+    end)
+    helpBtn:SetPoint("RIGHT", closeBtn, "LEFT", -6, 0)
+
     local feedbackBtn = C.CreatePillButton(f, L["反馈"], 50, 26, function()
         if AC.ShowFeedbackDialog then AC.ShowFeedbackDialog() end
     end)
-    feedbackBtn:SetPoint("TOPRIGHT", -76, -21)
+    feedbackBtn:SetPoint("RIGHT", helpBtn, "LEFT", -6, 0)
     feedbackBtn:SetScript("OnEnter", function(self)
         self:SetBackdropBorderColor(0.95, 0.78, 0.36, 1)
         if GameTooltip then
@@ -480,16 +515,28 @@ local function CreateMainPanel()
         self:SetBackdropBorderColor(0.42, 0.34, 0.22, 0.75)
         if GameTooltip then GameTooltip:Hide() end
     end)
+    f.feedbackBtn = feedbackBtn
 
-    local helpBtn = C.CreatePillButton(f, "?", 26, 26, function()
-        AC.Dialogs.ShowOnboarding(1)
+    local searchBtn = C.CreatePillButton(f, L["搜索"], 54, 26, function()
+        if AC.QuickSearch and AC.QuickSearch.Toggle then
+            AC.QuickSearch.Toggle()
+        end
+    end, true)
+    searchBtn:SetPoint("RIGHT", feedbackBtn, "LEFT", -6, 0)
+    searchBtn:SetScript("OnEnter", function(self)
+        self:SetBackdropBorderColor(0.98, 0.82, 0.38, 1)
+        if GameTooltip then
+            GameTooltip:SetOwner(self, "ANCHOR_BOTTOM")
+            GameTooltip:SetText(L["全局快速检索 (Ctrl+K / Ctrl+F)"], 0.98, 0.84, 0.46)
+            GameTooltip:AddLine(L["一键搜索地图、549 处探索点、34 座副本、传承、火漆印章、任务链、猎宠、战友与宿敌；右键或 Shift+Enter 直接道路导航！"], 0.84, 0.80, 0.72, true)
+            GameTooltip:Show()
+        end
     end)
-    helpBtn:SetPoint("TOPRIGHT", -44, -21)
-
-    local closeBtn = C.CreatePillButton(f, "×", 26, 26, function()
-        f:Hide()
+    searchBtn:SetScript("OnLeave", function(self)
+        self:SetBackdropBorderColor(0.88, 0.68, 0.30, 0.95)
+        if GameTooltip then GameTooltip:Hide() end
     end)
-    closeBtn:SetPoint("TOPRIGHT", -12, -21)
+    f.searchBtn = searchBtn
 
     -- Content Host (below top strip)
     local contentHost = CreateFrame("Frame", nil, f)
@@ -599,108 +646,184 @@ local function CreateMainPanel()
                 if AC.Armory and AC.Armory.InvalidateDetailsCache then
                     AC.Armory.InvalidateDetailsCache()
                 end
+                AC.InvalidateShellCache()
             end)
         end
     end)
+
+    -- Combat-safe zero-taint hierarchical ESC close & Ctrl+K / Ctrl+F QuickSearch shortcut (0 UISpecialFrames!)
+    if AC.EnableSafeEscapeClose then
+        AC.EnableSafeEscapeClose(f, function(self)
+            if AC.QuickSearch and AC.QuickSearch.IsShown and AC.QuickSearch.IsShown() then
+                AC.QuickSearch.Hide()
+                return
+            end
+            if AC.Dialogs and AC.Dialogs.CloseTopmost and AC.Dialogs.CloseTopmost() then
+                return
+            end
+            if charDropdown and charDropdown:IsShown() then
+                charDropdown:Hide()
+                return
+            end
+            if AC.Drill and AC.Drill.HandleEscape and AC.Drill.HandleEscape() then
+                return
+            elseif AC.Drill and AC.Drill.IsActive and AC.Drill.IsActive() then
+                AC.Drill.Pop()
+                return
+            end
+            self:Hide()
+        end, {
+            onKeyDown = function(_, key)
+                if (key == "K" or key == "F") and type(IsControlKeyDown) == "function" and IsControlKeyDown() then
+                    if AC.QuickSearch and AC.QuickSearch.Open then
+                        AC.QuickSearch.Open()
+                        return true
+                    end
+                end
+                return false
+            end,
+        })
+    end
 
     f:Hide()
     AC.uiFrame = f
     return f
 end
 
-local function UpdateShellVisuals()
+local function UpdateShellVisuals(tabOnly)
     if not AC.uiFrame then return end
-    if AC.uiFrame.brandText then AC.uiFrame.brandText:SetText(L["ForeverTale"]) end
-    if AC.uiFrame.posterBtn and AC.uiFrame.posterBtn.label then AC.uiFrame.posterBtn.label:SetText(L["★ 旅行手账"]) end
-    if AC.uiFrame.noteBtn and AC.uiFrame.noteBtn.label then AC.uiFrame.noteBtn.label:SetText(L["记随笔"]) end
-    if AC.uiFrame.cfgBtn and AC.uiFrame.cfgBtn.label then AC.uiFrame.cfgBtn.label:SetText(L["设置"]) end
-    local chars = AC.Analytics.ListCharacters()
-    local hasAlts = #chars >= 2
-    AC.uiFrame.charArrow:SetShown(hasAlts)
-    -- v2.0: 群英族谱 always visible (displays C-key Paperdoll + Raid CDs + Professions even for 1 char!)
-    if navButtons.family then
-        navButtons.family:Show()
+    local curLocale = (AC.IsEnglish and AC.IsEnglish()) and "en" or "zh"
+    local curEpoch = (AC.GetEpoch and AC.GetEpoch("all")) or nil
+    local now = (AC.Now and AC.Now()) or 0
+
+    local dataFresh = shellCache.valid
+        and shellCache.charKey == selectedCharKey
+        and shellCache.locale == curLocale
+        and ((curEpoch ~= nil and shellCache.epoch == curEpoch)
+            or (curEpoch == nil and (now - (shellCache.at or 0)) < (tabOnly and 15 or 5)))
+
+    local dataChanged = not dataFresh
+    if dataChanged then
+        if AC.uiFrame.brandText then AC.uiFrame.brandText:SetText(L["ForeverTale"]) end
+        if AC.uiFrame.posterBtn and AC.uiFrame.posterBtn.label then AC.uiFrame.posterBtn.label:SetText(L["★ 旅行手账"]) end
+        if AC.uiFrame.noteBtn and AC.uiFrame.noteBtn.label then AC.uiFrame.noteBtn.label:SetText(L["记随笔"]) end
+        if AC.uiFrame.cfgBtn and AC.uiFrame.cfgBtn.label then AC.uiFrame.cfgBtn.label:SetText(L["设置"]) end
+        if AC.uiFrame.feedbackBtn and AC.uiFrame.feedbackBtn.label then AC.uiFrame.feedbackBtn.label:SetText(L["反馈"]) end
+        if AC.uiFrame.searchBtn and AC.uiFrame.searchBtn.label then AC.uiFrame.searchBtn.label:SetText(L["搜索"]) end
+
+        local chars = AC.Analytics.ListCharacters()
+        local hasAlts = #chars >= 2
+        shellCache.hasAlts = hasAlts
+        AC.uiFrame.charArrow:SetShown(hasAlts)
+        -- v2.0: 群英族谱 always visible (displays C-key Paperdoll + Raid CDs + Professions even for 1 char!)
+        if navButtons.family then
+            navButtons.family:Show()
+        end
+
+        local ov = AC.Analytics.GetOverview(selectedCharKey)
+        if ov and ov.meta then
+            local cr, cg, cb = AC.GetClassColorRGB(ov.meta.classToken)
+            AC.uiFrame.charNameText:SetText(ov.meta.name or L["艾泽拉斯旅人"])
+            AC.uiFrame.charNameText:SetTextColor(cr, cg, cb)
+            local playedStr = AC.FormatPlayTime(ov.totalPlayedSec or 0)
+            AC.uiFrame.charMetaText:SetText(string.format("Lv.%d %s · %s",
+                ov.level or 1, ov.meta.className or "", playedStr))
+            AC.uiFrame.rankSubText:SetText("v" .. AC.VERSION)
+            AC.uiFrame.statPlayed:SetText(string.format("★ Lv.%d · %s", ov.level or 1, playedStr))
+            AC.uiFrame.statFootprint:SetText(string.format(L["◎ %d 图 · %d 航次"], ov.zonesVisited or 0, ov.totalFlights or 0))
+        end
+
+        local leg = AC.Analytics.GetAccountLegacyProgress("all")
+        if leg and leg.summary then
+            local s = leg.summary
+            local legStr
+            if (s.legacyPointsTotal or 0) > 0 then
+                legStr = string.format(L["◆ 传承点 %d/%d"], s.legacyPointsCompleted or 0, s.legacyPointsTotal)
+            elseif (s.total or 0) > 0 then
+                legStr = string.format(L["◆ 传承 %d/%d"], s.completed or 0, s.total)
+            else
+                legStr = string.format(L["◆ 传承 %d"], s.completed or 0)
+            end
+            AC.uiFrame.statLegacy:SetText(legStr)
+        end
+
+        -- Lightweight sidebar micro-badges (reuse module table -> 0 garbage!)
+        local badges = shellCache.badges
+        for k in pairs(badges) do badges[k] = nil end
+        if #chars > 1 then
+            badges.family = tostring(#chars)
+        end
+        local selDb = select(1, AC.Analytics.GetCharacterDB(selectedCharKey))
+        if selDb and selDb.serverProfile and selDb.serverProfile.collections then
+            local c = selDb.serverProfile.collections
+            local colSum = ((c.mounts and c.mounts.collected) or 0) + ((c.pets and c.pets.collected) or 0) + ((c.toys and c.toys.collected) or 0)
+            if colSum > 0 then badges.collections = tostring(colSum) end
+        end
+        if AC.Profile and AC.Profile.GetCareerInsights then
+            local ins = AC.Profile.GetCareerInsights(selectedCharKey, "daily")
+            if ins and (ins.bossTotal or 0) > 0 then
+                badges.dungeons = string.format("%d/%d", ins.bossCleared or 0, ins.bossTotal)
+            end
+        end
+        if AC.PvP and AC.PvP.GetSummary then
+            local pvpSum = AC.PvP.GetSummary(selectedCharKey)
+            if pvpSum and (pvpSum.lifetimeHK or 0) > 0 then
+                badges.pvp = tostring(pvpSum.lifetimeHK)
+            end
+        end
+        if AC.Stamps and AC.Stamps.EvaluateAll then
+            local stEval = AC.Stamps.EvaluateAll(selectedCharKey)
+            if stEval and (stEval.total or 0) > 0 then
+                badges.achievements = string.format("%d/%d", stEval.unlocked or 0, stEval.total)
+            end
+        end
+
+        local selClass = (ov and ov.meta and ov.meta.classToken) or ""
+        if selClass == "" and AC.IsCharacterHunter and AC.IsCharacterHunter(selectedCharKey) then
+            selClass = "HUNTER"
+        end
+        if selClass == "HUNTER" then
+            if AC.EnsureHunterPetsLoaded then AC.EnsureHunterPetsLoaded() end
+            if AC.HunterPets and AC.HunterPets.GetSummary then
+                local hpSum = AC.HunterPets.GetSummary(selectedCharKey)
+                if hpSum then
+                    if (hpSum.tamedNotableCount or 0) > 0 then
+                        badges.hunterpets = string.format("%d/%d", hpSum.tamedNotableCount, hpSum.totalNotable or 49)
+                    elseif (hpSum.activeAndStabled or 0) > 0 then
+                        badges.hunterpets = tostring(hpSum.activeAndStabled)
+                    end
+                end
+            end
+        end
+
+        shellCache.selClass = selClass
+        shellCache.charKey = selectedCharKey
+        shellCache.locale = curLocale
+        shellCache.epoch = curEpoch
+        shellCache.at = now
+        shellCache.valid = true
     end
 
-    local ov = AC.Analytics.GetOverview(selectedCharKey)
-    if ov and ov.meta then
-        local cr, cg, cb = AC.GetClassColorRGB(ov.meta.classToken)
-        AC.uiFrame.charNameText:SetText(ov.meta.name or L["艾泽拉斯旅人"])
-        AC.uiFrame.charNameText:SetTextColor(cr, cg, cb)
-        local playedStr = AC.FormatPlayTime(ov.totalPlayedSec or 0)
-        AC.uiFrame.charMetaText:SetText(string.format("Lv.%d %s · %s",
-            ov.level or 1, ov.meta.className or "", playedStr))
-        AC.uiFrame.rankSubText:SetText("v" .. AC.VERSION)
-        AC.uiFrame.statPlayed:SetText(string.format("★ Lv.%d · %s", ov.level or 1, playedStr))
-        AC.uiFrame.statFootprint:SetText(string.format(L["◎ %d 图 · %d 航次"], ov.zonesVisited or 0, ov.totalFlights or 0))
-    end
-
-    local leg = AC.Analytics.GetAccountLegacyProgress("all")
-    if leg and leg.summary then
-        local s = leg.summary
-        local legStr
-        if (s.legacyPointsTotal or 0) > 0 then
-            legStr = string.format(L["◆ 传承点 %d/%d"], s.legacyPointsCompleted or 0, s.legacyPointsTotal)
-        elseif (s.total or 0) > 0 then
-            legStr = string.format(L["◆ 传承 %d/%d"], s.completed or 0, s.total)
-        else
-            legStr = string.format(L["◆ 传承 %d"], s.completed or 0)
-        end
-        AC.uiFrame.statLegacy:SetText(legStr)
-    end
-
-    -- Lightweight sidebar micro-badges (uses already-cached summaries; zero extra scan!)
-    local badges = {}
-    if #chars > 1 then
-        badges.family = tostring(#chars)
-    end
-    local selDb = select(1, AC.Analytics.GetCharacterDB(selectedCharKey))
-    if selDb and selDb.serverProfile and selDb.serverProfile.collections then
-        local c = selDb.serverProfile.collections
-        local colSum = ((c.mounts and c.mounts.collected) or 0) + ((c.pets and c.pets.collected) or 0) + ((c.toys and c.toys.collected) or 0)
-        if colSum > 0 then badges.collections = tostring(colSum) end
-    end
-    if AC.Profile and AC.Profile.GetCareerInsights then
-        local ins = AC.Profile.GetCareerInsights(selectedCharKey, "daily")
-        if ins and (ins.bossTotal or 0) > 0 then
-            badges.dungeons = string.format("%d/%d", ins.bossCleared or 0, ins.bossTotal)
-        end
-    end
-    if AC.PvP and AC.PvP.GetSummary then
-        local pvpSum = AC.PvP.GetSummary(selectedCharKey)
-        if pvpSum and (pvpSum.lifetimeHK or 0) > 0 then
-            badges.pvp = tostring(pvpSum.lifetimeHK)
-        end
-    end
-    if AC.Stamps and AC.Stamps.EvaluateAll then
-        local stEval = AC.Stamps.EvaluateAll(selectedCharKey)
-        if stEval and (stEval.total or 0) > 0 then
-            badges.achievements = string.format("%d/%d", stEval.unlocked or 0, stEval.total)
-        end
-    end
-
-    local selClass = (ov and ov.meta and ov.meta.classToken) or ""
-    if selClass == "" and AC.IsCharacterHunter and AC.IsCharacterHunter(selectedCharKey) then
-        selClass = "HUNTER"
-    end
+    local selClass = shellCache.selClass or ""
     if activeTab == "hunterpets" and selClass ~= "HUNTER" then
         activeTab = "overview"
     end
 
-    if selClass == "HUNTER" then
-        if AC.EnsureHunterPetsLoaded then AC.EnsureHunterPetsLoaded() end
-        if AC.HunterPets and AC.HunterPets.GetSummary then
-            local hpSum = AC.HunterPets.GetSummary(selectedCharKey)
-            if hpSum then
-                if (hpSum.tamedNotableCount or 0) > 0 then
-                    badges.hunterpets = string.format("%d/%d", hpSum.tamedNotableCount, hpSum.totalNotable or 49)
-                elseif (hpSum.activeAndStabled or 0) > 0 then
-                    badges.hunterpets = tostring(hpSum.activeAndStabled)
-                end
-            end
-        end
+    local curSub = activeSubTabs[activeTab]
+    if (not dataChanged)
+        and shellCache.lastNavTab == activeTab
+        and shellCache.lastNavSub == curSub
+        and shellCache.lastNavClass == selClass
+        and shellCache.lastNavLocale == curLocale then
+        return
     end
 
+    shellCache.lastNavTab = activeTab
+    shellCache.lastNavSub = curSub
+    shellCache.lastNavClass = selClass
+    shellCache.lastNavLocale = curLocale
+
+    local badges = shellCache.badges
     local navY = -114
     for _, nd in ipairs(navTreeDefs or {}) do
         local key = nd.key
@@ -806,31 +929,82 @@ local function SyncActiveSubMode(tabKey, vw)
     end
 end
 
-function AC.RefreshUI(isHeartbeat)
+local function RebindHiddenViewModels(vw, charKey)
+    if not vw then return end
+    local _, isLive = AC.Analytics.GetCharacterDB(charKey)
+    if isLive and vw.heroModel and not vw.heroModel._unitBound and type(vw.heroModel.SetUnit) == "function" then
+        if vw.offlineCrest then vw.offlineCrest:Hide() end
+        vw.heroModel:Show()
+        pcall(vw.heroModel.SetUnit, vw.heroModel, "player")
+        vw.heroModel._unitBound = true
+        if vw.heroModel.ResetCamera then vw.heroModel:ResetCamera(0.22, 1.0) end
+    end
+    if isLive and vw.altLiveModel and not vw.altLiveModel._unitBound
+        and not (vw.offlineCrest and vw.offlineCrest.IsShown and vw.offlineCrest:IsShown())
+        and type(vw.altLiveModel.SetUnit) == "function" then
+        vw.altLiveModel:Show()
+        pcall(vw.altLiveModel.SetUnit, vw.altLiveModel, "player")
+        vw.altLiveModel._unitBound = true
+    end
+    if isLive and vw.studioView and vw.studioView.IsShown and vw.studioView:IsShown()
+        and vw.studioView.studioModel and not vw.studioView.studioModel._unitBound
+        and type(vw.studioView.studioModel.SetUnit) == "function" then
+        vw.studioView.studioModel:Show()
+        pcall(vw.studioView.studioModel.SetUnit, vw.studioView.studioModel, "player")
+        vw.studioView.studioModel._unitBound = true
+    end
+end
+
+function AC.RefreshUI(isHeartbeat, tabOnly)
     if not AC.uiFrame or not AC.uiFrame:IsShown() then
         return
     end
     if not selectedCharKey then
         selectedCharKey = AC.charKey; AC.SetSelectedCharKey(AC.charKey)
     end
-    UpdateShellVisuals()
+    UpdateShellVisuals(tabOnly or isHeartbeat)
     if AC.Drill and AC.Drill.IsActive and AC.Drill.IsActive() then
         for _, vw in pairs(views) do vw:Hide() end
         AC.Drill.Refresh()
         return
     end
-    local activeVKey = ResolveViewKey(activeTab, activeSubTabs[activeTab])
-    local activeVw = EnsureView(activeTab, activeSubTabs[activeTab])
+    local curSub = activeSubTabs[activeTab]
+    local activeVKey = ResolveViewKey(activeTab, curSub)
+    local activeVw = EnsureView(activeTab, curSub)
     for key, vw in pairs(views) do
         if key ~= activeVKey then
             vw:Hide()
         end
     end
     if activeVw then
-        SyncActiveSubMode(activeTab, activeVw)
-        if not activeVw:IsShown() then activeVw:Show() end
-        if activeVw.Refresh then
+        local curLocale = (AC.IsEnglish and AC.IsEnglish()) and "en" or "zh"
+        local curEpoch = (AC.GetEpoch and AC.GetEpoch("all")) or nil
+        local wasHidden = not activeVw:IsShown()
+        local stampMatch = (tabOnly or isHeartbeat)
+            and curEpoch ~= nil
+            and activeVw._ftStampEpoch == curEpoch
+            and activeVw._ftStampTab == activeTab
+            and activeVw._ftStampSub == curSub
+            and activeVw._ftStampChar == selectedCharKey
+            and activeVw._ftStampLocale == curLocale
+
+        if not stampMatch then
+            SyncActiveSubMode(activeTab, activeVw)
+        end
+        if wasHidden then
+            activeVw:Show()
+        end
+        if stampMatch then
+            if wasHidden then
+                RebindHiddenViewModels(activeVw, selectedCharKey)
+            end
+        elseif activeVw.Refresh then
             activeVw:Refresh(isHeartbeat)
+            activeVw._ftStampEpoch = curEpoch
+            activeVw._ftStampTab = activeTab
+            activeVw._ftStampSub = curSub
+            activeVw._ftStampChar = selectedCharKey
+            activeVw._ftStampLocale = curLocale
         end
     end
 end
@@ -857,6 +1031,7 @@ function AC.OpenTab(tabKey, subKey)
         subKey = "heritage"
         activeTab = tabKey
         activeSubTabs.achievements = "heritage"
+        local wasShown = (AC.uiFrame and AC.uiFrame:IsShown()) == true
         local f = CreateMainPanel()
         if not selectedCharKey then
             selectedCharKey = AC.charKey; AC.SetSelectedCharKey(AC.charKey)
@@ -865,10 +1040,14 @@ function AC.OpenTab(tabKey, subKey)
         if vw and vw.SetSubMode then
             vw:SetSubMode(wantClassicCatalog and "classic" or "tablet", true)
         end
+        if wantClassicCatalog and vw then
+            vw._ftStampEpoch = nil
+        end
         f:Show()
-        AC.RefreshUI()
+        AC.RefreshUI(false, wasShown and not wantClassicCatalog)
         if wantClassicCatalog and vw and vw.SetSubMode then
             vw:SetSubMode("classic", false)
+            vw._ftStampEpoch = nil
         end
         if not AC.GetSetting("onboardingDone") then
             AC.Dialogs.ShowOnboarding(1)
@@ -949,6 +1128,7 @@ function AC.OpenTab(tabKey, subKey)
     if subKey and activeSubTabs[tabKey] ~= nil then
         activeSubTabs[tabKey] = subKey
     end
+    local wasShown = (AC.uiFrame and AC.uiFrame:IsShown()) == true
     local f = CreateMainPanel()
     if not selectedCharKey then
         selectedCharKey = AC.charKey; AC.SetSelectedCharKey(AC.charKey)
@@ -978,10 +1158,9 @@ function AC.OpenTab(tabKey, subKey)
             activeTab = "overview"
         end
     end
-    local vw = EnsureView(tabKey, activeSubTabs[tabKey])
-    SyncActiveSubMode(tabKey, vw)
+    EnsureView(tabKey, activeSubTabs[tabKey])
     f:Show()
-    AC.RefreshUI()
+    AC.RefreshUI(false, wasShown)
     if not AC.GetSetting("onboardingDone") then
         AC.Dialogs.ShowOnboarding(1)
     end
@@ -990,7 +1169,13 @@ end
 function AC.SetSubTabState(tabKey, subKey)
     if tabKey and subKey and activeSubTabs[tabKey] ~= nil then
         activeSubTabs[tabKey] = subKey
-        UpdateShellVisuals()
+        local vKey = ResolveViewKey(tabKey, subKey)
+        local vw = views[vKey]
+        if vw then
+            vw._ftStampTab = tabKey
+            vw._ftStampSub = subKey
+        end
+        UpdateShellVisuals(true)
     end
 end
 
