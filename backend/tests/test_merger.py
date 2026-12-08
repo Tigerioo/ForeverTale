@@ -831,3 +831,125 @@ def test_schema_v8_account_heritage_wrapper_shape() -> None:
     assert items[0]["id"] == 9100 and items[0]["completed"] is True
     assert items[1]["id"] == 9101 and items[1]["cur"] == 2
 
+
+def test_schema_v8_compact_perf_core_layout_merge_and_cat_remap(tmp_path: Path) -> None:
+    """Verify lossless CRDT merge for perf-core's compact v8 layout including accountHeritageCats remapping."""
+    pc_a = {
+        "schemaVersion": 8,
+        "addonVersion": "1.7.0",
+        "accountHeritageCats": ["东部王国", "工程学"],
+        "accountHeritage": {
+            802: {"n": "探索西部荒野", "c": 1, "max": 4, "ze": True, "cr": "哨兵岭|月溪镇|萨丁农场|西部荒野灯塔"},
+            62023: {"n": "专家级工程学", "c": 2, "max": 300, "cur": 225},
+        },
+        "characters": {
+            "Player-Compact-1": {
+                "meta": {"charGuid": "Player-Compact-1", "name": "铁血", "realm": "无限服", "createdAt": 1795800000},
+                "summary": {
+                    "currentLevel": 30,
+                    "totalPlayedSec": 100000,
+                    "levelPlayedSec": 2000,
+                    "lastMoney": 90000,
+                    "rolledUpSessions": {"count": 10, "activeSeconds": 40000, "afkSeconds": 500},
+                    "rolledUpGold": {
+                        "count": 420,
+                        "totalIn": 100000,
+                        "totalOut": 60000,
+                        "maxSingleExpense": 50220,
+                        "byCat": {"trainer": {"inc": 0, "exp": 60000, "net": -60000, "cnt": 2}},
+                        "topExpenses": [{"t": 1796131202, "a": 50220, "l": 28, "c": "trainer", "z": "暴风城"}],
+                    },
+                    "zoneTimeTotals": {
+                        "m:1436": {"m": 1436, "z": "西部荒野", "s": 5400, "v": 4, "lo": 12, "hi": 18, "a": 1795810000, "b": 1795850000},
+                    },
+                },
+                "exploreState": {802: "2:1,2"},
+                "zoneSessions": [{"m": 1433, "z": "赤脊山", "l": 25, "s": 3000, "a": 1795900000, "b": 1795903000, "v": 2}],
+                "questEvents": [{"q": 19, "n": "萨瑞尔祖恩", "l": 25, "z": "赤脊山", "t": 1795902000, "x": 2550}],
+                "deathRecords": [{"l": 25, "m": 1433, "z": "赤脊山", "t": 1795901500, "k": "黑石哨兵", "sp": "重击"}],
+                "flightRecords": [{"l": 26, "s": 1795945655, "e": 1795946462, "d": 807, "fm": 1433, "fz": "赤脊山", "tm": 1453, "tz": "暴风城", "c": 150}],
+                "milestones": [{"l": 26, "t": 1795927277, "ty": "level_up", "n": "晋升 Lv.26", "m": 1433, "z": "赤脊山"}],
+                "partyTime": {"老牧师": {"s": 3600, "l": 1795950000, "f": 1795900000, "c": "牧师", "ct": "PRIEST", "lv": 26, "z": "赤脊山"}},
+                "gearCatalog": {2854: {"id": 2854, "n": "铜质符文护腕", "q": 2, "il": 19, "es": 10000, "kw": 100, "fl": 26, "ml": 28, "fs": 1795900000, "ls": 1795950000}},
+            }
+        },
+    }
+
+    # Device B interned accountHeritageCats in a DIFFERENT order & progressed explore/heritage/party/gear!
+    pc_b = {
+        "schemaVersion": 8,
+        "addonVersion": "1.7.0",
+        "accountHeritageCats": ["卡利姆多", "工程学", "东部王国"],
+        "accountHeritage": {
+            802: {"n": "探索西部荒野", "c": 3, "max": 4, "ze": True, "cr": "哨兵岭|月溪镇|萨丁农场|西部荒野灯塔"},
+            62023: {"n": "专家级工程学", "c": 2, "max": 300, "cur": 300, "done": True, "ed": "2026-12-03"},
+            728: {"n": "探索杜隆塔尔", "c": 1, "max": 11, "ze": True, "cr": "剃刀岭|试炼谷"},
+        },
+        "characters": {
+            "Player-Compact-1": {
+                "meta": {"charGuid": "Player-Compact-1", "name": "铁血", "realm": "无限服", "createdAt": 1795800000},
+                "summary": {
+                    "currentLevel": 32,
+                    "totalPlayedSec": 120000,
+                    "levelPlayedSec": 4000,
+                    "lastMoney": 115000,
+                    "rolledUpSessions": {"count": 14, "activeSeconds": 55000, "afkSeconds": 800},
+                    "rolledUpGold": {
+                        "count": 460,
+                        "totalIn": 135000,
+                        "totalOut": 82000,
+                        "maxSingleExpense": 50220,
+                        "byCat": {"trainer": {"inc": 0, "exp": 82000, "net": -82000, "cnt": 3}},
+                        "topExpenses": [
+                            {"t": 1796131202, "a": 50220, "l": 28, "c": "trainer", "z": "暴风城"},
+                            {"t": 1796250000, "a": 22000, "l": 32, "c": "trainer", "z": "暴风城"},
+                        ],
+                    },
+                    "zoneTimeTotals": {
+                        "m:1436": {"m": 1436, "z": "西部荒野", "s": 7200, "v": 6, "lo": 11, "hi": 19, "a": 1795805000, "b": 1795870000},
+                    },
+                },
+                "exploreState": {802: "2:2,3"},  # discovered #3 on PC-B while PC-A had #1,#2!
+                "zoneSessions": [{"m": 1433, "z": "赤脊山", "l": 25, "s": 3600, "a": 1795900000, "b": 1795903600, "v": 3}],
+                "questEvents": [{"q": 19, "n": "萨瑞尔祖恩", "l": 25, "z": "赤脊山", "t": 1795902000, "x": 2550}],
+                "deathRecords": [{"l": 25, "m": 1433, "z": "赤脊山", "t": 1795901500, "k": "黑石哨兵", "sp": "重击"}],
+                "flightRecords": [{"l": 26, "s": 1795945655, "e": 1795946462, "d": 807, "fm": 1433, "fz": "赤脊山", "tm": 1453, "tz": "暴风城", "c": 150}],
+                "milestones": [{"l": 26, "t": 1795927277, "ty": "level_up", "n": "晋升 Lv.26", "m": 1433, "z": "赤脊山"}],
+                "partyTime": {"老牧师": {"s": 7200, "l": 1796200000, "f": 1795900000, "c": "牧师", "ct": "PRIEST", "lv": 32, "z": "荆棘谷"}},
+                "gearCatalog": {2854: {"id": 2854, "n": "铜质符文护腕", "q": 2, "il": 19, "es": 18026, "kw": 234, "fl": 26, "ml": 32, "fs": 1795900000, "ls": 1796200000}},
+            }
+        },
+    }
+
+    merged = merge_saved_variables_dicts([pc_a, pc_b])
+    cats = merged["accountHeritageCats"]
+    ah = merged["accountHeritage"]
+    # Category indices MUST point to the exact right names after remapping!
+    assert cats[ah[802]["c"] - 1] == "东部王国"
+    assert cats[ah[62023]["c"] - 1] == "工程学"
+    assert cats[ah[728]["c"] - 1] == "卡利姆多"
+    assert ah[62023]["done"] is True and ah[62023]["cur"] == 300
+
+    ch = merged["characters"]["Player-Compact-1"]
+    # exploreState unioned indices 1,2 + 2,3 -> "3:1,2,3"!
+    assert ch["exploreState"][802] == "3:1,2,3"
+    # Compact collections deduped cleanly & stayed compact
+    assert len(ch["zoneSessions"]) == 1 and ch["zoneSessions"][0]["s"] == 3600 and ch["zoneSessions"][0]["v"] == 3
+    assert len(ch["questEvents"]) == 1 and len(ch["deathRecords"]) == 1 and len(ch["flightRecords"]) == 1 and len(ch["milestones"]) == 1
+    assert ch["partyTime"]["老牧师"]["s"] == 7200 and ch["partyTime"]["老牧师"]["lv"] == 32
+    assert ch["gearCatalog"][2854]["es"] == 18026 and ch["gearCatalog"][2854]["kw"] == 234
+    assert ch["summary"]["rolledUpGold"]["byCat"]["trainer"]["exp"] == 82000
+    assert len(ch["summary"]["rolledUpGold"]["topExpenses"]) == 2
+    assert ch["summary"]["zoneTimeTotals"]["m:1436"]["s"] == 7200 and ch["summary"]["zoneTimeTotals"]["m:1436"]["lo"] == 11
+    assert ch["summary"]["rolledUpSessions"]["activeSeconds"] == 55000
+
+    # Strict Lua round-trip idempotency
+    lua_text = dump_saved_variables(merged, "ForeverTaleDB")
+    out_lua = tmp_path / "compact_v8_merged.lua"
+    out_lua.write_text(lua_text, encoding="utf-8")
+    reparsed = parse_saved_variables(lua_text)["ForeverTaleDB"]
+    assert merge_saved_variables_dicts([reparsed, pc_a, pc_b]) == merged
+    if shutil.which("luajit"):
+        proc = subprocess.run(["luajit", "-bl", str(out_lua)], capture_output=True, text=True)
+        assert proc.returncode == 0, proc.stderr
+

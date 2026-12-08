@@ -291,7 +291,7 @@ class ChronicleAnalytics:
                        SUM(CASE WHEN delta_copper > 0 THEN delta_copper ELSE 0 END) AS inc,
                        SUM(CASE WHEN delta_copper < 0 THEN ABS(delta_copper) ELSE 0 END) AS exp
                 FROM gold_ledger
-                WHERE char_guid = ?
+                WHERE char_guid = ? AND source_id > -20000000
                 GROUP BY category
                 """,
                 (char_guid,),
@@ -500,7 +500,7 @@ class ChronicleAnalytics:
                 """
                 SELECT COALESCE(SUM(delta_copper), 0)
                 FROM gold_ledger
-                WHERE char_guid = ? AND level BETWEEN ? AND ? AND delta_copper > 0
+                WHERE char_guid = ? AND level BETWEEN ? AND ? AND delta_copper > 0 AND source_id > -20000000
                 """,
                 (char_guid, from_level, to_level),
             ).fetchone()[0]
@@ -509,7 +509,7 @@ class ChronicleAnalytics:
                 """
                 SELECT COALESCE(SUM(ABS(delta_copper)), 0)
                 FROM gold_ledger
-                WHERE char_guid = ? AND level BETWEEN ? AND ? AND delta_copper < 0
+                WHERE char_guid = ? AND level BETWEEN ? AND ? AND delta_copper < 0 AND source_id > -20000000
                 """,
                 (char_guid, from_level, to_level),
             ).fetchone()[0]
@@ -712,7 +712,7 @@ class ChronicleAnalytics:
                        SUM(CASE WHEN delta_copper < 0 THEN ABS(delta_copper) ELSE 0 END) AS expense_c,
                        COUNT(*) AS tx_count
                 FROM gold_ledger
-                WHERE char_guid = ?
+                WHERE char_guid = ? AND source_id > -20000000
                 GROUP BY category
                 ORDER BY (income_c + expense_c) DESC
                 """,
@@ -725,7 +725,7 @@ class ChronicleAnalytics:
                        SUM(CASE WHEN delta_copper > 0 THEN delta_copper ELSE 0 END) AS income_c,
                        SUM(CASE WHEN delta_copper < 0 THEN ABS(delta_copper) ELSE 0 END) AS expense_c
                 FROM gold_ledger
-                WHERE char_guid = ? AND level > 0
+                WHERE char_guid = ? AND level > 0 AND source_id > 0
                 GROUP BY level
                 ORDER BY level ASC
                 """,
@@ -736,7 +736,7 @@ class ChronicleAnalytics:
                 """
                 SELECT level, zone_name, category, delta_copper, recorded_at
                 FROM gold_ledger
-                WHERE char_guid = ? AND delta_copper < 0 AND source_id > 0
+                WHERE char_guid = ? AND delta_copper < 0 AND (source_id > 0 OR source_id <= -20000000)
                 ORDER BY delta_copper ASC
                 LIMIT 5
                 """,

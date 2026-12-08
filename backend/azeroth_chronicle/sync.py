@@ -112,6 +112,7 @@ def sync_lua_file(
     if not isinstance(characters, dict):
         return {}
     account_heritage = root.get("accountHeritage")
+    account_heritage_cats = root.get("accountHeritageCats")
 
     if screenshots_dir is None:
         # Infer <wow_flavor>/Screenshots from <wow_flavor>/WTF/Account/<ACC>/SavedVariables/file.lua
@@ -135,6 +136,7 @@ def sync_lua_file(
                     char_data,
                     screenshot_matcher=matcher,
                     account_heritage=account_heritage,
+                    account_heritage_cats=account_heritage_cats,
                 )
         conn.commit()
     return summary

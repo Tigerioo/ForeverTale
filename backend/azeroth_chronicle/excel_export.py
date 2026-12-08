@@ -142,7 +142,7 @@ def build_character_workbook(
             """
             SELECT recorded_at, level, category, zone_name, delta_copper, balance_copper
             FROM gold_ledger
-            WHERE char_guid = ?
+            WHERE char_guid = ? AND source_id > -20000000
             ORDER BY recorded_at DESC
             """,
             (char_guid,),

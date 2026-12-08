@@ -334,8 +334,10 @@ def extract_gold_row(gl: dict[str, Any]) -> dict[str, Any]:
 
 
 def extract_zone_session_row(zs: dict[str, Any]) -> dict[str, Any]:
-    """Normalize Schema <=7 and optional Schema v8 compact zoneSessions entries."""
+    """Normalize Schema <=7 and Schema v8 compact zoneSessions entries ({m,z,sz,l,s,a,b,v,sid})."""
     raw_id = _pick_field(zs, "id")
+    entered = _pick_field(zs, "enteredAt", "a", "ts", "t", default=0)
+    left = _pick_field(zs, "leftAt", "b", "lt", default=entered)
     return {
         "id": int(raw_id) if raw_id is not None and int(raw_id) > 0 else 0,
         "sessionId": str(_pick_field(zs, "sessionId", "sid", default="") or ""),
@@ -343,17 +345,181 @@ def extract_zone_session_row(zs: dict[str, Any]) -> dict[str, Any]:
         "mapId": int(_pick_field(zs, "mapId", "m", default=0) or 0),
         "zone": str(_pick_field(zs, "zone", "z", default="未知区域") or "未知区域"),
         "subzone": str(_pick_field(zs, "subzone", "sz", default="") or ""),
-        "enteredAt": _pick_field(zs, "enteredAt", "ts", "t", default=0),
-        "leftAt": _pick_field(zs, "leftAt", "lt", default=0),
+        "enteredAt": int(entered or 0),
+        "leftAt": int(left or 0),
         "activeSeconds": int(_pick_field(zs, "activeSeconds", "activeSec", "sec", "s", default=0) or 0),
+        "visits": int(_pick_field(zs, "visits", "v", default=1) or 1),
+    }
+
+
+def extract_quest_event_row(qe: dict[str, Any]) -> dict[str, Any]:
+    """Normalize Schema <=7 and Schema v8 compact questEvents entries ({q,n,l,m,z,t,a,x,c})."""
+    raw_id = _pick_field(qe, "id")
+    turned = int(_pick_field(qe, "turnedInAt", "t", default=0) or 0)
+    accepted = int(_pick_field(qe, "acceptedAt", "a", default=turned) or turned)
+    return {
+        "id": int(raw_id) if raw_id is not None and int(raw_id) > 0 else 0,
+        "questId": int(_pick_field(qe, "questId", "q", default=0) or 0),
+        "title": str(_pick_field(qe, "title", "n", default="未知任务") or "未知任务"),
+        "level": int(_pick_field(qe, "level", "l", default=1) or 1),
+        "mapId": int(_pick_field(qe, "mapId", "m", default=0) or 0),
+        "zone": str(_pick_field(qe, "zone", "z", default="") or ""),
+        "acceptedAt": accepted,
+        "turnedInAt": turned,
+        "xpReward": int(_pick_field(qe, "xpReward", "x", default=0) or 0),
+        "copperReward": int(_pick_field(qe, "copperReward", "c", default=0) or 0),
+    }
+
+
+def extract_death_record_row(dr: dict[str, Any]) -> dict[str, Any]:
+    """Normalize Schema <=7 and Schema v8 compact deathRecords entries ({l,m,z,sz,x,y,i,t,k,sp,dm})."""
+    raw_id = _pick_field(dr, "id")
+    zone = str(_pick_field(dr, "zone", "z", default="") or "")
+    subzone = str(_pick_field(dr, "subzone", "sz", default=zone) or "")
+    return {
+        "id": int(raw_id) if raw_id is not None and int(raw_id) > 0 else 0,
+        "level": int(_pick_field(dr, "level", "l", default=1) or 1),
+        "mapId": int(_pick_field(dr, "mapId", "m", default=0) or 0),
+        "zone": zone,
+        "subzone": subzone,
+        "diedAt": int(_pick_field(dr, "diedAt", "t", default=0) or 0),
+        "killerName": str(_pick_field(dr, "killerName", "k", default="未知敌人") or "未知敌人"),
+        "killingSpell": str(_pick_field(dr, "killingSpell", "sp", default="") or ""),
+        "damageAmount": int(_pick_field(dr, "damageAmount", "dm", default=0) or 0),
+    }
+
+
+def extract_milestone_row(ms: dict[str, Any]) -> dict[str, Any]:
+    """Normalize Schema <=7 and Schema v8 compact milestones entries ({l,t,ty,n,m,z,sz,d})."""
+    raw_id = _pick_field(ms, "id")
+    zone = str(_pick_field(ms, "zone", "z", default="") or "")
+    subzone = str(_pick_field(ms, "subzone", "sz", default=zone) or "")
+    detail = _pick_field(ms, "detail", "d", default={})
+    if not isinstance(detail, (dict, list)):
+        detail = {}
+    return {
+        "id": int(raw_id) if raw_id is not None and int(raw_id) > 0 else 0,
+        "level": int(_pick_field(ms, "level", "l", default=1) or 1),
+        "occurredAt": _pick_field(ms, "occurredAt", "recordedAt", "t", default=0),
+        "type": str(_pick_field(ms, "type", "ty", default="custom") or "custom"),
+        "title": str(_pick_field(ms, "title", "n", default="") or ""),
+        "mapId": int(_pick_field(ms, "mapId", "m", default=0) or 0),
+        "zone": zone,
+        "subzone": subzone,
+        "detail": detail,
+        "screenshotPath": str(_pick_field(ms, "screenshotPath", default="") or ""),
+    }
+
+
+def extract_party_companion(info: dict[str, Any]) -> dict[str, Any]:
+    """Normalize Schema <=7 and Schema v8 compact partyTime entries ({s,l,f,c,ct,lv,g,id,z,dr,bk,ld,lda,ldk,nt,r,nm})."""
+    return {
+        "name": str(_pick_field(info, "name", "nm", default="") or ""),
+        "guid": str(_pick_field(info, "guid", "id", default="") or ""),
+        "className": str(_pick_field(info, "className", "c", default="") or ""),
+        "classToken": str(_pick_field(info, "classToken", "ct", default="") or ""),
+        "seconds": int(_pick_field(info, "seconds", "s", default=0) or 0),
+        "lastSeen": int(_pick_field(info, "lastSeen", "l", default=0) or 0),
+        "firstSeen": int(_pick_field(info, "firstSeen", "f", default=0) or 0),
+        "level": int(_pick_field(info, "level", "lv", default=0) or 0),
+        "guild": str(_pick_field(info, "guild", "g", default="") or ""),
+        "lastZone": str(_pick_field(info, "lastZone", "z", default="") or ""),
+        "dungeonRuns": int(_pick_field(info, "dungeonRuns", "dr", default=0) or 0),
+        "bossKillsTogether": int(_pick_field(info, "bossKillsTogether", "bk", default=0) or 0),
+        "lastDungeon": str(_pick_field(info, "lastDungeon", "ld", default="") or ""),
+        "lastDungeonAt": int(_pick_field(info, "lastDungeonAt", "lda", default=0) or 0),
+        "lastDungeonKind": str(_pick_field(info, "lastDungeonKind", "ldk", default="") or ""),
+        "note": str(_pick_field(info, "note", "nt", default="") or ""),
+        "runs": _pick_field(info, "runs", "r", default=None),
+    }
+
+
+def extract_flight_record_row(fl: dict[str, Any]) -> dict[str, Any]:
+    """Normalize Schema <=7 and Schema v8 compact flightRecords entries ({l,s,e,d,fm,fz,fs,fn,tm,tz,ts,tn,c})."""
+    raw_id = _pick_field(fl, "id")
+    from_zone = str(_pick_field(fl, "fromZone", "fz", default="未知起点") or "未知起点")
+    to_zone = str(_pick_field(fl, "toZone", "tz", default="未知终点") or "未知终点")
+    return {
+        "id": int(raw_id) if raw_id is not None and int(raw_id) > 0 else 0,
+        "level": int(_pick_field(fl, "level", "l", default=1) or 1),
+        "startedAt": int(_pick_field(fl, "startedAt", "s", default=0) or 0),
+        "landedAt": int(_pick_field(fl, "landedAt", "e", default=0) or 0),
+        "durationSec": int(_pick_field(fl, "durationSec", "d", default=0) or 0),
+        "fromMapId": int(_pick_field(fl, "fromMapId", "fm", default=0) or 0),
+        "fromZone": from_zone,
+        "fromSubzone": str(_pick_field(fl, "fromSubzone", "fs", default="") or ""),
+        "toMapId": int(_pick_field(fl, "toMapId", "tm", default=0) or 0),
+        "toZone": to_zone,
+        "toSubzone": str(_pick_field(fl, "toSubzone", "ts", default="") or ""),
+        "costCopper": int(_pick_field(fl, "costCopper", "c", default=0) or 0),
+    }
+
+
+def extract_gear_catalog_entry(rec: dict[str, Any], fallback_item_id: Any = 0) -> dict[str, Any]:
+    """Normalize Schema <=7 and Schema v8 compact gearCatalog entries ({id,n,q,il,sl,sn,et,ic,lk,es,kw,fl,ml,mn,fs,ls,fz,iw,ot,oz,os})."""
+    iid = int(_pick_field(rec, "itemId", "id", default=fallback_item_id) or 0)
+    first_lv = int(_pick_field(rec, "firstLevel", "fl", default=1) or 1)
+    min_lv = int(_pick_field(rec, "minLevel", "mn", default=first_lv) or first_lv)
+    max_lv = int(_pick_field(rec, "maxLevel", "ml", default=first_lv) or first_lv)
+    return {
+        "itemId": iid,
+        "name": str(_pick_field(rec, "name", "n", default=f"装备 #{iid}") or f"装备 #{iid}"),
+        "quality": int(_pick_field(rec, "quality", "q", default=1) or 1),
+        "itemLevel": int(_pick_field(rec, "itemLevel", "il", default=0) or 0),
+        "slotId": int(_pick_field(rec, "slotId", "sl", default=0) or 0),
+        "slotName": str(_pick_field(rec, "slotName", "sn", default="") or ""),
+        "equipType": str(_pick_field(rec, "equipType", "et", default="") or ""),
+        "isWeapon": bool(_pick_field(rec, "isWeapon", "iw", default=False)),
+        "firstLevel": first_lv,
+        "minLevel": min_lv,
+        "maxLevel": max_lv,
+        "firstZone": str(_pick_field(rec, "firstZone", "fz", default="") or ""),
+        "equippedSec": int(_pick_field(rec, "equippedSec", "es", default=0) or 0),
+        "killsWith": int(_pick_field(rec, "killsWith", "kw", default=0) or 0),
+        "firstSeenAt": int(_pick_field(rec, "firstSeenAt", "fs", default=0) or 0),
+        "lastSeenAt": int(_pick_field(rec, "lastSeenAt", "ls", default=0) or 0),
+        "link": str(_pick_field(rec, "link", "lk", default="") or ""),
+        "originType": str(_pick_field(rec, "originType", "ot", default="") or ""),
+        "originZone": str(_pick_field(rec, "originZone", "oz", default="") or ""),
     }
 
 
 _HERITAGE_CONTAINER_KEYS = ("items", "entries", "points", "byId", "records", "snapshot", "achievements")
 
 
-def extract_heritage_entries(raw: Any, default_is_explore: bool = False) -> list[dict[str, Any]]:
-    """Extract normalized legacy/heritage achievement rows from list, id-keyed dict, or wrapper dict."""
+def _resolve_cat_name_from_cats(cat_id: Any, cats: Any) -> str:
+    if isinstance(cat_id, int) and cat_id > 0:
+        if isinstance(cats, list) and cat_id <= len(cats) and isinstance(cats[cat_id - 1], str):
+            return cats[cat_id - 1]
+        if isinstance(cats, dict):
+            val = cats.get(cat_id) or cats.get(str(cat_id))
+            if isinstance(val, str):
+                return val
+    return ""
+
+
+def _split_pipe(val: Any) -> list[str]:
+    if isinstance(val, list):
+        return [str(x) for x in val if isinstance(x, str) and x]
+    if isinstance(val, str) and val:
+        return [p for p in val.split("|") if p]
+    return []
+
+
+def _extract_zone_key_from_name(name: str) -> str:
+    if name.startswith("探索") and len(name) > 2:
+        return name[2:].strip()
+    if name.startswith("Explore ") and len(name) > 8:
+        return name[8:].strip()
+    return ""
+
+
+def extract_heritage_entries(
+    raw: Any,
+    default_is_explore: bool = False,
+    account_heritage_cats: Any | None = None,
+) -> list[dict[str, Any]]:
+    """Extract normalized legacy/heritage achievement rows from list, id-keyed dict, compact v8 dict, or wrapper dict."""
     if raw is None:
         return []
     entries: list[dict[str, Any]] = []
@@ -361,7 +527,11 @@ def extract_heritage_entries(raw: Any, default_is_explore: bool = False) -> list
         for container_k in _HERITAGE_CONTAINER_KEYS:
             inner = raw.get(container_k)
             if isinstance(inner, (list, dict)) and inner:
-                return extract_heritage_entries(inner, default_is_explore=default_is_explore)
+                return extract_heritage_entries(
+                    inner,
+                    default_is_explore=default_is_explore,
+                    account_heritage_cats=account_heritage_cats,
+                )
         for k, v in raw.items():
             if not isinstance(v, dict):
                 continue
@@ -386,25 +556,130 @@ def extract_heritage_entries(raw: Any, default_is_explore: bool = False) -> list
         aid = int(item.get("id") or 0)
         if aid <= 0:
             continue
-        done = bool(item.get("completed"))
-        cur_v = int(item.get("cur") or 0)
-        max_v = max(1, int(item.get("max") or 1))
+        name = str(_pick_field(item, "name", "n", default="") or "")
+        cat_id = _pick_field(item, "catId", "c")
+        cat_name = str(_pick_field(item, "catName", default="") or "")
+        if not cat_name:
+            cat_name = _resolve_cat_name_from_cats(cat_id, account_heritage_cats)
+        done = bool(_pick_field(item, "completed", "done", default=False))
+        cur_v = int(_pick_field(item, "cur", default=0) or 0)
+        max_v = max(1, int(_pick_field(item, "max", default=1) or 1))
         if done and cur_v < max_v:
             cur_v = max_v
         raw_pct = item.get("pct")
         if raw_pct is None:
-            pct = 100 if done else int(round((cur_v / max_v) * 100))
+            pct = 100 if done else min(100, int((cur_v / max_v) * 100 + 0.5))
         else:
             pct = int(raw_pct)
-        is_exp = bool(item.get("isExplore") or item.get("isZoneExplore") or default_is_explore)
-        item["id"] = aid
-        item["completed"] = done
-        item["cur"] = cur_v
-        item["max"] = max_v
-        item["pct"] = pct
-        item["isExplore"] = is_exp
-        normalized.append(item)
+        is_zone_exp = bool(_pick_field(item, "isZoneExplore", "ze", default=False))
+        is_exp_meta = bool(_pick_field(item, "isExploreMeta", "em", default=False))
+        is_exp = bool(item.get("isExplore") or is_zone_exp or is_exp_meta or default_is_explore)
+        zone_key = str(item.get("zoneKey") or "")
+        if not zone_key and is_zone_exp and name:
+            zone_key = _extract_zone_key_from_name(name)
+        earned_date = str(_pick_field(item, "earnedDate", "ed", default="") or "")
+        crit_list = _split_pipe(_pick_field(item, "criteria", "cr"))
+        done_names = _split_pipe(_pick_field(item, "doneNames", "dn"))
+        missing_raw = item.get("missing")
+        if isinstance(missing_raw, list):
+            missing = [str(x) for x in missing_raw if isinstance(x, str) and x]
+        elif done:
+            missing = []
+        elif crit_list:
+            done_set = set(done_names)
+            missing = [c for c in crit_list if c not in done_set]
+        else:
+            missing = []
+
+        out_item = dict(item)
+        out_item["id"] = aid
+        if name:
+            out_item["name"] = name
+        if cat_name:
+            out_item["catName"] = cat_name
+        out_item["completed"] = done
+        out_item["cur"] = cur_v
+        out_item["max"] = max_v
+        out_item["pct"] = pct
+        out_item["isExplore"] = is_exp
+        out_item["isZoneExplore"] = is_zone_exp
+        out_item["isExploreMeta"] = is_exp_meta
+        out_item["zoneKey"] = zone_key
+        out_item["earnedDate"] = earned_date
+        out_item["criteria"] = crit_list
+        out_item["doneNames"] = done_names
+        out_item["missing"] = missing
+        normalized.append(out_item)
     return normalized
+
+
+def decode_explore_state_value(
+    base_entry: dict[str, Any] | None,
+    state_val: Any,
+) -> tuple[bool, int, int, int, list[str], list[str]]:
+    """Decode Schema v8 per-char exploreState[achId] (true | int | 'cur:1,2,3' | dict)."""
+    max_v = max(1, int((base_entry or {}).get("max") or 1))
+    crit = _split_pipe((base_entry or {}).get("criteria") or (base_entry or {}).get("cr"))
+    if state_val is True:
+        return True, max_v, max_v, 100, list(crit), []
+    if state_val is None or state_val is False or state_val == 0:
+        return False, 0, max_v, 0, [], list(crit)
+
+    cur = 0
+    done_names: list[str] = []
+    done_set: set[str] = set()
+    explicit_missing: list[str] | None = None
+
+    if isinstance(state_val, int):
+        cur = state_val
+    elif isinstance(state_val, str):
+        if ":" in state_val:
+            cur_s, list_s = state_val.split(":", 1)
+            try:
+                cur = int(cur_s)
+            except ValueError:
+                cur = 0
+            for tok in list_s.split(","):
+                tok = tok.strip()
+                if not tok:
+                    continue
+                nm = ""
+                if tok.isdigit():
+                    idx = int(tok)
+                    if 1 <= idx <= len(crit):
+                        nm = crit[idx - 1]
+                if not nm:
+                    nm = tok
+                if nm and nm not in done_set:
+                    done_set.add(nm)
+                    done_names.append(nm)
+        else:
+            try:
+                cur = int(state_val)
+            except ValueError:
+                cur = 0
+    elif isinstance(state_val, dict):
+        if state_val.get("max"):
+            max_v = max(max_v, int(state_val["max"]))
+        if state_val.get("completed") or state_val.get("done"):
+            return True, max_v, max_v, 100, list(crit) or _split_pipe(state_val.get("doneNames")), []
+        cur = int(state_val.get("cur") or 0)
+        for dn in _split_pipe(state_val.get("done") or state_val.get("doneNames")):
+            if dn not in done_set:
+                done_set.add(dn)
+                done_names.append(dn)
+        if isinstance(state_val.get("missing"), list):
+            explicit_missing = [str(x) for x in state_val["missing"] if isinstance(x, str) and x]
+
+    done = cur >= max_v and max_v > 0
+    if done:
+        cur = max_v
+        missing: list[str] = []
+        pct = 100
+    else:
+        missing = explicit_missing if explicit_missing is not None else [c for c in crit if c not in done_set]
+        pct = min(100, int((cur / max_v) * 100 + 0.5)) if max_v > 0 else 0
+    return done, cur, max_v, pct, done_names, missing
 
 
 _ROLLED_GOLD_META_KEYS = frozenset(
@@ -420,11 +695,16 @@ _ROLLED_GOLD_META_KEYS = frozenset(
         "firstTs",
         "topExpenses",
         "topIncomes",
+        "maxSingleExpense",
+        "dayNet",
+        "byCat",
         "byCategory",
         "categories",
         "buckets",
         "byLevel",
         "levels",
+        "totalIn",
+        "totalOut",
         "totalIncome",
         "totalExpense",
         "income",
@@ -445,8 +725,8 @@ def extract_rolled_up_gold_categories(rolled: Any) -> dict[str, tuple[int, int]]
     def _add_bucket(cat_key: Any, val: Any) -> None:
         cat = str(cat_key or "other")
         if isinstance(val, dict):
-            inc = int(_pick_field(val, "income", "in", "incomeCopper", "totalIncome", default=0) or 0)
-            exp = abs(int(_pick_field(val, "expense", "out", "expenseCopper", "totalExpense", default=0) or 0))
+            inc = int(_pick_field(val, "inc", "income", "in", "incomeCopper", "totalIncome", "totalIn", default=0) or 0)
+            exp = abs(int(_pick_field(val, "exp", "expense", "out", "expenseCopper", "totalExpense", "totalOut", default=0) or 0))
             if inc == 0 and exp == 0 and "net" in val and isinstance(val["net"], (int, float)):
                 net_v = int(val["net"])
                 if net_v >= 0:
@@ -466,7 +746,7 @@ def extract_rolled_up_gold_categories(rolled: Any) -> dict[str, tuple[int, int]]
                     buckets[cat] = (prev_in, prev_out + abs(iv))
 
     cat_src = None
-    for ck in ("byCategory", "categories", "buckets"):
+    for ck in ("byCat", "byCategory", "categories", "buckets"):
         if isinstance(rolled.get(ck), dict) and rolled[ck]:
             cat_src = rolled[ck]
             break
@@ -482,16 +762,38 @@ def extract_rolled_up_gold_categories(rolled: Any) -> dict[str, tuple[int, int]]
             _add_bucket(ck, cv)
 
     if not buckets:
-        tot_in = int(_pick_field(rolled, "totalIncome", "income", default=0) or 0)
-        tot_out = abs(int(_pick_field(rolled, "totalExpense", "expense", default=0) or 0))
+        tot_in = int(_pick_field(rolled, "totalIn", "totalIncome", "income", default=0) or 0)
+        tot_out = abs(int(_pick_field(rolled, "totalOut", "totalExpense", "expense", default=0) or 0))
         if tot_in > 0 or tot_out > 0:
             buckets["rollup"] = (tot_in, tot_out)
 
     return buckets
 
 
+def extract_rolled_up_top_expenses(rolled: Any) -> list[dict[str, Any]]:
+    """Extract individual rolled-up topExpenses ({t,a,l,c,z} or {recordedAt,deltaCopper,...})."""
+    if not isinstance(rolled, dict):
+        return []
+    out: list[dict[str, Any]] = []
+    for raw in _as_list(rolled.get("topExpenses")):
+        amt = abs(int(_pick_field(raw, "a", "amount", "deltaCopper", "delta", "d", default=0) or 0))
+        if amt <= 0:
+            continue
+        out.append(
+            {
+                "recordedAt": int(_pick_field(raw, "t", "recordedAt", "ts", default=0) or 0),
+                "amount": amt,
+                "level": int(_pick_field(raw, "l", "level", default=1) or 1),
+                "category": str(_pick_field(raw, "c", "category", default="other") or "other"),
+                "zone": str(_pick_field(raw, "z", "zone", default="") or ""),
+                "mapId": int(_pick_field(raw, "m", "mapId", default=0) or 0),
+            }
+        )
+    return out
+
+
 def extract_zone_time_totals(raw: Any) -> list[dict[str, Any]]:
-    """Extract rolled-up zone duration records from Schema v8 zoneTimeTotals."""
+    """Extract rolled-up zone duration records from Schema v8 zoneTimeTotals ({m,z,s,v,lo,hi,a,b} or {zone: sec})."""
     if not isinstance(raw, dict) or not raw:
         return []
     out: list[dict[str, Any]] = []
@@ -501,15 +803,20 @@ def extract_zone_time_totals(raw: Any) -> list[dict[str, Any]]:
             if sec > 0:
                 zone_name = str(k)
                 map_id = int(k) if isinstance(k, int) else 0
-                out.append({"key": str(k), "zone": zone_name, "mapId": map_id, "seconds": sec, "level": 0})
+                out.append({"key": str(k), "zone": zone_name, "mapId": map_id, "seconds": sec, "level": 0, "enteredAt": 0, "leftAt": 0})
         elif isinstance(v, dict):
-            sec = int(_pick_field(v, "seconds", "sec", "activeSeconds", "activeSec", "totalSec", default=0) or 0)
+            sec = int(_pick_field(v, "s", "seconds", "sec", "activeSeconds", "activeSec", "totalSec", default=0) or 0)
             if sec <= 0:
                 continue
-            zone_name = str(_pick_field(v, "zone", "name", default=str(k)) or str(k))
-            map_id = int(_pick_field(v, "mapId", "m", default=int(k) if isinstance(k, int) else 0) or 0)
-            level = int(_pick_field(v, "maxLv", "level", "minLv", default=0) or 0)
-            out.append({"key": str(k), "zone": zone_name, "mapId": map_id, "seconds": sec, "level": level})
+            fallback_name = str(k)
+            if fallback_name.startswith("n:"):
+                fallback_name = fallback_name[2:]
+            zone_name = str(_pick_field(v, "z", "zone", "name", default=fallback_name) or fallback_name)
+            map_id = int(_pick_field(v, "m", "mapId", default=int(k) if isinstance(k, int) else 0) or 0)
+            level = int(_pick_field(v, "hi", "maxLv", "level", "lo", "minLv", default=0) or 0)
+            entered = int(_pick_field(v, "a", "enteredAt", default=0) or 0)
+            left = int(_pick_field(v, "b", "leftAt", default=0) or 0)
+            out.append({"key": str(k), "zone": zone_name, "mapId": map_id, "seconds": sec, "level": level, "enteredAt": entered, "leftAt": left})
     return out
 
 
@@ -519,6 +826,7 @@ def upsert_character_bundle(
     char_data: dict[str, Any],
     screenshot_matcher: Any | None = None,
     account_heritage: Any | None = None,
+    account_heritage_cats: Any | None = None,
 ) -> dict[str, int]:
     """Idempotently upsert one character's SavedVariables table into SQLite."""
     meta = char_data.get("meta") or {}
@@ -708,14 +1016,23 @@ def upsert_character_bundle(
                 inferred_map_id,
                 zt["zone"],
                 "",
-                "",
-                "",
+                ts_to_iso(zt["enteredAt"]) if zt.get("enteredAt") else "",
+                ts_to_iso(zt["leftAt"]) if zt.get("leftAt") else "",
                 zt["seconds"],
             ),
         )
         counts["zones"] += 1
 
-    for idx, qe in enumerate(_as_list(char_data.get("questEvents")), start=1):
+    quest_seen_keys: dict[tuple[Any, ...], int] = {}
+    for idx, raw_qe in enumerate(_as_list(char_data.get("questEvents")), start=1):
+        qe = extract_quest_event_row(raw_qe)
+        if qe["id"] > 0:
+            src_id = qe["id"]
+        else:
+            fp = (qe["questId"], qe["turnedInAt"], qe["title"], qe["level"])
+            dup = quest_seen_keys.get(fp, 0)
+            quest_seen_keys[fp] = dup + 1
+            src_id = 1_000_000_000 + _stable_hash_int(f"qe|{fp}|{dup}", 1_000_000_000)
         conn.execute(
             """
             INSERT INTO quest_events (
@@ -726,16 +1043,16 @@ def upsert_character_bundle(
             """,
             (
                 char_guid,
-                int(qe.get("id") or idx),
-                int(qe.get("questId") or 0),
-                str(qe.get("title") or "未知任务"),
-                int(qe.get("level") or 1),
-                int(qe.get("mapId") or 0),
-                str(qe.get("zone") or ""),
-                ts_to_iso(qe.get("acceptedAt")),
-                ts_to_iso(qe.get("turnedInAt")),
-                int(qe.get("xpReward") or 0),
-                int(qe.get("copperReward") or 0),
+                src_id,
+                qe["questId"],
+                qe["title"],
+                qe["level"],
+                qe["mapId"],
+                qe["zone"],
+                ts_to_iso(qe["acceptedAt"]),
+                ts_to_iso(qe["turnedInAt"]),
+                qe["xpReward"],
+                qe["copperReward"],
             ),
         )
         counts["quests"] += 1
@@ -776,7 +1093,16 @@ def upsert_character_bundle(
             )
             counts["combat_rows"] += 1
 
-    for idx, dr in enumerate(_as_list(char_data.get("deathRecords")), start=1):
+    death_seen_keys: dict[tuple[Any, ...], int] = {}
+    for idx, raw_dr in enumerate(_as_list(char_data.get("deathRecords")), start=1):
+        dr = extract_death_record_row(raw_dr)
+        if dr["id"] > 0:
+            src_id = dr["id"]
+        else:
+            fp = (dr["diedAt"], dr["killerName"], dr["mapId"], dr["level"])
+            dup = death_seen_keys.get(fp, 0)
+            death_seen_keys[fp] = dup + 1
+            src_id = 1_000_000_000 + _stable_hash_int(f"dr|{fp}|{dup}", 1_000_000_000)
         conn.execute(
             """
             INSERT INTO death_records (
@@ -787,15 +1113,15 @@ def upsert_character_bundle(
             """,
             (
                 char_guid,
-                int(dr.get("id") or idx),
-                int(dr.get("level") or 1),
-                int(dr.get("mapId") or 0),
-                str(dr.get("zone") or ""),
-                str(dr.get("subzone") or ""),
-                ts_to_iso(dr.get("diedAt")),
-                str(dr.get("killerName") or "未知敌人"),
-                str(dr.get("killingSpell") or ""),
-                int(dr.get("damageAmount") or 0),
+                src_id,
+                dr["level"],
+                dr["mapId"],
+                dr["zone"],
+                dr["subzone"],
+                ts_to_iso(dr["diedAt"]),
+                dr["killerName"],
+                dr["killingSpell"],
+                dr["damageAmount"],
             ),
         )
         counts["deaths"] += 1
@@ -885,9 +1211,46 @@ def upsert_character_bundle(
                 )
                 counts["gold_rows"] += 1
 
-    for idx, ms in enumerate(_as_list(char_data.get("milestones")), start=1):
-        occ_raw = ms.get("occurredAt")
+        # Preserve historical individual topExpenses under source_id <= -20_000_000 (excluded from by_category sums, included in biggest_expenses)
+        top_exp_seen: dict[tuple[Any, ...], int] = {}
+        for te in extract_rolled_up_top_expenses(rolled_gold_raw):
+            fp = (te["recordedAt"], te["category"], te["amount"], te["level"], te["zone"])
+            dup = top_exp_seen.get(fp, 0)
+            top_exp_seen[fp] = dup + 1
+            te_src_id = -(20_000_000 + _stable_hash_int(f"te|{fp}|{dup}", 10_000_000))
+            conn.execute(
+                """
+                INSERT INTO gold_ledger (
+                    char_guid, source_id, level, map_id, zone_name, recorded_at,
+                    delta_copper, balance_copper, category
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+                ON CONFLICT(char_guid, source_id) DO NOTHING
+                """,
+                (
+                    char_guid,
+                    te_src_id,
+                    te["level"],
+                    te["mapId"],
+                    te["zone"],
+                    ts_to_iso(te["recordedAt"]),
+                    -te["amount"],
+                    0,
+                    te["category"],
+                ),
+            )
+
+    ms_seen_keys: dict[tuple[Any, ...], int] = {}
+    for idx, raw_ms in enumerate(_as_list(char_data.get("milestones")), start=1):
+        ms = extract_milestone_row(raw_ms)
+        occ_raw = ms["occurredAt"]
         shot = screenshot_matcher(occ_raw) if screenshot_matcher else ""
+        if ms["id"] > 0:
+            src_id = ms["id"]
+        else:
+            fp = (ms["type"], int(occ_raw or 0), ms["title"], ms["level"])
+            dup = ms_seen_keys.get(fp, 0)
+            ms_seen_keys[fp] = dup + 1
+            src_id = 1_000_000_000 + _stable_hash_int(f"ms|{fp}|{dup}", 1_000_000_000)
         conn.execute(
             """
             INSERT INTO milestones (
@@ -899,25 +1262,26 @@ def upsert_character_bundle(
             """,
             (
                 char_guid,
-                int(ms.get("id") or idx),
-                int(ms.get("level") or 1),
+                src_id,
+                ms["level"],
                 ts_to_iso(occ_raw),
-                str(ms.get("type") or "custom"),
-                str(ms.get("title") or ""),
-                int(ms.get("mapId") or 0),
-                str(ms.get("zone") or ""),
-                str(ms.get("subzone") or ""),
-                json.dumps(ms.get("detail") or {}, ensure_ascii=False),
-                shot or str(ms.get("screenshotPath") or ""),
+                ms["type"],
+                ms["title"],
+                ms["mapId"],
+                ms["zone"],
+                ms["subzone"],
+                json.dumps(ms["detail"], ensure_ascii=False),
+                shot or ms["screenshotPath"],
             ),
         )
         counts["milestones"] += 1
 
     party_map = char_data.get("partyTime") or {}
     if isinstance(party_map, dict):
-        for companion_name, info in party_map.items():
-            if not isinstance(info, dict):
+        for companion_name, raw_info in party_map.items():
+            if not isinstance(raw_info, dict):
                 continue
+            info = extract_party_companion(raw_info)
             conn.execute(
                 """
                 INSERT INTO party_companions (
@@ -931,14 +1295,23 @@ def upsert_character_bundle(
                 (
                     char_guid,
                     str(companion_name),
-                    str(info.get("className") or ""),
-                    int(info.get("seconds") or 0),
-                    ts_to_iso(info.get("lastSeen")),
+                    info["className"],
+                    info["seconds"],
+                    ts_to_iso(info["lastSeen"]),
                 ),
             )
             counts["companions"] += 1
 
-    for idx, fl in enumerate(_as_list(char_data.get("flightRecords")), start=1):
+    fl_seen_keys: dict[tuple[Any, ...], int] = {}
+    for idx, raw_fl in enumerate(_as_list(char_data.get("flightRecords")), start=1):
+        fl = extract_flight_record_row(raw_fl)
+        if fl["id"] > 0:
+            src_id = fl["id"]
+        else:
+            fp = (fl["startedAt"], fl["fromZone"], fl["toZone"], fl["durationSec"])
+            dup = fl_seen_keys.get(fp, 0)
+            fl_seen_keys[fp] = dup + 1
+            src_id = 1_000_000_000 + _stable_hash_int(f"fl|{fp}|{dup}", 1_000_000_000)
         conn.execute(
             """
             INSERT INTO flight_records (
@@ -949,23 +1322,23 @@ def upsert_character_bundle(
             """,
             (
                 char_guid,
-                int(fl.get("id") or idx),
-                int(fl.get("level") or 1),
-                ts_to_iso(fl.get("startedAt")),
-                ts_to_iso(fl.get("landedAt")),
-                int(fl.get("durationSec") or 0),
-                int(fl.get("fromMapId") or 0),
-                str(fl.get("fromZone") or "未知起点"),
-                str(fl.get("fromSubzone") or ""),
-                int(fl.get("toMapId") or 0),
-                str(fl.get("toZone") or "未知终点"),
-                str(fl.get("toSubzone") or ""),
-                int(fl.get("costCopper") or 0),
+                src_id,
+                fl["level"],
+                ts_to_iso(fl["startedAt"]),
+                ts_to_iso(fl["landedAt"]),
+                fl["durationSec"],
+                fl["fromMapId"],
+                fl["fromZone"],
+                fl["fromSubzone"],
+                fl["toMapId"],
+                fl["toZone"],
+                fl["toSubzone"],
+                fl["costCopper"],
             ),
         )
         counts["flights"] += 1
 
-    # Combine top-level Schema v8 accountHeritage + per-char exploreState + legacySnapshot
+    # Combine top-level Schema v8 accountHeritage (+ accountHeritageCats) + per-char exploreState + legacySnapshot
     merged_legacy: dict[int, dict[str, Any]] = {}
 
     def _overlay_legacy(entry: dict[str, Any]) -> None:
@@ -995,11 +1368,48 @@ def upsert_character_bundle(
             updated["missing"] = entry.get("missing")
         merged_legacy[aid] = updated
 
-    for lc in extract_heritage_entries(account_heritage, default_is_explore=False):
+    for lc in extract_heritage_entries(
+        account_heritage,
+        default_is_explore=False,
+        account_heritage_cats=account_heritage_cats,
+    ):
         _overlay_legacy(lc)
-    for lc in extract_heritage_entries(char_data.get("exploreState"), default_is_explore=True):
-        _overlay_legacy(lc)
-    for lc in extract_heritage_entries(char_data.get("legacySnapshot"), default_is_explore=False):
+
+    # Decode compact per-char exploreState[achId] (true | int | "cur:1,2,3" | dict) against accountHeritage definitions
+    explore_state = char_data.get("exploreState")
+    if isinstance(explore_state, dict):
+        for k_es, v_es in explore_state.items():
+            if isinstance(v_es, dict):
+                for lc in extract_heritage_entries({k_es: v_es}, default_is_explore=True, account_heritage_cats=account_heritage_cats):
+                    _overlay_legacy(lc)
+                continue
+            try:
+                aid = int(k_es)
+            except (ValueError, TypeError):
+                continue
+            if aid <= 0:
+                continue
+            base = merged_legacy.get(aid)
+            done, cur_v, max_v, pct, done_names, missing = decode_explore_state_value(base, v_es)
+            entry = dict(base) if base else {"id": aid, "isExplore": True, "isZoneExplore": True}
+            entry["id"] = aid
+            entry["isExplore"] = True
+            entry["completed"] = done
+            entry["cur"] = cur_v
+            entry["max"] = max_v
+            entry["pct"] = pct
+            entry["doneNames"] = done_names
+            entry["missing"] = missing
+            merged_legacy[aid] = entry
+    elif isinstance(explore_state, list):
+        for lc in extract_heritage_entries(explore_state, default_is_explore=True, account_heritage_cats=account_heritage_cats):
+            _overlay_legacy(lc)
+
+    for lc in extract_heritage_entries(
+        char_data.get("legacySnapshot"),
+        default_is_explore=False,
+        account_heritage_cats=account_heritage_cats,
+    ):
         _overlay_legacy(lc)
 
     for aid in sorted(merged_legacy.keys()):
@@ -1098,10 +1508,11 @@ def upsert_character_bundle(
 
     gear_cat = char_data.get("gearCatalog")
     if isinstance(gear_cat, dict):
-        for k_item, rec in gear_cat.items():
-            if not isinstance(rec, dict):
+        for k_item, raw_rec in gear_cat.items():
+            if not isinstance(raw_rec, dict):
                 continue
-            iid = int(rec.get("itemId") or k_item or 0)
+            rec = extract_gear_catalog_entry(raw_rec, fallback_item_id=k_item)
+            iid = rec["itemId"]
             if iid <= 0:
                 continue
             conn.execute(
@@ -1124,19 +1535,19 @@ def upsert_character_bundle(
                 (
                     char_guid,
                     iid,
-                    str(rec.get("name") or f"装备 #{iid}"),
-                    int(rec.get("quality") or 1),
-                    int(rec.get("itemLevel") or 0),
-                    str(rec.get("slotName") or ""),
-                    str(rec.get("equipType") or ""),
-                    1 if rec.get("isWeapon") else 0,
-                    int(rec.get("firstLevel") or 1),
-                    int(rec.get("minLevel") or rec.get("firstLevel") or 1),
-                    int(rec.get("maxLevel") or rec.get("firstLevel") or 1),
-                    str(rec.get("firstZone") or ""),
-                    int(rec.get("equippedSec") or 0),
-                    int(rec.get("killsWith") or 0),
-                    ts_to_iso(rec.get("firstSeenAt")),
+                    rec["name"],
+                    rec["quality"],
+                    rec["itemLevel"],
+                    rec["slotName"],
+                    rec["equipType"],
+                    1 if rec["isWeapon"] else 0,
+                    rec["firstLevel"],
+                    rec["minLevel"],
+                    rec["maxLevel"],
+                    rec["firstZone"],
+                    rec["equippedSec"],
+                    rec["killsWith"],
+                    ts_to_iso(rec["firstSeenAt"]),
                 ),
             )
             counts["gear_catalog"] += 1
