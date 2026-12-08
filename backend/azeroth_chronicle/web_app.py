@@ -1,4 +1,4 @@
-"""Local FastAPI Web Companion server for Azeroth Chronicle."""
+"""Local FastAPI Web Companion server for ForeverTale (Azeroth Chronicle)."""
 
 from __future__ import annotations
 
@@ -21,7 +21,12 @@ STATIC_DIR = Path(__file__).resolve().parent.parent / "static"
 
 
 def create_app(db_path: Path | str | None = None) -> FastAPI:
-    resolved_db = Path(db_path or os.environ.get("AZEROTH_CHRONICLE_DB", str(DEFAULT_DB_PATH)))
+    resolved_db = Path(
+        db_path
+        or os.environ.get("FOREVERTALE_DB")
+        or os.environ.get("AZEROTH_CHRONICLE_DB")
+        or str(DEFAULT_DB_PATH)
+    )
     analytics = ChronicleAnalytics(resolved_db)
 
     app = FastAPI(title="ForeverTale", version="0.8.0")
@@ -127,7 +132,7 @@ def create_app(db_path: Path | str | None = None) -> FastAPI:
 
 
 def main() -> None:
-    parser = argparse.ArgumentParser(description="Run Azeroth Chronicle Local Web Companion")
+    parser = argparse.ArgumentParser(description="Run ForeverTale Local Web Companion")
     parser.add_argument("--host", default="127.0.0.1")
     parser.add_argument("--port", type=int, default=8765)
     parser.add_argument("--db", type=Path, default=DEFAULT_DB_PATH)
@@ -137,9 +142,9 @@ def main() -> None:
     analytics = ChronicleAnalytics(args.db)
     if args.seed_demo_if_empty and not analytics.list_characters():
         seed_demo_data(args.db)
-        print(f"[AzerothChronicle] Empty DB detected — seeded demo Lv.1-60 journey into {args.db}")
+        print(f"[ForeverTale] Empty DB detected — seeded demo Lv.1-60 journey into {args.db}")
 
-    print(f"[AzerothChronicle] Web Companion running at http://{args.host}:{args.port}")
+    print(f"[ForeverTale] Web Companion running at http://{args.host}:{args.port}")
     uvicorn.run(create_app(args.db), host=args.host, port=args.port, log_level="info")
 
 

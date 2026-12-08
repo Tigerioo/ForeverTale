@@ -1,4 +1,4 @@
-"""Standard MCP Server exposing Azeroth Chronicle local SQLite memories to AI Agents."""
+"""Standard MCP Server exposing ForeverTale (Azeroth Chronicle) local SQLite memories to AI Agents."""
 
 from __future__ import annotations
 
@@ -15,12 +15,16 @@ except ImportError:  # pragma: no cover - fallback for mcp<2
 from .analytics import ChronicleAnalytics
 from .db import DEFAULT_DB_PATH
 
-DB_PATH = Path(os.environ.get("AZEROTH_CHRONICLE_DB", str(DEFAULT_DB_PATH)))
+DB_PATH = Path(
+    os.environ.get("FOREVERTALE_DB")
+    or os.environ.get("AZEROTH_CHRONICLE_DB")
+    or str(DEFAULT_DB_PATH)
+)
 
 mcp = _MCPServer(
     "azeroth-chronicle",
     instructions=(
-        "你是『艾泽拉斯史官』——玩家的魔兽世界无限服成长伴侣。"
+        "你是『ForeverTale · 艾泽拉斯史官』——玩家的魔兽世界无限服成长伴侣。"
         "请始终基于这些工具返回的本机 SQLite 真实数据作答，既有精准数据支撑，又有陪伴感与史诗温度。"
         "绝不编造数据库中不存在的事件或数字。"
     ),
@@ -35,7 +39,7 @@ def _resolve_or_error(analytics: ChronicleAnalytics, character: str | None) -> t
     guid = analytics.resolve_char_guid(character)
     if not guid:
         return None, json.dumps(
-            {"error": "本地数据库中尚无角色数据，请先同步 AzerothChronicle.lua 或运行 azeroth-sync --seed-demo。"},
+            {"error": "本地数据库中尚无角色数据，请先同步 ForeverTale.lua（兼容旧版 AzerothChronicle.lua）或运行 azeroth-sync --seed-demo。"},
             ensure_ascii=False,
         )
     return guid, None
@@ -104,7 +108,7 @@ def get_milestones(
     to_level: int | None = None,
     character: str | None = None,
 ) -> str:
-    """检索成长里程碑、首杀、首匹坐骑纪念及玩家通过 /ac note 留下的冒险随笔。"""
+    """检索成长里程碑、首杀、首匹坐骑纪念及玩家通过 /ft note（或 /ac note）留下的冒险随笔。"""
     an = _analytics()
     guid, err = _resolve_or_error(an, character)
     if err or not guid:

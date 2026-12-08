@@ -232,3 +232,130 @@ def test_readonly_sql_safety(tmp_path: Path) -> None:
 
     with pytest.raises(ValueError):
         an.query_readonly_sql("SELECT 1; DROP TABLE characters")
+
+
+SAMPLE_SCHEMA_V8_LUA = """
+ForeverTaleDB = {
+    ["schemaVersion"] = 8,
+    ["addonVersion"] = "1.7.0",
+    ["accountHeritage"] = {
+        [9001] = {
+            ["id"] = 9001,
+            ["name"] = "圣骑士之路：达到 60 级",
+            ["catName"] = "职业传承",
+            ["isLegacyPoint"] = true,
+            ["completed"] = true,
+            ["cur"] = 60,
+            ["max"] = 60,
+            ["earnedDate"] = "2026-12-01",
+        },
+        [9002] = {
+            ["id"] = 9002,
+            ["name"] = "艾泽拉斯探索大师",
+            ["catName"] = "探索",
+            ["isLegacyPoint"] = true,
+            ["completed"] = false,
+            ["cur"] = 30,
+            ["max"] = 43,
+        },
+    },
+    ["characters"] = {
+        ["Player-Forever-V8"] = {
+            ["meta"] = {
+                ["charGuid"] = "Player-Forever-V8",
+                ["name"] = "星辉旅者",
+                ["realm"] = "无限一区",
+                ["faction"] = "Alliance",
+                ["classToken"] = "MAGE",
+                ["className"] = "法师",
+                ["createdAt"] = 1795000000,
+            },
+            ["summary"] = {
+                ["currentLevel"] = 48,
+                ["totalPlayedSec"] = 240000,
+                ["levelPlayedSec"] = 5000,
+                ["lastMoney"] = 380000,
+                ["zoneTimeTotals"] = {
+                    ["艾尔文森林"] = 10800,
+                    ["西部荒野"] = 7200,
+                },
+            },
+            ["exploreState"] = {
+                [778] = {
+                    ["id"] = 778,
+                    ["name"] = "探索暮色森林",
+                    ["zoneKey"] = "暮色森林",
+                    ["cur"] = 9,
+                    ["max"] = 11,
+                    ["completed"] = false,
+                    ["missing"] = { "乌鸦岭墓地", "黎明森林" },
+                },
+            },
+            ["zoneSessions"] = {
+                {
+                    ["t"] = 1796200000,
+                    ["lt"] = 1796203600,
+                    ["s"] = 3600,
+                    ["m"] = 1436,
+                    ["z"] = "西部荒野",
+                    ["l"] = 18,
+                },
+            },
+            ["rolledUpGold"] = {
+                ["count"] = 450,
+                ["cutoffTs"] = 1796100000,
+                ["byCategory"] = {
+                    ["quest"] = { ["income"] = 100000, ["expense"] = 0, ["count"] = 200 },
+                    ["repair"] = { ["income"] = 0, ["expense"] = 50000, ["count"] = 80 },
+                },
+            },
+            ["goldLedger"] = {
+                { ["t"] = 1796201000, ["d"] = 20000, ["c"] = "quest", ["z"] = "塔纳利斯", ["l"] = 48 },
+                { ["t"] = 1796202000, ["d"] = -5000, ["c"] = "repair", ["z"] = "塔纳利斯", ["l"] = 48 },
+                { ["ts"] = 1796203000, ["delta"] = -15000, ["category"] = "ah", ["zone"] = "暴风城", ["level"] = 48 },
+            },
+        },
+    },
+}
+"""
+
+
+def test_sync_schema_v8_short_gold_rollups_and_account_heritage(tmp_path: Path) -> None:
+    lua_file = tmp_path / "ForeverTale.lua"
+    db_file = tmp_path / "v8.db"
+    lua_file.write_text(SAMPLE_SCHEMA_V8_LUA, encoding="utf-8")
+
+    # Sync twice to verify strict idempotency on short keys + rollups + accountHeritage
+    sync_lua_file(lua_file, db_file)
+    sync_lua_file(lua_file, db_file)
+
+    an = ChronicleAnalytics(db_file)
+    guid = an.resolve_char_guid("星辉旅者")
+    assert guid == "Player-Forever-V8"
+
+    # Gold analytics: rolledUpGold + short-key + verbose-key rows summed accurately
+    gold = an.get_gold_analytics(guid)
+    cats = {r["category"]: r for r in gold["by_category"]}
+    assert cats["quest"]["income_gold"] == 12.0   # 10g rolled up + 2g short-key
+    assert cats["repair"]["expense_gold"] == 5.5  # 5g rolled up + 0.5g short-key
+    assert cats["ah"]["expense_gold"] == 1.5      # 1.5g verbose-key
+    # Biggest single expense must come from granular rows (ah 1.5g), NOT aggregate repair rollup (5g)
+    assert gold["biggest_expenses"][0]["category"] == "ah"
+    assert gold["biggest_expenses"][0]["spent_gold"] == 1.5
+    # Level progression must not contain synthetic Lv.0 rollup bucket
+    assert all(row["level"] > 0 for row in gold["net_worth_by_level"])
+
+    # Zone footprint: combines summary.zoneTimeTotals + granular compact zoneSessions
+    zf = an.get_zone_footprint(guid)
+    zones_by_name = {z["zone_name"]: z for z in zf["zones"]}
+    assert zones_by_name["艾尔文森林"]["seconds"] == 10800
+    assert zones_by_name["西部荒野"]["seconds"] == 10800  # 7200 rolled up + 3600 recent
+
+    # Legacy progress: combines top-level accountHeritage + per-char exploreState
+    leg = an.get_legacy_progress(char_guid=guid)
+    assert leg["summary"]["total_challenges"] == 3
+    assert leg["summary"]["completed_challenges"] >= 1
+    assert leg["summary"]["explore_total"] == 1
+    near_names = {c["name"] for c in leg["near_complete"]}
+    assert "探索暮色森林" in near_names
+    assert "艾泽拉斯探索大师" in near_names

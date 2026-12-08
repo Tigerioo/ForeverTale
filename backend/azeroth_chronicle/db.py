@@ -1,9 +1,10 @@
-"""SQLite storage layer for Azeroth Chronicle."""
+"""SQLite storage layer for ForeverTale (Azeroth Chronicle)."""
 
 from __future__ import annotations
 
 import json
 import sqlite3
+import zlib
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
@@ -299,11 +300,225 @@ def _as_list(value: Any) -> list[dict[str, Any]]:
     return []
 
 
+def _pick_field(d: dict[str, Any], *keys: str, default: Any = None) -> Any:
+    for k in keys:
+        if k in d and d[k] is not None:
+            return d[k]
+    return default
+
+
+def _stable_hash_int(seed: str, mod: int = 10_000_000) -> int:
+    return (zlib.crc32(seed.encode("utf-8")) & 0xFFFFFFFF) % mod
+
+
+def extract_gold_row(gl: dict[str, Any]) -> dict[str, Any]:
+    """Normalize Schema <=7 long keys, Schema v8 verbose aliases, and short keys {t,d,c,z,l}."""
+    raw_id = _pick_field(gl, "id")
+    ts = _pick_field(gl, "recordedAt", "ts", "t", default=0)
+    delta = _pick_field(gl, "deltaCopper", "delta", "d", default=0)
+    balance = _pick_field(gl, "balanceCopper", "balance", "b", default=0)
+    category = _pick_field(gl, "category", "c", default="other")
+    zone = _pick_field(gl, "zone", "z", default="")
+    level = _pick_field(gl, "level", "l", default=1)
+    map_id = _pick_field(gl, "mapId", "m", default=0)
+    return {
+        "id": int(raw_id) if raw_id is not None and int(raw_id) > 0 else 0,
+        "recordedAt": int(ts or 0),
+        "deltaCopper": int(delta or 0),
+        "balanceCopper": int(balance or 0),
+        "category": str(category or "other"),
+        "zone": str(zone or ""),
+        "level": int(level or 1),
+        "mapId": int(map_id or 0),
+    }
+
+
+def extract_zone_session_row(zs: dict[str, Any]) -> dict[str, Any]:
+    """Normalize Schema <=7 and optional Schema v8 compact zoneSessions entries."""
+    raw_id = _pick_field(zs, "id")
+    return {
+        "id": int(raw_id) if raw_id is not None and int(raw_id) > 0 else 0,
+        "sessionId": str(_pick_field(zs, "sessionId", "sid", default="") or ""),
+        "level": int(_pick_field(zs, "level", "l", default=1) or 1),
+        "mapId": int(_pick_field(zs, "mapId", "m", default=0) or 0),
+        "zone": str(_pick_field(zs, "zone", "z", default="未知区域") or "未知区域"),
+        "subzone": str(_pick_field(zs, "subzone", "sz", default="") or ""),
+        "enteredAt": _pick_field(zs, "enteredAt", "ts", "t", default=0),
+        "leftAt": _pick_field(zs, "leftAt", "lt", default=0),
+        "activeSeconds": int(_pick_field(zs, "activeSeconds", "activeSec", "sec", "s", default=0) or 0),
+    }
+
+
+_HERITAGE_CONTAINER_KEYS = ("items", "entries", "points", "byId", "records", "snapshot", "achievements")
+
+
+def extract_heritage_entries(raw: Any, default_is_explore: bool = False) -> list[dict[str, Any]]:
+    """Extract normalized legacy/heritage achievement rows from list, id-keyed dict, or wrapper dict."""
+    if raw is None:
+        return []
+    entries: list[dict[str, Any]] = []
+    if isinstance(raw, dict):
+        for container_k in _HERITAGE_CONTAINER_KEYS:
+            inner = raw.get(container_k)
+            if isinstance(inner, (list, dict)) and inner:
+                return extract_heritage_entries(inner, default_is_explore=default_is_explore)
+        for k, v in raw.items():
+            if not isinstance(v, dict):
+                continue
+            item = dict(v)
+            if not item.get("id"):
+                try:
+                    item["id"] = int(k)
+                except (ValueError, TypeError):
+                    if item.get("aid"):
+                        item["id"] = int(item["aid"])
+            entries.append(item)
+    elif isinstance(raw, list):
+        for v in raw:
+            if isinstance(v, dict):
+                item = dict(v)
+                if not item.get("id") and item.get("aid"):
+                    item["id"] = int(item["aid"])
+                entries.append(item)
+
+    normalized: list[dict[str, Any]] = []
+    for item in entries:
+        aid = int(item.get("id") or 0)
+        if aid <= 0:
+            continue
+        done = bool(item.get("completed"))
+        cur_v = int(item.get("cur") or 0)
+        max_v = max(1, int(item.get("max") or 1))
+        if done and cur_v < max_v:
+            cur_v = max_v
+        raw_pct = item.get("pct")
+        if raw_pct is None:
+            pct = 100 if done else int(round((cur_v / max_v) * 100))
+        else:
+            pct = int(raw_pct)
+        is_exp = bool(item.get("isExplore") or item.get("isZoneExplore") or default_is_explore)
+        item["id"] = aid
+        item["completed"] = done
+        item["cur"] = cur_v
+        item["max"] = max_v
+        item["pct"] = pct
+        item["isExplore"] = is_exp
+        normalized.append(item)
+    return normalized
+
+
+_ROLLED_GOLD_META_KEYS = frozenset(
+    {
+        "count",
+        "rowsRolled",
+        "cutoffTs",
+        "beforeTs",
+        "updatedAt",
+        "lastRolledAt",
+        "lastTs",
+        "oldestTs",
+        "firstTs",
+        "topExpenses",
+        "topIncomes",
+        "byCategory",
+        "categories",
+        "buckets",
+        "byLevel",
+        "levels",
+        "totalIncome",
+        "totalExpense",
+        "income",
+        "expense",
+        "net",
+        "version",
+    }
+)
+
+
+def extract_rolled_up_gold_categories(rolled: Any) -> dict[str, tuple[int, int]]:
+    """Extract {category: (income_copper, expense_copper)} from Schema v8 rolledUpGold."""
+    if not isinstance(rolled, dict) or not rolled:
+        return {}
+
+    buckets: dict[str, tuple[int, int]] = {}
+
+    def _add_bucket(cat_key: Any, val: Any) -> None:
+        cat = str(cat_key or "other")
+        if isinstance(val, dict):
+            inc = int(_pick_field(val, "income", "in", "incomeCopper", "totalIncome", default=0) or 0)
+            exp = abs(int(_pick_field(val, "expense", "out", "expenseCopper", "totalExpense", default=0) or 0))
+            if inc == 0 and exp == 0 and "net" in val and isinstance(val["net"], (int, float)):
+                net_v = int(val["net"])
+                if net_v >= 0:
+                    inc = net_v
+                else:
+                    exp = abs(net_v)
+            if inc > 0 or exp > 0:
+                prev_in, prev_out = buckets.get(cat, (0, 0))
+                buckets[cat] = (prev_in + inc, prev_out + exp)
+        elif isinstance(val, (int, float)) and not isinstance(val, bool):
+            iv = int(val)
+            if iv != 0:
+                prev_in, prev_out = buckets.get(cat, (0, 0))
+                if iv > 0:
+                    buckets[cat] = (prev_in + iv, prev_out)
+                else:
+                    buckets[cat] = (prev_in, prev_out + abs(iv))
+
+    cat_src = None
+    for ck in ("byCategory", "categories", "buckets"):
+        if isinstance(rolled.get(ck), dict) and rolled[ck]:
+            cat_src = rolled[ck]
+            break
+
+    if isinstance(cat_src, dict):
+        for ck, cv in cat_src.items():
+            _add_bucket(ck, cv)
+    else:
+        # Flat category map shape: { "quest": {income=..., expense=...}, "repair": -5000 }
+        for ck, cv in rolled.items():
+            if str(ck) in _ROLLED_GOLD_META_KEYS:
+                continue
+            _add_bucket(ck, cv)
+
+    if not buckets:
+        tot_in = int(_pick_field(rolled, "totalIncome", "income", default=0) or 0)
+        tot_out = abs(int(_pick_field(rolled, "totalExpense", "expense", default=0) or 0))
+        if tot_in > 0 or tot_out > 0:
+            buckets["rollup"] = (tot_in, tot_out)
+
+    return buckets
+
+
+def extract_zone_time_totals(raw: Any) -> list[dict[str, Any]]:
+    """Extract rolled-up zone duration records from Schema v8 zoneTimeTotals."""
+    if not isinstance(raw, dict) or not raw:
+        return []
+    out: list[dict[str, Any]] = []
+    for k, v in raw.items():
+        if isinstance(v, (int, float)) and not isinstance(v, bool):
+            sec = int(v)
+            if sec > 0:
+                zone_name = str(k)
+                map_id = int(k) if isinstance(k, int) else 0
+                out.append({"key": str(k), "zone": zone_name, "mapId": map_id, "seconds": sec, "level": 0})
+        elif isinstance(v, dict):
+            sec = int(_pick_field(v, "seconds", "sec", "activeSeconds", "activeSec", "totalSec", default=0) or 0)
+            if sec <= 0:
+                continue
+            zone_name = str(_pick_field(v, "zone", "name", default=str(k)) or str(k))
+            map_id = int(_pick_field(v, "mapId", "m", default=int(k) if isinstance(k, int) else 0) or 0)
+            level = int(_pick_field(v, "maxLv", "level", "minLv", default=0) or 0)
+            out.append({"key": str(k), "zone": zone_name, "mapId": map_id, "seconds": sec, "level": level})
+    return out
+
+
 def upsert_character_bundle(
     conn: sqlite3.Connection,
     char_guid: str,
     char_data: dict[str, Any],
     screenshot_matcher: Any | None = None,
+    account_heritage: Any | None = None,
 ) -> dict[str, int]:
     """Idempotently upsert one character's SavedVariables table into SQLite."""
     meta = char_data.get("meta") or {}
@@ -432,7 +647,19 @@ def upsert_character_bundle(
         )
         counts["levels"] += 1
 
-    for idx, zs in enumerate(_as_list(char_data.get("zoneSessions")), start=1):
+    zone_seen_keys: dict[tuple[Any, ...], int] = {}
+    zone_name_to_map_id: dict[str, int] = {}
+    for idx, raw_zs in enumerate(_as_list(char_data.get("zoneSessions")), start=1):
+        zs = extract_zone_session_row(raw_zs)
+        if zs["mapId"] > 0 and zs["zone"]:
+            zone_name_to_map_id.setdefault(zs["zone"], zs["mapId"])
+        if zs["id"] > 0:
+            src_id = zs["id"]
+        else:
+            fp = (zs["sessionId"], zs["mapId"], zs["enteredAt"], zs["zone"], zs["activeSeconds"])
+            dup = zone_seen_keys.get(fp, 0)
+            zone_seen_keys[fp] = dup + 1
+            src_id = 1_000_000_000 + _stable_hash_int(f"zs|{fp}|{dup}", 1_000_000_000)
         conn.execute(
             """
             INSERT INTO zone_sessions (
@@ -445,15 +672,45 @@ def upsert_character_bundle(
             """,
             (
                 char_guid,
-                int(zs.get("id") or idx),
-                str(zs.get("sessionId") or ""),
-                int(zs.get("level") or 1),
-                int(zs.get("mapId") or 0),
-                str(zs.get("zone") or "未知区域"),
-                str(zs.get("subzone") or ""),
-                ts_to_iso(zs.get("enteredAt")),
-                ts_to_iso(zs.get("leftAt")),
-                int(zs.get("activeSeconds") or 0),
+                src_id,
+                zs["sessionId"],
+                zs["level"],
+                zs["mapId"],
+                zs["zone"],
+                zs["subzone"],
+                ts_to_iso(zs["enteredAt"]),
+                ts_to_iso(zs["leftAt"]),
+                zs["activeSeconds"],
+            ),
+        )
+        counts["zones"] += 1
+
+    # Schema v8 lossless zone time rollup (summary.zoneTimeTotals or top-level char_data.zoneTimeTotals)
+    zone_totals_raw = summary.get("zoneTimeTotals") or char_data.get("zoneTimeTotals")
+    for zt in extract_zone_time_totals(zone_totals_raw):
+        inferred_map_id = zt["mapId"] or zone_name_to_map_id.get(zt["zone"], 0)
+        rollup_src_id = -(100_000 + _stable_hash_int(f"zt|{zt['key']}|{zt['zone']}", 10_000_000))
+        conn.execute(
+            """
+            INSERT INTO zone_sessions (
+                char_guid, source_id, session_id, level, map_id, zone_name,
+                subzone_name, entered_at, left_at, active_seconds
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            ON CONFLICT(char_guid, source_id) DO UPDATE SET
+                map_id = MAX(zone_sessions.map_id, excluded.map_id),
+                active_seconds = MAX(zone_sessions.active_seconds, excluded.active_seconds)
+            """,
+            (
+                char_guid,
+                rollup_src_id,
+                "rollup",
+                zt["level"],
+                inferred_map_id,
+                zt["zone"],
+                "",
+                "",
+                "",
+                zt["seconds"],
             ),
         )
         counts["zones"] += 1
@@ -543,7 +800,16 @@ def upsert_character_bundle(
         )
         counts["deaths"] += 1
 
-    for idx, gl in enumerate(_as_list(char_data.get("goldLedger")), start=1):
+    gold_seen_keys: dict[tuple[Any, ...], int] = {}
+    for idx, raw_gl in enumerate(_as_list(char_data.get("goldLedger")), start=1):
+        gl = extract_gold_row(raw_gl)
+        if gl["id"] > 0:
+            src_id = gl["id"]
+        else:
+            fp = (gl["recordedAt"], gl["category"], gl["deltaCopper"], gl["zone"], gl["level"])
+            dup = gold_seen_keys.get(fp, 0)
+            gold_seen_keys[fp] = dup + 1
+            src_id = 1_000_000_000 + _stable_hash_int(f"gl|{fp}|{dup}", 1_000_000_000)
         conn.execute(
             """
             INSERT INTO gold_ledger (
@@ -554,17 +820,70 @@ def upsert_character_bundle(
             """,
             (
                 char_guid,
-                int(gl.get("id") or idx),
-                int(gl.get("level") or 1),
-                int(gl.get("mapId") or 0),
-                str(gl.get("zone") or ""),
-                ts_to_iso(gl.get("recordedAt")),
-                int(gl.get("deltaCopper") or 0),
-                int(gl.get("balanceCopper") or 0),
-                str(gl.get("category") or "other"),
+                src_id,
+                gl["level"],
+                gl["mapId"],
+                gl["zone"],
+                ts_to_iso(gl["recordedAt"]),
+                gl["deltaCopper"],
+                gl["balanceCopper"],
+                gl["category"],
             ),
         )
         counts["gold_rows"] += 1
+
+    # Schema v8 lossless gold ledger rollup (char_data.rolledUpGold or summary.rolledUpGold)
+    rolled_gold_raw = char_data.get("rolledUpGold") or summary.get("rolledUpGold")
+    if isinstance(rolled_gold_raw, dict) and rolled_gold_raw:
+        cutoff_ts = _pick_field(rolled_gold_raw, "cutoffTs", "beforeTs", "updatedAt", "lastRolledAt", default=0)
+        for cat, (inc_c, exp_c) in extract_rolled_up_gold_categories(rolled_gold_raw).items():
+            base_h = _stable_hash_int(f"rg|{cat}", 5_000_000)
+            if inc_c > 0:
+                conn.execute(
+                    """
+                    INSERT INTO gold_ledger (
+                        char_guid, source_id, level, map_id, zone_name, recorded_at,
+                        delta_copper, balance_copper, category
+                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    ON CONFLICT(char_guid, source_id) DO UPDATE SET
+                        delta_copper = MAX(gold_ledger.delta_copper, excluded.delta_copper)
+                    """,
+                    (
+                        char_guid,
+                        -(100_000 + base_h * 2),
+                        0,
+                        0,
+                        "[历史汇总]",
+                        ts_to_iso(cutoff_ts),
+                        inc_c,
+                        0,
+                        cat,
+                    ),
+                )
+                counts["gold_rows"] += 1
+            if exp_c > 0:
+                conn.execute(
+                    """
+                    INSERT INTO gold_ledger (
+                        char_guid, source_id, level, map_id, zone_name, recorded_at,
+                        delta_copper, balance_copper, category
+                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    ON CONFLICT(char_guid, source_id) DO UPDATE SET
+                        delta_copper = MIN(gold_ledger.delta_copper, excluded.delta_copper)
+                    """,
+                    (
+                        char_guid,
+                        -(100_000 + base_h * 2 + 1),
+                        0,
+                        0,
+                        "[历史汇总]",
+                        ts_to_iso(cutoff_ts),
+                        -exp_c,
+                        0,
+                        cat,
+                    ),
+                )
+                counts["gold_rows"] += 1
 
     for idx, ms in enumerate(_as_list(char_data.get("milestones")), start=1):
         occ_raw = ms.get("occurredAt")
@@ -646,10 +965,45 @@ def upsert_character_bundle(
         )
         counts["flights"] += 1
 
-    for lc in _as_list(char_data.get("legacySnapshot")):
-        aid = int(lc.get("id") or 0)
+    # Combine top-level Schema v8 accountHeritage + per-char exploreState + legacySnapshot
+    merged_legacy: dict[int, dict[str, Any]] = {}
+
+    def _overlay_legacy(entry: dict[str, Any]) -> None:
+        aid = int(entry.get("id") or 0)
         if aid <= 0:
-            continue
+            return
+        cur = merged_legacy.get(aid)
+        if not cur:
+            merged_legacy[aid] = dict(entry)
+            return
+        done = bool(cur.get("completed")) or bool(entry.get("completed"))
+        max_v = max(int(cur.get("max") or 1), int(entry.get("max") or 1))
+        cur_v = max_v if done else max(int(cur.get("cur") or 0), int(entry.get("cur") or 0))
+        pct = 100 if done else max(int(cur.get("pct") or 0), int(entry.get("pct") or 0))
+        updated = dict(cur)
+        for k, v in entry.items():
+            if v is not None and (k not in updated or updated[k] in (None, "", [])):
+                updated[k] = v
+        updated["completed"] = done
+        updated["cur"] = cur_v
+        updated["max"] = max_v
+        updated["pct"] = pct
+        updated["isExplore"] = bool(cur.get("isExplore")) or bool(entry.get("isExplore"))
+        if done:
+            updated["missing"] = []
+        elif int(entry.get("cur") or 0) >= int(cur.get("cur") or 0) and entry.get("missing") is not None:
+            updated["missing"] = entry.get("missing")
+        merged_legacy[aid] = updated
+
+    for lc in extract_heritage_entries(account_heritage, default_is_explore=False):
+        _overlay_legacy(lc)
+    for lc in extract_heritage_entries(char_data.get("exploreState"), default_is_explore=True):
+        _overlay_legacy(lc)
+    for lc in extract_heritage_entries(char_data.get("legacySnapshot"), default_is_explore=False):
+        _overlay_legacy(lc)
+
+    for aid in sorted(merged_legacy.keys()):
+        lc = merged_legacy[aid]
         missing_raw = lc.get("missing")
         missing_list = [str(x) for x in missing_raw] if isinstance(missing_raw, list) else []
         conn.execute(
@@ -662,18 +1016,18 @@ def upsert_character_bundle(
                 cat_name = excluded.cat_name,
                 name = excluded.name,
                 completed = MAX(legacy_challenges.completed, excluded.completed),
-                cur_val = excluded.cur_val,
-                max_val = excluded.max_val,
+                cur_val = MAX(legacy_challenges.cur_val, excluded.cur_val),
+                max_val = MAX(legacy_challenges.max_val, excluded.max_val),
                 pct = MAX(legacy_challenges.pct, excluded.pct),
-                is_explore = excluded.is_explore,
-                zone_key = excluded.zone_key,
-                missing_json = excluded.missing_json,
+                is_explore = MAX(legacy_challenges.is_explore, excluded.is_explore),
+                zone_key = COALESCE(NULLIF(excluded.zone_key, ''), legacy_challenges.zone_key),
+                missing_json = CASE WHEN MAX(legacy_challenges.completed, excluded.completed) = 1 THEN '[]' ELSE excluded.missing_json END,
                 earned_date = COALESCE(NULLIF(excluded.earned_date, ''), legacy_challenges.earned_date)
             """,
             (
                 char_guid,
                 aid,
-                str(lc.get("catName") or "传承挑战"),
+                str(lc.get("catName") or ("探索" if lc.get("isExplore") else "传承挑战")),
                 str(lc.get("name") or f"传承 #{aid}"),
                 1 if lc.get("completed") else 0,
                 int(lc.get("cur") or 0),

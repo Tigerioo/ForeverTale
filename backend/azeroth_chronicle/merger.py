@@ -15,7 +15,12 @@ from datetime import datetime
 from pathlib import Path
 from typing import Any
 
-from .db import DEFAULT_DB_PATH
+from .db import (
+    DEFAULT_DB_PATH,
+    extract_gold_row,
+    extract_heritage_entries,
+    extract_zone_session_row,
+)
 from .lua_parser import parse_saved_variables
 from .sync import discover_saved_variables, sync_lua_file
 
@@ -56,6 +61,9 @@ _KNOWN_CHAR_KEYS: frozenset[str] = frozenset(
         "stampTiers",
         "charSheet",
         "recentLootOrigins",
+        "exploreState",
+        "rolledUpGold",
+        "zoneTimeTotals",
     }
 )
 
@@ -67,6 +75,7 @@ _KNOWN_ROOT_KEYS: frozenset[str] = frozenset(
         "characters",
         "savedOutfits",
         "auditReport",
+        "accountHeritage",
     }
 )
 
@@ -270,15 +279,20 @@ def _latest_char_timestamp(char_data: dict[str, Any]) -> int:
     for s in _as_list(char_data.get("sessions")):
         ts = max(ts, int(s.get("logoutAt") or s.get("loginAt") or 0))
     for g in _as_list(char_data.get("goldLedger")):
-        ts = max(ts, int(g.get("recordedAt") or 0))
+        gf = extract_gold_row(g)
+        ts = max(ts, int(gf["recordedAt"] or 0))
     for m in _as_list(char_data.get("milestones")):
         ts = max(ts, int(m.get("occurredAt") or 0))
     for zs in _as_list(char_data.get("zoneSessions")):
-        ts = max(ts, int(zs.get("leftAt") or zs.get("enteredAt") or 0))
+        zf = extract_zone_session_row(zs)
+        ts = max(ts, int(zf["leftAt"] or zf["enteredAt"] or 0))
     for snap in _as_dict_by_int(char_data.get("levelSnapshots"), "level").values():
         ts = max(ts, int(snap.get("ts") or 0))
     for loot in _as_dict_by_int(char_data.get("recentLootOrigins")).values():
         ts = max(ts, int(loot.get("at") or 0))
+    rg = char_data.get("rolledUpGold") or (char_data.get("summary") or {}).get("rolledUpGold")
+    if isinstance(rg, dict):
+        ts = max(ts, int(rg.get("updatedAt") or rg.get("lastRolledAt") or rg.get("cutoffTs") or 0))
     cs = char_data.get("charSheet")
     if isinstance(cs, dict):
         ts = max(ts, int(cs.get("updatedAt") or 0))
@@ -303,6 +317,9 @@ def _latest_db_timestamp(db: dict[str, Any]) -> int:
     audit = db.get("auditReport")
     if isinstance(audit, dict):
         ts = max(ts, int(audit.get("auditedAt") or 0))
+    ah = db.get("accountHeritage")
+    if isinstance(ah, dict):
+        ts = max(ts, int(ah.get("updatedAt") or 0))
     return ts
 
 
@@ -445,6 +462,334 @@ def _merge_char_sheet(ordered: list[dict[str, Any]]) -> dict[str, Any]:
     return best
 
 
+def _gold_row_style(row: dict[str, Any]) -> str:
+    if ("t" in row or "d" in row or "c" in row) and "recordedAt" not in row and "deltaCopper" not in row:
+        return "short"
+    if ("ts" in row or "delta" in row) and "recordedAt" not in row and "deltaCopper" not in row:
+        return "v8_long"
+    return "legacy"
+
+
+def _resolve_gold_row_conflict(older: dict[str, Any], newer: dict[str, Any]) -> dict[str, Any]:
+    """Merge duplicate goldLedger rows seamlessly even across Schema <=7 long & Schema v8 short keys."""
+    old_style = _gold_row_style(older)
+    new_style = _gold_row_style(newer)
+    if old_style == new_style:
+        return _merge_prefer_richer(older, newer)
+
+    # Prefer the newer row's key convention, backfilling any richer non-empty metadata from older
+    out = copy.deepcopy(newer)
+    old_f = extract_gold_row(older)
+    new_f = extract_gold_row(newer)
+    if new_style == "short":
+        if not new_f["zone"] and old_f["zone"]:
+            out["z"] = old_f["zone"]
+        if new_f["level"] <= 1 and old_f["level"] > 1:
+            out["l"] = old_f["level"]
+        if new_f["balanceCopper"] == 0 and old_f["balanceCopper"] != 0:
+            out["b"] = old_f["balanceCopper"]
+        if new_f["mapId"] == 0 and old_f["mapId"] != 0:
+            out["m"] = old_f["mapId"]
+    elif new_style == "v8_long":
+        if not new_f["zone"] and old_f["zone"]:
+            out["zone"] = old_f["zone"]
+        if new_f["level"] <= 1 and old_f["level"] > 1:
+            out["level"] = old_f["level"]
+        if new_f["balanceCopper"] == 0 and old_f["balanceCopper"] != 0:
+            out["balance"] = old_f["balanceCopper"]
+        if new_f["mapId"] == 0 and old_f["mapId"] != 0:
+            out["mapId"] = old_f["mapId"]
+    else:
+        if not new_f["zone"] and old_f["zone"]:
+            out["zone"] = old_f["zone"]
+        if new_f["level"] <= 1 and old_f["level"] > 1:
+            out["level"] = old_f["level"]
+        if new_f["balanceCopper"] == 0 and old_f["balanceCopper"] != 0:
+            out["balanceCopper"] = old_f["balanceCopper"]
+        if new_f["mapId"] == 0 and old_f["mapId"] != 0:
+            out["mapId"] = old_f["mapId"]
+    # Carry over extra rich quest/item annotation fields (questId, questTitle, xpReward, etc.)
+    _std_gold_keys = {
+        "id", "recordedAt", "ts", "t", "deltaCopper", "delta", "d",
+        "balanceCopper", "balance", "b", "category", "c", "zone", "z", "level", "l", "mapId", "m",
+    }
+    for k, v in older.items():
+        if k not in _std_gold_keys and k not in out and not _is_empty_value(v):
+            out[k] = copy.deepcopy(v)
+    return out
+
+
+def _merge_legacy_entry(cur: dict[str, Any], lc: dict[str, Any]) -> dict[str, Any]:
+    """Monotonic CRDT merge for one legacy/heritage/explore achievement entry."""
+    merged_lc = _merge_prefer_richer(cur, lc)
+    for meta_k in ("isZoneExplore", "isLegacyPoint", "points", "zoneKey", "catName", "catId", "isExplore"):
+        if meta_k in lc and lc[meta_k] is not None:
+            if meta_k == "points":
+                merged_lc[meta_k] = max(int(cur.get(meta_k) or 0), int(lc.get(meta_k) or 0))
+            elif isinstance(lc[meta_k], bool):
+                merged_lc[meta_k] = bool(cur.get(meta_k)) or bool(lc[meta_k])
+            elif lc[meta_k] != "":
+                merged_lc[meta_k] = lc[meta_k]
+
+    done = bool(cur.get("completed")) or bool(lc.get("completed"))
+    cur_v = max(int(cur.get("cur") or 0), int(lc.get("cur") or 0))
+    max_v = max(int(cur.get("max") or 1), int(lc.get("max") or 1))
+    merged_lc["completed"] = done
+    merged_lc["cur"] = max_v if done else cur_v
+    merged_lc["max"] = max_v
+    if "pct" in cur or "pct" in lc:
+        merged_lc["pct"] = 100 if done else max(int(cur.get("pct") or 0), int(lc.get("pct") or 0))
+    if done:
+        if "missing" in merged_lc or "missing" in cur or "missing" in lc:
+            merged_lc["missing"] = []
+    elif int(lc.get("cur") or 0) >= int(cur.get("cur") or 0) and lc.get("missing") is not None:
+        merged_lc["missing"] = _as_str_list(lc.get("missing"))
+    elif "missing" in merged_lc:
+        merged_lc["missing"] = _as_str_list(merged_lc.get("missing"))
+    if "doneNames" in cur or "doneNames" in lc:
+        done_names = _as_str_list(cur.get("doneNames"))
+        for dn in _as_str_list(lc.get("doneNames")):
+            if dn not in done_names:
+                done_names.append(dn)
+        merged_lc["doneNames"] = done_names
+    if lc.get("earnedDate"):
+        merged_lc["earnedDate"] = lc["earnedDate"]
+    return merged_lc
+
+
+def _merge_gold_bucket(cur: Any, inc: Any) -> Any:
+    """Monotonic CRDT merge for a rolledUpGold category/level bucket."""
+    if isinstance(cur, dict) and isinstance(inc, dict):
+        out = copy.deepcopy(cur)
+        for k, v in inc.items():
+            if v is None:
+                continue
+            if k in ("income", "in", "incomeCopper", "expense", "out", "expenseCopper", "count", "cnt", "peakBalance"):
+                out[k] = max(abs(int(out.get(k) or 0)), abs(int(v or 0)))
+            elif k == "net" and isinstance(v, (int, float)) and not isinstance(v, bool):
+                prev_n = int(out.get(k) or 0)
+                out[k] = int(v) if abs(int(v)) >= abs(prev_n) else prev_n
+            elif isinstance(out.get(k), dict) and isinstance(v, dict):
+                out[k] = _merge_gold_bucket(out[k], v)
+            elif k not in out or _is_empty_value(out[k]):
+                out[k] = copy.deepcopy(v)
+        # Keep net consistent if income & expense are both tracked
+        inc_k = "income" if "income" in out else ("in" if "in" in out else None)
+        exp_k = "expense" if "expense" in out else ("out" if "out" in out else None)
+        if "net" in out and inc_k and exp_k:
+            out["net"] = int(out[inc_k] or 0) - abs(int(out[exp_k] or 0))
+        return out
+    if isinstance(cur, (int, float)) and isinstance(inc, (int, float)) and not isinstance(cur, bool) and not isinstance(inc, bool):
+        return inc if abs(inc) >= abs(cur) else cur
+    return copy.deepcopy(inc if not _is_empty_value(inc) else cur)
+
+
+def _merge_rolled_up_gold(values: list[Any]) -> dict[str, Any]:
+    """Losslessly merge Schema v8 rolledUpGold structures across devices (monotonic CRDT)."""
+    merged: dict[str, Any] = {}
+    top_exp_lists: list[list[dict[str, Any]]] = []
+    top_inc_lists: list[list[dict[str, Any]]] = []
+    for raw in values:
+        if not isinstance(raw, dict) or not raw:
+            continue
+        for k, v in raw.items():
+            if v is None:
+                continue
+            if k in ("topExpenses", "topIncomes"):
+                lst = _as_list(v)
+                if k == "topExpenses":
+                    top_exp_lists.append(lst)
+                else:
+                    top_inc_lists.append(lst)
+            elif k in ("oldestTs", "firstTs"):
+                vals = [int(x) for x in (merged.get(k), v) if isinstance(x, (int, float)) and int(x) > 0]
+                if vals:
+                    merged[k] = min(vals)
+            elif k in ("count", "rowsRolled", "totalIncome", "totalExpense", "income", "expense", "cutoffTs", "beforeTs", "updatedAt", "lastRolledAt", "lastTs", "version"):
+                if isinstance(v, (int, float)) and not isinstance(v, bool):
+                    merged[k] = max(int(merged.get(k) or 0), int(v))
+                else:
+                    merged[k] = copy.deepcopy(v)
+            elif k in ("byCategory", "categories", "buckets", "byLevel", "levels") and isinstance(v, dict):
+                dest = merged.setdefault(k, {})
+                for bk, bv in v.items():
+                    if bk in dest:
+                        dest[bk] = _merge_gold_bucket(dest[bk], bv)
+                    else:
+                        dest[bk] = copy.deepcopy(bv)
+            elif k in merged:
+                merged[k] = _merge_gold_bucket(merged[k], v)
+            else:
+                merged[k] = copy.deepcopy(v)
+
+    if top_exp_lists:
+        deduped = _merge_event_list(
+            top_exp_lists,
+            key_fn=lambda r: (
+                extract_gold_row(r)["recordedAt"],
+                extract_gold_row(r)["category"],
+                abs(extract_gold_row(r)["deltaCopper"] or int(r.get("amount") or 0)),
+            ),
+            sort_key_fn=lambda r: -abs(extract_gold_row(r)["deltaCopper"] or int(r.get("amount") or 0)),
+            conflict_resolver=_resolve_gold_row_conflict,
+            renumber_id=False,
+        )
+        merged["topExpenses"] = deduped[:15]
+    if top_inc_lists:
+        deduped_in = _merge_event_list(
+            top_inc_lists,
+            key_fn=lambda r: (
+                extract_gold_row(r)["recordedAt"],
+                extract_gold_row(r)["category"],
+                abs(extract_gold_row(r)["deltaCopper"] or int(r.get("amount") or 0)),
+            ),
+            sort_key_fn=lambda r: -abs(extract_gold_row(r)["deltaCopper"] or int(r.get("amount") or 0)),
+            conflict_resolver=_resolve_gold_row_conflict,
+            renumber_id=False,
+        )
+        merged["topIncomes"] = deduped_in[:15]
+    return merged
+
+
+def _merge_zone_time_totals(values: list[Any]) -> dict[Any, Any]:
+    """Monotonic CRDT merge for Schema v8 zoneTimeTotals maps (str or int keys, scalar or dict values)."""
+    merged: dict[Any, Any] = {}
+    for raw in values:
+        if not isinstance(raw, dict) or not raw:
+            continue
+        for k, v in raw.items():
+            if v is None:
+                continue
+            cur = merged.get(k)
+            if cur is None:
+                merged[k] = copy.deepcopy(v)
+            elif isinstance(cur, (int, float)) and isinstance(v, (int, float)) and not isinstance(cur, bool) and not isinstance(v, bool):
+                merged[k] = max(int(cur), int(v))
+            elif isinstance(cur, dict) and isinstance(v, dict):
+                out = _merge_prefer_richer(cur, v)
+                for max_k in ("seconds", "sec", "activeSeconds", "activeSec", "totalSec", "visits", "count", "maxLv", "maxLevel", "lastAt"):
+                    if max_k in cur or max_k in v:
+                        out[max_k] = max(int(cur.get(max_k) or 0), int(v.get(max_k) or 0))
+                for min_k in ("minLv", "minLevel", "firstAt"):
+                    cands = [int(x.get(min_k) or 0) for x in (cur, v) if int(x.get(min_k) or 0) > 0]
+                    if cands:
+                        out[min_k] = min(cands)
+                merged[k] = out
+            else:
+                merged[k] = copy.deepcopy(v)
+    return merged
+
+
+def _merge_explore_state(ordered: list[dict[str, Any]]) -> Any:
+    """Monotonic CRDT merge for Schema v8 per-character exploreState."""
+    newest_non_empty: Any = None
+    for b in ordered:
+        es = b.get("exploreState")
+        if es is not None and not _is_empty_value(es):
+            newest_non_empty = es
+    if newest_non_empty is None:
+        return None
+
+    if isinstance(newest_non_empty, list):
+        by_id: dict[int, dict[str, Any]] = {}
+        for b in ordered:
+            for item in extract_heritage_entries(b.get("exploreState"), default_is_explore=True):
+                aid = int(item["id"])
+                by_id[aid] = _merge_legacy_entry(by_id[aid], item) if aid in by_id else copy.deepcopy(item)
+        return [by_id[k] for k in sorted(by_id.keys())]
+
+    if isinstance(newest_non_empty, dict):
+        merged_dict: dict[Any, Any] = {}
+        for b in ordered:
+            es = b.get("exploreState")
+            if isinstance(es, dict):
+                for k, v in es.items():
+                    if v is None:
+                        continue
+                    cur = merged_dict.get(k)
+                    if cur is None:
+                        merged_dict[k] = copy.deepcopy(v)
+                    elif isinstance(cur, dict) and isinstance(v, dict):
+                        merged_dict[k] = _merge_legacy_entry(cur, v)
+                    elif isinstance(cur, bool) and isinstance(v, bool):
+                        merged_dict[k] = cur or v
+                    elif isinstance(cur, (int, float)) and isinstance(v, (int, float)) and not isinstance(cur, bool) and not isinstance(v, bool):
+                        merged_dict[k] = max(cur, v)
+                    else:
+                        merged_dict[k] = copy.deepcopy(v)
+        return merged_dict
+    return copy.deepcopy(newest_non_empty)
+
+
+def _merge_account_heritage(ordered_dbs: list[dict[str, Any]]) -> Any:
+    """Losslessly merge Schema v8 top-level ForeverTaleDB.accountHeritage across devices (including v7 legacy fold)."""
+    newest_shape: Any = None
+    wrapper_container_key: str | None = None
+    wrapper_meta: dict[str, Any] = {}
+    by_id: dict[int, dict[str, Any]] = {}
+    str_key_mode = False
+
+    for db in ordered_dbs:
+        ah = db.get("accountHeritage")
+        if ah is None or _is_empty_value(ah):
+            continue
+        newest_shape = ah
+        if isinstance(ah, dict):
+            found_inner = False
+            for ck in ("items", "entries", "points", "byId", "records", "snapshot", "achievements"):
+                inner = ah.get(ck)
+                if isinstance(inner, (list, dict)):
+                    wrapper_container_key = ck
+                    found_inner = True
+                    if isinstance(inner, dict) and any(isinstance(k, str) for k in inner.keys()):
+                        str_key_mode = True
+                    for mk, mv in ah.items():
+                        if mk == ck or mv is None:
+                            continue
+                        if mk == "updatedAt":
+                            wrapper_meta[mk] = max(int(wrapper_meta.get(mk) or 0), int(mv or 0))
+                        else:
+                            wrapper_meta[mk] = copy.deepcopy(mv)
+                    break
+            if not found_inner and any(isinstance(k, str) for k in ah.keys()):
+                str_key_mode = True
+
+        for entry in extract_heritage_entries(ah, default_is_explore=False):
+            aid = int(entry["id"])
+            by_id[aid] = _merge_legacy_entry(by_id[aid], entry) if aid in by_id else copy.deepcopy(entry)
+
+    if newest_shape is None:
+        return None
+
+    # Cross-version v7 <-> v8 safeguard: fold higher-progress account-wide legacy points from any v7 character snapshots
+    for db in ordered_dbs:
+        chars = db.get("characters")
+        if not isinstance(chars, dict):
+            continue
+        for cdata in chars.values():
+            if not isinstance(cdata, dict):
+                continue
+            for entry in extract_heritage_entries(cdata.get("legacySnapshot"), default_is_explore=False):
+                aid = int(entry["id"])
+                is_point = bool(entry.get("isLegacyPoint")) and not bool(entry.get("isZoneExplore"))
+                if aid in by_id or is_point:
+                    by_id[aid] = _merge_legacy_entry(by_id[aid], entry) if aid in by_id else copy.deepcopy(entry)
+
+    # Reconstruct in the newest DB's container format
+    if wrapper_container_key is not None and isinstance(newest_shape, dict):
+        inner_template = newest_shape.get(wrapper_container_key)
+        if isinstance(inner_template, list):
+            inner_out: Any = [by_id[k] for k in sorted(by_id.keys())]
+        else:
+            inner_out = {(str(k) if str_key_mode else k): by_id[k] for k in sorted(by_id.keys())}
+        return {**wrapper_meta, wrapper_container_key: inner_out}
+
+    if isinstance(newest_shape, list):
+        return [by_id[k] for k in sorted(by_id.keys())]
+
+    return {(str(k) if str_key_mode else k): by_id[k] for k in sorted(by_id.keys())}
+
+
 def _merge_saved_outfits(ordered_dbs: list[dict[str, Any]]) -> list[dict[str, Any]]:
     by_key: dict[str, dict[str, Any]] = {}
     for db in ordered_dbs:
@@ -540,16 +885,24 @@ def _merge_character(bundles: list[dict[str, Any]]) -> dict[str, Any]:
     zone_sessions = _merge_event_list(
         [_as_list(b.get("zoneSessions")) for b in ordered],
         key_fn=lambda r: (
-            str(r.get("sessionId") or ""),
-            int(r.get("mapId") or 0),
-            int(r.get("enteredAt") or 0),
-            int(r.get("level") or 1),
+            extract_zone_session_row(r)["sessionId"],
+            extract_zone_session_row(r)["mapId"],
+            int(extract_zone_session_row(r)["enteredAt"] or 0),
+            extract_zone_session_row(r)["level"],
         ),
-        sort_key_fn=lambda r: int(r.get("enteredAt") or 0),
+        sort_key_fn=lambda r: int(extract_zone_session_row(r)["enteredAt"] or 0),
         conflict_resolver=lambda a, b: {
             **_merge_prefer_richer(a, b),
-            "leftAt": max(int(a.get("leftAt") or 0), int(b.get("leftAt") or 0)),
-            "activeSeconds": max(int(a.get("activeSeconds") or 0), int(b.get("activeSeconds") or 0)),
+            **(
+                {"leftAt": max(int(extract_zone_session_row(a)["leftAt"] or 0), int(extract_zone_session_row(b)["leftAt"] or 0))}
+                if ("leftAt" in a or "leftAt" in b)
+                else {"lt": max(int(extract_zone_session_row(a)["leftAt"] or 0), int(extract_zone_session_row(b)["leftAt"] or 0))}
+            ),
+            **(
+                {"activeSeconds": max(extract_zone_session_row(a)["activeSeconds"], extract_zone_session_row(b)["activeSeconds"])}
+                if ("activeSeconds" in a or "activeSeconds" in b)
+                else {"s": max(extract_zone_session_row(a)["activeSeconds"], extract_zone_session_row(b)["activeSeconds"])}
+            ),
         },
     )
 
@@ -568,11 +921,12 @@ def _merge_character(bundles: list[dict[str, Any]]) -> dict[str, Any]:
     gold_ledger = _merge_event_list(
         [_as_list(b.get("goldLedger")) for b in ordered],
         key_fn=lambda r: (
-            int(r.get("recordedAt") or 0),
-            str(r.get("category") or "other"),
-            int(r.get("deltaCopper") or 0),
+            extract_gold_row(r)["recordedAt"],
+            extract_gold_row(r)["category"],
+            extract_gold_row(r)["deltaCopper"],
         ),
-        sort_key_fn=lambda r: int(r.get("recordedAt") or 0),
+        sort_key_fn=lambda r: extract_gold_row(r)["recordedAt"],
+        conflict_resolver=_resolve_gold_row_conflict,
     )
 
     milestones = _merge_event_list(
@@ -709,40 +1063,15 @@ def _merge_character(bundles: list[dict[str, Any]]) -> dict[str, Any]:
             if aid <= 0:
                 continue
             cur = legacy_map.get(aid)
-            if not cur:
-                legacy_map[aid] = copy.deepcopy(lc)
+            if cur:
+                legacy_map[aid] = _merge_legacy_entry(cur, lc)
             else:
-                merged_lc = _merge_prefer_richer(cur, lc)
-                # Newer boolean/points metadata (isZoneExplore, isLegacyPoint, points) must survive
-                for meta_k in ("isZoneExplore", "isLegacyPoint", "points", "zoneKey", "catName", "isExplore"):
-                    if meta_k in lc and lc[meta_k] is not None:
-                        if meta_k == "points":
-                            merged_lc[meta_k] = max(int(cur.get(meta_k) or 0), int(lc.get(meta_k) or 0))
-                        elif isinstance(lc[meta_k], bool):
-                            merged_lc[meta_k] = bool(cur.get(meta_k)) or bool(lc[meta_k])
-                        elif lc[meta_k] != "":
-                            merged_lc[meta_k] = lc[meta_k]
-
-                done = bool(cur.get("completed")) or bool(lc.get("completed"))
-                cur_v = max(int(cur.get("cur") or 0), int(lc.get("cur") or 0))
-                max_v = max(int(cur.get("max") or 1), int(lc.get("max") or 1))
-                merged_lc["completed"] = done
-                merged_lc["cur"] = max_v if done else cur_v
-                merged_lc["max"] = max_v
-                merged_lc["pct"] = 100 if done else max(int(cur.get("pct") or 0), int(lc.get("pct") or 0))
-                if done:
-                    merged_lc["missing"] = []
-                elif int(lc.get("cur") or 0) >= int(cur.get("cur") or 0) and lc.get("missing") is not None:
-                    merged_lc["missing"] = copy.deepcopy(lc.get("missing"))
-                if "doneNames" in cur or "doneNames" in lc:
-                    done_names = _as_str_list(cur.get("doneNames"))
-                    for dn in _as_str_list(lc.get("doneNames")):
-                        if dn not in done_names:
-                            done_names.append(dn)
-                    merged_lc["doneNames"] = done_names
-                if lc.get("earnedDate"):
-                    merged_lc["earnedDate"] = lc["earnedDate"]
-                legacy_map[aid] = merged_lc
+                cloned_lc = copy.deepcopy(lc)
+                if "doneNames" in cloned_lc:
+                    cloned_lc["doneNames"] = _as_str_list(cloned_lc.get("doneNames"))
+                if "missing" in cloned_lc and isinstance(cloned_lc.get("missing"), dict) and not cloned_lc["missing"]:
+                    cloned_lc["missing"] = []
+                legacy_map[aid] = cloned_lc
     legacy_snapshot = [legacy_map[k] for k in sorted(legacy_map.keys())]
 
     # 6. Armory snapshot (monotonic collected/total per category)
@@ -758,14 +1087,18 @@ def _merge_character(bundles: list[dict[str, Any]]) -> dict[str, Any]:
                     continue
                 cur = armory_cats.get(cid)
                 if not cur:
-                    armory_cats[cid] = copy.deepcopy(cat)
+                    cloned_cat = copy.deepcopy(cat)
+                    col = int(cloned_cat.get("collected") or 0)
+                    tot = int(cloned_cat.get("total") or 0)
+                    cloned_cat["pct"] = int((col / tot) * 100 + 0.5) if tot > 0 else 0
+                    armory_cats[cid] = cloned_cat
                 else:
                     merged_cat = _merge_prefer_richer(cur, cat)
                     col = max(int(cur.get("collected") or 0), int(cat.get("collected") or 0))
                     tot = max(int(cur.get("total") or 0), int(cat.get("total") or 0))
                     merged_cat["collected"] = col
                     merged_cat["total"] = tot
-                    merged_cat["pct"] = int(round((col / tot) * 100)) if tot > 0 else 0
+                    merged_cat["pct"] = int((col / tot) * 100 + 0.5) if tot > 0 else 0
                     armory_cats[cid] = merged_cat
     armory_snapshot: dict[str, Any] = {}
     if armory_cats:
@@ -1096,6 +1429,19 @@ def _merge_character(bundles: list[dict[str, Any]]) -> dict[str, Any]:
         if any(mono_sum_key in (b.get("summary") or {}) for b in ordered):
             summary[mono_sum_key] = max(int((b.get("summary") or {}).get(mono_sum_key) or 0) for b in ordered)
 
+    # Schema v8 summary rollups: zoneTimeTotals & optional summary.rolledUpGold
+    sum_zone_totals = _merge_zone_time_totals([(b.get("summary") or {}).get("zoneTimeTotals") for b in ordered])
+    if sum_zone_totals or any("zoneTimeTotals" in (b.get("summary") or {}) for b in ordered):
+        summary["zoneTimeTotals"] = sum_zone_totals
+    sum_rolled_gold = _merge_rolled_up_gold([(b.get("summary") or {}).get("rolledUpGold") for b in ordered])
+    if sum_rolled_gold or any("rolledUpGold" in (b.get("summary") or {}) for b in ordered):
+        summary["rolledUpGold"] = sum_rolled_gold
+
+    # Schema v8 char-level rollups & compact per-char exploreState
+    char_rolled_gold = _merge_rolled_up_gold([b.get("rolledUpGold") for b in ordered])
+    char_zone_totals = _merge_zone_time_totals([b.get("zoneTimeTotals") for b in ordered])
+    explore_state = _merge_explore_state(ordered)
+
     max_next_id = max(
         [int(b.get("nextEventId") or 1) for b in ordered]
         + [
@@ -1144,6 +1490,12 @@ def _merge_character(bundles: list[dict[str, Any]]) -> dict[str, Any]:
         result["charSheet"] = char_sheet
     if recent_loot_origins or any("recentLootOrigins" in b for b in ordered):
         result["recentLootOrigins"] = recent_loot_origins
+    if explore_state is not None or any("exploreState" in b for b in ordered):
+        result["exploreState"] = explore_state if explore_state is not None else {}
+    if char_rolled_gold or any("rolledUpGold" in b for b in ordered):
+        result["rolledUpGold"] = char_rolled_gold
+    if char_zone_totals or any("zoneTimeTotals" in b for b in ordered):
+        result["zoneTimeTotals"] = char_zone_totals
 
     # 9. Forward-compatible pass-through for any future/unknown per-character keys
     for b in ordered:
@@ -1209,6 +1561,9 @@ def merge_saved_variables_dicts(dbs: list[dict[str, Any]]) -> dict[str, Any]:
     saved_outfits = _merge_saved_outfits(ordered_dbs)
     if saved_outfits or any("savedOutfits" in d for d in ordered_dbs):
         result["savedOutfits"] = saved_outfits
+    account_heritage = _merge_account_heritage(ordered_dbs)
+    if account_heritage is not None or any("accountHeritage" in d for d in ordered_dbs):
+        result["accountHeritage"] = account_heritage if account_heritage is not None else {}
     if latest_audit is not None:
         result["auditReport"] = latest_audit
     for rk, rv in extra_root.items():

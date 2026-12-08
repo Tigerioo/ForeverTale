@@ -133,3 +133,12 @@ def test_mcp_server_tools(tmp_path: Path, monkeypatch) -> None:
 
     bad_sql = json.loads(mcp_server.query_chronicle_sql("DROP TABLE level_history"))
     assert "error" in bad_sql
+
+
+def test_mcp_empty_db_error_mentions_forevertale_lua(tmp_path: Path, monkeypatch) -> None:
+    db_file = tmp_path / "empty_mcp.db"
+    monkeypatch.setattr(mcp_server, "DB_PATH", db_file)
+
+    err = json.loads(mcp_server.get_character_overview())
+    assert "error" in err
+    assert "ForeverTale.lua" in err["error"]

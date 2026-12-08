@@ -99,7 +99,7 @@ def sync_lua_file(
     db_path: Path | str = DEFAULT_DB_PATH,
     screenshots_dir: Path | None = None,
 ) -> dict[str, dict[str, int]]:
-    """Parse one AzerothChronicle.lua file and upsert all characters into SQLite."""
+    """Parse one ForeverTale.lua (or legacy AzerothChronicle.lua) file and upsert all characters into SQLite."""
     path = Path(lua_path)
     init_db(db_path)
     raw = path.read_text(encoding="utf-8")
@@ -111,6 +111,7 @@ def sync_lua_file(
     characters = root.get("characters") or {}
     if not isinstance(characters, dict):
         return {}
+    account_heritage = root.get("accountHeritage")
 
     if screenshots_dir is None:
         # Infer <wow_flavor>/Screenshots from <wow_flavor>/WTF/Account/<ACC>/SavedVariables/file.lua
@@ -129,7 +130,11 @@ def sync_lua_file(
         for char_guid, char_data in characters.items():
             if isinstance(char_data, dict):
                 summary[str(char_guid)] = upsert_character_bundle(
-                    conn, str(char_guid), char_data, screenshot_matcher=matcher
+                    conn,
+                    str(char_guid),
+                    char_data,
+                    screenshot_matcher=matcher,
+                    account_heritage=account_heritage,
                 )
         conn.commit()
     return summary
@@ -160,9 +165,9 @@ class _SavedVarsHandler(FileSystemEventHandler):
         time.sleep(0.3)  # let WoW finish flushing the file
         try:
             res = sync_lua_file(resolved, self._db_path)
-            print(f"[AzerothChronicle] Synced {resolved.name}: {res}", flush=True)
+            print(f"[ForeverTale] Synced {resolved.name}: {res}", flush=True)
         except Exception as exc:  # noqa: BLE001
-            print(f"[AzerothChronicle] Sync warning for {resolved}: {exc}", flush=True)
+            print(f"[ForeverTale] Sync warning for {resolved}: {exc}", flush=True)
 
 
 def watch_saved_variables(lua_paths: list[Path], db_path: Path = DEFAULT_DB_PATH) -> None:
@@ -171,7 +176,7 @@ def watch_saved_variables(lua_paths: list[Path], db_path: Path = DEFAULT_DB_PATH
     for p in lua_paths:
         if p.exists():
             res = sync_lua_file(p, db_path)
-            print(f"[AzerothChronicle] Initial sync {p}: {res}", flush=True)
+            print(f"[ForeverTale] Initial sync {p}: {res}", flush=True)
 
     observer = Observer()
     handler = _SavedVarsHandler(set(lua_paths), db_path)
@@ -179,7 +184,7 @@ def watch_saved_variables(lua_paths: list[Path], db_path: Path = DEFAULT_DB_PATH
     for d in watched_dirs:
         d.mkdir(parents=True, exist_ok=True)
         observer.schedule(handler, str(d), recursive=False)
-        print(f"[AzerothChronicle] Watching {d} ...", flush=True)
+        print(f"[ForeverTale] Watching {d} ...", flush=True)
 
     observer.start()
     try:
@@ -639,8 +644,8 @@ def seed_demo_data(db_path: Path | str = DEFAULT_DB_PATH) -> dict[str, int]:
 
 
 def main() -> None:
-    parser = argparse.ArgumentParser(description="Azeroth Chronicle SavedVariables -> SQLite Sync CLI")
-    parser.add_argument("--lua", type=Path, help="Path to AzerothChronicle.lua")
+    parser = argparse.ArgumentParser(description="ForeverTale SavedVariables -> SQLite Sync CLI")
+    parser.add_argument("--lua", type=Path, help="Path to ForeverTale.lua (or legacy AzerothChronicle.lua)")
     parser.add_argument("--db", type=Path, default=DEFAULT_DB_PATH, help="SQLite DB path")
     parser.add_argument("--watch", action="store_true", help="Continuously watch SavedVariables changes")
     parser.add_argument("--seed-demo", action="store_true", help="Seed realistic Lv.1-60 Forever demo data")
@@ -648,13 +653,13 @@ def main() -> None:
 
     if args.seed_demo:
         counts = seed_demo_data(args.db)
-        print(f"[AzerothChronicle] Demo journey seeded into {args.db}: {counts}")
+        print(f"[ForeverTale] Demo journey seeded into {args.db}: {counts}")
         return
 
     targets = [args.lua] if args.lua else discover_saved_variables()
     if not targets:
         print(
-            "[AzerothChronicle] 未自动发现 AzerothChronicle.lua。\n"
+            "[ForeverTale] 未自动发现 ForeverTale.lua（或旧版 AzerothChronicle.lua）。\n"
             "请先将插件安装到 WoW 无限服并登录/下线一次，或通过 --lua 指定文件路径，\n"
             "也可以运行 `azeroth-sync --seed-demo` 先体验演示数据。"
         )
@@ -665,7 +670,7 @@ def main() -> None:
     else:
         for p in targets:
             res = sync_lua_file(p, args.db)
-            print(f"[AzerothChronicle] Synced {p} -> {args.db}: {res}")
+            print(f"[ForeverTale] Synced {p} -> {args.db}: {res}")
 
 
 if __name__ == "__main__":

@@ -610,3 +610,224 @@ def test_rolling_backups_survive_multiple_sync_rounds_and_stay_out_of_git(tmp_pa
     st = subprocess.run(["git", "-C", str(repo), "status", "--porcelain"], capture_output=True, text=True, check=True)
     assert st.stdout.strip() == ""
 
+
+def test_schema_v8_account_heritage_short_gold_and_rollups_merge(tmp_path: Path) -> None:
+    """Verify Schema v8 lossless CRDT merge + v7<->v8 cross-version compatibility & idempotency."""
+    # Device A: legacy Schema v7 with long-key goldLedger & per-char legacySnapshot (higher progress on #9001)
+    dev_a_v7 = {
+        "schemaVersion": 7,
+        "addonVersion": "1.6.2",
+        "settings": {"hudMode": "card"},
+        "characters": {
+            "Player-Forever-800": {
+                "meta": {"charGuid": "Player-Forever-800", "name": "苍穹行者", "realm": "无限服", "createdAt": 1795000000},
+                "summary": {
+                    "currentLevel": 42,
+                    "totalPlayedSec": 300000,
+                    "levelPlayedSec": 6000,
+                    "lastMoney": 250000,
+                },
+                "zoneSessions": [
+                    {"id": 1, "sessionId": "s-a", "level": 42, "mapId": 1446, "zone": "塔纳利斯", "enteredAt": 1796200000, "leftAt": 1796203600, "activeSeconds": 3600}
+                ],
+                "goldLedger": [
+                    {
+                        "id": 1,
+                        "recordedAt": 1796201000,
+                        "deltaCopper": 12000,
+                        "balanceCopper": 250000,
+                        "category": "quest",
+                        "zone": "塔纳利斯",
+                        "level": 42,
+                        "questId": 1690,
+                    }
+                ],
+                "legacySnapshot": [
+                    {
+                        "id": 9001,
+                        "name": "艾泽拉斯百战老兵",
+                        "catName": "职业传承",
+                        "isLegacyPoint": True,
+                        "isZoneExplore": False,
+                        "completed": True,
+                        "cur": 60,
+                        "max": 60,
+                        "pct": 100,
+                        "earnedDate": "2026-12-01",
+                    }
+                ],
+            }
+        },
+    }
+
+    # Device B: Schema v8 with top-level accountHeritage, short-key & verbose goldLedger, rolledUpGold, zoneTimeTotals, exploreState
+    dev_b_v8 = {
+        "schemaVersion": 8,
+        "addonVersion": "1.7.0",
+        "settings": {"hudMode": "card", "navWorldPins": True},
+        "accountHeritage": {
+            9001: {"id": 9001, "name": "艾泽拉斯百战老兵", "catId": 10, "isLegacyPoint": True, "cur": 42, "max": 60, "completed": False},
+            9002: {"id": 9002, "name": "金币大亨", "catId": 11, "isLegacyPoint": True, "cur": 1000, "max": 1000, "completed": True},
+        },
+        "characters": {
+            "Player-Forever-800": {
+                "meta": {"charGuid": "Player-Forever-800", "name": "苍穹行者", "realm": "无限服", "createdAt": 1795000000},
+                "summary": {
+                    "currentLevel": 44,
+                    "totalPlayedSec": 330000,
+                    "levelPlayedSec": 4500,
+                    "lastMoney": 295000,
+                    "zoneTimeTotals": {"艾尔文森林": 14400, "西部荒野": 18000},
+                },
+                "exploreState": {
+                    778: {"id": 778, "zoneKey": "暮色森林", "name": "探索暮色森林", "cur": 9, "max": 11, "completed": False, "missing": ["乌鸦岭墓地", "黎明森林"]},
+                },
+                "rolledUpGold": {
+                    "count": 420,
+                    "cutoffTs": 1796100000,
+                    "totalIncome": 800000,
+                    "totalExpense": 300000,
+                    "byCategory": {
+                        "quest": {"income": 500000, "expense": 0, "count": 210},
+                        "repair": {"income": 0, "expense": 120000, "count": 90},
+                    },
+                    "byLevel": {
+                        20: {"income": 150000, "expense": 40000, "count": 60},
+                    },
+                    "topExpenses": [
+                        {"t": 1795500000, "d": -900000, "c": "mount", "z": "暴风城", "l": 40},
+                    ],
+                },
+                "goldLedger": [
+                    # Same semantic event as Device A's long-key row -> MUST deduplicate!
+                    {"t": 1796201000, "d": 12000, "c": "quest", "z": "塔纳利斯", "l": 42},
+                    # New short-key event
+                    {"t": 1796250000, "d": -3500, "c": "repair", "z": "塔纳利斯", "l": 44},
+                    # New v8 verbose-key event
+                    {"ts": 1796260000, "delta": 48500, "category": "ah", "zone": "暴风城", "level": 44},
+                ],
+            }
+        },
+    }
+
+    # Device C: newer Schema v8 with progressed exploreState, expanded rollups, and new accountHeritage point
+    dev_c_v8 = {
+        "schemaVersion": 8,
+        "addonVersion": "1.7.0",
+        "settings": {"hudMode": "card", "navWorldPins": True},
+        "accountHeritage": {
+            9002: {"id": 9002, "name": "金币大亨", "catId": 11, "isLegacyPoint": True, "cur": 1000, "max": 1000, "completed": True},
+            9003: {"id": 9003, "name": "地下城征服者", "catId": 12, "isLegacyPoint": True, "cur": 15, "max": 20, "completed": False},
+        },
+        "characters": {
+            "Player-Forever-800": {
+                "meta": {"charGuid": "Player-Forever-800", "name": "苍穹行者", "realm": "无限服", "createdAt": 1795000000},
+                "summary": {
+                    "currentLevel": 45,
+                    "totalPlayedSec": 350000,
+                    "levelPlayedSec": 1200,
+                    "lastMoney": 320000,
+                    "zoneTimeTotals": {"艾尔文森林": 14400, "西部荒野": 21600, "荆棘谷": 25200},
+                },
+                "exploreState": {
+                    778: {"id": 778, "zoneKey": "暮色森林", "name": "探索暮色森林", "cur": 11, "max": 11, "completed": True, "missing": []},
+                },
+                "rolledUpGold": {
+                    "count": 460,
+                    "cutoffTs": 1796150000,
+                    "totalIncome": 880000,
+                    "totalExpense": 340000,
+                    "byCategory": {
+                        "quest": {"income": 560000, "expense": 0, "count": 235},
+                        "repair": {"income": 0, "expense": 150000, "count": 105},
+                    },
+                    "topExpenses": [
+                        {"t": 1795500000, "d": -900000, "c": "mount", "z": "暴风城", "l": 40},
+                        {"t": 1796120000, "d": -180000, "c": "ah", "z": "暴风城", "l": 44},
+                    ],
+                },
+                "goldLedger": [
+                    {"t": 1796300000, "d": 25000, "c": "quest", "z": "菲拉斯", "l": 45},
+                ],
+            }
+        },
+    }
+
+    merged = merge_saved_variables_dicts([dev_a_v7, dev_b_v8, dev_c_v8])
+    assert merged["schemaVersion"] == 8
+
+    # Top-level accountHeritage merged all 3 points & absorbed Device A's v7 completion of #9001
+    ah = merged["accountHeritage"]
+    assert set(ah.keys()) == {9001, 9002, 9003}
+    assert ah[9001]["completed"] is True and ah[9001]["cur"] == 60
+    assert ah[9002]["completed"] is True
+    assert ah[9003]["cur"] == 15
+
+    ch = merged["characters"]["Player-Forever-800"]
+    # goldLedger: 4 distinct events (12000 quest deduped across v7 long & v8 short!), sorted ascending by ts
+    assert len(ch["goldLedger"]) == 4
+    ts_order = [r.get("recordedAt") or r.get("ts") or r.get("t") for r in ch["goldLedger"]]
+    assert ts_order == [1796201000, 1796250000, 1796260000, 1796300000]
+    # Deduped event kept short-key style from newer v8 AND carried over Device A's extra questId metadata
+    assert ch["goldLedger"][0]["questId"] == 1690
+    assert ch["goldLedger"][0]["b"] == 250000
+
+    # rolledUpGold monotonic maxima + deduped topExpenses
+    rg = ch["rolledUpGold"]
+    assert rg["count"] == 460
+    assert rg["byCategory"]["quest"]["income"] == 560000
+    assert rg["byCategory"]["repair"]["expense"] == 150000
+    assert rg["byLevel"][20]["income"] == 150000
+    assert len(rg["topExpenses"]) == 2
+
+    # summary.zoneTimeTotals monotonic maxima
+    zt = ch["summary"]["zoneTimeTotals"]
+    assert zt == {"艾尔文森林": 14400, "西部荒野": 21600, "荆棘谷": 25200}
+
+    # exploreState upgraded to completed
+    assert ch["exploreState"][778]["completed"] is True
+    assert ch["exploreState"][778]["missing"] == []
+
+    # Lua serialization round-trip + strict idempotency + luajit compile
+    lua_text = dump_saved_variables(merged, "ForeverTaleDB")
+    out_lua = tmp_path / "ForeverTale_v8.lua"
+    out_lua.write_text(lua_text, encoding="utf-8")
+    reparsed = parse_saved_variables(lua_text)["ForeverTaleDB"]
+    merged_again = merge_saved_variables_dicts([reparsed, dev_a_v7, dev_b_v8, dev_c_v8])
+    assert merged_again == merged
+
+    if shutil.which("luajit"):
+        proc = subprocess.run(["luajit", "-bl", str(out_lua)], capture_output=True, text=True)
+        assert proc.returncode == 0, proc.stderr
+
+
+def test_schema_v8_account_heritage_wrapper_shape() -> None:
+    """Wrapper-dict accountHeritage ({updatedAt, items=[...]}) merges monotonically & keeps shape."""
+    d1 = {
+        "schemaVersion": 8,
+        "accountHeritage": {
+            "updatedAt": 1796100000,
+            "items": [
+                {"id": 9100, "name": "传承挑战A", "cur": 3, "max": 10, "completed": False},
+            ],
+        },
+        "characters": {},
+    }
+    d2 = {
+        "schemaVersion": 8,
+        "accountHeritage": {
+            "updatedAt": 1796200000,
+            "items": [
+                {"id": 9100, "name": "传承挑战A", "cur": 10, "max": 10, "completed": True},
+                {"id": 9101, "name": "传承挑战B", "cur": 2, "max": 5, "completed": False},
+            ],
+        },
+        "characters": {},
+    }
+    merged = merge_saved_variables_dicts([d1, d2])
+    assert merged["accountHeritage"]["updatedAt"] == 1796200000
+    items = merged["accountHeritage"]["items"]
+    assert len(items) == 2
+    assert items[0]["id"] == 9100 and items[0]["completed"] is True
+    assert items[1]["id"] == 9101 and items[1]["cur"] == 2
+

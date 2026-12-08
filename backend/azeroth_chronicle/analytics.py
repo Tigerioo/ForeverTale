@@ -76,11 +76,16 @@ def _aggregate_wilderness_zones(conn: sqlite3.Connection, char_guid: str) -> lis
     canonical_by_map: dict[int, str] = {
         mid: max(cands.items(), key=lambda kv: kv[1])[0] for mid, cands in name_weights.items() if cands
     }
+    map_by_canonical_name: dict[str, int] = {}
+    for mid, zname in canonical_by_map.items():
+        map_by_canonical_name.setdefault(zname, mid)
 
     buckets: dict[str, dict[str, Any]] = {}
 
     def ensure(map_id: int | None, raw_zone: str | None) -> dict[str, Any] | None:
         mid = int(map_id or 0)
+        if mid == 0 and raw_zone and raw_zone in map_by_canonical_name:
+            mid = map_by_canonical_name[raw_zone]
         zname = (canonical_by_map.get(mid) if mid > 0 else None) or (raw_zone or "") or "未知区域"
         if _is_capital_city(mid, zname):
             return None
@@ -104,12 +109,13 @@ def _aggregate_wilderness_zones(conn: sqlite3.Connection, char_guid: str) -> lis
         if not b:
             continue
         b["total_sec"] += int(r["active_seconds"] or 0)
-        lv = int(r["level"] or 1)
-        b["levels_set"].add(lv)
-        if lv < b["min_level"]:
-            b["min_level"] = lv
-        if lv > b["max_level"]:
-            b["max_level"] = lv
+        lv = int(r["level"] or 0)
+        if lv > 0:
+            b["levels_set"].add(lv)
+            if lv < b["min_level"]:
+                b["min_level"] = lv
+            if lv > b["max_level"]:
+                b["max_level"] = lv
         ent = r["entered_at"] or ""
         if ent and (not b["first_visited"] or ent < b["first_visited"]):
             b["first_visited"] = ent
@@ -719,7 +725,7 @@ class ChronicleAnalytics:
                        SUM(CASE WHEN delta_copper > 0 THEN delta_copper ELSE 0 END) AS income_c,
                        SUM(CASE WHEN delta_copper < 0 THEN ABS(delta_copper) ELSE 0 END) AS expense_c
                 FROM gold_ledger
-                WHERE char_guid = ?
+                WHERE char_guid = ? AND level > 0
                 GROUP BY level
                 ORDER BY level ASC
                 """,
@@ -730,7 +736,7 @@ class ChronicleAnalytics:
                 """
                 SELECT level, zone_name, category, delta_copper, recorded_at
                 FROM gold_ledger
-                WHERE char_guid = ? AND delta_copper < 0
+                WHERE char_guid = ? AND delta_copper < 0 AND source_id > 0
                 ORDER BY delta_copper ASC
                 LIMIT 5
                 """,
@@ -741,7 +747,7 @@ class ChronicleAnalytics:
                 """
                 SELECT substr(recorded_at, 1, 10) AS day, SUM(delta_copper) AS net_c
                 FROM gold_ledger
-                WHERE char_guid = ?
+                WHERE char_guid = ? AND source_id > 0
                 GROUP BY day
                 ORDER BY net_c DESC
                 LIMIT 1
