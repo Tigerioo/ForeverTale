@@ -55,21 +55,24 @@ function Motion.PlayReveal(frame, dy, duration)
 end
 
 -- ============================================================================
--- 2. Smooth Additive Specular Hover Glow (Replaces 1-Frame Abrupt Snaps!)
+-- 2. Smooth Specular Hover Glow (Engine-Safe Alpha, Never Clobbers Gradients!)
 -- ============================================================================
 function Motion.AttachHoverGlow(frame, r, g, b, maxAlpha)
     if not frame or frame._ftHoverGlow then return frame and frame._ftHoverGlow end
+    local peak = tonumber(maxAlpha) or 0.14
+    if peak < 0.02 then peak = 0.02 elseif peak > 0.35 then peak = 0.35 end
+
     local glow = frame:CreateTexture(nil, "OVERLAY", nil, 3)
-    glow:SetPoint("TOPLEFT", frame, "TOPLEFT", 1, -1)
-    glow:SetPoint("BOTTOMRIGHT", frame, "BOTTOMRIGHT", -1, 1)
-    if AC.Surface and AC.Surface.SetVerticalGradient then
-        AC.Surface.SetVerticalGradient(glow, r or 1.0, g or 0.88, b or 0.48, maxAlpha or 0.14, r or 1.0, g or 0.88, b or 0.48, 0.01)
-    else
-        glow:SetColorTexture(r or 1.0, g or 0.88, b or 0.48, maxAlpha or 0.12)
-    end
-    if type(glow.SetBlendMode) == "function" then pcall(glow.SetBlendMode, glow, "ADD") end
+    glow:SetPoint("TOPLEFT", frame, "TOPLEFT", 2, -2)
+    glow:SetPoint("BOTTOMRIGHT", frame, "BOTTOMRIGHT", -2, 2)
+    -- Use direct tinted ColorTexture + BLEND + peak-clamped Alpha (never SetVerticalGradient + SetAlpha(1),
+    -- which resets vertex alpha to 1.0 solid white in WoW 1.60.1 / 10.x+ engines!)
+    glow:SetColorTexture(r or 1.0, g or 0.88, b or 0.48, 1.0)
+    if type(glow.SetBlendMode) == "function" then pcall(glow.SetBlendMode, glow, "BLEND") end
     glow:SetAlpha(0)
+    glow:Hide()
     frame._ftHoverGlow = glow
+    frame._ftHoverPeak = peak
 
     if type(glow.CreateAnimationGroup) == "function" then
         local okIn, agIn = pcall(glow.CreateAnimationGroup, glow)
@@ -77,12 +80,13 @@ function Motion.AttachHoverGlow(frame, r, g, b, maxAlpha)
             local a = agIn:CreateAnimation("Alpha")
             if type(a) == "table" then
                 a:SetFromAlpha(0)
-                a:SetToAlpha(1)
+                a:SetToAlpha(peak)
                 a:SetDuration(0.11)
                 if type(a.SetSmoothing) == "function" then a:SetSmoothing("OUT") end
             end
             if type(agIn.SetScript) == "function" then
-                agIn:SetScript("OnFinished", function() glow:SetAlpha(1) end)
+                agIn:SetScript("OnPlay", function() glow:Show() end)
+                agIn:SetScript("OnFinished", function() glow:SetAlpha(peak); glow:Show() end)
             end
             frame._ftHoverIn = agIn
         end
@@ -90,16 +94,27 @@ function Motion.AttachHoverGlow(frame, r, g, b, maxAlpha)
         if okOut and type(agOut) == "table" and type(agOut.CreateAnimation) == "function" then
             local a = agOut:CreateAnimation("Alpha")
             if type(a) == "table" then
-                a:SetFromAlpha(1)
+                a:SetFromAlpha(peak)
                 a:SetToAlpha(0)
                 a:SetDuration(0.14)
                 if type(a.SetSmoothing) == "function" then a:SetSmoothing("OUT") end
             end
             if type(agOut.SetScript) == "function" then
-                agOut:SetScript("OnFinished", function() glow:SetAlpha(0) end)
+                agOut:SetScript("OnFinished", function() glow:SetAlpha(0); glow:Hide() end)
             end
             frame._ftHoverOut = agOut
         end
+    end
+
+    if type(frame.HookScript) == "function" then
+        pcall(frame.HookScript, frame, "OnHide", function(self)
+            if self._ftHoverIn then self._ftHoverIn:Stop() end
+            if self._ftHoverOut then self._ftHoverOut:Stop() end
+            if self._ftHoverGlow then
+                self._ftHoverGlow:SetAlpha(0)
+                self._ftHoverGlow:Hide()
+            end
+        end)
     end
 
     return glow
@@ -107,25 +122,35 @@ end
 
 function Motion.SetHoverState(frame, hovered)
     if not frame or not frame._ftHoverGlow then return end
+    local glow = frame._ftHoverGlow
+    local peak = frame._ftHoverPeak or 0.14
     if IsReduced() then
-        frame._ftHoverGlow:SetAlpha(hovered and 1 or 0)
+        if hovered then
+            glow:SetAlpha(peak)
+            glow:Show()
+        else
+            glow:SetAlpha(0)
+            glow:Hide()
+        end
         return
     end
     if hovered then
         if frame._ftHoverOut then frame._ftHoverOut:Stop() end
+        glow:Show()
         if frame._ftHoverIn then
             frame._ftHoverIn:Stop()
             pcall(frame._ftHoverIn.Play, frame._ftHoverIn)
         else
-            frame._ftHoverGlow:SetAlpha(1)
+            glow:SetAlpha(peak)
         end
     else
         if frame._ftHoverIn then frame._ftHoverIn:Stop() end
-        if frame._ftHoverOut then
+        if frame._ftHoverOut and glow:IsShown() then
             frame._ftHoverOut:Stop()
             pcall(frame._ftHoverOut.Play, frame._ftHoverOut)
         else
-            frame._ftHoverGlow:SetAlpha(0)
+            glow:SetAlpha(0)
+            glow:Hide()
         end
     end
 end
