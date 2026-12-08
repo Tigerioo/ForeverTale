@@ -1,10 +1,10 @@
--- ForeverTale: View 02 — Interactive Cartographic Blizzard Atlas 2.0 (山河行纪 · 足迹地图)
--- Features:
---   * 100% additive-blended Blizzard geographic silhouettes (ZERO black rectangles on EK/KAL/WORLD!)
---   * All-lens Single-Zone Real Blizzard Map drill-down (Explore fog pins, Footprint chronicle, Death GIS density)
---   * 1-click sub-zone navigation (both on map pins & scrollable right-panel list) + nearest-neighbor sweep route preview
---   * Live "You Are Here" rotated player arrow + [定位我] instant jump + native right-click zoom-out hierarchy
---   * Bidirectional Map <-> Ranking List hover silhouette & ring cross-linking + dual-skin (Obsidian / Parchment) support
+-- ForeverTale: View 02 — Interactive Cartographic Blizzard Atlas 2.1 (山河行纪 · 足迹地图)
+-- Clean 3-Zone Cartography Architecture:
+--   * Top Control Bar: Region (去哪看) | Lens (看什么) | Locate Me (定位我) — zero duplicate actions
+--   * Left Map + 3-Layer Summary Strip: 3:2 native Blizzard map, 8-dir pin-aware collision-free labels,
+--     strict lens purity (flight arcs only in Footprint lens), zero floating ocean clutter, zero truncation
+--   * Right 2-Card Workbench: Clean Selected-Zone Inspector (header Archive/Pin + compact metric strip +
+--     1-click subzone nav list + 2 never-duplicated primary buttons) + Ordered Zone Directory / Leaderboard
 --   * Zero idle OnUpdate, zero WorldMapFrame taint, pooled regions, Lua 5.1 safe (<15 upvalues per closure)
 
 local AC = _G.ForeverTale
@@ -20,7 +20,7 @@ local MAP_W, MAP_H = 582, 392
 local BASE_W, BASE_H = MAP_W - 4, MAP_H - 4 -- 578 x 388 = exact 3:2 Blizzard map ratio
 local RIGHT_X = MAP_W + 10
 local RIGHT_W = CONTENT_W - RIGHT_X -- 262px
-local BAR_W = 508
+local BAR_W = 558
 
 local function GetC()
     return AC.Charts
@@ -28,11 +28,6 @@ end
 
 local function GetSkin()
     return AC.Theme and AC.Theme.Get and AC.Theme.Get() or nil
-end
-
-local function IsLightSkin()
-    local sk = GetSkin()
-    return sk and sk.isLight == true
 end
 
 local function GetFootprintThermalRGB(t)
@@ -59,7 +54,14 @@ local function GetDeathThermalRGB(t)
 end
 
 local function SetBarFill(tex, maxW, pct, r1, g1, b1, r2, g2, b2)
-    local w = math.max(3, math.floor(maxW * math.max(0, math.min(1, pct))))
+    local p = math.max(0, math.min(1, pct or 0))
+    if p <= 0.001 then
+        tex:SetWidth(1)
+        tex:Hide()
+        return
+    end
+    tex:Show()
+    local w = math.max(4, math.floor(maxW * p))
     tex:SetWidth(w)
     if AC.Surface and AC.Surface.SetHorizontalGradient then
         AC.Surface.SetHorizontalGradient(tex, r1, g1, b1, 0.95, r2, g2, b2, 0.98)
@@ -68,35 +70,74 @@ local function SetBarFill(tex, maxW, pct, r1, g1, b1, r2, g2, b2)
     end
 end
 
--- 4-direction collision-avoiding floating label placer (Right -> Left -> Top -> Bottom)
-local function CreateTagPlacer(cw, ch)
+-- Safe width estimation so freshly-set CJK labels never under-report width before layout
+local function EstimateTagWidth(fs, text)
+    local sw = (fs and fs.GetStringWidth and fs:GetStringWidth()) or 0
+    local bytes = type(text) == "string" and #text or 4
+    -- UTF-8 CJK char = 3 bytes (~11px), ASCII = 1 byte (~6.5px) -> ~4.2px per byte safe floor
+    local est = math.floor(bytes * 4.1)
+    return math.max(44, math.ceil(math.max(sw, est) + 12))
+end
+
+-- 8-direction pin-aware collision-free label placer (never overlaps other labels OR other zone pins!)
+local function CreateTagPlacer(cw, ch, pinObstacles)
     local placed = {}
-    local function fits(rx, ry, rw, rh)
-        if rx < 4 or ry < 28 or (rx + rw) > (cw - 4) or (ry + rh) > (ch - 26) then
+    local pins = pinObstacles or {}
+
+    local function fits(rx, ry, rw, rh, selfKey)
+        if rx < 6 or ry < 30 or (rx + rw) > (cw - 6) or (ry + rh) > (ch - 26) then
             return false
         end
         for _, b in ipairs(placed) do
-            if not (rx + rw + 4 < b.x or rx > b.x + b.w + 4 or ry + rh + 3 < b.y or ry > b.y + b.h + 3) then
+            if not (rx + rw + 8 < b.x or rx > b.x + b.w + 8 or ry + rh + 6 < b.y or ry > b.y + b.h + 6) then
                 return false
+            end
+        end
+        for _, o in ipairs(pins) do
+            if o.key ~= selfKey then
+                if not (rx + rw + 3 < (o.x - 10) or rx > (o.x + 10) + 3 or ry + rh + 3 < (o.y - 10) or ry > (o.y + 10) + 3) then
+                    return false
+                end
             end
         end
         return true
     end
-    return function(px, py, tw, th, forcePlace)
+
+    return function(px, py, tw, th, forcePlace, selfKey)
         local candidates = {
-            { rx = px + 11,       ry = py - th * 0.5, pt = "LEFT",   rel = "RIGHT",  ox = 2,  oy = 0  },
-            { rx = px - 11 - tw,  ry = py - th * 0.5, pt = "RIGHT",  rel = "LEFT",   ox = -2, oy = 0  },
-            { rx = px - tw * 0.5, ry = py - 11 - th,  pt = "BOTTOM", rel = "TOP",    ox = 0,  oy = 2  },
-            { rx = px - tw * 0.5, ry = py + 11,       pt = "TOP",    rel = "BOTTOM", ox = 0,  oy = -2 },
+            { rx = px + 13,       ry = py - th * 0.5, pt = "LEFT",        rel = "RIGHT",       ox = 4,  oy = 0  },
+            { rx = px - 13 - tw,  ry = py - th * 0.5, pt = "RIGHT",       rel = "LEFT",        ox = -4, oy = 0  },
+            { rx = px - tw * 0.5, ry = py - 13 - th,  pt = "BOTTOM",      rel = "TOP",         ox = 0,  oy = 4  },
+            { rx = px - tw * 0.5, ry = py + 13,       pt = "TOP",         rel = "BOTTOM",      ox = 0,  oy = -4 },
+            { rx = px + 10,       ry = py - 10 - th,  pt = "BOTTOMLEFT",  rel = "TOPRIGHT",    ox = 2,  oy = 2  },
+            { rx = px - 10 - tw,  ry = py - 10 - th,  pt = "BOTTOMRIGHT", rel = "TOPLEFT",     ox = -2, oy = 2  },
+            { rx = px + 10,       ry = py + 10,       pt = "TOPLEFT",     rel = "BOTTOMRIGHT", ox = 2,  oy = -2 },
+            { rx = px - 10 - tw,  ry = py + 10,       pt = "TOPRIGHT",    rel = "BOTTOMLEFT",  ox = -2, oy = -2 },
         }
         for _, c in ipairs(candidates) do
-            if fits(c.rx, c.ry, tw, th) then
+            if fits(c.rx, c.ry, tw, th, selfKey) then
                 table.insert(placed, { x = c.rx, y = c.ry, w = tw, h = th })
                 return c
             end
         end
         if forcePlace then
-            local c = (px + 11 + tw > cw - 6) and candidates[2] or candidates[1]
+            -- Try ignoring pin obstacles first, still avoiding existing labels
+            for _, c in ipairs(candidates) do
+                if c.rx >= 6 and c.ry >= 30 and (c.rx + tw) <= (cw - 6) and (c.ry + th) <= (ch - 26) then
+                    local hit = false
+                    for _, b in ipairs(placed) do
+                        if not (c.rx + tw + 4 < b.x or c.rx > b.x + b.w + 4 or c.ry + th + 3 < b.y or c.ry > b.y + b.h + 3) then
+                            hit = true
+                            break
+                        end
+                    end
+                    if not hit then
+                        table.insert(placed, { x = c.rx, y = c.ry, w = tw, h = th })
+                        return c
+                    end
+                end
+            end
+            local c = (px + 13 + tw > cw - 8) and candidates[2] or candidates[1]
             table.insert(placed, { x = c.rx, y = c.ry, w = tw, h = th })
             return c
         end
@@ -107,7 +148,6 @@ end
 local function GetPalette()
     local sk = GetSkin()
     return {
-        isLight = (sk and sk.isLight == true) or false,
         gold  = (sk and sk.textGold)    or { 0.96, 0.82, 0.46 },
         pri   = (sk and sk.textPrimary) or { 0.94, 0.90, 0.82 },
         sub   = (sk and sk.textSub)     or { 0.78, 0.72, 0.62 },
@@ -119,7 +159,7 @@ local function GetPalette()
 end
 
 -- ============================================================================
--- VIEW 02: 山河行纪「艾泽拉斯交互式实景足迹地图 2.0」(854 x 600)
+-- VIEW 02: 山河行纪「艾泽拉斯交互式实景足迹地图 2.1」(854 x 600)
 -- ============================================================================
 function VV.BuildAtlasJourneyView(parent, ctx, legacyFallbackBuilder)
     local C = GetC()
@@ -127,16 +167,17 @@ function VV.BuildAtlasJourneyView(parent, ctx, legacyFallbackBuilder)
     local v = CreateFrame("Frame", nil, parent)
     v:SetAllPoints(parent)
 
-    -- Consolidated state, widget, and helper tables (guarantees < 15 Lua 5.1 upvalues per closure!)
+    -- Consolidated state, widget, and helper tables (strictly < 15 Lua 5.1 upvalues per closure)
     local st = {
         subMode = "atlas", -- "atlas" | "classic"
         viewMode = (Atlas and Atlas.GetPlayerContinent and Atlas.GetPlayerContinent()) or "EK", -- "EK" | "KAL" | "WORLD"
         lensMode = "explore", -- "explore" | "footprint" | "death"
+        exploreListFilter = "near", -- "near" | "all"
         zoomZoneKey = nil,
         selectedZoneKey = nil,
         selectedDeathIdx = nil,
-        showFlightArcs = true,
-        labelDensity = "smart", -- "smart" | "all" | "minimal"
+        showFlightArcs = true, -- Only rendered in Footprint lens!
+        labelDensity = "smart", -- "smart" | "minimal" | "all"
         showExploredPins = true,
         showSweepRoute = true,
         mapZoom = 1.0,
@@ -177,30 +218,27 @@ function VV.BuildAtlasJourneyView(parent, ctx, legacyFallbackBuilder)
     end
 
     -- ========================================================================
-    -- TOP TOOLBAR (y = 0, h = 26)
+    -- ZONE A: CLEAN 3-GROUP TOP TOOLBAR (Region | Lens | Locate Me)
     -- ========================================================================
     ui.contBtns = {}
-    local bEK    = C.CreatePillButton(ui.atlasHost, L["东部王国"], 70, 25, function() st.zoomZoneKey = nil; st.selectedDeathIdx = nil; fn.ResetMapTransform(); st.viewMode = "EK";    st.selectedZoneKey = nil; v:Refresh() end)
-    local bKAL   = C.CreatePillButton(ui.atlasHost, L["卡利姆多"], 70, 25, function() st.zoomZoneKey = nil; st.selectedDeathIdx = nil; fn.ResetMapTransform(); st.viewMode = "KAL";   st.selectedZoneKey = nil; v:Refresh() end)
-    local bWORLD = C.CreatePillButton(ui.atlasHost, L["全景"],     48, 25, function() st.zoomZoneKey = nil; st.selectedDeathIdx = nil; fn.ResetMapTransform(); st.viewMode = "WORLD"; st.selectedZoneKey = nil; v:Refresh() end)
+    local bEK    = C.CreatePillButton(ui.atlasHost, L["东部王国"], 72, 25, function() st.zoomZoneKey = nil; st.selectedDeathIdx = nil; fn.ResetMapTransform(); st.viewMode = "EK";    st.selectedZoneKey = nil; v:Refresh() end)
+    local bKAL   = C.CreatePillButton(ui.atlasHost, L["卡利姆多"], 72, 25, function() st.zoomZoneKey = nil; st.selectedDeathIdx = nil; fn.ResetMapTransform(); st.viewMode = "KAL";   st.selectedZoneKey = nil; v:Refresh() end)
+    local bWORLD = C.CreatePillButton(ui.atlasHost, L["全景"],     50, 25, function() st.zoomZoneKey = nil; st.selectedDeathIdx = nil; fn.ResetMapTransform(); st.viewMode = "WORLD"; st.selectedZoneKey = nil; v:Refresh() end)
     ui.contBtns.EK, ui.contBtns.KAL, ui.contBtns.WORLD = bEK, bKAL, bWORLD
+
+    local nextX = VV.LayoutPillRow({ bEK, bKAL, bWORLD }, 0, 0, 5)
+
+    local barSep = ui.atlasHost:CreateTexture(nil, "ARTWORK")
+    barSep:SetPoint("TOPLEFT", nextX + 6, -4)
+    barSep:SetSize(1, 17)
+    barSep:SetColorTexture(0.56, 0.45, 0.26, 0.50)
 
     ui.bExpLens   = C.CreatePillButton(ui.atlasHost, L["★ 探索制霸"], 88, 25, function() st.selectedDeathIdx = nil; st.lensMode = "explore";   v:Refresh() end, true)
     ui.bFpLens    = C.CreatePillButton(ui.atlasHost, L["足迹热力"],   76, 25, function() st.selectedDeathIdx = nil; st.lensMode = "footprint"; v:Refresh() end)
     ui.bDeathLens = C.CreatePillButton(ui.atlasHost, L["死亡修罗场"], 84, 25, function() st.selectedDeathIdx = nil; st.lensMode = "death";     v:Refresh() end)
+    VV.LayoutPillRow({ ui.bExpLens, ui.bFpLens, ui.bDeathLens }, nextX + 16, 0, 5)
 
-    local nextX = VV.LayoutPillRow({ bEK, bKAL, bWORLD }, 0, 0, 5)
-    VV.LayoutPillRow({ ui.bExpLens, ui.bFpLens, ui.bDeathLens }, nextX + 10, 0, 5)
-
-    ui.expNavBtn = C.CreatePillButton(ui.atlasHost, L["★ 顺路开雾"], 98, 25, function()
-        if AC.Navigator and AC.Navigator.StartExplorationChain then
-            AC.Navigator.StartExplorationChain(st.zoomZoneKey or st.selectedZoneKey)
-            v:Refresh()
-        end
-    end, true)
-    ui.expNavBtn:SetPoint("TOPRIGHT", 0, 0)
-
-    ui.locateBtn = C.CreatePillButton(ui.atlasHost, L["◎ 定位我"], 76, 25, function()
+    ui.locateBtn = C.CreatePillButton(ui.atlasHost, L["◎ 定位我"], 84, 25, function()
         local pInfo = Atlas and Atlas.GetPlayerPositionOnMap and Atlas.GetPlayerPositionOnMap(nil)
         if not pInfo or not pInfo.curZoneKey or pInfo.curZoneKey == "" then
             AC.Print(L["当前位于副本或无法获取野外坐标。"])
@@ -223,10 +261,10 @@ function VV.BuildAtlasJourneyView(parent, ctx, legacyFallbackBuilder)
         if AC.Audio and AC.Audio.Play then AC.Audio.Play("subtle_ping") end
         v:Refresh()
     end)
-    ui.locateBtn:SetPoint("RIGHT", ui.expNavBtn, "LEFT", -6, 0)
+    ui.locateBtn:SetPoint("TOPRIGHT", 0, 0)
 
     -- ========================================================================
-    -- LEFT TOP: INTERACTIVE MAP VIEWPORT (582 x 392)
+    -- ZONE B (TOP): INTERACTIVE BLIZZARD MAP CANVAS (582 x 392, exact 3:2)
     -- ========================================================================
     local mapFrame = C.CreateCard(ui.atlasHost, MAP_W, MAP_H, C.COLORS.borderGold, { keepDark = true })
     mapFrame:SetPoint("TOPLEFT", 0, -34)
@@ -251,7 +289,7 @@ function VV.BuildAtlasJourneyView(parent, ctx, legacyFallbackBuilder)
         ui.fallbackBg:SetColorTexture(0.06, 0.10, 0.14, 1.0)
     end
 
-    -- Dedicated interactive hover & selection overlays (ALWAYS ADD blend -> ZERO black boxes!)
+    -- Hover & Selection overlays (ALWAYS ADD blend -> zero black rectangles!)
     ui.hoverHlTex = ui.mapLayer:CreateTexture(nil, "BORDER", nil, 4)
     if type(ui.hoverHlTex.SetBlendMode) == "function" then ui.hoverHlTex:SetBlendMode("ADD") end
     ui.hoverHlTex:Hide()
@@ -266,26 +304,26 @@ function VV.BuildAtlasJourneyView(parent, ctx, legacyFallbackBuilder)
     if type(ui.selRing.SetBlendMode) == "function" then ui.selRing:SetBlendMode("ADD") end
     ui.selRing:Hide()
 
-    -- Live "You Are Here" Player Position Marker
+    -- Live "You Are Here" Player Marker
     local pm = CreateFrame("Frame", nil, ui.mapLayer)
     pm:SetSize(22, 22)
     pm:SetFrameLevel(29)
     pm:EnableMouse(true)
     pm.halo = pm:CreateTexture(nil, "BACKGROUND")
     pm.halo:SetTexture(Atlas and Atlas.HALO_TEXTURE or "Interface\\Buttons\\WHITE8x8")
-    pm.halo:SetSize(34, 34)
+    pm.halo:SetSize(30, 30)
     pm.halo:SetPoint("CENTER", 0, 0)
     if type(pm.halo.SetBlendMode) == "function" then pm.halo:SetBlendMode("ADD") end
-    pm.halo:SetVertexColor(0.28, 0.96, 0.62, 0.72)
+    pm.halo:SetVertexColor(0.28, 0.96, 0.62, 0.65)
     pm.ring = pm:CreateTexture(nil, "BORDER")
     pm.ring:SetTexture(Atlas and Atlas.RING_TEXTURE or "Interface\\Buttons\\WHITE8x8")
-    pm.ring:SetSize(20, 20)
+    pm.ring:SetSize(18, 18)
     pm.ring:SetPoint("CENTER", 0, 0)
     if type(pm.ring.SetBlendMode) == "function" then pm.ring:SetBlendMode("ADD") end
-    pm.ring:SetVertexColor(0.42, 0.98, 0.72, 0.90)
+    pm.ring:SetVertexColor(0.42, 0.98, 0.72, 0.88)
     pm.arrow = pm:CreateTexture(nil, "OVERLAY")
     pm.arrow:SetTexture((Atlas and (Atlas.ARROW_TEXTURE or Atlas.DOT_TEXTURE)) or "Interface\\Buttons\\WHITE8x8")
-    pm.arrow:SetSize(16, 16)
+    pm.arrow:SetSize(15, 15)
     pm.arrow:SetPoint("CENTER", 0, 0)
     pm.arrow:SetVertexColor(0.98, 0.96, 0.72, 1.0)
     pm:Hide()
@@ -300,7 +338,6 @@ function VV.BuildAtlasJourneyView(parent, ctx, legacyFallbackBuilder)
     v.subRowPool = {}
     v.radarPool = {}
 
-    -- Hover & Transform helpers
     function fn.ClearHoverFeedback()
         ui.hoverHlTex:Hide()
         ui.hoverRing:Hide()
@@ -313,7 +350,7 @@ function VV.BuildAtlasJourneyView(parent, ctx, legacyFallbackBuilder)
         end
         local px, py = pin.x * st.curCw, pin.y * st.curCh
         ui.hoverRing:ClearAllPoints()
-        ui.hoverRing:SetSize(34, 34)
+        ui.hoverRing:SetSize(32, 32)
         ui.hoverRing:SetPoint("CENTER", ui.mapLayer, "TOPLEFT", px, -py)
         if st.lensMode == "death" and (pin.deaths or 0) > 0 then
             ui.hoverRing:SetVertexColor(1.0, 0.42, 0.34, 0.95)
@@ -324,7 +361,6 @@ function VV.BuildAtlasJourneyView(parent, ctx, legacyFallbackBuilder)
         end
         ui.hoverRing:Show()
 
-        -- ONLY draw Blizzard geographic silhouette on EK/KAL (NEVER on WORLD 947!) and ALWAYS ADD blend!
         if (st.viewMode == "EK" or st.viewMode == "KAL") and Atlas and Atlas.GetZoneHighlight then
             local hl = Atlas.GetZoneHighlight(st.curViewMapID, pin.x, pin.y, pin.minX, pin.maxX, pin.minY, pin.maxY)
             if hl then
@@ -340,11 +376,11 @@ function VV.BuildAtlasJourneyView(parent, ctx, legacyFallbackBuilder)
                 ui.hoverHlTex:SetPoint("TOPLEFT", ui.mapLayer, "TOPLEFT", hl.offX * st.curCw, -hl.offY * st.curCh)
                 if type(ui.hoverHlTex.SetBlendMode) == "function" then ui.hoverHlTex:SetBlendMode("ADD") end
                 if st.lensMode == "death" and (pin.deaths or 0) > 0 then
-                    ui.hoverHlTex:SetVertexColor(1.0, 0.32, 0.24, 0.58)
+                    ui.hoverHlTex:SetVertexColor(1.0, 0.32, 0.24, 0.52)
                 elseif pin.isNear then
-                    ui.hoverHlTex:SetVertexColor(0.32, 0.96, 0.90, 0.52)
+                    ui.hoverHlTex:SetVertexColor(0.32, 0.96, 0.90, 0.48)
                 else
-                    ui.hoverHlTex:SetVertexColor(1.0, 0.84, 0.36, 0.52)
+                    ui.hoverHlTex:SetVertexColor(1.0, 0.84, 0.36, 0.48)
                 end
                 ui.hoverHlTex:Show()
             else
@@ -362,7 +398,7 @@ function VV.BuildAtlasJourneyView(parent, ctx, legacyFallbackBuilder)
             return
         end
         ui.hoverRing:ClearAllPoints()
-        ui.hoverRing:SetSize(30, 30)
+        ui.hoverRing:SetSize(28, 28)
         ui.hoverRing:SetPoint("CENTER", ui.mapLayer, "TOPLEFT", sp._px, -sp._py)
         ui.hoverRing:SetVertexColor(1.0, 0.88, 0.38, 0.98)
         ui.hoverRing:Show()
@@ -375,7 +411,7 @@ function VV.BuildAtlasJourneyView(parent, ctx, legacyFallbackBuilder)
             return
         end
         ui.hoverRing:ClearAllPoints()
-        ui.hoverRing:SetSize(34, 34)
+        ui.hoverRing:SetSize(32, 32)
         ui.hoverRing:SetPoint("CENTER", ui.mapLayer, "TOPLEFT", dp._px, -dp._py)
         ui.hoverRing:SetVertexColor(1.0, 0.42, 0.32, 0.98)
         ui.hoverRing:Show()
@@ -417,7 +453,7 @@ function VV.BuildAtlasJourneyView(parent, ctx, legacyFallbackBuilder)
         if not skipRefresh then v:Refresh() end
     end
 
-    -- Floating HUD Overlays inside mapCanvas
+    -- Minimal, unobtrusive in-map controls (Zoom pill top-right; Breadcrumb ONLY in single-zone view!)
     local zoomOutBtn = C.CreatePillButton(ui.mapCanvas, "-", 22, 21, function() fn.SetMapZoom(st.mapZoom - 0.35, BASE_W * 0.5, BASE_H * 0.5, false) end)
     zoomOutBtn:SetPoint("TOPRIGHT", -72, -8)
     zoomOutBtn:SetFrameLevel(36)
@@ -444,28 +480,17 @@ function VV.BuildAtlasJourneyView(parent, ctx, legacyFallbackBuilder)
     ui.zoneTitlePill:SetPoint("LEFT", ui.backContBtn, "RIGHT", 6, 0)
     ui.zoneTitlePill:SetHeight(23)
     ui.zoneTitlePill:SetFrameLevel(36)
-    C.ApplyBox(ui.zoneTitlePill, { 0.055, 0.048, 0.040, 0.86 }, { 0.72, 0.56, 0.26, 0.78 }, 1, { keepDark = true })
+    C.ApplyBox(ui.zoneTitlePill, { 0.055, 0.048, 0.040, 0.88 }, { 0.72, 0.56, 0.26, 0.78 }, 1, { keepDark = true })
     ui.zoneTitleTxt = ui.zoneTitlePill:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
     ui.zoneTitleTxt:SetPoint("CENTER", 0, 0)
     ui.zoneTitleTxt:SetTextColor(0.99, 0.90, 0.64)
     ui.zoneTitlePill:Hide()
 
-    ui.contHintPill = CreateFrame("Frame", nil, ui.mapCanvas)
-    ui.contHintPill:SetPoint("TOPLEFT", 8, -8)
-    ui.contHintPill:SetHeight(21)
-    ui.contHintPill:SetFrameLevel(36)
-    C.ApplyBox(ui.contHintPill, { 0.05, 0.044, 0.036, 0.78 }, { 0.46, 0.38, 0.24, 0.62 }, 1, { keepDark = true })
-    local contHintTxt = ui.contHintPill:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
-    contHintTxt:SetPoint("CENTER", 0, 0)
-    contHintTxt:SetText(L["左键选中 · 双击进单图 · 滚轮缩放"])
-    contHintTxt:SetTextColor(0.86, 0.80, 0.66)
-    ui.contHintPill:SetWidth(math.max(180, math.ceil((contHintTxt:GetStringWidth() or 180) + 18)))
-
     ui.coordPill = CreateFrame("Frame", nil, ui.mapCanvas)
     ui.coordPill:SetPoint("BOTTOMLEFT", 8, 8)
-    ui.coordPill:SetHeight(22)
+    ui.coordPill:SetHeight(21)
     ui.coordPill:SetFrameLevel(36)
-    C.ApplyBox(ui.coordPill, { 0.05, 0.044, 0.036, 0.84 }, { 0.56, 0.46, 0.26, 0.72 }, 1, { keepDark = true })
+    C.ApplyBox(ui.coordPill, { 0.05, 0.044, 0.036, 0.82 }, { 0.56, 0.46, 0.26, 0.68 }, 1, { keepDark = true })
     ui.coordTxt = ui.coordPill:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
     ui.coordTxt:SetPoint("CENTER", 0, 0)
     ui.coordTxt:SetTextColor(0.88, 0.84, 0.72)
@@ -473,7 +498,7 @@ function VV.BuildAtlasJourneyView(parent, ctx, legacyFallbackBuilder)
 
     function fn.UpdateCoordPillText(txt)
         ui.coordTxt:SetText(txt)
-        ui.coordPill:SetWidth(math.min(BASE_W - 20, math.max(140, math.ceil((ui.coordTxt:GetStringWidth() or 160) + 18))))
+        ui.coordPill:SetWidth(math.min(BASE_W - 20, math.max(120, math.ceil((ui.coordTxt:GetStringWidth() or 140) + 18))))
     end
 
     function fn.SyncCanvasOnUpdate()
@@ -555,23 +580,14 @@ function VV.BuildAtlasJourneyView(parent, ctx, legacyFallbackBuilder)
         end
         fn.SetMapZoom(st.mapZoom + ((delta and delta > 0) and 0.35 or -0.35), mx, my, false)
     end)
-
-    ui.mapCanvas:SetScript("OnEnter", function()
-        st.isMouseOverCanvas = true
-        fn.SyncCanvasOnUpdate()
-    end)
+    ui.mapCanvas:SetScript("OnEnter", function() st.isMouseOverCanvas = true; fn.SyncCanvasOnUpdate() end)
     ui.mapCanvas:SetScript("OnLeave", function()
         st.isMouseOverCanvas = false
-        if st.zoomZoneKey and st.coordDefaultText ~= "" then
-            fn.UpdateCoordPillText(st.coordDefaultText)
-        end
+        if st.zoomZoneKey and st.coordDefaultText ~= "" then fn.UpdateCoordPillText(st.coordDefaultText) end
         fn.SyncCanvasOnUpdate()
     end)
     ui.mapCanvas:SetScript("OnMouseDown", function(self, btn)
-        if btn == "RightButton" then
-            fn.HandleMapRightClick()
-            return
-        end
+        if btn == "RightButton" then fn.HandleMapRightClick(); return end
         if btn == "LeftButton" and st.mapZoom > 1.01 and type(GetCursorPosition) == "function" then
             local cx, cy = GetCursorPosition()
             local sc = (type(self.GetEffectiveScale) == "function" and self:GetEffectiveScale()) or 1
@@ -582,133 +598,153 @@ function VV.BuildAtlasJourneyView(parent, ctx, legacyFallbackBuilder)
             end
         end
     end)
-    ui.mapCanvas:SetScript("OnMouseUp", function()
-        st.dragStartX = nil
-        fn.SyncCanvasOnUpdate()
-    end)
+    ui.mapCanvas:SetScript("OnMouseUp", function() st.dragStartX = nil; fn.SyncCanvasOnUpdate() end)
     v:SetScript("OnHide", fn.StopMapInteractions)
 
     -- ========================================================================
-    -- LEFT BOTTOM: COMPACT DASHBOARD & INTERACTIVE LAYER CONTROLS (582 x 166)
+    -- ZONE B (BOTTOM): 3-LAYER ORDERLY SUMMARY STRIP (582 x 166, ZERO TRUNCATION!)
+    --   Row 1: Legend (Left) + Relevant Layer Toggles (Right)
+    --   Row 2: Progress Label + Full-Width Bar
+    --   Row 3: 3 Spacious Symmetric Metric Cards (Label + Big Value + Micro-Caption)
     -- ========================================================================
     local legCard = C.CreateCard(ui.atlasHost, MAP_W, 166, C.COLORS.borderSubtle)
     legCard:SetPoint("TOPLEFT", 0, -(MAP_H + 42))
 
-    v.lensBanner = legCard:CreateFontString(nil, "OVERLAY", "GameFontNormal")
-    v.lensBanner:SetPoint("TOPLEFT", 12, -10)
-    v.lensBanner:SetWidth(308)
-    v.lensBanner:SetJustifyH("LEFT")
-    v.lensBanner:SetWordWrap(false)
+    v.legLine = legCard:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+    v.legLine:SetPoint("TOPLEFT", 12, -13)
+    v.legLine:SetWidth(366)
+    v.legLine:SetJustifyH("LEFT")
+    v.legLine:SetWordWrap(false)
 
-    ui.togArcBtn = C.CreatePillButton(legCard, L["航线: 开"], 66, 20, function() st.showFlightArcs = not st.showFlightArcs; v:Refresh() end)
-    ui.togLblBtn = C.CreatePillButton(legCard, L["标签: 智能"], 74, 20, function()
-        if st.labelDensity == "smart" then st.labelDensity = "all"
-        elseif st.labelDensity == "all" then st.labelDensity = "minimal"
+    ui.togArcBtn = C.CreatePillButton(legCard, L["航线: 开"], 66, 21, function() st.showFlightArcs = not st.showFlightArcs; v:Refresh() end)
+    ui.togLblBtn = C.CreatePillButton(legCard, L["标签: 智能"], 76, 21, function()
+        if st.labelDensity == "smart" then st.labelDensity = "minimal"
+        elseif st.labelDensity == "minimal" then st.labelDensity = "all"
         else st.labelDensity = "smart" end
         v:Refresh()
     end)
-    ui.togExploredBtn = C.CreatePillButton(legCard, L["已探点: 开"], 76, 20, function() st.showExploredPins = not st.showExploredPins; v:Refresh() end)
-    ui.togRouteBtn    = C.CreatePillButton(legCard, L["开雾线: 开"], 76, 20, function() st.showSweepRoute = not st.showSweepRoute; v:Refresh() end)
-    ui.openWowMapBtn  = C.CreatePillButton(legCard, L["打开大地图"], 74, 20, function()
+    ui.togExploredBtn = C.CreatePillButton(legCard, L["已探点: 开"], 76, 21, function() st.showExploredPins = not st.showExploredPins; v:Refresh() end)
+    ui.togRouteBtn    = C.CreatePillButton(legCard, L["开雾线: 开"], 76, 21, function() st.showSweepRoute = not st.showSweepRoute; v:Refresh() end)
+    ui.openWowMapBtn  = C.CreatePillButton(legCard, L["打开大地图"], 74, 21, function()
         local zMap = v._currentSingleMapId or (v._selectedPin and v._selectedPin.mapId)
         if zMap and zMap > 0 and AC.Navigator and AC.Navigator.OpenTargetMap then
             AC.Navigator.OpenTargetMap(zMap)
         end
     end)
 
-    ui.togLblBtn:SetPoint("TOPRIGHT", -12, -8)
+    ui.togLblBtn:SetPoint("TOPRIGHT", -12, -9)
     ui.togArcBtn:SetPoint("RIGHT", ui.togLblBtn, "LEFT", -5, 0)
-    ui.openWowMapBtn:SetPoint("TOPRIGHT", -12, -8)
+    ui.openWowMapBtn:SetPoint("TOPRIGHT", -12, -9)
     ui.togRouteBtn:SetPoint("RIGHT", ui.openWowMapBtn, "LEFT", -5, 0)
     ui.togExploredBtn:SetPoint("RIGHT", ui.togRouteBtn, "LEFT", -5, 0)
 
-    v.legLine = legCard:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
-    v.legLine:SetPoint("TOPLEFT", 12, -33)
-    v.legLine:SetWidth(558)
-    v.legLine:SetJustifyH("LEFT")
-    v.legLine:SetWordWrap(false)
+    local legDiv = legCard:CreateTexture(nil, "ARTWORK")
+    legDiv:SetPoint("TOPLEFT", 12, -36)
+    legDiv:SetSize(558, 1)
+    legDiv:SetColorTexture(0.46, 0.36, 0.22, 0.30)
 
-    local pTrack = CreateFrame("Frame", nil, legCard)
-    pTrack:SetPoint("TOPLEFT", 12, -52)
-    pTrack:SetSize(BAR_W, 10)
-    C.ApplyBox(pTrack, { 0.08, 0.07, 0.055, 0.94 }, { 0.44, 0.36, 0.22, 0.70 }, 1)
-    v.contBarFill = pTrack:CreateTexture(nil, "OVERLAY")
-    v.contBarFill:SetPoint("LEFT", 1, 0)
-    v.contBarFill:SetHeight(8)
-    v.contBarFill:SetColorTexture(0.94, 0.76, 0.30, 0.95)
+    v.lensBanner = legCard:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+    v.lensBanner:SetPoint("TOPLEFT", 12, -43)
+    v.lensBanner:SetWidth(360)
+    v.lensBanner:SetJustifyH("LEFT")
+    v.lensBanner:SetWordWrap(false)
 
     v.contBarPct = legCard:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
-    v.contBarPct:SetPoint("RIGHT", legCard, "TOPRIGHT", -12, -57)
+    v.contBarPct:SetPoint("TOPRIGHT", -12, -43)
     v.contBarPct:SetJustifyH("RIGHT")
+
+    local pTrack = CreateFrame("Frame", nil, legCard)
+    pTrack:SetPoint("TOPLEFT", 12, -60)
+    pTrack:SetSize(BAR_W, 7)
+    C.ApplyBox(pTrack, { 0.08, 0.07, 0.055, 0.94 }, { 0.44, 0.36, 0.22, 0.65 }, 1)
+    v.contBarFill = pTrack:CreateTexture(nil, "OVERLAY")
+    v.contBarFill:SetPoint("LEFT", 1, 0)
+    v.contBarFill:SetHeight(5)
+    v.contBarFill:SetColorTexture(0.94, 0.76, 0.30, 0.95)
 
     v.statWells = {}
     for i = 1, 3 do
         local well = CreateFrame("Frame", nil, legCard)
-        well:SetSize(180, 46)
-        well:SetPoint("TOPLEFT", 12 + (i - 1) * 189, -70)
-        C.ApplyBox(well, { 0.06, 0.052, 0.044, 0.90 }, { 0.36, 0.29, 0.19, 0.65 }, 1, { role = "well" })
+        well:SetSize(180, 76)
+        well:SetPoint("TOPLEFT", 12 + (i - 1) * 189, -76)
+        C.ApplyBox(well, { 0.06, 0.052, 0.044, 0.90 }, { 0.36, 0.29, 0.19, 0.62 }, 1, { role = "well" })
+
         well.lbl = well:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
-        well.lbl:SetPoint("TOPLEFT", 8, -6)
-        well.lbl:SetWidth(164)
+        well.lbl:SetPoint("TOPLEFT", 10, -8)
+        well.lbl:SetWidth(160)
         well.lbl:SetJustifyH("LEFT")
         well.lbl:SetWordWrap(false)
+
         well.val = well:CreateFontString(nil, "OVERLAY", "GameFontNormal")
-        well.val:SetPoint("BOTTOMLEFT", 8, 7)
-        well.val:SetWidth(164)
+        well.val:SetPoint("TOPLEFT", 10, -28)
+        well.val:SetWidth(160)
         well.val:SetJustifyH("LEFT")
         well.val:SetWordWrap(false)
+
+        well.sub = well:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+        well.sub:SetPoint("BOTTOMLEFT", 10, 8)
+        well.sub:SetWidth(160)
+        well.sub:SetJustifyH("LEFT")
+        well.sub:SetWordWrap(false)
+
         v.statWells[i] = well
     end
 
-    local flDiv = legCard:CreateTexture(nil, "ARTWORK")
-    flDiv:SetPoint("TOPLEFT", 12, -125)
-    flDiv:SetSize(558, 1)
-    flDiv:SetColorTexture(0.46, 0.36, 0.22, 0.36)
-
-    v.topRoutesTxt = legCard:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
-    v.topRoutesTxt:SetPoint("TOPLEFT", 12, -135)
-    v.topRoutesTxt:SetWidth(558)
-    v.topRoutesTxt:SetJustifyH("LEFT")
-    v.topRoutesTxt:SetWordWrap(false)
-
     -- ========================================================================
-    -- RIGHT TOP: ACTIONABLE SELECTED-ZONE INSPECTOR (262 x 368)
+    -- ZONE C (TOP): CLEAN SELECTED-ZONE INSPECTOR (262 x 346)
+    --   Header: Zone Name | [钉选] [档案 >]
+    --   Compact Metrics Strip + Thin Progress Bar
+    --   Generous Scrollable Sub-Zone / Death List
+    --   Single 2-Button Action Row (NEVER duplicated!)
     -- ========================================================================
-    local pc = C.CreateCard(ui.atlasHost, RIGHT_W, 368, C.COLORS.borderGold)
+    local pc = C.CreateCard(ui.atlasHost, RIGHT_W, 346, C.COLORS.borderGold)
     pc:SetPoint("TOPLEFT", RIGHT_X, -34)
 
     v.pcTitle = pc:CreateFontString(nil, "OVERLAY", "GameFontNormalLarge")
-    v.pcTitle:SetPoint("TOPLEFT", 12, -10)
-    v.pcTitle:SetWidth(RIGHT_W - 24)
+    v.pcTitle:SetPoint("TOPLEFT", 12, -11)
+    v.pcTitle:SetWidth(148)
     v.pcTitle:SetJustifyH("LEFT")
     v.pcTitle:SetWordWrap(false)
 
-    v.pcSub = pc:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
-    v.pcSub:SetPoint("TOPLEFT", 12, -31)
-    v.pcSub:SetWidth(RIGHT_W - 24)
-    v.pcSub:SetJustifyH("LEFT")
-    v.pcSub:SetWordWrap(false)
+    v.pcDossierBtn = C.CreatePillButton(pc, L["档案 >"], 52, 20, function()
+        if v._selectedPin and AC.Drill then
+            AC.Drill.Push("zone_dossier", { zone = v._selectedPin.key, mapId = v._selectedPin.mapId }, v._selectedPin.name)
+        end
+    end)
+    v.pcDossierBtn:SetPoint("TOPRIGHT", -10, -10)
+    v.pcDossierBtn:SetWidth(52)
 
-    v.pcBoxLeft = CreateFrame("Frame", nil, pc)
-    v.pcBoxLeft:SetPoint("TOPLEFT", 12, -52)
-    v.pcBoxLeft:SetSize(115, 42)
-    C.ApplyBox(v.pcBoxLeft, { 0.055, 0.048, 0.040, 0.92 }, { 0.38, 0.30, 0.19, 0.70 }, 1, { role = "well" })
-    v.pcLblLeft = v.pcBoxLeft:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
-    v.pcLblLeft:SetPoint("TOPLEFT", 7, -5)
-    v.pcValLeft = v.pcBoxLeft:CreateFontString(nil, "OVERLAY", "GameFontNormal")
-    v.pcValLeft:SetPoint("BOTTOMLEFT", 7, 5)
+    v.pcPinBtn = C.CreatePillButton(pc, L["钉选"], 42, 20, function()
+        if not v._selectedPin or not v._selectedPin.exploreId then return end
+        if AC.Heritage and AC.Heritage.SetPinnedChallenge then
+            AC.Heritage.SetPinnedChallenge(v._selectedPin.exploreId)
+            v:Refresh()
+        elseif AC.PinChallenge then
+            AC.PinChallenge(v._selectedPin.exploreId)
+            AC.Print(string.format(L["已将「%s」探索目标钉选至旅伴 HUD"], v._selectedPin.name))
+            v:Refresh()
+        end
+    end)
+    v.pcPinBtn:SetPoint("RIGHT", v.pcDossierBtn, "LEFT", -4, 0)
+    v.pcPinBtn:SetWidth(42)
 
-    v.pcBoxRight = CreateFrame("Frame", nil, pc)
-    v.pcBoxRight:SetPoint("TOPRIGHT", -12, -52)
-    v.pcBoxRight:SetSize(115, 42)
-    C.ApplyBox(v.pcBoxRight, { 0.055, 0.048, 0.040, 0.92 }, { 0.38, 0.30, 0.19, 0.70 }, 1, { role = "well" })
-    v.pcLblRight = v.pcBoxRight:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
-    v.pcLblRight:SetPoint("TOPLEFT", 7, -5)
-    v.pcValRight = v.pcBoxRight:CreateFontString(nil, "OVERLAY", "GameFontNormal")
-    v.pcValRight:SetPoint("BOTTOMLEFT", 7, 5)
+    local pcMetaStrip = CreateFrame("Frame", nil, pc)
+    pcMetaStrip:SetPoint("TOPLEFT", 12, -36)
+    pcMetaStrip:SetSize(RIGHT_W - 24, 24)
+    C.ApplyBox(pcMetaStrip, { 0.055, 0.048, 0.040, 0.92 }, { 0.36, 0.29, 0.19, 0.65 }, 1, { role = "well" })
+
+    v.pcMetaLeft = pcMetaStrip:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+    v.pcMetaLeft:SetPoint("LEFT", 8, 0)
+    v.pcMetaLeft:SetWidth(134)
+    v.pcMetaLeft:SetJustifyH("LEFT")
+    v.pcMetaLeft:SetWordWrap(false)
+
+    v.pcMetaRight = pcMetaStrip:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+    v.pcMetaRight:SetPoint("RIGHT", -8, 0)
+    v.pcMetaRight:SetJustifyH("RIGHT")
 
     local pcBarTrack = CreateFrame("Frame", nil, pc)
-    pcBarTrack:SetPoint("TOPLEFT", 12, -98)
+    pcBarTrack:SetPoint("TOPLEFT", 12, -64)
     pcBarTrack:SetSize(RIGHT_W - 24, 5)
     C.ApplyBox(pcBarTrack, { 0.07, 0.06, 0.05, 0.90 }, { 0.34, 0.28, 0.18, 0.55 }, 1)
     v.pcBarFill = pcBarTrack:CreateTexture(nil, "OVERLAY")
@@ -716,17 +752,17 @@ function VV.BuildAtlasJourneyView(parent, ctx, legacyFallbackBuilder)
     v.pcBarFill:SetHeight(3)
 
     v.pcListHead = pc:CreateFontString(nil, "OVERLAY", "GameFontNormal")
-    v.pcListHead:SetPoint("TOPLEFT", 12, -109)
-    v.pcListHead:SetWidth(178)
+    v.pcListHead:SetPoint("TOPLEFT", 12, -76)
+    v.pcListHead:SetWidth(166)
     v.pcListHead:SetJustifyH("LEFT")
     v.pcListHead:SetWordWrap(false)
 
     v.pcListHint = pc:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
-    v.pcListHint:SetPoint("TOPRIGHT", -12, -110)
+    v.pcListHint:SetPoint("TOPRIGHT", -12, -77)
     v.pcListHint:SetJustifyH("RIGHT")
 
-    v.subScroll = C.CreateScrollArea(pc, RIGHT_W - 20, 166)
-    v.subScroll:SetPoint("TOPLEFT", 10, -127)
+    v.subScroll = C.CreateScrollArea(pc, RIGHT_W - 20, 206)
+    v.subScroll:SetPoint("TOPLEFT", 10, -95)
 
     local btnHalfW = 116
     v.pcEnterBtn = C.CreatePillButton(pc, L["进入实景单图"], btnHalfW, 26, function()
@@ -747,10 +783,10 @@ function VV.BuildAtlasJourneyView(parent, ctx, legacyFallbackBuilder)
         if AC.Audio and AC.Audio.Play then AC.Audio.Play("ui_tab") end
         v:Refresh()
     end, true)
-    v.pcEnterBtn:SetPoint("BOTTOMLEFT", 12, 41)
+    v.pcEnterBtn:SetPoint("BOTTOMLEFT", 12, 11)
     v.pcEnterBtn:SetWidth(btnHalfW)
 
-    v.pcNavZoneBtn = C.CreatePillButton(pc, L["★ 顺路开雾"], btnHalfW, 26, function()
+    v.pcActionBtn = C.CreatePillButton(pc, L["★ 顺路开雾"], btnHalfW, 26, function()
         if not v._selectedPin then return end
         if st.lensMode ~= "death" and (v._selectedPin.exploreMissing or 0) > 0 and AC.Navigator and AC.Navigator.StartExplorationChain then
             AC.Navigator.StartExplorationChain(v._selectedPin.key)
@@ -759,52 +795,37 @@ function VV.BuildAtlasJourneyView(parent, ctx, legacyFallbackBuilder)
             AC.Navigator.OpenTargetMap(v._selectedPin.mapId)
         end
     end, true)
-    v.pcNavZoneBtn:SetPoint("BOTTOMRIGHT", -12, 41)
-    v.pcNavZoneBtn:SetWidth(btnHalfW)
-
-    v.pcPinBtn = C.CreatePillButton(pc, L["★ 钉选 HUD"], btnHalfW, 24, function()
-        if not v._selectedPin then return end
-        if v._selectedPin.exploreId and AC.PinChallenge then
-            AC.PinChallenge(v._selectedPin.exploreId)
-            AC.Print(string.format(L["已将「%s」探索目标钉选至旅伴 HUD"], v._selectedPin.name))
-        elseif v._selectedPin.mapId and v._selectedPin.mapId > 0 and AC.Navigator and AC.Navigator.OpenTargetMap then
-            AC.Navigator.OpenTargetMap(v._selectedPin.mapId)
-        end
-    end)
-    v.pcPinBtn:SetPoint("BOTTOMLEFT", 12, 11)
-    v.pcPinBtn:SetWidth(btnHalfW)
-
-    v.pcDossierBtn = C.CreatePillButton(pc, L["完整档案 >"], btnHalfW, 24, function()
-        if v._selectedPin and AC.Drill then
-            AC.Drill.Push("zone_dossier", { zoneName = v._selectedPin.key }, v._selectedPin.name)
-        end
-    end)
-    v.pcDossierBtn:SetPoint("BOTTOMRIGHT", -12, 11)
-    v.pcDossierBtn:SetWidth(btnHalfW)
+    v.pcActionBtn:SetPoint("BOTTOMRIGHT", -12, 11)
+    v.pcActionBtn:SetWidth(btnHalfW)
 
     -- ========================================================================
-    -- RIGHT BOTTOM: DYNAMIC SMART RADAR LIST (262 x 190)
+    -- ZONE C (BOTTOM): ORDERED ZONE DIRECTORY / LEADERBOARD (262 x 212)
     -- ========================================================================
-    v.radarCard = C.CreateCard(ui.atlasHost, RIGHT_W, 190, { 0.28, 0.70, 0.66, 0.80 })
-    v.radarCard:SetPoint("TOPLEFT", RIGHT_X, -410)
+    v.radarCard = C.CreateCard(ui.atlasHost, RIGHT_W, 212, { 0.28, 0.70, 0.66, 0.80 })
+    v.radarCard:SetPoint("TOPLEFT", RIGHT_X, -388)
 
     v.rdHead = v.radarCard:CreateFontString(nil, "OVERLAY", "GameFontNormal")
-    v.rdHead:SetPoint("TOPLEFT", 12, -9)
-    v.rdHead:SetWidth(196)
+    v.rdHead:SetPoint("TOPLEFT", 12, -10)
+    v.rdHead:SetWidth(190)
     v.rdHead:SetJustifyH("LEFT")
     v.rdHead:SetWordWrap(false)
 
     v.rdCount = v.radarCard:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
-    v.rdCount:SetPoint("TOPRIGHT", -12, -10)
+    v.rdCount:SetPoint("TOPRIGHT", -12, -11)
     v.rdCount:SetJustifyH("RIGHT")
 
-    v.radarScroll = C.CreateScrollArea(v.radarCard, RIGHT_W - 20, 150)
-    v.radarScroll:SetPoint("TOPLEFT", 10, -30)
+    -- 2 clean filter pills visible in Explore lens ("差1-3处" | "全部图")
+    ui.rdNearBtn = C.CreatePillButton(v.radarCard, L["差1-3处"], 64, 20, function() st.exploreListFilter = "near"; v:Refresh() end)
+    ui.rdNearBtn:SetPoint("TOPLEFT", 10, -8)
+    ui.rdAllBtn  = C.CreatePillButton(v.radarCard, L["全部区域"], 66, 20, function() st.exploreListFilter = "all";  v:Refresh() end)
+    ui.rdAllBtn:SetPoint("LEFT", ui.rdNearBtn, "RIGHT", 5, 0)
+
+    v.radarScroll = C.CreateScrollArea(v.radarCard, RIGHT_W - 20, 170)
+    v.radarScroll:SetPoint("TOPLEFT", 10, -33)
 
     -- ========================================================================
     -- CORE HELPERS ON fn TABLE
     -- ========================================================================
-    -- ALWAYS uses ADD blend mode by default so Blizzard highlight textures NEVER paint black rectangles!
     function fn.AcquireHeatTex(idx, blendMode)
         local tex = v.heatPool[idx]
         if not tex then
@@ -817,6 +838,16 @@ function VV.BuildAtlasJourneyView(parent, ctx, legacyFallbackBuilder)
             tex:SetBlendMode(blendMode or "ADD")
         end
         return tex
+    end
+
+    function fn.SetStatWell(idx, lbl, val, sub, valRGB, pal)
+        local w = v.statWells[idx]
+        if not w then return end
+        w.lbl:SetText(lbl or "")
+        w.val:SetText(val or "--")
+        w.sub:SetText(sub or "")
+        local c = valRGB or pal.pri
+        w.val:SetTextColor(c[1], c[2], c[3])
     end
 
     function fn.NavigateToSubzone(entry, zoneName)
@@ -882,16 +913,13 @@ function VV.BuildAtlasJourneyView(parent, ctx, legacyFallbackBuilder)
     end
 
     -- ========================================================================
-    -- RIGHT INSPECTOR UPDATER (Actionable Scrollable Sub-Zone / Death List!)
+    -- RIGHT INSPECTOR UPDATER (Zero Truncation, Zero Duplicate Buttons!)
     -- ========================================================================
     function fn.UpdatePostcard(pin, charKey, subInfo, deathInfo)
         v._selectedPin = pin
         local pal = GetPalette()
-        local isLight = pal.isLight
 
         v.pcTitle:SetTextColor(pal.gold[1], pal.gold[2], pal.gold[3])
-        v.pcLblLeft:SetTextColor(pal.muted[1], pal.muted[2], pal.muted[3])
-        v.pcLblRight:SetTextColor(pal.muted[1], pal.muted[2], pal.muted[3])
         v.pcListHead:SetTextColor(pal.gold[1], pal.gold[2], pal.gold[3])
         v.pcListHint:SetTextColor(pal.muted[1], pal.muted[2], pal.muted[3])
 
@@ -900,35 +928,30 @@ function VV.BuildAtlasJourneyView(parent, ctx, legacyFallbackBuilder)
 
         if not pin then
             v.pcTitle:SetText(L["点击地图任意区域"])
-            v.pcSub:SetText(L["查看探索进度并一键导航至未探索点"])
-            v.pcSub:SetTextColor(pal.sub[1], pal.sub[2], pal.sub[3])
-            v.pcLblLeft:SetText(L["官方探索"])
-            v.pcLblRight:SetText(L["停留时长"])
-            v.pcValLeft:SetText("--")
-            v.pcValRight:SetText("--")
+            v.pcMetaLeft:SetText(L["选择区域查看明细"])
+            v.pcMetaLeft:SetTextColor(pal.sub[1], pal.sub[2], pal.sub[3])
+            v.pcMetaRight:SetText("")
             v.pcListHead:SetText(L["子区域明细"])
             v.pcListHint:SetText("")
             v.pcEnterBtn:Hide()
-            v.pcNavZoneBtn:Hide()
+            v.pcActionBtn:Hide()
             v.pcPinBtn:Hide()
             v.pcDossierBtn:Hide()
+            SetBarFill(v.pcBarFill, RIGHT_W - 26, 0, 0.62, 0.42, 0.12, 0.96, 0.78, 0.32)
             return
         end
 
+        v.pcTitle:SetText(pin.name)
         v.pcEnterBtn:Show()
-        v.pcNavZoneBtn:Show()
-        v.pcPinBtn:Show()
+        v.pcActionBtn:Show()
         v.pcDossierBtn:Show()
-
-        local lvTag = pin.isForever and L[" · 无限新图"] or string.format(" (Lv.%d-%d)", pin.minLv or 1, pin.maxLv or 60)
-        local lvHex = isLight and "|cFF7A6344" or "|cFF9E907A"
-        v.pcTitle:SetText(pin.name .. lvHex .. lvTag .. "|r")
 
         local canZoom = (pin.mapId and pin.mapId > 0) or (deathInfo and deathInfo.mapId and deathInfo.mapId > 0)
         v.pcEnterBtn.label:SetText(st.zoomZoneKey == pin.key and L["< 返回大陆"] or L["进入实景单图"])
         v.pcEnterBtn:SetEnabled(canZoom == true)
         v.pcEnterBtn:SetAlpha(canZoom and 1.0 or 0.45)
 
+        local lvTag = pin.isForever and L["无限新图"] or string.format("Lv.%d-%d", pin.minLv or 1, pin.maxLv or 60)
         local activeNav = AC.db and AC.db.activeNav or nil
         local rowW = RIGHT_W - 34 -- 228px
         local sy = 0
@@ -936,7 +959,7 @@ function VV.BuildAtlasJourneyView(parent, ctx, legacyFallbackBuilder)
         local function ShowSubEmpty(msg)
             if not v.subEmptyFrame then
                 local ef = CreateFrame("Frame", nil, v.subScroll.content)
-                ef:SetSize(rowW, 76)
+                ef:SetSize(rowW, 84)
                 ef.t = ef:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
                 ef.t:SetPoint("TOPLEFT", 4, -6)
                 ef.t:SetWidth(rowW - 8)
@@ -949,21 +972,21 @@ function VV.BuildAtlasJourneyView(parent, ctx, legacyFallbackBuilder)
             v.subEmptyFrame.t:SetTextColor(pal.sub[1], pal.sub[2], pal.sub[3])
             v.subEmptyFrame.t:SetText(msg)
             v.subEmptyFrame:Show()
-            sy = 78
+            sy = 86
         end
 
         local function AcquireSubRow(idx)
             local row = v.subRowPool[idx]
             if not row then
                 row = CreateFrame("Button", nil, v.subScroll.content)
-                row:SetSize(rowW, 26)
+                row:SetSize(rowW, 25)
                 row.dot = row:CreateTexture(nil, "ARTWORK")
                 row.dot:SetTexture(Atlas and Atlas.DOT_TEXTURE or "Interface\\Buttons\\WHITE8x8")
-                row.dot:SetSize(8, 8)
+                row.dot:SetSize(7, 7)
                 row.dot:SetPoint("LEFT", 7, 0)
                 row.nm = row:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
-                row.nm:SetPoint("LEFT", 19, 0)
-                row.nm:SetWidth(124)
+                row.nm:SetPoint("LEFT", 18, 0)
+                row.nm:SetWidth(128)
                 row.nm:SetJustifyH("LEFT")
                 row.nm:SetWordWrap(false)
                 row.meta = row:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
@@ -979,33 +1002,28 @@ function VV.BuildAtlasJourneyView(parent, ctx, legacyFallbackBuilder)
 
         -- DEATH LENS INSPECTOR
         if st.lensMode == "death" then
+            v.pcPinBtn:Hide()
+            v.pcTitle:SetWidth(182)
             local zd = deathInfo or (Atlas and Atlas.GetZoneDeaths and Atlas.GetZoneDeaths(charKey, pin.key)) or { total = pin.deaths or 0, records = {}, points = {} }
             local dTotal = math.max(pin.deaths or 0, zd.total or 0)
-            v.pcLblLeft:SetText(L["区域累计阵亡"])
-            v.pcLblRight:SetText(L["精确坐标点"])
-            v.pcValLeft:SetText(string.format(L["%d 次"], dTotal))
-            local colL = (dTotal > 0) and pal.red or pal.green
-            v.pcValLeft:SetTextColor(colL[1], colL[2], colL[3])
-            v.pcValRight:SetText(string.format(L["%d 处"], zd.withCoords or 0))
-            v.pcValRight:SetTextColor(pal.gold[1], pal.gold[2], pal.gold[3])
+            v.pcMetaLeft:SetText(string.format("%s · %s", lvTag, string.format(L["阵亡 %d 次"], dTotal)))
+            local cL = (dTotal > 0) and pal.red or pal.green
+            v.pcMetaLeft:SetTextColor(cL[1], cL[2], cL[3])
+            v.pcMetaRight:SetText(string.format(L["坐标 %d 处"], zd.withCoords or 0))
+            v.pcMetaRight:SetTextColor(pal.gold[1], pal.gold[2], pal.gold[3])
 
             local pctC = (dTotal > 0) and ((zd.withCoords or 0) / dTotal) or 0
             SetBarFill(v.pcBarFill, RIGHT_W - 26, pctC, 0.56, 0.16, 0.14, 0.96, 0.34, 0.28)
 
             if dTotal == 0 then
-                v.pcSub:SetText(L["★ 无伤通关这片土地！"])
-                v.pcSub:SetTextColor(pal.green[1], pal.green[2], pal.green[3])
-                v.pcListHead:SetText(L["荒野生存记录"])
+                v.pcListHead:SetText(L["★ 无伤通关区域"])
+                v.pcListHead:SetTextColor(pal.green[1], pal.green[2], pal.green[3])
                 v.pcListHint:SetText("0")
-                ShowSubEmpty(L["你在这张地图上保持着零阵亡完美战绩！今后野外阵亡将自动记录精确坐标并在单图点亮热云。"])
+                ShowSubEmpty(L["你在这张地图上保持着零阵亡战绩。今后野外阵亡会自动记录精确坐标并在单图点亮热云。"])
             else
-                local topSub = (zd.topSubzone and zd.topSubzone ~= "") and zd.topSubzone or pin.name
-                v.pcSub:SetText(string.format(L["高危地段：%s（%d 次）"], topSub, zd.topSubzoneCount or dTotal))
-                v.pcSub:SetTextColor(pal.red[1], pal.red[2], pal.red[3])
-                v.pcListHead:SetText(L["阵亡记录（点击定位）"])
-                v.pcListHint:SetText(string.format("%d", #(zd.records or {})))
-
                 local recs = zd.records or {}
+                v.pcListHead:SetText(string.format(L["阵亡记录 (%d)"], #recs))
+                v.pcListHint:SetText(L["点即定位"])
                 if #recs == 0 then
                     ShowSubEmpty(string.format(L["累计在此区域阵亡 %d 次。今后野外阵亡将自动记录精确坐标。"], dTotal))
                 else
@@ -1014,26 +1032,22 @@ function VV.BuildAtlasJourneyView(parent, ctx, legacyFallbackBuilder)
                         local row = AcquireSubRow(idx)
                         local hasCoord = (type(r.x) == "number" and type(r.y) == "number" and r.x > 0 and r.y > 0)
                         local isSelDeath = (st.selectedDeathIdx == idx)
-                        local bg = isLight
-                            and (isSelDeath and { 0.96, 0.84, 0.78, 0.98 } or { 0.92, 0.86, 0.74, 0.94 })
-                            or  (isSelDeath and { 0.26, 0.09, 0.08, 0.96 } or { 0.11, 0.06, 0.055, 0.90 })
-                        local bd = isSelDeath and { 0.98, 0.44, 0.36, 1.0 } or { 0.56, 0.24, 0.22, 0.65 }
-                        C.ApplyBox(row, bg, bd, 1, { skipThemeAdapt = true })
+                        local bg = isSelDeath and { 0.26, 0.09, 0.08, 0.96 } or { 0.10, 0.055, 0.052, 0.88 }
+                        local bd = isSelDeath and { 0.98, 0.44, 0.36, 1.0 } or { 0.54, 0.23, 0.21, 0.62 }
+                        C.ApplyBox(row, bg, bd, 1, { keepDark = true })
                         row:ClearAllPoints()
                         row:SetPoint("TOPLEFT", 0, -sy)
-                        row.dot:SetVertexColor(hasCoord and 1.0 or 0.72, hasCoord and 0.34 or 0.42, hasCoord and 0.28 or 0.36, 1.0)
+                        row.dot:SetVertexColor(hasCoord and 1.0 or 0.70, hasCoord and 0.34 or 0.40, hasCoord and 0.28 or 0.36, 1.0)
                         row.nm:SetText(string.format("Lv.%d %s", r.level or 1, r.subzone or pin.name))
                         row.nm:SetTextColor(pal.pri[1], pal.pri[2], pal.pri[3])
                         local dt = (r.diedAt and r.diedAt > 0 and type(date) == "function") and date("%m-%d", r.diedAt) or "--"
-                        row.meta:SetText(hasCoord and string.format("(%.0f,%.0f)", r.x * 100, r.y * 100) or dt)
+                        row.meta:SetText(hasCoord and string.format("%.0f,%.0f", r.x * 100, r.y * 100) or dt)
                         local mCol = hasCoord and pal.red or pal.muted
                         row.meta:SetTextColor(mCol[1], mCol[2], mCol[3])
 
                         local recRef, idxRef = r, idx
                         row:SetScript("OnEnter", function(s)
-                            if st.zoomZoneKey == pin.key and hasCoord then
-                                fn.ShowDeathPinHoverFeedback(idxRef)
-                            end
+                            if st.zoomZoneKey == pin.key and hasCoord then fn.ShowDeathPinHoverFeedback(idxRef) end
                             if GameTooltip then
                                 GameTooltip:SetOwner(s, "ANCHOR_LEFT")
                                 GameTooltip:SetText(string.format("Lv.%d · %s", recRef.level or 1, recRef.subzone or pin.name), 1.0, 0.46, 0.38)
@@ -1046,10 +1060,7 @@ function VV.BuildAtlasJourneyView(parent, ctx, legacyFallbackBuilder)
                                 GameTooltip:Show()
                             end
                         end)
-                        row:SetScript("OnLeave", function()
-                            ui.hoverRing:Hide()
-                            if GameTooltip then GameTooltip:Hide() end
-                        end)
+                        row:SetScript("OnLeave", function() ui.hoverRing:Hide(); if GameTooltip then GameTooltip:Hide() end end)
                         row:SetScript("OnClick", function()
                             st.selectedDeathIdx = idxRef
                             if hasCoord and type(IsShiftKeyDown) == "function" and IsShiftKeyDown() and AC.Navigator and AC.Navigator.SetWaypoint then
@@ -1064,57 +1075,46 @@ function VV.BuildAtlasJourneyView(parent, ctx, legacyFallbackBuilder)
                             v:Refresh()
                         end)
                         row:Show()
-                        sy = sy + 29
+                        sy = sy + 28
                     end
                 end
             end
 
-            v.pcNavZoneBtn.label:SetText(L["打开大地图"])
-            v.pcPinBtn.label:SetText(pin.exploreId and L["★ 钉选 HUD"] or L["打开大地图"])
+            v.pcActionBtn.label:SetText(L["打开大地图"])
             v.subScroll:SetContentHeight(math.max(10, sy))
             return
         end
 
-        -- EXPLORE & FOOTPRINT LENS INSPECTOR (ALL Sub-Zones Clickable to Navigate!)
+        -- EXPLORE & FOOTPRINT LENS INSPECTOR
         local si = subInfo or (Atlas and Atlas.GetZoneSubzones and Atlas.GetZoneSubzones(pin.key, pin.mapId, pin.exploreId, charKey))
             or { missing = {}, done = {}, cur = pin.exploreCur or 0, total = pin.exploreMax or 0, completed = pin.exploreDone }
 
-        if st.lensMode == "footprint" then
-            v.pcLblLeft:SetText(L["完成任务"])
-            v.pcLblRight:SetText(L["停留时长"])
-            v.pcValLeft:SetText(string.format(L["%d 项"], pin.quests or 0))
-            v.pcValLeft:SetTextColor(pal.gold[1], pal.gold[2], pal.gold[3])
-            v.pcSub:SetText(((pin.quests or 0) > 0 or (pin.activeSeconds or 0) >= 60)
-                and string.format(L["完成 %d 任 · 阵亡 %d 次 · 探索 %d/%d"], pin.quests or 0, pin.deaths or 0, si.cur or 0, si.total or 0)
-                or L["暂无任务或停留记录"])
-            v.pcSub:SetTextColor(pal.sub[1], pal.sub[2], pal.sub[3])
-        else
-            v.pcLblLeft:SetText(L["官方探索"])
-            v.pcLblRight:SetText(L["停留时长"])
-            v.pcValLeft:SetText((si.total or 0) > 0 and string.format("%d / %d", si.cur or 0, si.total or 0) or "--")
-            local cExp = si.completed and pal.green or pal.gold
-            v.pcValLeft:SetTextColor(cExp[1], cExp[2], cExp[3])
-            if si.completed then
-                v.pcSub:SetText(L["★ 已 100% 全图探索制霸"])
-                v.pcSub:SetTextColor(pal.green[1], pal.green[2], pal.green[3])
-            elseif pin.isNear then
-                v.pcSub:SetText(string.format(L["◎ 仅差 %d 处即可全图制霸！"], #(si.missing or {})))
-                v.pcSub:SetTextColor(pal.teal[1], pal.teal[2], pal.teal[3])
-            else
-                v.pcSub:SetText(L["点击下方任意迷雾点即可一键导航"])
-                v.pcSub:SetTextColor(pal.sub[1], pal.sub[2], pal.sub[3])
-            end
+        local canPin = (pin.exploreId ~= nil and not si.completed)
+        v.pcPinBtn:SetShown(canPin)
+        v.pcTitle:SetWidth(canPin and 138 or 182)
+        if canPin then
+            local isPinned = (AC.charDB and AC.charDB.pinnedHeritageId == pin.exploreId)
+            v.pcPinBtn.label:SetText(isPinned and L["已钉"] or L["钉选"])
+            v.pcPinBtn:SetActive(isPinned == true)
         end
 
-        if (pin.activeSeconds or 0) >= 60 then
-            v.pcValRight:SetText(AC.FormatPlayTime(pin.activeSeconds))
-            v.pcValRight:SetTextColor(pal.teal[1], pal.teal[2], pal.teal[3])
-        elseif (si.cur or 0) > 0 then
-            v.pcValRight:SetText(L["已有足迹"])
-            v.pcValRight:SetTextColor(pal.sub[1], pal.sub[2], pal.sub[3])
+        local timeStr = ((pin.activeSeconds or 0) >= 60) and AC.FormatPlayTime(pin.activeSeconds) or L["未停留"]
+        if st.lensMode == "footprint" then
+            v.pcMetaLeft:SetText(string.format("%s · %s", lvTag, string.format(L["%d任"], pin.quests or 0)))
+            v.pcMetaLeft:SetTextColor(pal.gold[1], pal.gold[2], pal.gold[3])
+            v.pcMetaRight:SetText(timeStr)
+            v.pcMetaRight:SetTextColor(((pin.activeSeconds or 0) >= 60) and pal.teal[1] or pal.muted[1],
+                ((pin.activeSeconds or 0) >= 60) and pal.teal[2] or pal.muted[2],
+                ((pin.activeSeconds or 0) >= 60) and pal.teal[3] or pal.muted[3])
         else
-            v.pcValRight:SetText(L["尚未记录"])
-            v.pcValRight:SetTextColor(pal.muted[1], pal.muted[2], pal.muted[3])
+            local expText = (si.total or 0) > 0 and string.format(L["探索 %d/%d"], si.cur or 0, si.total or 0) or L["无探索成就"]
+            v.pcMetaLeft:SetText(lvTag .. " · " .. expText)
+            local cExp = si.completed and pal.green or (pin.isNear and pal.teal or pal.gold)
+            v.pcMetaLeft:SetTextColor(cExp[1], cExp[2], cExp[3])
+            v.pcMetaRight:SetText(timeStr)
+            v.pcMetaRight:SetTextColor(((pin.activeSeconds or 0) >= 60) and pal.sub[1] or pal.muted[1],
+                ((pin.activeSeconds or 0) >= 60) and pal.sub[2] or pal.muted[2],
+                ((pin.activeSeconds or 0) >= 60) and pal.sub[3] or pal.muted[3])
         end
 
         local expPct = (si.total or 0) > 0 and ((si.cur or 0) / si.total) or 0
@@ -1131,30 +1131,27 @@ function VV.BuildAtlasJourneyView(parent, ctx, legacyFallbackBuilder)
         local rowIdx = 0
 
         if #missList > 0 then
-            v.pcListHead:SetText(string.format(L["尚缺迷雾（%d 处 · 点击导航）"], #missList))
-            v.pcListHint:SetText("(x, y)")
+            v.pcListHead:SetText(string.format(L["尚缺迷雾 (%d)"], #missList))
+            v.pcListHint:SetText(L["点即导航"])
             for _, entry in ipairs(missList) do
                 rowIdx = rowIdx + 1
                 local row = AcquireSubRow(rowIdx)
                 local isNavActive = (activeNav ~= nil and activeNav.mapId == entry.mapId and activeNav.subzone == entry.name)
-                local bg = isLight
-                    and (isNavActive and { 0.96, 0.89, 0.66, 0.98 } or { 0.88, 0.92, 0.88, 0.94 })
-                    or  (isNavActive and { 0.24, 0.18, 0.07, 0.96 } or { 0.06, 0.11, 0.11, 0.92 })
-                local bd = isNavActive and { 1.0, 0.82, 0.34, 1.0 } or { 0.24, 0.64, 0.60, 0.74 }
-                C.ApplyBox(row, bg, bd, 1, { skipThemeAdapt = true })
+                local bg = isNavActive and { 0.24, 0.18, 0.07, 0.96 } or { 0.06, 0.11, 0.11, 0.90 }
+                local bd = isNavActive and { 1.0, 0.82, 0.34, 1.0 } or { 0.24, 0.64, 0.60, 0.70 }
+                C.ApplyBox(row, bg, bd, 1, { keepDark = true })
                 row:ClearAllPoints()
                 row:SetPoint("TOPLEFT", 0, -sy)
 
                 if isNavActive then
                     row.dot:SetVertexColor(1.0, 0.84, 0.30, 1.0)
-                    row.nm:SetTextColor(isLight and 0.46 or 1.0, isLight and 0.28 or 0.92, isLight and 0.02 or 0.56)
+                    row.nm:SetTextColor(1.0, 0.92, 0.56)
                     row.meta:SetText(L["导航中"])
-                    row.meta:SetTextColor(isLight and 0.54 or 1.0, isLight and 0.32 or 0.84, isLight and 0.02 or 0.32)
+                    row.meta:SetTextColor(1.0, 0.84, 0.32)
                 else
                     row.dot:SetVertexColor(0.32, 0.94, 0.88, 1.0)
                     row.nm:SetTextColor(pal.pri[1], pal.pri[2], pal.pri[3])
-                    local coordLbl = (entry.x and entry.y) and string.format("%.0f,%.0f >", entry.x, entry.y) or L["导航 >"]
-                    row.meta:SetText(coordLbl)
+                    row.meta:SetText((entry.x and entry.y) and string.format("%.0f,%.0f >", entry.x, entry.y) or L["导航 >"])
                     row.meta:SetTextColor(pal.teal[1], pal.teal[2], pal.teal[3])
                 end
                 row.nm:SetText(entry.name)
@@ -1175,30 +1172,26 @@ function VV.BuildAtlasJourneyView(parent, ctx, legacyFallbackBuilder)
                         GameTooltip:Show()
                     end
                 end)
-                row:SetScript("OnLeave", function()
-                    ui.hoverRing:Hide()
-                    if GameTooltip then GameTooltip:Hide() end
-                end)
+                row:SetScript("OnLeave", function() ui.hoverRing:Hide(); if GameTooltip then GameTooltip:Hide() end end)
                 row:SetScript("OnClick", function() fn.NavigateToSubzone(entryRef, pin.name) end)
                 row:Show()
-                sy = sy + 29
+                sy = sy + 28
             end
         end
 
         if #doneList > 0 then
             if #missList == 0 then
-                v.pcListHead:SetText(string.format(L["已全部踩亮（%d 处）"], #doneList))
+                v.pcListHead:SetText(string.format(L["已全部探索 (%d)"], #doneList))
+                v.pcListHead:SetTextColor(pal.green[1], pal.green[2], pal.green[3])
                 v.pcListHint:SetText("100%")
             end
             for _, entry in ipairs(doneList) do
                 rowIdx = rowIdx + 1
                 local row = AcquireSubRow(rowIdx)
-                local bg = isLight and { 0.91, 0.86, 0.76, 0.86 } or { 0.08, 0.072, 0.060, 0.78 }
-                local bd = isLight and { 0.66, 0.56, 0.38, 0.55 } or { 0.34, 0.29, 0.20, 0.50 }
-                C.ApplyBox(row, bg, bd, 1, { skipThemeAdapt = true })
+                C.ApplyBox(row, { 0.08, 0.072, 0.060, 0.76 }, { 0.34, 0.29, 0.20, 0.46 }, 1, { keepDark = true })
                 row:ClearAllPoints()
                 row:SetPoint("TOPLEFT", 0, -sy)
-                row.dot:SetVertexColor(0.46, 0.88, 0.56, 0.90)
+                row.dot:SetVertexColor(0.46, 0.88, 0.56, 0.88)
                 row.nm:SetText(entry.name)
                 row.nm:SetTextColor(pal.sub[1], pal.sub[2], pal.sub[3])
                 row.meta:SetText((entry.x and entry.y) and string.format("%.0f,%.0f", entry.x, entry.y) or L["已探索"])
@@ -1216,23 +1209,19 @@ function VV.BuildAtlasJourneyView(parent, ctx, legacyFallbackBuilder)
                         GameTooltip:Show()
                     end
                 end)
-                row:SetScript("OnLeave", function()
-                    ui.hoverRing:Hide()
-                    if GameTooltip then GameTooltip:Hide() end
-                end)
+                row:SetScript("OnLeave", function() ui.hoverRing:Hide(); if GameTooltip then GameTooltip:Hide() end end)
                 row:SetScript("OnClick", function() fn.NavigateToSubzone(entryRef, pin.name) end)
                 row:Show()
-                sy = sy + 28
+                sy = sy + 27
             end
         elseif #missList == 0 then
             v.pcListHead:SetText(L["区域足迹备注"])
             v.pcListHint:SetText("")
-            ShowSubEmpty(L["该区域暂无子探索成就，记录你在当地的停留时长、任务与阵亡记忆。点击下方「进入实景单图」可浏览高清地图。"])
+            ShowSubEmpty(L["该区域无子探索成就，自动记录停留时长、任务与阵亡。点击下方「进入实景单图」可浏览高清地图。"])
         end
 
         v.subScroll:SetContentHeight(math.max(10, sy))
-        v.pcNavZoneBtn.label:SetText(#missList > 0 and L["★ 顺路开雾"] or L["打开大地图"])
-        v.pcPinBtn.label:SetText((pin.exploreId and not si.completed) and L["★ 钉选 HUD"] or L["打开大地图"])
+        v.pcActionBtn.label:SetText(#missList > 0 and L["★ 顺路开雾"] or L["打开大地图"])
     end
 
     -- ========================================================================
@@ -1248,7 +1237,6 @@ function VV.BuildAtlasJourneyView(parent, ctx, legacyFallbackBuilder)
             Atlas.RenderBlizzardMapTiles(ui.mapLayer, st.viewMode, v.mapTiles, ui.fallbackBg, zMapId, cw, ch)
         end
 
-        ui.contHintPill:Hide()
         ui.backContBtn.label:SetText("< " .. contName)
         ui.backContBtn:SetWidth(math.max(92, math.ceil((ui.backContBtn.label:GetStringWidth() or 80) + 18)))
         ui.backContBtn:Show()
@@ -1262,17 +1250,7 @@ function VV.BuildAtlasJourneyView(parent, ctx, legacyFallbackBuilder)
         ui.openWowMapBtn:Show()
 
         local pInfo = fn.RenderPlayerMarker(zMapId, cw, ch)
-        local placeTag = CreateTagPlacer(cw, ch)
         local heatIdx = 0
-
-        local function SetStatWell(idx, lbl, val, colorRGB)
-            local w = v.statWells[idx]
-            if not w then return end
-            w.lbl:SetText(lbl)
-            w.val:SetText(val)
-            local c = colorRGB or pal.pri
-            w.val:SetTextColor(c[1], c[2], c[3])
-        end
 
         if st.lensMode == "death" then
             ui.togExploredBtn:Hide()
@@ -1281,8 +1259,8 @@ function VV.BuildAtlasJourneyView(parent, ctx, legacyFallbackBuilder)
             local pts = zd.points or {}
 
             st.coordDefaultText = (#pts > 0)
-                and string.format(L["%d 处精确阵亡点 · 悬停看详情 · 右键返回"], #pts)
-                or L["暂无坐标阵亡点 · 右键返回大陆"]
+                and string.format(L["%d 处精确阵亡点 · 右键返回"], #pts)
+                or L["暂无精确坐标 · 右键返回大陆"]
             fn.UpdateCoordPillText(st.coordDefaultText)
             ui.coordPill:Show()
 
@@ -1291,17 +1269,17 @@ function VV.BuildAtlasJourneyView(parent, ctx, legacyFallbackBuilder)
                 heatIdx = heatIdx + 1
                 local hOuter = fn.AcquireHeatTex(heatIdx, "ADD")
                 hOuter:SetTexture(Atlas and Atlas.HALO_TEXTURE or "Interface\\Buttons\\WHITE8x8")
-                hOuter:SetSize(104 * st.mapZoom, 104 * st.mapZoom)
+                hOuter:SetSize(96 * st.mapZoom, 96 * st.mapZoom)
                 hOuter:SetPoint("CENTER", ui.mapLayer, "TOPLEFT", px, -py)
-                hOuter:SetVertexColor(0.96, 0.16, 0.12, 0.42)
+                hOuter:SetVertexColor(0.96, 0.16, 0.12, 0.40)
                 hOuter:Show()
 
                 heatIdx = heatIdx + 1
                 local hMid = fn.AcquireHeatTex(heatIdx, "ADD")
                 hMid:SetTexture(Atlas and Atlas.HALO_TEXTURE or "Interface\\Buttons\\WHITE8x8")
-                hMid:SetSize(52 * st.mapZoom, 52 * st.mapZoom)
+                hMid:SetSize(48 * st.mapZoom, 48 * st.mapZoom)
                 hMid:SetPoint("CENTER", ui.mapLayer, "TOPLEFT", px, -py)
-                hMid:SetVertexColor(1.0, 0.42, 0.16, 0.56)
+                hMid:SetVertexColor(1.0, 0.42, 0.16, 0.54)
                 hMid:Show()
 
                 local dp = v.deathDotPool[idx]
@@ -1312,7 +1290,7 @@ function VV.BuildAtlasJourneyView(parent, ctx, legacyFallbackBuilder)
                     dp.halo = dp:CreateTexture(nil, "BACKGROUND")
                     dp.halo:SetTexture(Atlas and Atlas.HALO_TEXTURE or "Interface\\Buttons\\WHITE8x8")
                     if type(dp.halo.SetBlendMode) == "function" then dp.halo:SetBlendMode("ADD") end
-                    dp.halo:SetSize(32, 32)
+                    dp.halo:SetSize(30, 30)
                     dp.halo:SetPoint("CENTER", 0, 0)
                     dp.core = dp:CreateTexture(nil, "ARTWORK")
                     dp.core:SetTexture(Atlas and Atlas.DOT_TEXTURE or "Interface\\Buttons\\WHITE8x8")
@@ -1330,7 +1308,7 @@ function VV.BuildAtlasJourneyView(parent, ctx, legacyFallbackBuilder)
                 dp.core:SetVertexColor(1.0, isSelD and 0.94 or 0.76, isSelD and 0.56 or 0.46, 1.0)
                 if isSelD then
                     ui.selRing:ClearAllPoints()
-                    ui.selRing:SetSize(30, 30)
+                    ui.selRing:SetSize(28, 28)
                     ui.selRing:SetPoint("CENTER", ui.mapLayer, "TOPLEFT", px, -py)
                     ui.selRing:SetVertexColor(1.0, 0.74, 0.34, 0.96)
                     ui.selRing:Show()
@@ -1359,19 +1337,20 @@ function VV.BuildAtlasJourneyView(parent, ctx, legacyFallbackBuilder)
                 dp:Show()
             end
 
-            v.lensBanner:SetText(zName .. " · " .. L["单图死亡热力显微镜"])
-            v.legLine:SetText(L["|cFFF65248● 猩红热云|r 相邻阵亡自动叠加热度   |cFF44F298● 箭头|r 当前位置   右键地图快速返回"])
+            v.legLine:SetText(L["|cFFF65248● 猩红热云|r 阵亡热区   |cFF44F298● 箭头|r 你在这里   右键地图返回"])
+            v.lensBanner:SetText(zName .. " · " .. L["单图阵亡热力"])
             local pctC = (zd.total or 0) > 0 and ((zd.withCoords or 0) / zd.total) or 0
             SetBarFill(v.contBarFill, BAR_W - 2, pctC, 0.56, 0.14, 0.14, 0.96, 0.34, 0.28)
-            v.contBarPct:SetText(string.format("%.0f%%", pctC * 100))
-            SetStatWell(1, L["本图累计阵亡"], string.format(L["%d 次"], zd.total or 0), (zd.total or 0) > 0 and pal.red or pal.green)
-            SetStatWell(2, L["含精确坐标点"], string.format(L["%d 处"], zd.withCoords or 0), pal.gold)
-            SetStatWell(3, L["最高危地段"], (zd.topSubzone and zd.topSubzone ~= "") and zd.topSubzone or L["无"], pal.pri)
-            v.topRoutesTxt:SetText(L["提示：点右侧任意阵亡记录可定位红点，Shift+点击可导航重返故地，右键地图返回大陆。"])
+            v.contBarPct:SetText(string.format(L["坐标覆盖 %.0f%%"], pctC * 100))
+            fn.SetStatWell(1, L["本图累计阵亡"], string.format(L["%d 次"], zd.total or 0),
+                string.format(L["含精确坐标 %d 处"], zd.withCoords or 0), (zd.total or 0) > 0 and pal.red or pal.green, pal)
+            fn.SetStatWell(2, L["最高危地段"], (zd.topSubzone and zd.topSubzone ~= "") and zd.topSubzone or L["无"],
+                L["点击右侧记录定位"], pal.gold, pal)
+            fn.SetStatWell(3, L["地图快捷操作"], L["Shift+点红点"], L["导航重返 · 右键返回"], pal.teal, pal)
             return nil, zd
         end
 
-        -- EXPLORE / FOOTPRINT SINGLE-ZONE MAP WITH CLICKABLE FOG PINS + SWEEP ROUTE!
+        -- EXPLORE / FOOTPRINT SINGLE-ZONE MAP
         ui.togExploredBtn.label:SetText(st.showExploredPins and L["已探点: 开"] or L["已探点: 关"])
         ui.togExploredBtn:SetActive(st.showExploredPins)
         ui.togExploredBtn:Show()
@@ -1386,8 +1365,8 @@ function VV.BuildAtlasJourneyView(parent, ctx, legacyFallbackBuilder)
         local activeNav = AC.db and AC.db.activeNav or nil
 
         st.coordDefaultText = (#missList > 0)
-            and string.format(L["差 %d 处迷雾 · 左键点击青点立即导航 · 右键返回"], #missList)
-            or L["本图已全部探索 · 左键任意地标可导航 · 右键返回"]
+            and string.format(L["差 %d 处迷雾 · 点击青点导航 · 右键返回"], #missList)
+            or L["已全部探索 · 右键返回大陆"]
         fn.UpdateCoordPillText(st.coordDefaultText)
         ui.coordPill:Show()
 
@@ -1400,14 +1379,14 @@ function VV.BuildAtlasJourneyView(parent, ctx, legacyFallbackBuilder)
                 usedDots = Atlas.DrawDottedLineTopLeft(ui.mapLayer, v.arcDots, usedDots,
                     (startX / 100) * cw, (startY / 100) * ch,
                     (routeOrder[1].x / 100) * cw, (routeOrder[1].y / 100) * ch,
-                    0.44, 0.98, 0.72, 0.85, 10, 4)
+                    0.44, 0.98, 0.72, 0.82, 10, 3.6)
             end
             for rIdx = 1, #routeOrder - 1 do
                 local a, b = routeOrder[rIdx], routeOrder[rIdx + 1]
                 usedDots = Atlas.DrawDottedLineTopLeft(ui.mapLayer, v.arcDots, usedDots,
                     (a.x / 100) * cw, (a.y / 100) * ch,
                     (b.x / 100) * cw, (b.y / 100) * ch,
-                    0.36, 0.92, 0.88, 0.72, 11, 3.5)
+                    0.36, 0.92, 0.88, 0.68, 11, 3.2)
             end
         end
 
@@ -1417,12 +1396,21 @@ function VV.BuildAtlasJourneyView(parent, ctx, legacyFallbackBuilder)
                 heatIdx = heatIdx + 1
                 local dh = fn.AcquireHeatTex(heatIdx, "ADD")
                 dh:SetTexture(Atlas.HALO_TEXTURE)
-                dh:SetSize(44 * st.mapZoom, 44 * st.mapZoom)
+                dh:SetSize(40 * st.mapZoom, 40 * st.mapZoom)
                 dh:SetPoint("CENTER", ui.mapLayer, "TOPLEFT", pt.x * cw, -pt.y * ch)
-                dh:SetVertexColor(0.96, 0.24, 0.18, 0.34)
+                dh:SetVertexColor(0.96, 0.24, 0.18, 0.30)
                 dh:Show()
             end
         end
+
+        -- Build pin obstacle table for collision-free sub-zone labels
+        local subObstacles = {}
+        for _, entry in ipairs(missList) do
+            if entry.x and entry.y then
+                table.insert(subObstacles, { key = entry.name, x = (entry.x / 100) * cw, y = (entry.y / 100) * ch })
+            end
+        end
+        local placeTag = CreateTagPlacer(cw, ch, subObstacles)
 
         local spIdx = 0
         local function RenderSubPin(entry, isMissing)
@@ -1446,7 +1434,7 @@ function VV.BuildAtlasJourneyView(parent, ctx, legacyFallbackBuilder)
                 sp.orb:SetPoint("CENTER", 0, 0)
                 sp.tagBg = CreateFrame("Frame", nil, sp)
                 sp.tagBg:SetHeight(16)
-                C.ApplyBox(sp.tagBg, { 0.04, 0.036, 0.030, 0.88 }, { 0.30, 0.78, 0.74, 0.82 }, 1, { keepDark = true })
+                C.ApplyBox(sp.tagBg, { 0.04, 0.036, 0.030, 0.80 }, { 0.30, 0.78, 0.74, 0.72 }, 1, { keepDark = true })
                 sp.tag = sp.tagBg:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
                 sp.tag:SetPoint("CENTER", 0, 0)
                 v.subPinPool[spIdx] = sp
@@ -1461,45 +1449,45 @@ function VV.BuildAtlasJourneyView(parent, ctx, legacyFallbackBuilder)
             local isNavActive = (activeNav ~= nil and activeNav.mapId == entry.mapId and activeNav.subzone == entry.name)
             if isNavActive then
                 sp:SetFrameLevel(27)
-                sp.halo:SetSize(38, 38)
-                sp.halo:SetVertexColor(1.0, 0.80, 0.24, 0.88)
+                sp.halo:SetSize(34, 34)
+                sp.halo:SetVertexColor(1.0, 0.80, 0.24, 0.82)
                 sp.halo:Show()
-                sp.ring:SetSize(24, 24)
+                sp.ring:SetSize(22, 22)
                 sp.ring:SetVertexColor(1.0, 0.88, 0.36, 1.0)
                 sp.ring:Show()
-                sp.orb:SetSize(12, 12)
+                sp.orb:SetSize(11, 11)
                 sp.orb:SetVertexColor(1.0, 0.94, 0.56, 1.0)
+                sp.tagBg:SetBackdropColor(0.06, 0.05, 0.035, 0.92)
                 sp.tagBg:SetBackdropBorderColor(1.0, 0.82, 0.34, 1.0)
                 sp.tag:SetTextColor(1.0, 0.94, 0.66)
                 sp.tag:SetText("★ " .. entry.name)
             elseif isMissing then
                 sp:SetFrameLevel(22)
-                sp.halo:SetSize(30, 30)
-                sp.halo:SetVertexColor(0.24, 0.94, 0.88, 0.68)
+                sp.halo:SetSize(26, 26)
+                sp.halo:SetVertexColor(0.24, 0.94, 0.88, 0.60)
                 sp.halo:Show()
-                sp.ring:SetSize(16, 16)
-                sp.ring:SetVertexColor(0.38, 0.98, 0.92, 0.82)
+                sp.ring:SetSize(15, 15)
+                sp.ring:SetVertexColor(0.38, 0.98, 0.92, 0.80)
                 sp.ring:Show()
-                sp.orb:SetSize(10, 10)
+                sp.orb:SetSize(9, 9)
                 sp.orb:SetVertexColor(0.46, 0.98, 0.94, 1.0)
-                sp.tagBg:SetBackdropBorderColor(0.28, 0.84, 0.78, 0.88)
-                sp.tag:SetTextColor(0.76, 0.99, 0.96)
+                sp.tagBg:SetBackdropColor(0.04, 0.05, 0.05, 0.78)
+                sp.tagBg:SetBackdropBorderColor(0.28, 0.78, 0.74, 0.72)
+                sp.tag:SetTextColor(0.76, 0.98, 0.96)
                 sp.tag:SetText(entry.name)
             else
                 sp:SetFrameLevel(15)
                 sp.halo:Hide()
                 sp.ring:Hide()
                 sp.orb:SetSize(7, 7)
-                sp.orb:SetVertexColor(0.56, 0.92, 0.64, 0.78)
-                sp.tagBg:SetBackdropBorderColor(0.46, 0.68, 0.46, 0.65)
-                sp.tag:SetTextColor(0.76, 0.92, 0.78)
+                sp.orb:SetVertexColor(0.56, 0.92, 0.64, 0.75)
                 sp.tag:SetText(entry.name)
             end
 
             if isNavActive or isMissing then
-                local tw = math.max(42, math.ceil((sp.tag:GetStringWidth() or 42) + 10))
+                local tw = EstimateTagWidth(sp.tag, sp.tag:GetText())
                 sp.tagBg:SetWidth(tw)
-                local placed = placeTag(px, py, tw, 17, isNavActive)
+                local placed = placeTag(px, py, tw, 17, isNavActive, entry.name)
                 if placed then
                     sp.tagBg:ClearAllPoints()
                     sp.tagBg:SetPoint(placed.pt, sp, placed.rel, placed.ox, placed.oy)
@@ -1526,10 +1514,7 @@ function VV.BuildAtlasJourneyView(parent, ctx, legacyFallbackBuilder)
                     GameTooltip:Show()
                 end
             end)
-            sp:SetScript("OnLeave", function()
-                ui.hoverRing:Hide()
-                if GameTooltip then GameTooltip:Hide() end
-            end)
+            sp:SetScript("OnLeave", function() ui.hoverRing:Hide(); if GameTooltip then GameTooltip:Hide() end end)
             sp:SetScript("OnClick", function(_, btn)
                 if btn == "RightButton" then fn.HandleMapRightClick(); return end
                 fn.NavigateToSubzone(entryRef, zName)
@@ -1554,21 +1539,21 @@ function VV.BuildAtlasJourneyView(parent, ctx, legacyFallbackBuilder)
         end
 
         local pctDone = (si.total or 0) > 0 and ((si.cur or 0) / si.total) or 0
-        v.lensBanner:SetText(zName .. " · " .. (st.lensMode == "footprint" and L["单图足迹实景"] or L["单图探索实景"]))
-        v.legLine:SetText(L["|cFF3EECE2● 青点|r 未探索(点即导航)   |cFFFFD854★ 金标|r 导航目标   |cFF74DC8C● 绿点|r 已探索   |cFF5EECE0···|r 推荐开雾路线"])
+        v.legLine:SetText(L["|cFF3EECE2● 青点|r 未探索   |cFFFFD854★ 金标|r 导航中   |cFF74DC8C● 绿点|r 已探索"])
+        v.lensBanner:SetText(zName .. " · " .. L["单图探索实景"])
         if si.completed then
             SetBarFill(v.contBarFill, BAR_W - 2, 1.0, 0.24, 0.68, 0.36, 0.46, 0.96, 0.62)
         else
             SetBarFill(v.contBarFill, BAR_W - 2, pctDone, 0.14, 0.56, 0.54, 0.36, 0.96, 0.90)
         end
-        v.contBarPct:SetText(string.format("%.0f%%", pctDone * 100))
-        SetStatWell(1, L["本图官方探索"], (si.total or 0) > 0 and string.format("%d / %d", si.cur or 0, si.total or 0) or "--", si.completed and pal.green or pal.gold)
-        SetStatWell(2, L["尚缺迷雾点"], string.format(L["%d 处"], #missList), #missList > 0 and pal.teal or pal.green)
-        SetStatWell(3, L["停留 / 任务 / 阵亡"], string.format("%s · %d任 · %d亡",
-            AC.FormatPlayTime((selPin and selPin.activeSeconds) or 0), (selPin and selPin.quests) or 0, (selPin and selPin.deaths) or 0), pal.pri)
-        v.topRoutesTxt:SetText(#missList > 0
-            and L["提示：点击地图上任意青色迷雾点（或右侧列表）即可自动规划道路导航，右键地图返回大陆视图。"]
-            or L["提示：该区域已全部点亮！点击任意绿点仍可设置路标，右键地图返回大陆视图。"])
+        v.contBarPct:SetText((si.total or 0) > 0 and string.format("%d / %d · %.0f%%", si.cur or 0, si.total or 0, pctDone * 100) or "--")
+        fn.SetStatWell(1, L["本图官方探索"], (si.total or 0) > 0 and string.format("%d / %d", si.cur or 0, si.total or 0) or "--",
+            si.completed and L["★ 已全图制霸"] or string.format(L["还差 %d 处迷雾"], #missList),
+            si.completed and pal.green or pal.teal, pal)
+        fn.SetStatWell(2, L["任务与停留"], string.format(L["%d任 · %s"], (selPin and selPin.quests) or 0,
+            AC.FormatPlayTime((selPin and selPin.activeSeconds) or 0)), L["本图冒险足迹"], pal.gold, pal)
+        fn.SetStatWell(3, L["本图阵亡记录"], string.format(L["%d 次"], (selPin and selPin.deaths) or 0),
+            L["右键地图返回大陆"], ((selPin and selPin.deaths or 0) > 0) and pal.red or pal.green, pal)
         return si, nil
     end
 
@@ -1580,7 +1565,6 @@ function VV.BuildAtlasJourneyView(parent, ctx, legacyFallbackBuilder)
         ui.backContBtn:Hide()
         ui.zoneTitlePill:Hide()
         ui.coordPill:Hide()
-        ui.contHintPill:Show()
 
         ui.togExploredBtn:Hide()
         ui.togRouteBtn:Hide()
@@ -1588,70 +1572,59 @@ function VV.BuildAtlasJourneyView(parent, ctx, legacyFallbackBuilder)
         ui.togLblBtn.label:SetText(st.labelDensity == "all" and L["标签: 全部"] or (st.labelDensity == "minimal" and L["标签: 精简"] or L["标签: 智能"]))
         ui.togLblBtn:SetActive(st.labelDensity == "all")
         ui.togLblBtn:Show()
+        -- Strict Lens Purity: Flight arcs toggle ONLY in Footprint lens!
         ui.togArcBtn.label:SetText(st.showFlightArcs and L["航线: 开"] or L["航线: 关"])
         ui.togArcBtn:SetActive(st.showFlightArcs)
-        ui.togArcBtn:SetShown(st.lensMode ~= "death")
+        ui.togArcBtn:SetShown(st.lensMode == "footprint")
 
         if Atlas and Atlas.RenderBlizzardMapTiles then
             Atlas.RenderBlizzardMapTiles(ui.mapLayer, st.viewMode, v.mapTiles, ui.fallbackBg, nil, cw, ch)
         end
 
         local pInfo = fn.RenderPlayerMarker(viewMapID, cw, ch)
-
-        local function SetStatWell(idx, lbl, val, colorRGB)
-            local w = v.statWells[idx]
-            if not w then return end
-            w.lbl:SetText(lbl)
-            w.val:SetText(val)
-            local c = colorRGB or pal.pri
-            w.val:SetTextColor(c[1], c[2], c[3])
-        end
-
         local fl = AC.DeepData and AC.DeepData.GetFlightLog and AC.DeepData.GetFlightLog(charKey) or {}
-        local routeStrs = {}
-        for i = 1, math.min(2, #(fl.routes or {})) do
-            local r = fl.routes[i]
-            table.insert(routeStrs, string.format("%s (%d次)", r.route or "", r.count or 0))
-        end
+        local topRoute = fl.routes and fl.routes[1] or nil
 
         if st.lensMode == "explore" then
-            v.lensBanner:SetText(contName .. " · " .. L["探索制霸视图"])
-            v.legLine:SetText(L["|cFFF5C85C★ 金星|r 已制霸   |cFF4EE3D4◎ 青点|r 差1-3处收尾   |cFF6EE796◆ 绿点|r 无限新图   |cFFA4967E● 暗点|r 探索中"])
+            v.legLine:SetText(L["|cFFF5C85C★ 金点|r 已制霸   |cFF4EE3D4◎ 青点|r 差1-3处   |cFF6EE796◆ 绿点|r 无限新图   |cFFA4967E● 暗点|r 探索中"])
+            v.lensBanner:SetText(contName .. " · " .. L["探索进度"])
             local pctDone = (stats.total > 0) and (stats.done / stats.total) or 0
             SetBarFill(v.contBarFill, BAR_W - 2, pctDone, 0.62, 0.42, 0.12, 0.96, 0.78, 0.30)
-            v.contBarPct:SetText(string.format("%.0f%%", pctDone * 100))
-            SetStatWell(1, L["已 100% 制霸"], string.format(L["%d / %d 图"], stats.done or 0, stats.total or 0), pal.gold)
-            SetStatWell(2, L["差 1-3 处可收尾"], string.format(L["%d 张地图"], stats.near or 0), pal.teal)
-            SetStatWell(3, L["当前所在区域"], (pInfo and pInfo.curZoneName ~= "") and pInfo.curZoneName or L["副本 / 未知"], pal.green)
-            v.topRoutesTxt:SetText(string.format(L["累计航行：%d 次   ·   最常航线：%s"],
-                fl.totalFlights or 0, #routeStrs > 0 and table.concat(routeStrs, "  |  ") or L["暂无记录"]))
+            v.contBarPct:SetText(string.format(L["%d / %d 图 · %.0f%%"], stats.done or 0, stats.total or 0, pctDone * 100))
+            fn.SetStatWell(1, L["已 100% 制霸"], string.format(L["%d / %d 图"], stats.done or 0, stats.total or 0),
+                L["全图探索达成"], pal.gold, pal)
+            fn.SetStatWell(2, L["差 1-3 处收尾"], string.format(L["%d 张地图"], stats.near or 0),
+                (stats.near or 0) > 0 and L["点击右侧速通开雾"] or L["可切换全部区域浏览"], pal.teal, pal)
+            fn.SetStatWell(3, L["当前所在位置"], (pInfo and pInfo.curZoneName ~= "") and pInfo.curZoneName or L["副本 / 未知"],
+                L["点右上「定位我」直达"], pal.green, pal)
         elseif st.lensMode == "footprint" then
-            v.lensBanner:SetText(contName .. " · " .. L["任务与足迹热力图"])
             v.legLine:SetText(L["|cFFF5C85C● 浅金|r -> |cFFFF8E24● 炽橙|r -> |cFFFF381A● 烈焰红|r 区域热度   |cFFF0CC78···|r 狮鹫航线"])
+            v.lensBanner:SetText(contName .. " · " .. L["足迹覆盖率"])
             local pctVis = (stats.total > 0) and math.min(1, (stats.visited or 0) / stats.total) or 0
             SetBarFill(v.contBarFill, BAR_W - 2, pctVis, 0.74, 0.44, 0.12, 0.98, 0.66, 0.22)
-            v.contBarPct:SetText(string.format("%.0f%%", pctVis * 100))
-            SetStatWell(1, L["完成任务总数"], string.format(L["%d 项"], stats.totalQuests or 0), pal.gold)
-            SetStatWell(2, L["野外累计停留"], AC.FormatPlayTime(stats.totalActiveSec or 0), pal.teal)
-            SetStatWell(3, L["踏足图 / 航行"], string.format(L["%d 图 · %d 航次"], stats.visited or 0, fl.totalFlights or 0), pal.pri)
-            v.topRoutesTxt:SetText(string.format(L["最常航线：%s   ·   双击任意区域可进入单图实景"],
-                #routeStrs > 0 and table.concat(routeStrs, "  |  ") or L["暂无记录"]))
+            v.contBarPct:SetText(string.format(L["踏足 %d 图 · %.0f%%"], stats.visited or 0, pctVis * 100))
+            fn.SetStatWell(1, L["完成任务总数"], string.format(L["%d 项"], stats.totalQuests or 0),
+                string.format(L["踏足 %d 张地图"], stats.visited or 0), pal.gold, pal)
+            fn.SetStatWell(2, L["野外累计停留"], AC.FormatPlayTime(stats.totalActiveSec or 0),
+                string.format(L["累计航行 %d 次"], fl.totalFlights or 0), pal.teal, pal)
+            fn.SetStatWell(3, L["最常飞行航线"], (topRoute and topRoute.route) or L["暂无记录"],
+                topRoute and string.format(L["共飞 %d 次"], topRoute.count or 0) or L["坐鸟后自动统计"], pal.pri, pal)
         else
             local dr = stats.deathReport or {}
-            v.lensBanner:SetText(contName .. " · " .. L["死亡修罗场热力图"])
-            v.legLine:SetText(L["|cFFE8483C● 暗红|r -> |cFFFF2420● 炽红|r 阵亡越惨越红   |cFF68EB9A● 翠绿|r 无伤通过   双击区域看红点"])
+            v.legLine:SetText(L["|cFFE8483C● 暗红|r -> |cFFFF2420● 炽红|r 阵亡热区   |cFF68EB9A● 翠绿|r 无伤通过"])
+            v.lensBanner:SetText(contName .. " · " .. L["死亡分布"])
             local pctDead = math.min(1, (stats.deadZones or 0) / math.max(1, stats.visited or 1))
             SetBarFill(v.contBarFill, BAR_W - 2, pctDead, 0.56, 0.14, 0.14, 0.96, 0.30, 0.24)
-            v.contBarPct:SetText(string.format("%d/%d", stats.deadZones or 0, math.max(1, stats.visited or 0)))
-            SetStatWell(1, L["本视图累计阵亡"], string.format(L["%d 次（%d 图）"], stats.totalDeaths or 0, stats.deadZones or 0), pal.red)
-            SetStatWell(2, L["全生涯坐标记录"], string.format(L["%d 处"], dr.coordDeaths or 0), pal.gold)
-            SetStatWell(3, L["副本阵亡统计"], string.format(L["%d 次"], dr.instanceDeaths or 0), pal.sub)
-            v.topRoutesTxt:SetText(L["提示：双击任意阵亡区域（或点右侧「进入实景单图」）即可查看精确坐标红点热云。"])
+            v.contBarPct:SetText(string.format(L["%d / %d 图有阵亡"], stats.deadZones or 0, math.max(1, stats.visited or 0)))
+            fn.SetStatWell(1, L["本视图累计阵亡"], string.format(L["%d 次"], stats.totalDeaths or 0),
+                string.format(L["分布在 %d 张地图"], stats.deadZones or 0), pal.red, pal)
+            fn.SetStatWell(2, L["全生涯坐标点"], string.format(L["%d 处"], dr.coordDeaths or 0),
+                L["进单图查看红点热云"], pal.gold, pal)
+            fn.SetStatWell(3, L["副本阵亡统计"], string.format(L["%d 次"], dr.instanceDeaths or 0),
+                L["地下城与团本累计"], pal.sub, pal)
         end
 
-        -- ZERO-BLACK-BOX ADDITIVE GEOGRAPHIC SILHOUETTE & THERMAL LAYER!
-        -- Blizzard GetMapHighlightInfoAtPosition textures have opaque black RGB backgrounds ->
-        -- MUST ALWAYS use SetBlendMode("ADD"), ONLY on EK/KAL (NEVER on WORLD 947)!
+        -- ADDITIVE GEOGRAPHIC SILHOUETTE & THERMAL LAYER (ZERO BLACK RECTANGLES!)
         local heatIdx = 0
         local maxHeat = math.max(1, stats.maxHeat or 1)
         local maxDeaths = math.max(1, stats.maxDeaths or 1)
@@ -1661,16 +1634,16 @@ function VV.BuildAtlasJourneyView(parent, ctx, legacyFallbackBuilder)
         for _, p in ipairs(pins) do
             local intensity, hr, hg, hb = nil, 0, 0, 0
             if st.lensMode == "footprint" and (p.heatScore or 0) > 0 then
-                intensity = 0.24 + 0.76 * math.sqrt(math.max(0, (p.heatScore or 0) / maxHeat))
+                intensity = 0.22 + 0.78 * math.sqrt(math.max(0, (p.heatScore or 0) / maxHeat))
                 hr, hg, hb = GetFootprintThermalRGB(intensity)
             elseif st.lensMode == "death" and (p.deaths or 0) > 0 then
-                intensity = 0.28 + 0.72 * math.sqrt(math.max(0, (p.deaths or 0) / maxDeaths))
+                intensity = 0.26 + 0.74 * math.sqrt(math.max(0, (p.deaths or 0) / maxDeaths))
                 hr, hg, hb = GetDeathThermalRGB(intensity)
             elseif st.lensMode == "explore" and p.isNear then
                 intensity = 0.42
                 hr, hg, hb = 0.20, 0.90, 0.86
             elseif st.lensMode == "explore" and p.exploreDone then
-                intensity = 0.26
+                intensity = 0.24
                 hr, hg, hb = 0.96, 0.78, 0.28
             end
 
@@ -1693,30 +1666,30 @@ function VV.BuildAtlasJourneyView(parent, ctx, legacyFallbackBuilder)
                     end
                     tAdd:SetSize(hl.texX * cw, hl.texY * ch)
                     tAdd:SetPoint("TOPLEFT", ui.mapLayer, "TOPLEFT", hl.offX * cw, -hl.offY * ch)
-                    local alpha = (st.lensMode == "explore") and (0.20 + intensity * 0.22) or (0.30 + intensity * 0.42)
+                    local alpha = (st.lensMode == "explore") and (0.18 + intensity * 0.20) or (0.26 + intensity * 0.38)
                     tAdd:SetVertexColor(hr, hg, hb, alpha)
                     tAdd:Show()
                 end
 
-                local rw = math.max((st.viewMode == "WORLD" and 44 or 68) * st.mapZoom, ((p.maxX or (p.x + 0.05)) - (p.minX or (p.x - 0.05))) * cw * 0.95)
-                local rh = math.max((st.viewMode == "WORLD" and 44 or 68) * st.mapZoom, ((p.maxY or (p.y + 0.06)) - (p.minY or (p.y - 0.06))) * ch * 0.95)
+                local rw = math.max((st.viewMode == "WORLD" and 42 or 62) * st.mapZoom, ((p.maxX or (p.x + 0.05)) - (p.minX or (p.x - 0.05))) * cw * 0.88)
+                local rh = math.max((st.viewMode == "WORLD" and 42 or 62) * st.mapZoom, ((p.maxY or (p.y + 0.06)) - (p.minY or (p.y - 0.06))) * ch * 0.88)
                 if (not hl) or st.lensMode ~= "explore" then
                     heatIdx = heatIdx + 1
                     local fGlow = fn.AcquireHeatTex(heatIdx, "ADD")
                     fGlow:SetTexture(Atlas and Atlas.HALO_TEXTURE or "Interface\\Buttons\\WHITE8x8")
-                    local scaleMul = hl and 0.65 or 0.85
+                    local scaleMul = hl and 0.58 or 0.78
                     fGlow:SetSize(rw * scaleMul, rh * scaleMul)
                     fGlow:SetPoint("CENTER", ui.mapLayer, "TOPLEFT", p.x * cw, -p.y * ch)
-                    local gAlpha = (st.lensMode == "explore") and (0.20 + intensity * 0.16)
-                        or (hl and (0.18 + intensity * 0.22) or (0.30 + intensity * 0.36))
+                    local gAlpha = (st.lensMode == "explore") and (0.18 + intensity * 0.14)
+                        or (hl and (0.16 + intensity * 0.18) or (0.28 + intensity * 0.30))
                     fGlow:SetVertexColor(hr, hg, hb, gAlpha)
                     fGlow:Show()
                 end
             end
         end
 
-        -- Weighted Curved Flight Arcs (toggleable!)
-        if st.showFlightArcs and st.lensMode ~= "death" and Atlas and Atlas.DrawFlightArcTopLeft then
+        -- Strict Lens Purity: Soft Curved Flight Arcs ONLY in Footprint lens!
+        if st.showFlightArcs and st.lensMode == "footprint" and Atlas and Atlas.DrawFlightArcTopLeft then
             local used = 0
             local maxCnt = 1
             for _, a in ipairs(arcs) do
@@ -1724,23 +1697,48 @@ function VV.BuildAtlasJourneyView(parent, ctx, legacyFallbackBuilder)
             end
             for _, a in ipairs(arcs) do
                 local wRatio = (a.count or 1) / maxCnt
-                local dotSz = 3.2 + wRatio * 2.2
-                local arcAlpha = (st.lensMode == "footprint") and (0.58 + wRatio * 0.34) or (0.30 + wRatio * 0.25)
+                local dotSz = 2.6 + wRatio * 1.6
+                local arcAlpha = 0.40 + wRatio * 0.28
                 used = Atlas.DrawFlightArcTopLeft(ui.mapLayer, v.arcDots, used, a.x1 * cw, a.y1 * ch, a.x2 * cw, a.y2 * ch,
                     a.sameCont and 0.98 or 0.38, a.sameCont and 0.82 or 0.92, a.sameCont and 0.38 or 0.88, arcAlpha, 16, dotSz)
             end
         end
 
-        -- Interactive Zone Pins with 4-Direction Collision-Free Labels!
-        local placeTag = CreateTagPlacer(cw, ch)
+        -- Priority-Ordered Pins & 8-Direction Pin-Aware Collision-Free Labels!
         local ordered = {}
-        if selPin then table.insert(ordered, selPin) end
+        local rest = {}
         for _, p in ipairs(pins) do
-            if not selPin or p.key ~= selPin.key then table.insert(ordered, p) end
+            if selPin and p.key == selPin.key then
+                table.insert(ordered, p)
+            else
+                table.insert(rest, p)
+            end
         end
+        table.sort(rest, function(a, b)
+            if st.lensMode == "death" then
+                if (a.deaths or 0) ~= (b.deaths or 0) then return (a.deaths or 0) > (b.deaths or 0) end
+            elseif st.lensMode == "footprint" then
+                if (a.heatScore or 0) ~= (b.heatScore or 0) then return (a.heatScore or 0) > (b.heatScore or 0) end
+            else
+                if (a.isNear and 1 or 0) ~= (b.isNear and 1 or 0) then return a.isNear end
+                if a.isNear and b.isNear and a.exploreMissing ~= b.exploreMissing then
+                    return a.exploreMissing < b.exploreMissing
+                end
+                if (a.exploreDone and 1 or 0) ~= (b.exploreDone and 1 or 0) then return a.exploreDone end
+            end
+            return (a.name or "") < (b.name or "")
+        end)
+        for _, p in ipairs(rest) do table.insert(ordered, p) end
 
-        local maxTags = (st.labelDensity == "all") and math.floor(24 * st.mapZoom)
-            or ((st.labelDensity == "minimal") and math.floor(3 * st.mapZoom) or math.floor(11 * st.mapZoom))
+        -- Pre-register EVERY pin coordinate as an obstacle so labels NEVER cover other zone dots!
+        local pinObstacles = {}
+        for _, p in ipairs(ordered) do
+            table.insert(pinObstacles, { key = p.key, x = p.x * cw, y = p.y * ch })
+        end
+        local placeTag = CreateTagPlacer(cw, ch, pinObstacles)
+
+        local maxTags = (st.labelDensity == "all") and math.floor(20 * st.mapZoom)
+            or ((st.labelDensity == "minimal") and 1 or math.floor(6 * st.mapZoom))
         local tagsShown = 0
 
         for i, p in ipairs(ordered) do
@@ -1758,7 +1756,7 @@ function VV.BuildAtlasJourneyView(parent, ctx, legacyFallbackBuilder)
                 pb.orb:SetPoint("CENTER", 0, 0)
                 pb.tagBg = CreateFrame("Frame", nil, pb)
                 pb.tagBg:SetHeight(16)
-                C.ApplyBox(pb.tagBg, { 0.045, 0.040, 0.034, 0.86 }, { 0.62, 0.48, 0.24, 0.78 }, 1, { keepDark = true })
+                C.ApplyBox(pb.tagBg, { 0.045, 0.040, 0.034, 0.78 }, { 0.56, 0.44, 0.24, 0.52 }, 1, { keepDark = true })
                 pb.tag = pb.tagBg:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
                 pb.tag:SetPoint("CENTER", 0, 0)
                 v.pinPool[i] = pb
@@ -1773,9 +1771,9 @@ function VV.BuildAtlasJourneyView(parent, ctx, legacyFallbackBuilder)
 
             if isSel then
                 ui.selRing:ClearAllPoints()
-                ui.selRing:SetSize(28, 28)
+                ui.selRing:SetSize(26, 26)
                 ui.selRing:SetPoint("CENTER", ui.mapLayer, "TOPLEFT", px, -py)
-                ui.selRing:SetVertexColor(1.0, 0.86, 0.40, 0.95)
+                ui.selRing:SetVertexColor(1.0, 0.86, 0.40, 0.96)
                 ui.selRing:Show()
             end
 
@@ -1783,84 +1781,93 @@ function VV.BuildAtlasJourneyView(parent, ctx, legacyFallbackBuilder)
             local heatRatio = math.sqrt(math.max(0, (p.heatScore or 0) / maxHeat))
             local deathRatio = math.sqrt(math.max(0, (p.deaths or 0) / maxDeaths))
 
-            local orbSize = isSel and 14 or 9
+            local orbSize = isSel and 12 or 8
             if st.lensMode == "footprint" and (p.heatScore or 0) > 0 then
-                orbSize = isSel and 14 or math.floor(9 + heatRatio * 6)
+                orbSize = isSel and 12 or math.floor(8 + heatRatio * 5)
             elseif st.lensMode == "death" and (p.deaths or 0) > 0 then
-                orbSize = isSel and 14 or math.floor(9 + deathRatio * 7)
+                orbSize = isSel and 12 or math.floor(8 + deathRatio * 6)
             elseif p.isNear then
-                orbSize = isSel and 14 or 12
+                orbSize = isSel and 12 or 10
             end
             pb.orb:SetSize(orbSize, orbSize)
 
+            -- Visual Hierarchy: Selected pin gets crisp gold bordered pill; unselected labels stay quiet & breathable
+            local tagBgA = isSel and 0.92 or 0.72
             if st.lensMode == "death" then
                 if (p.deaths or 0) > 0 then
-                    local hSize = math.floor(26 + deathRatio * 34)
+                    local hSize = math.floor(22 + deathRatio * 26)
                     pb.halo:SetSize(hSize, hSize)
-                    pb.halo:SetVertexColor(0.98, 0.22, 0.16, isSel and 0.85 or (0.40 + deathRatio * 0.36))
+                    pb.halo:SetVertexColor(0.98, 0.22, 0.16, isSel and 0.78 or (0.34 + deathRatio * 0.30))
                     pb.halo:Show()
                     pb.orb:SetVertexColor(1.0, isSel and 0.64 or 0.36, 0.30, 1)
-                    pb.tagBg:SetBackdropBorderColor(isSel and 1.0 or 0.90, isSel and 0.56 or 0.32, 0.28, 0.92)
-                    pb.tag:SetTextColor(1.0, 0.80, 0.74)
+                    pb.tagBg:SetBackdropColor(0.09, 0.04, 0.04, tagBgA)
+                    pb.tagBg:SetBackdropBorderColor(isSel and 1.0 or 0.78, isSel and 0.56 or 0.28, 0.26, isSel and 0.96 or 0.58)
+                    pb.tag:SetTextColor(1.0, 0.82, 0.76)
                 elseif p.state == "safe" then
-                    pb.halo:SetSize(isSel and 28 or 18, isSel and 28 or 18)
-                    pb.halo:SetVertexColor(0.32, 0.88, 0.56, isSel and 0.62 or 0.28)
-                    pb.halo:Show()
-                    pb.orb:SetVertexColor(0.40, 0.92, 0.60, 0.92)
-                    pb.tagBg:SetBackdropBorderColor(0.34, 0.78, 0.52, 0.82)
+                    pb.halo:Hide()
+                    pb.orb:SetVertexColor(0.40, 0.92, 0.60, 0.88)
+                    pb.tagBg:SetBackdropColor(0.04, 0.07, 0.05, tagBgA)
+                    pb.tagBg:SetBackdropBorderColor(0.34, 0.78, 0.52, isSel and 0.92 or 0.50)
                     pb.tag:SetTextColor(0.74, 0.96, 0.82)
                 else
                     pb.halo:Hide()
-                    pb.orb:SetVertexColor(0.48, 0.44, 0.38, 0.65)
-                    pb.tagBg:SetBackdropBorderColor(0.34, 0.30, 0.24, 0.55)
-                    pb.tag:SetTextColor(0.70, 0.64, 0.56)
+                    pb.orb:SetVertexColor(0.48, 0.44, 0.38, 0.58)
+                    pb.tagBg:SetBackdropColor(0.05, 0.045, 0.04, tagBgA)
+                    pb.tagBg:SetBackdropBorderColor(0.42, 0.36, 0.26, isSel and 0.88 or 0.42)
+                    pb.tag:SetTextColor(0.74, 0.68, 0.58)
                 end
             elseif st.lensMode == "footprint" and (p.heatScore or 0) > 0 then
-                local hSize = math.floor(24 + heatRatio * 34)
+                local hSize = math.floor(20 + heatRatio * 26)
                 pb.halo:SetSize(hSize, hSize)
-                pb.halo:SetVertexColor(0.98, 0.70, 0.20, isSel and 0.85 or (0.36 + heatRatio * 0.40))
+                pb.halo:SetVertexColor(0.98, 0.70, 0.20, isSel and 0.76 or (0.30 + heatRatio * 0.32))
                 pb.halo:Show()
                 pb.orb:SetVertexColor(1.0, isSel and 0.94 or 0.82, isSel and 0.58 or 0.34, 1)
-                pb.tagBg:SetBackdropBorderColor(isSel and 1.0 or 0.86, isSel and 0.84 or 0.66, 0.30, 0.90)
-                pb.tag:SetTextColor(1.0, 0.92, 0.70)
+                pb.tagBg:SetBackdropColor(0.07, 0.055, 0.035, tagBgA)
+                pb.tagBg:SetBackdropBorderColor(isSel and 1.0 or 0.76, isSel and 0.84 or 0.58, 0.26, isSel and 0.96 or 0.52)
+                pb.tag:SetTextColor(1.0, 0.92, 0.72)
             elseif isSel then
-                pb.halo:SetSize(34, 34)
-                pb.halo:SetVertexColor(0.98, 0.84, 0.36, 0.80)
+                pb.halo:SetSize(28, 28)
+                pb.halo:SetVertexColor(0.98, 0.84, 0.36, 0.74)
                 pb.halo:Show()
                 pb.orb:SetVertexColor(1.0, 0.92, 0.56, 1)
+                pb.tagBg:SetBackdropColor(0.08, 0.065, 0.04, 0.94)
                 pb.tagBg:SetBackdropBorderColor(1.0, 0.86, 0.46, 0.98)
                 pb.tag:SetTextColor(1.0, 0.95, 0.78)
             elseif p.state == "near" then
-                pb.halo:SetSize(28, 28)
-                pb.halo:SetVertexColor(0.24, 0.94, 0.88, 0.68)
+                pb.halo:SetSize(24, 24)
+                pb.halo:SetVertexColor(0.24, 0.94, 0.88, 0.60)
                 pb.halo:Show()
                 pb.orb:SetVertexColor(0.36, 0.96, 0.90, 1)
-                pb.tagBg:SetBackdropBorderColor(0.30, 0.84, 0.80, 0.90)
-                pb.tag:SetTextColor(0.70, 0.99, 0.96)
+                pb.tagBg:SetBackdropColor(0.04, 0.07, 0.07, 0.76)
+                pb.tagBg:SetBackdropBorderColor(0.28, 0.80, 0.76, 0.68)
+                pb.tag:SetTextColor(0.72, 0.99, 0.96)
             elseif p.state == "done" then
-                pb.halo:SetSize(22, 22)
-                pb.halo:SetVertexColor(0.96, 0.80, 0.34, 0.52)
+                pb.halo:SetSize(18, 18)
+                pb.halo:SetVertexColor(0.96, 0.80, 0.34, 0.42)
                 pb.halo:Show()
                 pb.orb:SetVertexColor(0.98, 0.84, 0.40, 1)
-                pb.tagBg:SetBackdropBorderColor(0.86, 0.68, 0.30, 0.84)
-                pb.tag:SetTextColor(0.98, 0.88, 0.62)
+                pb.tagBg:SetBackdropColor(0.06, 0.05, 0.035, 0.72)
+                pb.tagBg:SetBackdropBorderColor(0.76, 0.60, 0.28, 0.52)
+                pb.tag:SetTextColor(0.96, 0.86, 0.62)
             elseif p.state == "forever" then
-                pb.halo:SetSize(22, 22)
-                pb.halo:SetVertexColor(0.42, 0.92, 0.56, 0.50)
+                pb.halo:SetSize(18, 18)
+                pb.halo:SetVertexColor(0.42, 0.92, 0.56, 0.40)
                 pb.halo:Show()
                 pb.orb:SetVertexColor(0.46, 0.94, 0.60, 1)
-                pb.tagBg:SetBackdropBorderColor(0.42, 0.86, 0.56, 0.84)
-                pb.tag:SetTextColor(0.70, 0.98, 0.78)
+                pb.tagBg:SetBackdropColor(0.04, 0.06, 0.045, 0.72)
+                pb.tagBg:SetBackdropBorderColor(0.38, 0.76, 0.48, 0.52)
+                pb.tag:SetTextColor(0.72, 0.96, 0.78)
             else
                 pb.halo:Hide()
-                pb.orb:SetVertexColor(0.58, 0.52, 0.44, 0.78)
-                pb.tagBg:SetBackdropBorderColor(0.36, 0.31, 0.24, 0.58)
+                pb.orb:SetVertexColor(0.58, 0.52, 0.44, 0.68)
+                pb.tagBg:SetBackdropColor(0.05, 0.045, 0.038, 0.70)
+                pb.tagBg:SetBackdropBorderColor(0.36, 0.31, 0.24, 0.44)
                 pb.tag:SetTextColor(0.76, 0.70, 0.60)
             end
 
             local lbl = p.name
             if st.lensMode == "explore" and p.isNear then
-                lbl = string.format("%s 差%d", p.name, p.exploreMissing)
+                lbl = string.format(L["%s 差%d"], p.name, p.exploreMissing)
             elseif st.lensMode == "explore" and p.state == "done" then
                 lbl = p.name .. " ★"
             elseif st.lensMode == "footprint" then
@@ -1873,16 +1880,16 @@ function VV.BuildAtlasJourneyView(parent, ctx, legacyFallbackBuilder)
                 lbl = string.format(L["%s %d亡"], p.name, p.deaths)
             end
             pb.tag:SetText(lbl)
-            local tw = math.max(44, math.ceil((pb.tag:GetStringWidth() or 44) + 10))
+            local tw = EstimateTagWidth(pb.tag, lbl)
             pb.tagBg:SetWidth(tw)
 
             local wantTag = isSel or (tagsShown < maxTags and (
                 st.labelDensity == "all"
                 or (st.lensMode == "death" and (p.deaths or 0) > 0)
                 or (st.lensMode == "footprint" and ((p.quests or 0) > 0 or hrs >= 0.4))
-                or (st.lensMode == "explore" and (p.isNear or p.state == "done" or p.isForever))
+                or (st.lensMode == "explore" and (p.isNear or p.state == "done"))
             ))
-            local placed = wantTag and placeTag(px, py, tw, 17, isSel) or nil
+            local placed = wantTag and placeTag(px, py, tw, 17, isSel, p.key) or nil
             if placed then
                 pb.tagBg:ClearAllPoints()
                 pb.tagBg:SetPoint(placed.pt, pb, placed.rel, placed.ox, placed.oy)
@@ -1927,25 +1934,26 @@ function VV.BuildAtlasJourneyView(parent, ctx, legacyFallbackBuilder)
                     GameTooltip:Show()
                 end
             end)
-            pb:SetScript("OnLeave", function()
-                fn.ClearHoverFeedback()
-                if GameTooltip then GameTooltip:Hide() end
-            end)
+            pb:SetScript("OnLeave", function() fn.ClearHoverFeedback(); if GameTooltip then GameTooltip:Hide() end end)
             pb:Show()
         end
     end
 
     -- ========================================================================
-    -- SUB-RENDERER: RIGHT BOTTOM SMART RADAR LIST
+    -- SUB-RENDERER: RIGHT BOTTOM ORDERED ZONE DIRECTORY / LEADERBOARD
     -- ========================================================================
     function fn.RenderRadarList(pins, stats, selPin, pal)
         ClearPool(v.radarPool)
         local listItems = {}
         local emptyMsg = ""
-        local isLight = pal.isLight
+
+        local isExplore = (st.lensMode == "explore")
+        ui.rdNearBtn:SetShown(isExplore)
+        ui.rdAllBtn:SetShown(isExplore)
+        v.rdHead:SetShown(not isExplore)
 
         if st.lensMode == "death" then
-            v.rdHead:SetText(L["● 生涯修罗场 TOP 榜"])
+            v.rdHead:SetText(L["● 阵亡修罗榜"])
             v.rdHead:SetTextColor(pal.red[1], pal.red[2], pal.red[3])
             v.radarCard:SetBackdropBorderColor(0.78, 0.30, 0.26, 0.85)
             local dr = stats.deathReport or {}
@@ -1961,42 +1969,71 @@ function VV.BuildAtlasJourneyView(parent, ctx, legacyFallbackBuilder)
             end
             emptyMsg = L["全艾泽拉斯至今保持零阵亡！不愧是硬核荒野生存大师！"]
         elseif st.lensMode == "footprint" then
-            v.rdHead:SetText(L["★ 任务 & 练级热力 TOP 榜"])
+            v.rdHead:SetText(L["★ 足迹热力榜"])
             v.rdHead:SetTextColor(pal.gold[1], pal.gold[2], pal.gold[3])
             v.radarCard:SetBackdropBorderColor(0.78, 0.60, 0.24, 0.85)
             local topH = math.max(1, stats.maxHeat or 1)
+            local sortedFp = {}
             for _, p in ipairs(pins) do
-                if (p.heatScore or 0) > 0 then
-                    table.insert(listItems, {
-                        key = p.key, name = p.name, cont = p.cont,
-                        badge = string.format(L["%d任 · %s"], p.quests or 0, AC.FormatPlayTime(p.activeSeconds or 0)),
-                        ratio = math.min(1, (p.heatScore or 0) / topH),
-                        canZoom = (p.mapId and p.mapId > 0), theme = "gold",
-                    })
-                end
+                if (p.heatScore or 0) > 0 then table.insert(sortedFp, p) end
+            end
+            table.sort(sortedFp, function(a, b) return (a.heatScore or 0) > (b.heatScore or 0) end)
+            for _, p in ipairs(sortedFp) do
+                table.insert(listItems, {
+                    key = p.key, name = p.name, cont = p.cont,
+                    badge = string.format(L["%d任 · %s"], p.quests or 0, AC.FormatPlayTime(p.activeSeconds or 0)),
+                    ratio = math.min(1, (p.heatScore or 0) / topH),
+                    canZoom = (p.mapId and p.mapId > 0), theme = "gold",
+                })
             end
             emptyMsg = L["装插件后继续跑图与交任务，这里会自动绘出你的升级热力主战场！"]
         else
-            v.rdHead:SetText(L["◎ 差 1-3 处制霸速查榜"])
-            v.rdHead:SetTextColor(pal.teal[1], pal.teal[2], pal.teal[3])
+            ui.rdNearBtn:SetActive(st.exploreListFilter == "near")
+            ui.rdAllBtn:SetActive(st.exploreListFilter == "all")
             v.radarCard:SetBackdropBorderColor(0.28, 0.70, 0.66, 0.80)
-            local nearList = {}
-            for _, p in ipairs(pins) do
-                if p.isNear then table.insert(nearList, p) end
+
+            if st.exploreListFilter == "near" then
+                local nearList = {}
+                for _, p in ipairs(pins) do
+                    if p.isNear then table.insert(nearList, p) end
+                end
+                table.sort(nearList, function(a, b)
+                    if a.exploreMissing ~= b.exploreMissing then return a.exploreMissing < b.exploreMissing end
+                    return (a.exploreCur or 0) > (b.exploreCur or 0)
+                end)
+                for _, np in ipairs(nearList) do
+                    table.insert(listItems, {
+                        key = np.key, name = np.name, cont = np.cont,
+                        badge = string.format(L["%d/%d 差%d"], np.exploreCur or 0, np.exploreMax or 0, np.exploreMissing or 0),
+                        ratio = (np.exploreMax or 0) > 0 and ((np.exploreCur or 0) / np.exploreMax) or 0.8,
+                        canZoom = (np.mapId and np.mapId > 0), theme = "teal",
+                    })
+                end
+                emptyMsg = L["当前视图暂无差 1-3 处收尾的地图，点击上方「全部区域」可浏览全部进度。"]
+            else
+                local allList = {}
+                for _, p in ipairs(pins) do
+                    if (p.exploreMax or 0) > 0 then table.insert(allList, p) end
+                end
+                table.sort(allList, function(a, b)
+                    local pa = (a.exploreMax > 0) and ((a.exploreCur or 0) / a.exploreMax) or 0
+                    local pb = (b.exploreMax > 0) and ((b.exploreCur or 0) / b.exploreMax) or 0
+                    if pa ~= pb then return pa > pb end
+                    return (a.name or "") < (b.name or "")
+                end)
+                for _, ap in ipairs(allList) do
+                    local pct = (ap.exploreMax > 0) and ((ap.exploreCur or 0) / ap.exploreMax) or 0
+                    local theme = ap.exploreDone and "gold" or (ap.isNear and "teal" or "muted")
+                    local badge = ap.exploreDone and L["★ 已制霸"]
+                        or string.format("%d/%d", ap.exploreCur or 0, ap.exploreMax or 0)
+                    table.insert(listItems, {
+                        key = ap.key, name = ap.name, cont = ap.cont,
+                        badge = badge, ratio = pct,
+                        canZoom = (ap.mapId and ap.mapId > 0), theme = theme,
+                    })
+                end
+                emptyMsg = L["当前视图暂无探索区域数据。"]
             end
-            table.sort(nearList, function(a, b)
-                if a.exploreMissing ~= b.exploreMissing then return a.exploreMissing < b.exploreMissing end
-                return a.name < b.name
-            end)
-            for _, np in ipairs(nearList) do
-                table.insert(listItems, {
-                    key = np.key, name = np.name, cont = np.cont,
-                    badge = string.format(L["%d/%d 差%d"], np.exploreCur or 0, np.exploreMax or 0, np.exploreMissing or 0),
-                    ratio = (np.exploreMax or 0) > 0 and ((np.exploreCur or 0) / np.exploreMax) or 0.8,
-                    canZoom = (np.mapId and np.mapId > 0), theme = "teal",
-                })
-            end
-            emptyMsg = L["当前大陆暂无差 1-3 处即可制霸的地图，试试切换到另一块大陆看看！"]
         end
 
         v.rdCount:SetText(#listItems > 0 and string.format("%d", #listItems) or "")
@@ -2022,12 +2059,12 @@ function VV.BuildAtlasJourneyView(parent, ctx, legacyFallbackBuilder)
             v.radarEmpty:Show()
             ry = 58
         else
-            for idx = 1, math.min(18, #listItems) do
+            for idx = 1, math.min(48, #listItems) do
                 local item = listItems[idx]
                 local row = v.radarPool[idx]
                 if not row then
                     row = CreateFrame("Button", nil, v.radarScroll.content)
-                    row:SetSize(rRowW, 27)
+                    row:SetSize(rRowW, 26)
                     row.barFill = row:CreateTexture(nil, "ARTWORK", nil, -1)
                     row.barFill:SetPoint("TOPLEFT", 1, -1)
                     row.barFill:SetPoint("BOTTOMLEFT", 1, 1)
@@ -2041,36 +2078,41 @@ function VV.BuildAtlasJourneyView(parent, ctx, legacyFallbackBuilder)
                     v.radarPool[idx] = row
                 end
                 local isSel = (selPin and item.key == selPin.key) or (st.zoomZoneKey == item.key)
-                row.barFill:SetWidth(math.max(4, math.floor((rRowW - 2) * (item.ratio or 0.5))))
+                local fillRatio = item.ratio or 0
+                if fillRatio > 0.01 then
+                    row.barFill:SetWidth(math.max(4, math.floor((rRowW - 2) * fillRatio)))
+                    row.barFill:Show()
+                else
+                    row.barFill:Hide()
+                end
 
                 if item.theme == "red" then
-                    C.ApplyBox(row,
-                        isLight and (isSel and { 0.96, 0.82, 0.76, 0.98 } or { 0.93, 0.87, 0.76, 0.94 })
-                            or (isSel and { 0.24, 0.08, 0.08, 0.96 } or { 0.11, 0.055, 0.055, 0.92 }),
-                        isSel and { 0.96, 0.42, 0.36, 1.0 } or { 0.62, 0.24, 0.22, 0.68 }, 1, { skipThemeAdapt = true })
-                    row.barFill:SetColorTexture(0.90, 0.24, 0.20, isLight and 0.16 or 0.20)
+                    C.ApplyBox(row, isSel and { 0.24, 0.08, 0.08, 0.96 } or { 0.11, 0.055, 0.055, 0.90 },
+                        isSel and { 0.96, 0.42, 0.36, 1.0 } or { 0.62, 0.24, 0.22, 0.65 }, 1, { keepDark = true })
+                    row.barFill:SetColorTexture(0.90, 0.24, 0.20, 0.20)
                     row.cnt:SetTextColor(pal.red[1], pal.red[2], pal.red[3])
                 elseif item.theme == "gold" then
-                    C.ApplyBox(row,
-                        isLight and (isSel and { 0.96, 0.89, 0.68, 0.98 } or { 0.93, 0.88, 0.76, 0.94 })
-                            or (isSel and { 0.22, 0.16, 0.07, 0.96 } or { 0.095, 0.08, 0.055, 0.92 }),
-                        isSel and { 0.98, 0.80, 0.36, 1.0 } or { 0.58, 0.46, 0.22, 0.68 }, 1, { skipThemeAdapt = true })
+                    C.ApplyBox(row, isSel and { 0.22, 0.16, 0.07, 0.96 } or { 0.095, 0.08, 0.055, 0.90 },
+                        isSel and { 0.98, 0.80, 0.36, 1.0 } or { 0.58, 0.46, 0.22, 0.65 }, 1, { keepDark = true })
                     row.barFill:SetColorTexture(0.94, 0.72, 0.24, 0.18)
                     row.cnt:SetTextColor(pal.gold[1], pal.gold[2], pal.gold[3])
-                else
-                    C.ApplyBox(row,
-                        isLight and (isSel and { 0.82, 0.93, 0.90, 0.98 } or { 0.90, 0.90, 0.82, 0.94 })
-                            or (isSel and { 0.12, 0.22, 0.21, 0.96 } or { 0.065, 0.085, 0.082, 0.92 }),
-                        isSel and { 0.42, 0.94, 0.88, 1.0 } or { 0.24, 0.56, 0.52, 0.68 }, 1, { skipThemeAdapt = true })
+                elseif item.theme == "teal" then
+                    C.ApplyBox(row, isSel and { 0.12, 0.22, 0.21, 0.96 } or { 0.065, 0.085, 0.082, 0.90 },
+                        isSel and { 0.42, 0.94, 0.88, 1.0 } or { 0.24, 0.56, 0.52, 0.65 }, 1, { keepDark = true })
                     row.barFill:SetColorTexture(0.22, 0.86, 0.80, 0.16)
                     row.cnt:SetTextColor(pal.teal[1], pal.teal[2], pal.teal[3])
+                else
+                    C.ApplyBox(row, isSel and { 0.18, 0.14, 0.08, 0.95 } or { 0.075, 0.068, 0.058, 0.84 },
+                        isSel and { 0.92, 0.76, 0.36, 0.96 } or { 0.34, 0.29, 0.20, 0.52 }, 1, { keepDark = true })
+                    row.barFill:SetColorTexture(0.76, 0.64, 0.38, 0.14)
+                    row.cnt:SetTextColor(pal.muted[1], pal.muted[2], pal.muted[3])
                 end
 
                 row:ClearAllPoints()
                 row:SetPoint("TOPLEFT", 0, -ry)
                 row.nm:SetText(item.name)
                 if isSel then
-                    row.nm:SetTextColor(isLight and 0.30 or 1.0, isLight and 0.18 or 0.96, isLight and 0.02 or 0.74)
+                    row.nm:SetTextColor(1.0, 0.96, 0.74)
                 else
                     row.nm:SetTextColor(pal.pri[1], pal.pri[2], pal.pri[3])
                 end
@@ -2105,7 +2147,7 @@ function VV.BuildAtlasJourneyView(parent, ctx, legacyFallbackBuilder)
                     v:Refresh()
                 end)
                 row:Show()
-                ry = ry + 30
+                ry = ry + 29
             end
         end
         v.radarScroll:SetContentHeight(math.max(10, ry))
@@ -2169,11 +2211,11 @@ function VV.BuildAtlasJourneyView(parent, ctx, legacyFallbackBuilder)
         self.lensBanner:SetTextColor(pal.gold[1], pal.gold[2], pal.gold[3])
         self.legLine:SetTextColor(pal.sub[1], pal.sub[2], pal.sub[3])
         self.contBarPct:SetTextColor(pal.gold[1], pal.gold[2], pal.gold[3])
-        self.topRoutesTxt:SetTextColor(pal.sub[1], pal.sub[2], pal.sub[3])
         self.rdCount:SetTextColor(pal.muted[1], pal.muted[2], pal.muted[3])
         for i = 1, 3 do
             self.statWells[i].lbl:SetTextColor(pal.muted[1], pal.muted[2], pal.muted[3])
             self.statWells[i].val:SetTextColor(pal.pri[1], pal.pri[2], pal.pri[3])
+            self.statWells[i].sub:SetTextColor(pal.muted[1], pal.muted[2], pal.muted[3])
         end
 
         local charKey = ctx.getCharKey()
@@ -2188,9 +2230,22 @@ function VV.BuildAtlasJourneyView(parent, ctx, legacyFallbackBuilder)
         local selPin = nil
         local targetKey = st.zoomZoneKey or st.selectedZoneKey
         if targetKey then selPin = st.curPinsByKey[targetKey] end
-        if not selPin and pins[1] then
-            selPin = pins[1]
-            st.selectedZoneKey = selPin.key
+        if not selPin then
+            -- Smart default selection: prefer near-complete or highest-activity zone over an untouched 0/10 zone!
+            local best = nil
+            for _, p in ipairs(pins) do
+                if st.lensMode == "death" then
+                    if not best or (p.deaths or 0) > (best.deaths or 0) then best = p end
+                elseif st.lensMode == "footprint" then
+                    if not best or (p.heatScore or 0) > (best.heatScore or 0) then best = p end
+                else
+                    local scP = (p.isNear and 10000 or 0) + (p.exploreDone and 500 or 0) + (p.exploreCur or 0) * 10
+                    local scB = best and ((best.isNear and 10000 or 0) + (best.exploreDone and 500 or 0) + (best.exploreCur or 0) * 10) or -1
+                    if scP > scB then best = p end
+                end
+            end
+            selPin = best or pins[1]
+            if selPin then st.selectedZoneKey = selPin.key end
         end
 
         local cw, ch = fn.ApplyLayerTransform()
@@ -2219,14 +2274,6 @@ function VV.BuildAtlasJourneyView(parent, ctx, legacyFallbackBuilder)
 
         fn.UpdatePostcard(selPin, charKey, selSubInfo, selDeathInfo)
         fn.RenderRadarList(pins, stats, selPin, pal)
-    end
-
-    if AC.Theme and AC.Theme.RegisterListener then
-        AC.Theme.RegisterListener(function()
-            if v and v:IsShown() and st.subMode == "atlas" then
-                v:Refresh()
-            end
-        end)
     end
 
     return v

@@ -589,7 +589,8 @@ function Atlas.BuildPins(charKey, viewMode, lensMode)
         deathReport = deathRep,
     }
     for _, p in pairs(pinMap) do
-        local isNear = (not p.exploreDone) and (p.exploreMissing >= 1) and (p.exploreMissing <= 3) and (p.exploreMax > 0)
+        -- Only flag "near completion (1-3 left)" when player has genuinely explored >= 1 subzone in that zone
+        local isNear = (not p.exploreDone) and ((p.exploreCur or 0) > 0) and (p.exploreMissing >= 1) and (p.exploreMissing <= 3) and (p.exploreMax > 0)
         local hasTime = (p.activeSeconds or 0) > 0 or (p.quests or 0) > 0
         local visited = hasTime or p.exploreDone or (p.exploreCur or 0) > 0 or (p.deaths or 0) > 0
         p.isNear = isNear

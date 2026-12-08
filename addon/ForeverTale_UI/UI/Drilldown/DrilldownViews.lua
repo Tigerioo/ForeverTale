@@ -207,37 +207,58 @@ Drill.RegisterView("zone_dossier", function(parent, H)
     local v = CreateFrame("Frame", nil, parent)
     v:SetAllPoints(parent)
 
+    local W = H.CONTENT_W or 854
+    local BH = H.BODY_H or 556
+    local kpiW = math.floor((W - 30) / 4) -- 206px x 4 + 30px gaps = 854px
+
     v.kpis = {
-        time   = C.CreateKPICard(v, 164, 64, L["累计停留"], C.COLORS.textGold, C.COLORS.borderGold),
-        span   = C.CreateKPICard(v, 164, 64, L["踏足等级区间"], C.COLORS.textTeal),
-        act    = C.CreateKPICard(v, 164, 64, L["本图任务与阵亡"], C.COLORS.textWarm),
-        exp    = C.CreateKPICard(v, 164, 64, L["官方单图探索"], C.COLORS.textGreen),
+        time   = C.CreateKPICard(v, kpiW, 64, L["累计停留"], C.COLORS.textGold, C.COLORS.borderGold),
+        span   = C.CreateKPICard(v, kpiW, 64, L["踏足等级区间"], C.COLORS.textTeal),
+        act    = C.CreateKPICard(v, kpiW, 64, L["本图任务与阵亡"], C.COLORS.textWarm),
+        exp    = C.CreateKPICard(v, kpiW, 64, L["官方单图探索"], C.COLORS.textGreen),
     }
     v.kpis.time:SetPoint("TOPLEFT", 0, 0)
-    v.kpis.span:SetPoint("TOPLEFT", 172, 0)
-    v.kpis.act:SetPoint("TOPLEFT", 344, 0)
-    v.kpis.exp:SetPoint("TOPLEFT", 516, 0)
+    v.kpis.span:SetPoint("TOPLEFT", kpiW + 10, 0)
+    v.kpis.act:SetPoint("TOPLEFT", (kpiW + 10) * 2, 0)
+    v.kpis.exp:SetPoint("TOPLEFT", (kpiW + 10) * 3, 0)
 
-    local leftCard = C.CreateCard(v, 310, 380, C.COLORS.borderGold)
-    leftCard:SetPoint("TOPLEFT", 0, -72)
+    local bodyH = BH - 74
+    local leftW = 376
+    local rightW = W - leftW - 10
+
+    local leftCard = C.CreateCard(v, leftW, bodyH, C.COLORS.borderGold)
+    leftCard:SetPoint("TOPLEFT", 0, -74)
     _, v.expHint = H.AddSectionHeader(leftCard, L["探索地点清单"], "", C.COLORS.textGold)
-    v.expScroll = C.CreateScrollArea(leftCard, 290, 336)
+    v.expScroll = C.CreateScrollArea(leftCard, leftW - 20, bodyH - 44)
     v.expScroll:SetPoint("TOPLEFT", 10, -34)
     v.expPool = {}
+    v.expEmpty = leftCard:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+    v.expEmpty:SetPoint("TOPLEFT", 16, -48)
+    v.expEmpty:SetWidth(leftW - 32)
+    v.expEmpty:SetJustifyH("LEFT")
+    v.expEmpty:SetTextColor(0.62, 0.58, 0.50)
+    v.expEmpty:Hide()
 
-    local rightCard = C.CreateCard(v, 364, 380)
-    rightCard:SetPoint("TOPLEFT", 318, -72)
+    local rightCard = C.CreateCard(v, rightW, bodyH)
+    rightCard:SetPoint("TOPLEFT", leftW + 10, -74)
     _, v.logHint = H.AddSectionHeader(rightCard, L["本图任务 / 掉落装备 / 航线"], "", C.COLORS.textTeal)
-    v.logScroll = C.CreateScrollArea(rightCard, 344, 336)
+    v.logScroll = C.CreateScrollArea(rightCard, rightW - 20, bodyH - 44)
     v.logScroll:SetPoint("TOPLEFT", 10, -34)
     v.logPool = {}
+    v.logEmpty = rightCard:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+    v.logEmpty:SetPoint("TOPLEFT", 16, -48)
+    v.logEmpty:SetWidth(rightW - 32)
+    v.logEmpty:SetJustifyH("LEFT")
+    v.logEmpty:SetTextColor(0.62, 0.58, 0.50)
+    v.logEmpty:Hide()
 
     function v:Refresh(params)
-        local d = AC.DeepData and AC.DeepData.GetZoneDossier(H.GetCharKey(), params and params.zone, params and params.mapId) or nil
+        local zoneArg = params and (params.zone or params.zoneName)
+        local d = AC.DeepData and AC.DeepData.GetZoneDossier(H.GetCharKey(), zoneArg, params and params.mapId) or nil
         if not d then return end
 
         self.kpis.time:SetData(AC.FormatDuration(d.totalSec or 0), string.format(L["到访 %d 次"], d.visits or 0))
-        local spanTxt = (d.minLv > 0) and string.format("Lv.%d – %d", d.minLv, math.max(d.minLv, d.maxLv)) or "--"
+        local spanTxt = (d.minLv > 0) and string.format("Lv.%d - %d", d.minLv, math.max(d.minLv, d.maxLv)) or "--"
         self.kpis.span:SetData(spanTxt, d.firstAt > 0 and (L["首访 "] .. H.FormatShortDay(d.firstAt)) or L["暂无记录"])
         self.kpis.act:SetData(string.format(L["%d 任务"], #d.quests),
             string.format(L["阵亡 %d · 航次 %d"], #d.deaths, #d.flights))
@@ -272,10 +293,10 @@ Drill.RegisterView("zone_dossier", function(parent, H)
             self.expHint:SetText(ex.completed and string.format("%d / %d", ex.cur, ex.max) or string.format(L["%d/%d · 点未探索插标"], ex.cur, ex.max))
             local zMapId = d.mapId or (AC.AtlasData and AC.AtlasData.ResolveZoneMapID and AC.AtlasData.ResolveZoneMapID(d.zone, H.GetCharKey()))
             for idx, item in ipairs(list) do
-                local row = MakeTextRow(self.expPool, idx, self.expScroll.content, 276, 22)
+                local row = MakeTextRow(self.expPool, idx, self.expScroll.content, leftW - 34, 24)
                 row:ClearAllPoints()
                 row:SetPoint("TOPLEFT", 0, -ey)
-                row.left:SetText((item.done and "|cFF6EE39B★|r " or "|cFFF2CC73○|r ") .. item.name)
+                row.left:SetText((item.done and "|cFF6EE39B★|r " or "|cFFF2CC73◎|r ") .. item.name)
                 row.left:SetTextColor(item.done and 0.62 or 0.96, item.done and 0.74 or 0.90, item.done and 0.62 or 0.76)
                 if item.done then
                     row.right:SetText(L["已探索"])
@@ -302,10 +323,14 @@ Drill.RegisterView("zone_dossier", function(parent, H)
                     end
                 end
                 row:Show()
-                ey = ey + 23
+                ey = ey + 26
             end
+            self.expEmpty:SetShown(#list == 0)
+            if #list == 0 then self.expEmpty:SetText(L["暂无可展示的探索子区域。"]) end
         else
             self.expHint:SetText("--")
+            self.expEmpty:SetText(L["该区域无独立官方探索成就，仅记录停留时长、任务、掉落与航线足迹。"])
+            self.expEmpty:Show()
         end
         self.expScroll:SetContentHeight(math.max(10, ey))
 
@@ -327,7 +352,7 @@ Drill.RegisterView("zone_dossier", function(parent, H)
         local ly = 0
         for idx = 1, math.min(120, #logs) do
             local lg = logs[idx]
-            local row = MakeTextRow(self.logPool, idx, self.logScroll.content, 330, 24)
+            local row = MakeTextRow(self.logPool, idx, self.logScroll.content, rightW - 34, 24)
             row:ClearAllPoints()
             row:SetPoint("TOPLEFT", 0, -ly)
             C.ApplyBox(row, { 0.095, 0.088, 0.076, 0.82 }, { 0.24, 0.20, 0.15, 0.55 }, 1)
@@ -338,6 +363,8 @@ Drill.RegisterView("zone_dossier", function(parent, H)
             row:Show()
             ly = ly + 26
         end
+        self.logEmpty:SetShown(#logs == 0)
+        if #logs == 0 then self.logEmpty:SetText(L["装插件后在该区域交任务、获得装备、乘坐航线或阵亡时，都会自动归档到这里。"]) end
         self.logScroll:SetContentHeight(math.max(10, ly))
     end
     return v
