@@ -322,34 +322,117 @@ local function SyncSnapshotToDB()
     AC.db.summary.zoneExploreTotal = cache.zoneExploreTotal
     AC.db.summary.zoneExploreCompleted = cache.zoneExploreCompleted
 
-    -- Keep a compact snapshot in SavedVariables for local SQLite / Web Family Tree / AI Historian
-    local snap = {}
-    for _, entry in pairs(cache.byId) do
-        table.insert(snap, {
-            id = entry.id,
-            catName = entry.catName,
-            name = entry.name,
-            desc = entry.desc or "",
-            icon = entry.icon,
-            points = entry.points or 0,
-            completed = entry.completed,
-            cur = entry.cur,
-            max = entry.max,
-            pct = entry.pct,
-            isExplore = entry.isExplore,
-            isZoneExplore = entry.isZoneExplore,
-            isLegacyPoint = entry.isLegacyPoint,
-            zoneKey = entry.zoneKey or "",
-            missing = entry.missing,
-            doneNames = entry.doneNames,
-            earnedDate = entry.earnedDate,
-        })
+    -- Schema v8: Deduplicate shared 65 Legacy Points & 43 Zone Explore metadata into ForeverTaleDB.accountHeritage
+    -- and persist only compact per-char progress in AC.db.exploreState (eliminates 5x alt duplication!).
+    if AC.UpsertAccountHeritage then
+        AC.db.exploreState = nil
+        for _, entry in pairs(cache.byId) do
+            AC.UpsertAccountHeritage(entry, AC.db)
+        end
+        AC.db.legacySnapshot = nil
+    else
+        local snap = {}
+        for _, entry in pairs(cache.byId) do
+            table.insert(snap, {
+                id = entry.id,
+                catName = entry.catName,
+                name = entry.name,
+                desc = entry.desc or "",
+                icon = entry.icon,
+                points = entry.points or 0,
+                completed = entry.completed,
+                cur = entry.cur,
+                max = entry.max,
+                pct = entry.pct,
+                isExplore = entry.isExplore,
+                isZoneExplore = entry.isZoneExplore,
+                isLegacyPoint = entry.isLegacyPoint,
+                zoneKey = entry.zoneKey or "",
+                missing = entry.missing,
+                doneNames = entry.doneNames,
+                earnedDate = entry.earnedDate,
+            })
+        end
+        table.sort(snap, function(a, b) return a.id < b.id end)
+        AC.db.legacySnapshot = snap
     end
-    table.sort(snap, function(a, b) return a.id < b.id end)
-    AC.db.legacySnapshot = snap
 end
 
-function Heritage.ScanAll()
+local function EnsureHydratedFromDB()
+    if cache.scanned then
+        return
+    end
+    local db = AC.db
+    local ah = ForeverTaleDB and ForeverTaleDB.accountHeritage or nil
+    local ep = AC.GetEpoch and AC.GetEpoch("heritage") or 0
+    if next(cache.byId) ~= nil and cache.hydratedDB == db and cache.hydratedAH == ah and cache.hydratedEpoch == ep then
+        return
+    end
+    cache.byId = {}
+    cache.exploreByZone = {}
+    cache.total = 0
+    cache.completed = 0
+    cache.legacyPointsTotal = 0
+    cache.legacyPointsCompleted = 0
+    cache.exploreTotal = 0
+    cache.exploreCompleted = 0
+    cache.zoneExploreTotal = 0
+    cache.zoneExploreCompleted = 0
+    cache.hydratedDB = db
+    cache.hydratedAH = ah
+    cache.hydratedEpoch = ep
+    local function addEntry(id, entry)
+        cache.byId[id] = entry
+        cache.total = cache.total + 1
+        if entry.completed then cache.completed = cache.completed + 1 end
+        if entry.isLegacyPoint then
+            cache.legacyPointsTotal = cache.legacyPointsTotal + 1
+            if entry.completed then cache.legacyPointsCompleted = cache.legacyPointsCompleted + 1 end
+        end
+        if entry.isExplore then
+            cache.exploreTotal = cache.exploreTotal + 1
+            if entry.completed then cache.exploreCompleted = cache.exploreCompleted + 1 end
+        end
+        if entry.isZoneExplore then
+            cache.zoneExploreTotal = cache.zoneExploreTotal + 1
+            if entry.completed then cache.zoneExploreCompleted = cache.zoneExploreCompleted + 1 end
+            if entry.zoneKey and entry.zoneKey ~= "" then
+                cache.exploreByZone[entry.zoneKey] = entry
+            end
+        end
+    end
+    if type(ah) == "table" and next(ah) ~= nil and AC.ExpandHeritageEntry then
+        local es = db and db.exploreState or nil
+        for id, ae in pairs(ah) do
+            local entry = AC.ExpandHeritageEntry(id, ae, es)
+            if entry then
+                addEntry(id, entry)
+            end
+        end
+    elseif db and type(db.legacySnapshot) == "table" then
+        for _, entry in pairs(db.legacySnapshot) do
+            if type(entry) == "table" and entry.id then
+                local isZ, isMeta, isLP = false, false, true
+                if Heritage.ClassifyEntry then
+                    isZ, isMeta, isLP = Heritage.ClassifyEntry(entry.name, entry.catName)
+                else
+                    isZ = entry.isZoneExplore == true or entry.isExplore == true
+                    isLP = not isZ
+                end
+                entry.isZoneExplore = isZ
+                entry.isExploreMeta = isMeta
+                entry.isLegacyPoint = isLP
+                entry.isExplore = isZ or isMeta
+                if (not entry.zoneKey or entry.zoneKey == "") and isZ then
+                    entry.zoneKey = ExtractZoneFromExploreName(entry.name)
+                end
+                addEntry(entry.id, entry)
+            end
+        end
+    end
+end
+
+local function ScanAllInternal(yieldInCoro)
     if type(GetCategoryList) ~= "function" or type(GetAchievementInfo) ~= "function" then
         return false
     end
@@ -409,6 +492,9 @@ function Heritage.ScanAll()
                         end
                     end
                 end
+                if yieldInCoro and (idx % 12 == 0) and AC.YieldIfOverBudget then
+                    AC.YieldIfOverBudget()
+                end
             end
             table.insert(cache.categories, {
                 id = catID,
@@ -417,13 +503,27 @@ function Heritage.ScanAll()
                 completed = catComp,
             })
         end
+        if yieldInCoro and AC.YieldIfOverBudget then
+            AC.YieldIfOverBudget()
+        end
     end
 
     cache.scanned = true
     SyncSnapshotToDB()
+    if AC.MarkDirty then
+        AC.MarkDirty("heritage", "stamps")
+    end
     Heritage.CheckCurrentZoneRadar(false)
     AC.ScheduleHUDRefresh()
     return true
+end
+
+function Heritage.ScanAll()
+    return ScanAllInternal(false)
+end
+
+function Heritage.ScanAllInCoroutine()
+    return ScanAllInternal(true)
 end
 
 function Heritage.GetCurrentZoneExplore()
@@ -456,6 +556,7 @@ function Heritage.CheckCurrentZoneRadar(allowNudge)
     local fresh = InspectSingleChallenge(entry.id, entry.catId, entry.catName)
     if fresh then
         local wasDone = entry.completed
+        local prevCur = entry.cur or 0
         cache.byId[fresh.id] = fresh
         if fresh.zoneKey then
             cache.exploreByZone[fresh.zoneKey] = fresh
@@ -463,7 +564,16 @@ function Heritage.CheckCurrentZoneRadar(allowNudge)
         if fresh.completed and not wasDone then
             cache.completed = cache.completed + 1
             cache.exploreCompleted = cache.exploreCompleted + 1
+            if fresh.isZoneExplore then
+                cache.zoneExploreCompleted = cache.zoneExploreCompleted + 1
+            end
             SyncSnapshotToDB()
+            if AC.MarkDirty then AC.MarkDirty("heritage", "stamps") end
+        elseif (fresh.cur or 0) ~= prevCur then
+            if AC.UpsertAccountHeritage and AC.db then
+                AC.UpsertAccountHeritage(fresh, AC.db)
+            end
+            if AC.MarkDirty then AC.MarkDirty("heritage", "stamps") end
         end
         entry = fresh
     end
@@ -516,6 +626,7 @@ function Heritage.GetNearestChallenges(limit)
 end
 
 function Heritage.GetAllChallenges()
+    EnsureHydratedFromDB()
     local out = {}
     for _, entry in pairs(cache.byId) do
         table.insert(out, entry)
@@ -525,11 +636,13 @@ end
 
 function Heritage.GetChallengeById(id)
     if not id then return nil end
+    EnsureHydratedFromDB()
     return cache.byId[id]
 end
 
 function Heritage.GetExploreByZone(zoneName)
     if not zoneName or zoneName == "" then return nil end
+    EnsureHydratedFromDB()
     if cache.exploreByZone[zoneName] then
         return cache.exploreByZone[zoneName]
     end
@@ -575,11 +688,15 @@ function Heritage.RefreshPinnedChallenge()
     if not existing then return nil end
     local updated = InspectSingleChallenge(pid, existing.catId, existing.catName)
     if updated then
+        local changed = (updated.cur ~= existing.cur) or (updated.completed ~= existing.completed)
         cache.byId[pid] = updated
         if updated.isExplore and updated.zoneKey then
             cache.exploreByZone[updated.zoneKey] = updated
         end
-        SyncSnapshotToDB()
+        if changed then
+            SyncSnapshotToDB()
+            if AC.MarkDirty then AC.MarkDirty("heritage", "stamps") end
+        end
         return updated
     end
     return existing
@@ -601,19 +718,32 @@ function Heritage.GetCategoryStats()
     return list
 end
 
+local summaryOut = {
+    scanned = false,
+    total = 0,
+    completed = 0,
+    legacyPointsTotal = 0,
+    legacyPointsCompleted = 0,
+    exploreTotal = 0,
+    exploreCompleted = 0,
+    zoneExploreTotal = 0,
+    zoneExploreCompleted = 0,
+    categories = cache.categories,
+}
+
 function Heritage.GetSummary()
-    return {
-        scanned = cache.scanned,
-        total = cache.total,
-        completed = cache.completed,
-        legacyPointsTotal = cache.legacyPointsTotal,
-        legacyPointsCompleted = cache.legacyPointsCompleted,
-        exploreTotal = cache.exploreTotal,
-        exploreCompleted = cache.exploreCompleted,
-        zoneExploreTotal = cache.zoneExploreTotal,
-        zoneExploreCompleted = cache.zoneExploreCompleted,
-        categories = cache.categories,
-    }
+    EnsureHydratedFromDB()
+    summaryOut.scanned = cache.scanned
+    summaryOut.total = cache.total
+    summaryOut.completed = cache.completed
+    summaryOut.legacyPointsTotal = cache.legacyPointsTotal
+    summaryOut.legacyPointsCompleted = cache.legacyPointsCompleted
+    summaryOut.exploreTotal = cache.exploreTotal
+    summaryOut.exploreCompleted = cache.exploreCompleted
+    summaryOut.zoneExploreTotal = cache.zoneExploreTotal
+    summaryOut.zoneExploreCompleted = cache.zoneExploreCompleted
+    summaryOut.categories = cache.categories
+    return summaryOut
 end
 
 function Heritage.GetLoginRecommendation()
@@ -775,20 +905,15 @@ function Heritage.OnAchievementEarned(achievementID)
     end
 
     SyncSnapshotToDB()
+    if AC.MarkDirty then
+        AC.MarkDirty("heritage", "stamps", "meta")
+    end
     AC.ScheduleHUDRefresh()
 end
 
 -- Lifecycle & zero-overhead event hooks
-AC.RegisterEvent("PLAYER_LOGIN", function()
-    -- Single lazy scan 3s after login, followed by one-sentence recommendation
-    C_Timer.After(3.0, function()
-        if Heritage.ScanAll() then
-            C_Timer.After(0.8, function()
-                Heritage.EmitLoginRecommendation()
-            end)
-        end
-    end)
-end)
+-- Note: Initial login scan is orchestrated in strict deterministic order (Heritage -> Profile -> Stamps)
+-- by AC.RunLoginPipeline() via combat-safe frame-budget coroutine slicing!
 
 AC.RegisterEvent("ZONE_CHANGED_NEW_AREA", function()
     if cache.scanned then

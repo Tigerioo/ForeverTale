@@ -9,7 +9,7 @@ AC.ADDON_NAME = ADDON_NAME
 AC.BRAND_ZH = "ForeverTale"
 AC.BRAND_EN = "ForeverTale"
 AC.VERSION = "1.6.2"
-AC.SCHEMA_VERSION = 7
+AC.SCHEMA_VERSION = 8
 AC.MEDIA_PATH = "Interface\\AddOns\\" .. (ADDON_NAME or "ForeverTale") .. "\\Media\\"
 AC.LOGO_TEXTURE = AC.MEDIA_PATH .. "Logo.tga"
 
@@ -547,6 +547,7 @@ local DEFAULT_SETTINGS = {
     itemTooltipHistory = true,-- Show gear acquisition time & companionship stats in item tooltips
     beastTooltipHint = true,  -- Hunter-only wild beast tooltip: unlearned pet skills & notable rare codex hints
     navRouteLines = true,     -- Draw road-following navigation polylines on WorldMap & Minimap
+    navWorldPins = true,      -- Show read-only unexplored fog pins on WorldMap (click to navigate)
     navExternalBridge = true, -- Auto-bridge to Polestar / Shortest Path Forever public API when installed
     lastSeenChangelogVersion = "",
     onboardingDone = false,   -- 3-step first-open guide
@@ -588,7 +589,1274 @@ function AC.SetSetting(key, val)
         elseif key == "autoScreenshotOnLevelUp" then
             ForeverTaleDB.settings.autoScreenshot = val == true
         end
+        if key == "locale" and AC.MarkDirty then
+            AC.MarkDirty("meta")
+        end
     end
+end
+
+-- ============================================================================
+-- 3a. Dirty-Epoch Reactive Cache Bus (Zero-Allocation Epoch Tracking)
+-- ============================================================================
+
+AC.Epochs = {
+    all = 1,
+    gold = 1,
+    xp = 1,
+    zone = 1,
+    gear = 1,
+    profile = 1,
+    heritage = 1,
+    stamps = 1,
+    pvp = 1,
+    meta = 1,
+}
+
+function AC.GetEpoch(domain)
+    if not domain then
+        return AC.Epochs.all or 1
+    end
+    return AC.Epochs[domain] or AC.Epochs.all or 1
+end
+
+function AC.MarkDirty(...)
+    local n = select("#", ...)
+    local bumpedAll = false
+    if n == 0 then
+        AC.Epochs.all = (AC.Epochs.all or 1) + 1
+        return AC.Epochs.all
+    end
+    for i = 1, n do
+        local d = select(i, ...)
+        if type(d) == "string" and d ~= "" then
+            AC.Epochs[d] = (AC.Epochs[d] or 1) + 1
+            if d == "all" then
+                bumpedAll = true
+            end
+        end
+    end
+    if not bumpedAll then
+        AC.Epochs.all = (AC.Epochs.all or 1) + 1
+    end
+    return AC.Epochs.all
+end
+
+local function MarkAllDomainsDirty()
+    AC.MarkDirty("gold", "xp", "zone", "gear", "profile", "heritage", "stamps", "pvp", "meta", "all")
+end
+
+-- ============================================================================
+-- 3a-2. Schema v8 Compact Row Metatables & Lossless Rollup / Deduplication
+-- ============================================================================
+
+local GOLD_ROLLUP_MAX_ROWS = 400
+local GOLD_ROLLUP_MAX_AGE_SEC = 90 * 86400
+local ZONE_ROLLUP_MAX_ROWS = 300
+local SESSION_ROLLUP_MAX_ROWS = 5
+
+local GOLD_ROW_MT = {
+    __index = function(t, k)
+        if k == "recordedAt" or k == "ts" then return rawget(t, "t") or 0
+        elseif k == "deltaCopper" or k == "delta" then return rawget(t, "d") or 0
+        elseif k == "balanceCopper" then return rawget(t, "b") or 0
+        elseif k == "category" then return rawget(t, "c") or "other"
+        elseif k == "level" then return rawget(t, "l") or 1
+        elseif k == "zone" then return rawget(t, "z") or ""
+        elseif k == "mapId" then return rawget(t, "m") or 0
+        elseif k == "id" then return rawget(t, "id") or rawget(t, "t") or 0
+        elseif k == "questId" then return rawget(t, "qid")
+        elseif k == "questTitle" then return rawget(t, "qt")
+        elseif k == "xpReward" then return rawget(t, "xp")
+        elseif k == "acceptedAt" then return rawget(t, "at")
+        end
+        return nil
+    end,
+}
+
+local ZONE_ROW_MT = {
+    __index = function(t, k)
+        if k == "mapId" then return rawget(t, "m") or 0
+        elseif k == "zone" then return rawget(t, "z") or ""
+        elseif k == "level" then return rawget(t, "l") or 1
+        elseif k == "activeSeconds" then return rawget(t, "s") or 0
+        elseif k == "visits" then return rawget(t, "v") or 1
+        elseif k == "enteredAt" then return rawget(t, "a") or 0
+        elseif k == "leftAt" then return rawget(t, "b") or rawget(t, "a") or 0
+        elseif k == "subzone" then return rawget(t, "sz") or ""
+        elseif k == "sessionId" then return rawget(t, "sid") or ""
+        elseif k == "id" then return rawget(t, "id") or rawget(t, "a") or 0
+        end
+        return nil
+    end,
+}
+
+local QUEST_ROW_MT = {
+    __index = function(t, k)
+        if k == "questId" then return rawget(t, "q") or 0
+        elseif k == "title" then return rawget(t, "n") or ""
+        elseif k == "level" then return rawget(t, "l") or 1
+        elseif k == "mapId" then return rawget(t, "m") or 0
+        elseif k == "zone" then return rawget(t, "z") or ""
+        elseif k == "turnedInAt" then return rawget(t, "t") or 0
+        elseif k == "acceptedAt" then return rawget(t, "a") or rawget(t, "t") or 0
+        elseif k == "xpReward" then return rawget(t, "x") or 0
+        elseif k == "copperReward" then return rawget(t, "c") or 0
+        elseif k == "id" then return rawget(t, "id") or rawget(t, "q") or 0
+        end
+        return nil
+    end,
+}
+
+local DEATH_ROW_MT = {
+    __index = function(t, k)
+        if k == "level" then return rawget(t, "l") or 1
+        elseif k == "mapId" then return rawget(t, "m") or 0
+        elseif k == "zone" then return rawget(t, "z") or ""
+        elseif k == "subzone" then return rawget(t, "sz") or rawget(t, "z") or ""
+        elseif k == "x" then return rawget(t, "x")
+        elseif k == "y" then return rawget(t, "y")
+        elseif k == "inInstance" then return rawget(t, "i") == true
+        elseif k == "diedAt" then return rawget(t, "t") or 0
+        elseif k == "killerName" then return rawget(t, "k") or ""
+        elseif k == "killingSpell" then return rawget(t, "sp") or ""
+        elseif k == "damageAmount" then return rawget(t, "dm") or 0
+        elseif k == "id" then return rawget(t, "id") or rawget(t, "t") or 0
+        end
+        return nil
+    end,
+}
+
+local FLIGHT_ROW_MT = {
+    __index = function(t, k)
+        if k == "level" then return rawget(t, "l") or 1
+        elseif k == "startedAt" then return rawget(t, "s") or 0
+        elseif k == "landedAt" then return rawget(t, "e") or 0
+        elseif k == "durationSec" then return rawget(t, "d") or 0
+        elseif k == "fromMapId" then return rawget(t, "fm") or 0
+        elseif k == "fromZone" then return rawget(t, "fz") or ""
+        elseif k == "fromSubzone" then return rawget(t, "fs") or rawget(t, "fz") or ""
+        elseif k == "fromNode" then return rawget(t, "fn") or rawget(t, "fs") or rawget(t, "fz") or ""
+        elseif k == "toMapId" then return rawget(t, "tm") or 0
+        elseif k == "toZone" then return rawget(t, "tz") or ""
+        elseif k == "toSubzone" then return rawget(t, "ts") or rawget(t, "tz") or ""
+        elseif k == "toNode" then return rawget(t, "tn") or rawget(t, "ts") or rawget(t, "tz") or ""
+        elseif k == "costCopper" then return rawget(t, "c") or 0
+        elseif k == "id" then return rawget(t, "id") or rawget(t, "s") or 0
+        end
+        return nil
+    end,
+}
+
+local PARTY_LONG_TO_SHORT = {
+    seconds = "s", lastSeen = "l", firstSeen = "f", className = "c", classToken = "ct",
+    level = "lv", guild = "g", guid = "id", lastZone = "z", dungeonRuns = "dr",
+    bossKillsTogether = "bk", lastDungeon = "ld", lastDungeonAt = "lda",
+    lastDungeonKind = "ldk", note = "nt", runs = "r", name = "nm",
+}
+local PARTY_ROW_MT = {
+    __index = function(t, k)
+        local sk = PARTY_LONG_TO_SHORT[k]
+        if sk then return rawget(t, sk) end
+        return nil
+    end,
+    __newindex = function(t, k, v)
+        local sk = PARTY_LONG_TO_SHORT[k]
+        if sk then
+            rawset(t, sk, v)
+        else
+            rawset(t, k, v)
+        end
+    end,
+}
+
+local GEAR_LONG_TO_SHORT = {
+    itemId = "id", name = "n", quality = "q", itemLevel = "il", slotId = "sl",
+    slotName = "sn", equipType = "et", icon = "ic", link = "lk",
+    equippedSec = "es", killsWith = "kw", firstLevel = "fl", maxLevel = "ml",
+    minLevel = "mn", firstSeenAt = "fs", lastSeenAt = "ls", firstZone = "fz",
+    isWeapon = "iw", originType = "ot", originZone = "oz", originSource = "os",
+}
+local GEAR_ROW_MT = {
+    __index = function(t, k)
+        local sk = GEAR_LONG_TO_SHORT[k]
+        if sk then
+            local v = rawget(t, sk)
+            if v == nil and k == "minLevel" then return rawget(t, "fl") end
+            if v == nil and k == "isWeapon" then return false end
+            return v
+        end
+        return nil
+    end,
+    __newindex = function(t, k, v)
+        local sk = GEAR_LONG_TO_SHORT[k]
+        if sk then
+            rawset(t, sk, v)
+        else
+            rawset(t, k, v)
+        end
+    end,
+}
+
+local MILESTONE_LONG_TO_SHORT = {
+    level = "l", occurredAt = "t", type = "ty", title = "n",
+    mapId = "m", zone = "z", subzone = "sz", detail = "d",
+}
+local MILESTONE_ROW_MT = {
+    __index = function(t, k)
+        local sk = MILESTONE_LONG_TO_SHORT[k]
+        if sk then
+            local v = rawget(t, sk)
+            if v == nil and k == "subzone" then return rawget(t, "z") or "" end
+            return v
+        end
+        return nil
+    end,
+    __newindex = function(t, k, v)
+        local sk = MILESTONE_LONG_TO_SHORT[k]
+        if sk then
+            rawset(t, sk, v)
+        else
+            rawset(t, k, v)
+        end
+    end,
+}
+
+local HERITAGE_ENTRY_MT = {
+    __index = function(t, k)
+        if k == "name" then return rawget(t, "n")
+        elseif k == "catId" then return rawget(t, "c")
+        elseif k == "cur" then return rawget(t, "cur") or 0
+        elseif k == "max" then return rawget(t, "max") or 1
+        elseif k == "completed" then return rawget(t, "done") == true
+        elseif k == "isZoneExplore" then return rawget(t, "ze") == true
+        elseif k == "isExploreMeta" then return rawget(t, "em") == true
+        elseif k == "isLegacyPoint" then return rawget(t, "ze") ~= true and rawget(t, "em") ~= true
+        elseif k == "desc" then return rawget(t, "d") or ""
+        elseif k == "icon" then return rawget(t, "i")
+        elseif k == "points" then return rawget(t, "p") or 0
+        elseif k == "earnedDate" then return rawget(t, "ed") or ""
+        elseif k == "criteria" then return rawget(t, "cr")
+        elseif k == "doneNames" then return rawget(t, "dn")
+        end
+        return nil
+    end,
+}
+
+AC._GOLD_ROW_MT = GOLD_ROW_MT
+AC._ZONE_ROW_MT = ZONE_ROW_MT
+AC._QUEST_ROW_MT = QUEST_ROW_MT
+AC._DEATH_ROW_MT = DEATH_ROW_MT
+AC._FLIGHT_ROW_MT = FLIGHT_ROW_MT
+AC._PARTY_ROW_MT = PARTY_ROW_MT
+AC._GEAR_ROW_MT = GEAR_ROW_MT
+AC._MILESTONE_ROW_MT = MILESTONE_ROW_MT
+AC._HERITAGE_ENTRY_MT = HERITAGE_ENTRY_MT
+
+function AC.MakeGoldRow(ts, delta, balance, category, level, zone, mapId, questInfo)
+    local row = {
+        t = ts or AC.Now(),
+        d = delta or 0,
+        b = balance or 0,
+        l = level or 1,
+    }
+    if category and category ~= "" and category ~= "other" then
+        row.c = category
+    end
+    if zone and zone ~= "" then
+        row.z = zone
+    end
+    if questInfo then
+        if (questInfo.questId or 0) > 0 then row.qid = questInfo.questId end
+        if type(questInfo.questTitle) == "string" and questInfo.questTitle ~= "" then row.qt = questInfo.questTitle end
+        if (questInfo.xpReward or 0) > 0 then row.xp = questInfo.xpReward end
+        if (questInfo.acceptedAt or 0) > 0 and questInfo.acceptedAt ~= row.t then row.at = questInfo.acceptedAt end
+    end
+    return setmetatable(row, GOLD_ROW_MT)
+end
+
+function AC.MakeZoneRow(mapId, zone, subzone, level, activeSeconds, enteredAt, leftAt, sessionId, visits)
+    local row = {
+        m = mapId or 0,
+        z = zone or "",
+        l = level or 1,
+        s = activeSeconds or 0,
+        a = enteredAt or 0,
+        b = leftAt or enteredAt or 0,
+    }
+    if visits and visits > 1 then row.v = visits end
+    if subzone and subzone ~= "" and subzone ~= zone then row.sz = subzone end
+    if sessionId and sessionId ~= "" then row.sid = sessionId end
+    return setmetatable(row, ZONE_ROW_MT)
+end
+
+function AC.MakeQuestRow(questId, title, level, mapId, zone, turnedInAt, acceptedAt, xpReward, copperReward)
+    local row = {
+        q = questId or 0,
+        n = title or "",
+        l = level or 1,
+        z = zone or "",
+        t = turnedInAt or AC.Now(),
+    }
+    if (not zone or zone == "") and mapId and mapId > 0 then row.m = mapId end
+    if (xpReward or 0) > 0 then row.x = xpReward end
+    if (copperReward or 0) > 0 then row.c = copperReward end
+    if (acceptedAt or 0) > 0 and acceptedAt ~= row.t then row.a = acceptedAt end
+    return setmetatable(row, QUEST_ROW_MT)
+end
+
+function AC.MakeDeathRow(level, mapId, zone, subzone, x, y, inInstance, diedAt, killerName, killingSpell, damageAmount)
+    local row = {
+        l = level or 1,
+        m = mapId or 0,
+        z = zone or "",
+        t = diedAt or AC.Now(),
+    }
+    if subzone and subzone ~= "" and subzone ~= zone then row.sz = subzone end
+    if x ~= nil then row.x = x end
+    if y ~= nil then row.y = y end
+    if inInstance == true then row.i = true end
+    if killerName and killerName ~= "" then row.k = killerName end
+    if killingSpell and killingSpell ~= "" then row.sp = killingSpell end
+    if (damageAmount or 0) > 0 then row.dm = damageAmount end
+    return setmetatable(row, DEATH_ROW_MT)
+end
+
+function AC.MakeFlightRow(level, startedAt, landedAt, durationSec, fromMapId, fromZone, fromSubzone, fromNode, toMapId, toZone, toSubzone, toNode, costCopper)
+    local row = {
+        l = level or 1,
+        s = startedAt or 0,
+        e = landedAt or 0,
+        d = durationSec or 0,
+        fm = fromMapId or 0,
+        fz = fromZone or "",
+        tm = toMapId or 0,
+        tz = toZone or "",
+    }
+    if fromSubzone and fromSubzone ~= "" and fromSubzone ~= fromZone then row.fs = fromSubzone end
+    if fromNode and fromNode ~= "" and fromNode ~= fromSubzone and fromNode ~= fromZone then row.fn = fromNode end
+    if toSubzone and toSubzone ~= "" and toSubzone ~= toZone then row.ts = toSubzone end
+    if toNode and toNode ~= "" and toNode ~= toSubzone and toNode ~= toZone then row.tn = toNode end
+    if (costCopper or 0) > 0 then row.c = costCopper end
+    return setmetatable(row, FLIGHT_ROW_MT)
+end
+
+function AC.HydrateCompactDB(db)
+    if type(db) ~= "table" then return end
+    local gl = db.goldLedger
+    if type(gl) == "table" then
+        for i = 1, #gl do
+            local r = gl[i]
+            if type(r) == "table" and rawget(r, "t") ~= nil then
+                setmetatable(r, GOLD_ROW_MT)
+            end
+        end
+    end
+    local zs = db.zoneSessions
+    if type(zs) == "table" then
+        for i = 1, #zs do
+            local r = zs[i]
+            if type(r) == "table" and rawget(r, "s") ~= nil then
+                setmetatable(r, ZONE_ROW_MT)
+            end
+        end
+    end
+    local qe = db.questEvents
+    if type(qe) == "table" then
+        for i = 1, #qe do
+            local r = qe[i]
+            if type(r) == "table" and rawget(r, "q") ~= nil then
+                setmetatable(r, QUEST_ROW_MT)
+            end
+        end
+    end
+    local dr = db.deathRecords
+    if type(dr) == "table" then
+        for i = 1, #dr do
+            local r = dr[i]
+            if type(r) == "table" and rawget(r, "t") ~= nil and rawget(r, "diedAt") == nil then
+                setmetatable(r, DEATH_ROW_MT)
+            end
+        end
+    end
+    local fl = db.flightRecords
+    if type(fl) == "table" then
+        for i = 1, #fl do
+            local r = fl[i]
+            if type(r) == "table" and rawget(r, "d") ~= nil and rawget(r, "durationSec") == nil then
+                setmetatable(r, FLIGHT_ROW_MT)
+            end
+        end
+    end
+    local pt = db.partyTime
+    if type(pt) == "table" then
+        for _, r in pairs(pt) do
+            if type(r) == "table" and rawget(r, "s") ~= nil and rawget(r, "seconds") == nil then
+                setmetatable(r, PARTY_ROW_MT)
+            end
+        end
+    end
+    local gc = db.gearCatalog
+    if type(gc) == "table" then
+        for _, r in pairs(gc) do
+            if type(r) == "table" and rawget(r, "n") ~= nil and rawget(r, "name") == nil then
+                setmetatable(r, GEAR_ROW_MT)
+            end
+        end
+    end
+    local ms = db.milestones
+    if type(ms) == "table" then
+        for i = 1, #ms do
+            local r = ms[i]
+            if type(r) == "table" and rawget(r, "ty") ~= nil and rawget(r, "type") == nil then
+                setmetatable(r, MILESTONE_ROW_MT)
+            end
+        end
+    end
+end
+
+function AC.HydrateAccountHeritage()
+    if ForeverTaleDB and type(ForeverTaleDB.accountHeritage) == "table" then
+        for _, ae in pairs(ForeverTaleDB.accountHeritage) do
+            if type(ae) == "table" and rawget(ae, "n") ~= nil and rawget(ae, "name") == nil then
+                setmetatable(ae, HERITAGE_ENTRY_MT)
+            end
+        end
+    end
+end
+
+-- Core Heritage classification & Schema v8 accountHeritage deduplication helpers
+local CORE_EXPLORE_ZONE_CATS = {
+    ["东部王国"] = true, ["Eastern Kingdoms"] = true,
+    ["卡利姆多"] = true, ["Kalimdor"] = true,
+}
+local CORE_EXPLORE_META_CATS = {
+    ["探索者"] = true, ["Explorer"] = true,
+}
+local CORE_EXPLORE_META_NAMES = {
+    ["探索艾泽拉斯"] = true, ["探索东部王国"] = true, ["探索卡利姆多"] = true,
+    ["Explore Azeroth"] = true, ["Explore Eastern Kingdoms"] = true, ["Explore Kalimdor"] = true,
+}
+local CORE_ADVENTURE_CATS = {
+    ["冒险"] = true, ["Adventures"] = true, ["Adventure"] = true,
+}
+
+function AC.ClassifyHeritageEntry(name, catName)
+    name = type(name) == "string" and name or ""
+    catName = type(catName) == "string" and catName or ""
+    if CORE_EXPLORE_META_CATS[catName] or CORE_EXPLORE_META_NAMES[name] then
+        return false, true, false
+    end
+    if CORE_ADVENTURE_CATS[catName] then
+        return false, false, true
+    end
+    if CORE_EXPLORE_ZONE_CATS[catName] or name:find("^探索") or name:find("^Explore ") then
+        return true, false, false
+    end
+    return false, false, true
+end
+
+function AC.ExtractZoneFromExploreName(name)
+    if type(name) ~= "string" then return nil end
+    local zh = name:match("^探索(.+)$")
+    if zh and zh ~= "" then return zh end
+    local en = name:match("^Explore%s+(.+)$")
+    if en and en ~= "" then return en end
+    return nil
+end
+
+local function InternHeritageCat(catName)
+    ForeverTaleDB = ForeverTaleDB or {}
+    ForeverTaleDB.accountHeritageCats = ForeverTaleDB.accountHeritageCats or {}
+    local cats = ForeverTaleDB.accountHeritageCats
+    catName = (type(catName) == "string" and catName ~= "") and catName or AC.L["传承挑战"]
+    for i = 1, #cats do
+        if cats[i] == catName then
+            return i
+        end
+    end
+    local idx = #cats + 1
+    cats[idx] = catName
+    return idx
+end
+
+local function ResolveHeritageCatName(catId, fallback)
+    if type(catId) == "number" and ForeverTaleDB and type(ForeverTaleDB.accountHeritageCats) == "table" then
+        local nm = ForeverTaleDB.accountHeritageCats[catId]
+        if type(nm) == "string" and nm ~= "" then
+            return nm
+        end
+    end
+    return fallback or AC.L["传承挑战"]
+end
+
+local function SplitPipe(str)
+    local out = {}
+    if type(str) ~= "string" or str == "" then
+        return out
+    end
+    local start = 1
+    local len = #str
+    while start <= len do
+        local pos = str:find("|", start, true)
+        if not pos then
+            out[#out + 1] = str:sub(start)
+            break
+        end
+        out[#out + 1] = str:sub(start, pos - 1)
+        start = pos + 1
+    end
+    return out
+end
+
+local function BuildCriteriaPipe(doneNames, missing)
+    local list, seen = {}, {}
+    if type(doneNames) == "table" then
+        for i = 1, #doneNames do
+            local s = doneNames[i]
+            if type(s) == "string" and s ~= "" and not seen[s] then
+                seen[s] = true
+                list[#list + 1] = s
+            end
+        end
+    end
+    if type(missing) == "table" then
+        for i = 1, #missing do
+            local s = missing[i]
+            if type(s) == "string" and s ~= "" and not seen[s] then
+                seen[s] = true
+                list[#list + 1] = s
+            end
+        end
+    end
+    if #list > 0 then
+        return table.concat(list, "|")
+    end
+    return nil
+end
+
+local function EncodeExploreState(ae, completed, cur, doneNames)
+    if completed then
+        return true
+    end
+    cur = tonumber(cur) or 0
+    if cur <= 0 then
+        return nil
+    end
+    if type(doneNames) == "table" and #doneNames > 0 then
+        local idxMap = {}
+        if ae and type(ae.criteria) == "string" and ae.criteria ~= "" then
+            local crit = SplitPipe(ae.criteria)
+            for i = 1, #crit do
+                idxMap[crit[i]] = i
+            end
+        end
+        local parts = {}
+        for i = 1, #doneNames do
+            local dn = doneNames[i]
+            if type(dn) == "string" and dn ~= "" then
+                parts[#parts + 1] = tostring(idxMap[dn] or dn)
+            end
+        end
+        if #parts > 0 then
+            return tostring(cur) .. ":" .. table.concat(parts, ",")
+        end
+    end
+    return cur
+end
+
+local function DecodeExploreState(ae, stateVal)
+    local maxVal = (ae and tonumber(ae.max)) or 1
+    local rawCrit = ae and (ae.criteria or rawget(ae, "cr")) or nil
+    local crit = (type(rawCrit) == "string" and rawCrit ~= "") and SplitPipe(rawCrit) or {}
+    if stateVal == true then
+        local done = {}
+        for i = 1, #crit do done[i] = crit[i] end
+        return true, maxVal, maxVal, 100, done, {}
+    end
+    if stateVal == nil or stateVal == false or stateVal == 0 then
+        local miss = {}
+        for i = 1, #crit do miss[i] = crit[i] end
+        return false, 0, maxVal, 0, {}, miss
+    end
+    local cur = 0
+    local doneSet = {}
+    local done = {}
+    if type(stateVal) == "number" then
+        cur = stateVal
+    elseif type(stateVal) == "string" then
+        local curStr, listStr = stateVal:match("^(%d+):(.*)$")
+        cur = tonumber(curStr) or tonumber(stateVal) or 0
+        if listStr and listStr ~= "" then
+            for tok in (listStr .. ","):gmatch("(.-),") do
+                if tok ~= "" then
+                    local idx = tonumber(tok)
+                    local nm = (idx and crit[idx]) or tok
+                    if nm and nm ~= "" and not doneSet[nm] then
+                        doneSet[nm] = true
+                        done[#done + 1] = nm
+                    end
+                end
+            end
+        end
+    elseif type(stateVal) == "table" then
+        cur = tonumber(stateVal.cur) or 0
+        for _, dn in ipairs(stateVal.done or stateVal.doneNames or {}) do
+            if type(dn) == "string" and dn ~= "" and not doneSet[dn] then
+                doneSet[dn] = true
+                done[#done + 1] = dn
+            end
+        end
+    end
+    local miss = {}
+    for i = 1, #crit do
+        if not doneSet[crit[i]] then
+            miss[#miss + 1] = crit[i]
+        end
+    end
+    local pct = (maxVal > 0) and math.min(100, math.floor((cur / maxVal) * 100 + 0.5)) or 0
+    return (cur >= maxVal and maxVal > 0), cur, maxVal, pct, done, miss
+end
+
+function AC.UpsertAccountHeritage(entry, charDB)
+    if type(entry) ~= "table" or not entry.id then return end
+    ForeverTaleDB = ForeverTaleDB or {}
+    ForeverTaleDB.accountHeritage = ForeverTaleDB.accountHeritage or {}
+    local ah = ForeverTaleDB.accountHeritage
+    local id = entry.id
+    local nameStr = entry.name or ""
+    local catName = entry.catName or ResolveHeritageCatName(entry.catId, AC.L["传承挑战"])
+    local isZ, isM, isLP = AC.ClassifyHeritageEntry(nameStr, catName)
+    local catIdx = InternHeritageCat(catName)
+
+    local ae = ah[id]
+    if not ae then
+        ae = setmetatable({
+            n = nameStr,
+            c = catIdx,
+        }, HERITAGE_ENTRY_MT)
+        if (entry.max or 1) ~= 1 then ae.max = entry.max end
+        if isZ then
+            ae.ze = true
+        elseif isM then
+            ae.em = true
+        else
+            if (entry.cur or 0) > 0 then ae.cur = entry.cur end
+            if entry.completed == true then ae.done = true end
+            if type(entry.earnedDate) == "string" and entry.earnedDate ~= "" then ae.ed = entry.earnedDate end
+        end
+        if (entry.points or 0) > 0 then ae.p = entry.points end
+        local icon = entry.icon
+        if icon and icon ~= "" and icon ~= 134269 and icon ~= "Interface\\Icons\\Achievement_General" and icon ~= "Interface\\Icons\\INV_Misc_Book_09" then
+            ae.i = icon
+        end
+        local desc = entry.desc
+        if type(desc) == "string" and desc ~= "" and not (isZ and desc:find("揭示世界地图上所有被遮挡的区域", 1, true)) then
+            ae.d = desc
+        end
+        local critPipe = BuildCriteriaPipe(entry.doneNames, entry.missing)
+        if critPipe then
+            ae.cr = critPipe
+        end
+        if isLP and not entry.completed and type(entry.doneNames) == "table" and #entry.doneNames > 0 then
+            ae.dn = table.concat(entry.doneNames, "|")
+        end
+        ah[id] = ae
+    else
+        if rawget(ae, "n") ~= nil and getmetatable(ae) ~= HERITAGE_ENTRY_MT then
+            setmetatable(ae, HERITAGE_ENTRY_MT)
+        end
+        local isShort = (rawget(ae, "n") ~= nil)
+        if nameStr ~= "" and (not ae.name or ae.name == "") then
+            if isShort then ae.n = nameStr else ae.name = nameStr end
+        end
+        if not ae.catId then
+            if isShort then ae.c = catIdx else ae.catId = catIdx end
+        end
+        if (entry.max or 1) > (ae.max or 1) then ae.max = entry.max end
+        if not ae.criteria then
+            local critPipe = BuildCriteriaPipe(entry.doneNames, entry.missing)
+            if critPipe then
+                if isShort then ae.cr = critPipe else ae.criteria = critPipe end
+            end
+        end
+        if isLP then
+            if entry.completed == true then
+                if isShort then
+                    ae.done = true
+                    ae.cur = ae.max
+                    ae.dn = nil
+                else
+                    ae.completed = true
+                    ae.cur = ae.max
+                    ae.doneNames = nil
+                end
+            elseif not ae.completed and (entry.cur or 0) > (ae.cur or 0) then
+                ae.cur = entry.cur
+                if type(entry.doneNames) == "table" and #entry.doneNames > 0 then
+                    local dn = table.concat(entry.doneNames, "|")
+                    if isShort then ae.dn = dn else ae.doneNames = dn end
+                end
+            end
+            if type(entry.earnedDate) == "string" and entry.earnedDate ~= "" and (not ae.earnedDate or ae.earnedDate == "") then
+                if isShort then ae.ed = entry.earnedDate else ae.earnedDate = entry.earnedDate end
+            end
+        end
+    end
+
+    if charDB and (isZ or isM) then
+        local enc = EncodeExploreState(ae, entry.completed == true, entry.cur, entry.doneNames)
+        if enc ~= nil then
+            charDB.exploreState = charDB.exploreState or {}
+            local prev = charDB.exploreState[id]
+            if prev ~= true then
+                if enc == true then
+                    charDB.exploreState[id] = true
+                else
+                    local _, prevCur = DecodeExploreState(ae, prev)
+                    if (entry.cur or 0) >= prevCur then
+                        charDB.exploreState[id] = enc
+                    end
+                end
+            end
+        end
+    end
+end
+
+function AC.ExpandHeritageEntry(id, ae, charExploreState)
+    if type(ae) ~= "table" then return nil end
+    if rawget(ae, "n") ~= nil and getmetatable(ae) ~= HERITAGE_ENTRY_MT then
+        setmetatable(ae, HERITAGE_ENTRY_MT)
+    end
+    local nameStr = ae.name or (AC.L["传承 #"] .. tostring(id))
+    local catName = ae.catName or ResolveHeritageCatName(ae.catId, AC.L["传承挑战"])
+    local isZ = (ae.isZoneExplore == true)
+    local isM = (ae.isExploreMeta == true)
+    local isLP = (ae.isLegacyPoint == true) or (not isZ and not isM)
+    local isExplore = isZ or isM
+    local zoneKey = isZ and (ae.zoneKey or AC.ExtractZoneFromExploreName(nameStr) or "") or ""
+    local maxVal = tonumber(ae.max) or 1
+    local completed, curVal, pct, doneNames, missing
+
+    if isExplore then
+        local st = charExploreState and charExploreState[id] or nil
+        completed, curVal, maxVal, pct, doneNames, missing = DecodeExploreState(ae, st)
+    else
+        completed = (ae.completed == true)
+        curVal = completed and maxVal or (tonumber(ae.cur) or 0)
+        pct = completed and 100 or (maxVal > 0 and math.floor((curVal / maxVal) * 100 + 0.5) or 0)
+        local crit = (type(ae.criteria) == "string" and ae.criteria ~= "") and SplitPipe(ae.criteria) or {}
+        if completed then
+            doneNames = crit
+            missing = {}
+        else
+            doneNames = (type(ae.doneNames) == "string" and ae.doneNames ~= "") and SplitPipe(ae.doneNames) or {}
+            local doneSet = {}
+            for i = 1, #doneNames do doneSet[doneNames[i]] = true end
+            missing = {}
+            for i = 1, #crit do
+                if not doneSet[crit[i]] then
+                    missing[#missing + 1] = crit[i]
+                end
+            end
+        end
+    end
+
+    local defaultIcon = isExplore and 134269 or "Interface\\Icons\\Achievement_General"
+    return {
+        id = id,
+        catId = ae.catId or 0,
+        catName = catName,
+        name = nameStr,
+        desc = ae.desc or "",
+        icon = ae.icon or defaultIcon,
+        points = ae.points or 0,
+        completed = completed,
+        cur = curVal,
+        max = maxVal,
+        pct = pct,
+        isExplore = isExplore,
+        isZoneExplore = isZ,
+        isExploreMeta = isM,
+        isLegacyPoint = isLP,
+        zoneKey = zoneKey,
+        missing = missing,
+        doneNames = doneNames,
+        earnedDate = ae.earnedDate or "",
+    }
+end
+
+-- Lossless Gold Ledger Rollup: folds rows beyond recent 400 (or >90d) into db.summary.rolledUpGold
+-- AND coalesces historical (>1h) tiny positive (<1g) "other"/"loot" coin bursts by (day, level, zone, category).
+function AC.RollupGoldLedger(db, now)
+    if type(db) ~= "table" or type(db.goldLedger) ~= "table" then return 0 end
+    local raw = db.goldLedger
+    if #raw == 0 then return 0 end
+    db.summary = db.summary or {}
+    now = now or AC.Now()
+
+    local latestTs = 0
+    for i = 1, #raw do
+        local g = raw[i]
+        local ts = g.t or g.recordedAt or g.ts or 0
+        if ts > latestTs then latestTs = ts end
+    end
+    local refTs = math.max(now, latestTs)
+    local ageCutoff = refTs - GOLD_ROLLUP_MAX_AGE_SEC
+    local minKeepIdx = math.max(1, #raw - GOLD_ROLLUP_MAX_ROWS + 1)
+    -- Keep at least the latest 50 rows even for returning players whose rows are >90d old
+    local maxAgeRollupEnd = math.max(0, #raw - 50)
+
+    local rollupEnd = minKeepIdx - 1
+    for i = rollupEnd + 1, maxAgeRollupEnd do
+        local g = raw[i]
+        local ts = g.t or g.recordedAt or g.ts or 0
+        if ts > 0 and ts < ageCutoff then
+            rollupEnd = i
+        else
+            break
+        end
+    end
+
+    local rolled = 0
+    if rollupEnd > 0 then
+        local ru = db.summary.rolledUpGold
+        if type(ru) ~= "table" then
+            ru = {
+                count = 0,
+                totalIn = 0,
+                totalOut = 0,
+                byCat = {},
+                byLevel = {},
+                dayNet = {},
+                topExpenses = {},
+                maxSingleExpense = 0,
+            }
+            db.summary.rolledUpGold = ru
+        end
+        ru.byCat = ru.byCat or {}
+        ru.byLevel = ru.byLevel or {}
+        ru.dayNet = ru.dayNet or {}
+        ru.topExpenses = ru.topExpenses or {}
+
+        local expPool = {}
+        for i = 1, #ru.topExpenses do
+            expPool[#expPool + 1] = ru.topExpenses[i]
+        end
+
+        for i = 1, rollupEnd do
+            local g = raw[i]
+            local d = g.d or g.deltaCopper or g.delta or 0
+            local cat = g.c or g.category or "other"
+            local ts = g.t or g.recordedAt or g.ts or 0
+            local lv = g.l or g.level or 1
+            local bal = g.b or g.balanceCopper or 0
+            local zn = g.z or g.zone or ""
+
+            ru.count = (ru.count or 0) + 1
+            local bc = ru.byCat[cat]
+            if not bc then
+                bc = { inc = 0, exp = 0, net = 0, cnt = 0 }
+                ru.byCat[cat] = bc
+            end
+            bc.cnt = bc.cnt + 1
+            bc.net = bc.net + d
+            if d >= 0 then
+                ru.totalIn = (ru.totalIn or 0) + d
+                bc.inc = bc.inc + d
+            else
+                local a = -d
+                ru.totalOut = (ru.totalOut or 0) + a
+                bc.exp = bc.exp + a
+                if a > (ru.maxSingleExpense or 0) then
+                    ru.maxSingleExpense = a
+                end
+                expPool[#expPool + 1] = { c = cat, a = a, l = lv, z = zn, t = ts }
+            end
+
+            local dk = (ts > 0) and AC.DateKey(ts) or AC.L["未知日期"]
+            ru.dayNet[dk] = (ru.dayNet[dk] or 0) + d
+            if bal > 0 then
+                ru.byLevel[lv] = bal
+            end
+            rolled = rolled + 1
+        end
+
+        table.sort(expPool, function(a, b) return (a.a or 0) > (b.a or 0) end)
+        local top8 = {}
+        for i = 1, math.min(8, #expPool) do
+            top8[i] = expPool[i]
+        end
+        ru.topExpenses = top8
+    end
+
+    -- Compact kept rows to short keys & coalesce >1h tiny positive (<1g) "other"/"loot" bursts by (day, level, zone, cat)
+    local burstCutoff = latestTs - 3600
+    local kept = {}
+    local bucketIdx = {}
+    for i = rollupEnd + 1, #raw do
+        local g = raw[i]
+        local ts = g.t or g.recordedAt or g.ts or 0
+        local d = g.d or g.deltaCopper or g.delta or 0
+        local bal = g.b or g.balanceCopper or 0
+        local cat = g.c or g.category or "other"
+        local lv = g.l or g.level or 1
+        local zn = g.z or g.zone or ""
+        local qid = g.qid or g.questId
+        local qt = g.qt or g.questTitle
+        local xp = g.xp or g.xpReward
+        local at = g.at or g.acceptedAt
+
+        local isTinyBurst = (d > 0 and d < 10000 and (cat == "other" or cat == "loot") and ts > 0 and ts < burstCutoff and not qid)
+        if isTinyBurst then
+            local bk = AC.DateKey(ts) .. "|" .. tostring(lv) .. "|" .. zn .. "|" .. cat
+            local idx = bucketIdx[bk]
+            if idx then
+                local row = kept[idx]
+                row.d = (row.d or 0) + d
+                if ts >= (row.t or 0) then
+                    row.t = ts
+                    if bal > 0 then row.b = bal end
+                end
+            else
+                local row = AC.MakeGoldRow(ts, d, bal, cat, lv, zn)
+                kept[#kept + 1] = row
+                bucketIdx[bk] = #kept
+            end
+        else
+            local qInfo = (qid or qt or xp or at) and {
+                questId = qid,
+                questTitle = qt,
+                xpReward = xp,
+                acceptedAt = at,
+            } or nil
+            kept[#kept + 1] = AC.MakeGoldRow(ts, d, bal, cat, lv, zn, nil, qInfo)
+        end
+    end
+
+    db.goldLedger = kept
+    return rolled
+end
+
+-- Lossless Zone Sessions Coalescing + >300 Row Rollup into db.summary.zoneTimeTotals
+function AC.RollupZoneSessions(db, activeSessionId)
+    if type(db) ~= "table" or type(db.zoneSessions) ~= "table" then return 0 end
+    local raw = db.zoneSessions
+    if #raw == 0 then return 0 end
+    db.summary = db.summary or {}
+
+    local coalesced = {}
+    local byKey = {}
+    for i = 1, #raw do
+        local z = raw[i]
+        local mid = z.m or z.mapId or 0
+        local zn = z.z or z.zone or ""
+        local lv = z.l or z.level or 1
+        local sec = z.s or z.activeSeconds or 0
+        local ea = z.a or z.enteredAt or 0
+        local la = z.b or z.leftAt or ea
+        local vis = z.v or z.visits or 1
+        local sid = z.sid or z.sessionId or ""
+
+        if activeSessionId and activeSessionId ~= "" and sid == activeSessionId then
+            coalesced[#coalesced + 1] = AC.MakeZoneRow(mid, zn, z.sz or z.subzone, lv, sec, ea, la, sid, vis)
+        else
+            local key = tostring(mid) .. "|" .. zn .. "|" .. tostring(lv)
+            local row = byKey[key]
+            if not row then
+                row = AC.MakeZoneRow(mid, zn, nil, lv, sec, ea, la, nil, vis)
+                byKey[key] = row
+                coalesced[#coalesced + 1] = row
+            else
+                row.s = (row.s or 0) + sec
+                row.v = (row.v or 1) + vis
+                if ea > 0 and ((row.a or 0) == 0 or ea < row.a) then row.a = ea end
+                if la > (row.b or 0) then row.b = la end
+            end
+        end
+    end
+
+    local rolled = 0
+    if #coalesced > ZONE_ROLLUP_MAX_ROWS then
+        local excess = #coalesced - ZONE_ROLLUP_MAX_ROWS
+        local ztt = db.summary.zoneTimeTotals
+        if type(ztt) ~= "table" then
+            ztt = {}
+            db.summary.zoneTimeTotals = ztt
+        end
+        for i = 1, excess do
+            local r = coalesced[i]
+            local mid = r.m or 0
+            local zn = r.z or ""
+            local lv = r.l or 1
+            local sec = r.s or 0
+            local vis = r.v or 1
+            local zKey = (mid > 0) and ("m:" .. tostring(mid)) or ("n:" .. zn)
+            local bucket = ztt[zKey]
+            if not bucket then
+                bucket = { m = mid, z = zn, s = 0, v = 0, lo = lv, hi = lv }
+                ztt[zKey] = bucket
+            end
+            bucket.s = (bucket.s or 0) + sec
+            bucket.v = (bucket.v or 0) + vis
+            if lv < (bucket.lo or 999) then bucket.lo = lv end
+            if lv > (bucket.hi or 0) then bucket.hi = lv end
+            if (r.a or 0) > 0 and ((bucket.a or 0) == 0 or r.a < bucket.a) then bucket.a = r.a end
+            if (r.b or 0) > (bucket.b or 0) then bucket.b = r.b end
+            rolled = rolled + 1
+        end
+        local kept = {}
+        for i = excess + 1, #coalesced do
+            kept[#kept + 1] = coalesced[i]
+        end
+        coalesced = kept
+    end
+
+    db.zoneSessions = coalesced
+    return rolled
+end
+
+function AC.CompactCharacterSchemaV8(db, now)
+    if type(db) ~= "table" then return end
+    now = now or AC.Now()
+    db.summary = db.summary or {}
+
+    -- 1. Deduplicate legacySnapshot into ForeverTaleDB.accountHeritage + compact per-char exploreState
+    if type(db.legacySnapshot) == "table" and next(db.legacySnapshot) ~= nil then
+        for _, entry in pairs(db.legacySnapshot) do
+            if type(entry) == "table" and entry.id then
+                AC.UpsertAccountHeritage(entry, db)
+            end
+        end
+    end
+    db.legacySnapshot = nil
+
+    -- 2. Lossless Gold Ledger rollup + compact short keys
+    AC.RollupGoldLedger(db, now)
+
+    -- 3. Lossless Zone Sessions coalescing + >300 rollup into summary.zoneTimeTotals
+    AC.RollupZoneSessions(db)
+
+    -- 4. Rollup old sessions (>3) into summary.rolledUpSessions and strip zero defaults
+    if type(db.sessions) == "table" and #db.sessions > 0 then
+        local keepSessions = 3
+        if #db.sessions > keepSessions then
+            local excess = #db.sessions - keepSessions
+            local rs = db.summary.rolledUpSessions
+            if type(rs) ~= "table" then
+                rs = { count = 0, activeSeconds = 0, afkSeconds = 0 }
+                db.summary.rolledUpSessions = rs
+            end
+            for i = 1, excess do
+                local s = db.sessions[i]
+                rs.count = (rs.count or 0) + 1
+                rs.activeSeconds = (rs.activeSeconds or 0) + (s.activeSeconds or 0)
+                rs.afkSeconds = (rs.afkSeconds or 0) + (s.afkSeconds or 0)
+            end
+            local kept = {}
+            for i = excess + 1, #db.sessions do
+                kept[#kept + 1] = db.sessions[i]
+            end
+            db.sessions = kept
+        end
+        for i = 1, #db.sessions do
+            local s = db.sessions[i]
+            if type(s) == "table" then
+                if (s.afkSeconds or 0) == 0 then s.afkSeconds = nil end
+                if (s.xpGained or 0) == 0 then s.xpGained = nil end
+                if (s.copperDelta or 0) == 0 then s.copperDelta = nil end
+            end
+        end
+    end
+
+    -- 5. Compact questEvents to short keys with transparent compat metatable
+    if type(db.questEvents) == "table" and #db.questEvents > 0 then
+        local qe = {}
+        for i = 1, #db.questEvents do
+            local q = db.questEvents[i]
+            if type(q) == "table" then
+                if rawget(q, "q") ~= nil then
+                    qe[#qe + 1] = setmetatable(q, QUEST_ROW_MT)
+                else
+                    qe[#qe + 1] = AC.MakeQuestRow(
+                        q.questId, q.title, q.level, q.mapId, q.zone,
+                        q.turnedInAt, q.acceptedAt, q.xpReward, q.copperReward
+                    )
+                end
+            end
+        end
+        db.questEvents = qe
+    end
+
+    -- 6. Compact deathRecords & flightRecords with transparent compat metatables
+    if type(db.deathRecords) == "table" and #db.deathRecords > 0 then
+        local dr = {}
+        for i = 1, #db.deathRecords do
+            local d = db.deathRecords[i]
+            if type(d) == "table" then
+                if rawget(d, "t") ~= nil and rawget(d, "diedAt") == nil then
+                    dr[#dr + 1] = setmetatable(d, DEATH_ROW_MT)
+                else
+                    dr[#dr + 1] = AC.MakeDeathRow(
+                        d.level, d.mapId, d.zone, d.subzone, d.x, d.y,
+                        d.inInstance, d.diedAt, d.killerName, d.killingSpell, d.damageAmount
+                    )
+                end
+            end
+        end
+        db.deathRecords = dr
+    end
+    if type(db.flightRecords) == "table" and #db.flightRecords > 0 then
+        local fl = {}
+        for i = 1, #db.flightRecords do
+            local f = db.flightRecords[i]
+            if type(f) == "table" then
+                if rawget(f, "d") ~= nil and rawget(f, "durationSec") == nil then
+                    fl[#fl + 1] = setmetatable(f, FLIGHT_ROW_MT)
+                else
+                    fl[#fl + 1] = AC.MakeFlightRow(
+                        f.level, f.startedAt, f.landedAt, f.durationSec,
+                        f.fromMapId, f.fromZone, f.fromSubzone, f.fromNode,
+                        f.toMapId, f.toZone, f.toSubzone, f.toNode, f.costCopper
+                    )
+                end
+            end
+        end
+        db.flightRecords = fl
+    end
+
+    -- 7. Compact partyTime, gearCatalog, milestones with transparent read/write compat metatables
+    if type(db.partyTime) == "table" then
+        for pk, pr in pairs(db.partyTime) do
+            if type(pr) == "table" then
+                if rawget(pr, "s") ~= nil and rawget(pr, "seconds") == nil then
+                    setmetatable(pr, PARTY_ROW_MT)
+                else
+                    local nr = {}
+                    local secs = pr.seconds or 0
+                    nr.s = secs
+                    if (pr.lastSeen or 0) > 0 then nr.l = pr.lastSeen end
+                    if pr.firstSeen and pr.lastSeen and (pr.lastSeen - pr.firstSeen) > (secs + 60) then nr.f = pr.firstSeen end
+                    if pr.className and pr.className ~= "" then nr.c = pr.className end
+                    if pr.classToken and pr.classToken ~= "" then nr.ct = pr.classToken end
+                    if (pr.level or 0) > 0 then nr.lv = pr.level end
+                    if pr.guild and pr.guild ~= "" then nr.g = pr.guild end
+                    if pr.guid and pr.guid ~= "" then nr.id = pr.guid end
+                    if pr.lastZone and pr.lastZone ~= "" then nr.z = pr.lastZone end
+                    if (pr.dungeonRuns or 0) > 0 then nr.dr = pr.dungeonRuns end
+                    if (pr.bossKillsTogether or 0) > 0 then nr.bk = pr.bossKillsTogether end
+                    if pr.lastDungeon and pr.lastDungeon ~= "" then nr.ld = pr.lastDungeon end
+                    if (pr.lastDungeonAt or 0) > 0 then nr.lda = pr.lastDungeonAt end
+                    if pr.lastDungeonKind and pr.lastDungeonKind ~= "" then nr.ldk = pr.lastDungeonKind end
+                    if pr.note and pr.note ~= "" then nr.nt = pr.note end
+                    if type(pr.runs) == "table" and #pr.runs > 0 then nr.r = pr.runs end
+                    if pr.name and pr.name ~= "" and pr.name ~= pk then nr.nm = pr.name end
+                    db.partyTime[pk] = setmetatable(nr, PARTY_ROW_MT)
+                end
+            end
+        end
+    end
+
+    if type(db.gearCatalog) == "table" then
+        for k, g in pairs(db.gearCatalog) do
+            if type(g) == "table" then
+                if rawget(g, "n") ~= nil and rawget(g, "name") == nil then
+                    setmetatable(g, GEAR_ROW_MT)
+                else
+                    local nr = {}
+                    for lk, sk in pairs(GEAR_LONG_TO_SHORT) do
+                        local fv = g[lk]
+                        if fv ~= nil and fv ~= "" then
+                            local skip = false
+                            if lk == "isWeapon" and fv == false then skip = true
+                            elseif (lk == "killsWith" or lk == "equippedSec") and fv == 0 then skip = true
+                            elseif lk == "minLevel" and fv == g.firstLevel then skip = true
+                            end
+                            if not skip then nr[sk] = fv end
+                        end
+                    end
+                    for fk, fv in pairs(g) do
+                        if not GEAR_LONG_TO_SHORT[fk] and fv ~= nil and fv ~= "" then
+                            nr[fk] = fv
+                        end
+                    end
+                    db.gearCatalog[k] = setmetatable(nr, GEAR_ROW_MT)
+                end
+            end
+        end
+    end
+
+    if type(db.milestones) == "table" then
+        for i = 1, #db.milestones do
+            local m = db.milestones[i]
+            if type(m) == "table" then
+                if rawget(m, "ty") ~= nil and rawget(m, "type") == nil then
+                    setmetatable(m, MILESTONE_ROW_MT)
+                else
+                    local nr = {
+                        l = m.level,
+                        t = m.occurredAt,
+                        ty = m.type,
+                        n = m.title,
+                        m = m.mapId,
+                        z = m.zone,
+                    }
+                    if m.subzone and m.subzone ~= "" and m.subzone ~= m.zone then nr.sz = m.subzone end
+                    if type(m.detail) == "table" and next(m.detail) ~= nil then nr.d = m.detail end
+                    if m.type == "custom_note" and m.id then nr.id = m.id end
+                    db.milestones[i] = setmetatable(nr, MILESTONE_ROW_MT)
+                end
+            end
+        end
+    end
+
+    -- 8. Fold historical combatStats date/level prefix into 0|0|mapId|npcId|name|rank
+    if type(db.combatStats) == "table" and next(db.combatStats) ~= nil then
+        local folded = {}
+        local changed = false
+        for k, cnt in pairs(db.combatStats) do
+            if type(k) == "string" then
+                local dPart, lPart, mid, nid, nm, rk = k:match("([^|]*)|([^|]*)|([^|]*)|([^|]*)|([^|]*)|(.*)")
+                if nm and (dPart ~= "0" or lPart ~= "0") then
+                    local fk = "0|0|" .. (mid or "0") .. "|" .. (nid or "0") .. "|" .. nm .. "|" .. (rk or "normal")
+                    folded[fk] = (folded[fk] or 0) + (tonumber(cnt) or 0)
+                    changed = true
+                else
+                    folded[k] = (folded[k] or 0) + (tonumber(cnt) or 0)
+                end
+            end
+        end
+        if changed then
+            db.combatStats = folded
+        end
+    end
+end
+
+function AC.MigrateDBToV8()
+    if not ForeverTaleDB or type(ForeverTaleDB.characters) ~= "table" then
+        return false
+    end
+    local now = AC.Now()
+    local prevSchema = tonumber(ForeverTaleDB.schemaVersion) or 0
+    ForeverTaleDB.accountHeritage = ForeverTaleDB.accountHeritage or {}
+    ForeverTaleDB.accountHeritageCats = ForeverTaleDB.accountHeritageCats or {}
+    AC.HydrateAccountHeritage()
+
+    for _, cdb in pairs(ForeverTaleDB.characters) do
+        if type(cdb) == "table" then
+            local needsCompact = (prevSchema < AC.SCHEMA_VERSION)
+                or (type(cdb.legacySnapshot) == "table" and next(cdb.legacySnapshot) ~= nil)
+                or (type(cdb.goldLedger) == "table" and #cdb.goldLedger > GOLD_ROLLUP_MAX_ROWS)
+                or (type(cdb.zoneSessions) == "table" and #cdb.zoneSessions > ZONE_ROLLUP_MAX_ROWS)
+                or (type(cdb.sessions) == "table" and #cdb.sessions > 20)
+            if needsCompact then
+                AC.CompactCharacterSchemaV8(cdb, now)
+            else
+                AC.HydrateCompactDB(cdb)
+            end
+        end
+    end
+    ForeverTaleDB.schemaVersion = AC.SCHEMA_VERSION
+    return true
 end
 
 -- ============================================================================
@@ -705,7 +1973,7 @@ function AC.InitDB()
     end
 
     ForeverTaleDB = ForeverTaleDB or {}
-    ForeverTaleDB.schemaVersion = AC.SCHEMA_VERSION
+    local prevSchema = tonumber(ForeverTaleDB.schemaVersion) or 0
     ForeverTaleDB.addonVersion = AC.VERSION
     ForeverTaleDB.settings = ForeverTaleDB.settings or {}
     -- Preserve legacy /ft screenshot opt-in for upgrading players without overwriting explicit choices
@@ -723,6 +1991,12 @@ function AC.InitDB()
     end
     ForeverTaleDB.characters = ForeverTaleDB.characters or {}
     ForeverTaleDB.hunterPetDiscoveries = ForeverTaleDB.hunterPetDiscoveries or {}
+    ForeverTaleDB.accountHeritage = ForeverTaleDB.accountHeritage or {}
+    ForeverTaleDB.accountHeritageCats = ForeverTaleDB.accountHeritageCats or {}
+
+    -- Automatic idempotent Schema v8 migration & compact-row hydration across ALL characters
+    ForeverTaleDB.schemaVersion = prevSchema
+    AC.MigrateDBToV8()
 
     local guid = AC.SafeString(AC.SafeCall(UnitGUID, "player"), "")
     local fullName = select(1, AC.GetUnitFullNameSafe("player"))
@@ -793,7 +2067,6 @@ function AC.InitDB()
             milestones = {},
             partyTime = {},
             flightRecords = {},
-            legacySnapshot = {},
             legacyUnlocks = {},
             gearCatalog = {},
             gearHistory = {},
@@ -843,7 +2116,6 @@ function AC.InitDB()
         s.lastLogoutAt = s.lastLogoutAt or 0
         db.partyTime = db.partyTime or {}
         db.flightRecords = db.flightRecords or {}
-        db.legacySnapshot = db.legacySnapshot or {}
         db.legacyUnlocks = db.legacyUnlocks or {}
         db.gearCatalog = db.gearCatalog or {}
         db.gearHistory = db.gearHistory or {}
@@ -875,6 +2147,7 @@ function AC.InitDB()
     ForeverTaleCharDB.activeQuests = ForeverTaleCharDB.activeQuests or {}
     ForeverTaleCharDB.questTitles = ForeverTaleCharDB.questTitles or {}
     AC.charDB = ForeverTaleCharDB
+    MarkAllDomainsDirty()
     return db
 end
 
@@ -945,6 +2218,255 @@ function AC.GetPerformanceStats()
         hudRefreshes = AC.metrics.hudRefreshes,
         storedRows = dbRows,
     }
+end
+
+-- ============================================================================
+-- 4b. Combat-Safe Frame-Budget Coroutine / Step Scheduler (<= 2ms/frame, 0 Idle OnUpdate)
+-- ============================================================================
+
+local slicedJobs = {}
+local slicedJobScheduled = false
+local slicedJobPumping = false
+local slicedJobRepump = false
+local slicedCompletedCount = 0
+local currentSliceStartMs = 0
+local currentSliceBudgetMs = 1.8
+local inSlicedCoroutine = false
+
+local function NowMs()
+    if type(debugprofilestop) == "function" then
+        local ok, ms = pcall(debugprofilestop)
+        if ok and type(ms) == "number" then
+            return ms
+        end
+    end
+    if type(GetTime) == "function" then
+        local ok, sec = pcall(GetTime)
+        if ok and type(sec) == "number" then
+            return sec * 1000
+        end
+    end
+    if os and type(os.clock) == "function" then
+        return os.clock() * 1000
+    end
+    return 0
+end
+
+local function IsInCombatSafe()
+    if type(InCombatLockdown) == "function" then
+        return AC.SafeBool(AC.SafeCall(InCombatLockdown)) == true
+    end
+    return false
+end
+
+function AC.YieldIfOverBudget(budgetMs)
+    if not inSlicedCoroutine then
+        return false
+    end
+    if IsInCombatSafe() then
+        coroutine.yield("combat")
+        return true
+    end
+    local limit = budgetMs or currentSliceBudgetMs or 1.8
+    if (NowMs() - currentSliceStartMs) >= limit then
+        coroutine.yield("budget")
+        return true
+    end
+    return false
+end
+
+local ScheduleSlicedPump
+
+local function RunOneSlice()
+    if IsInCombatSafe() then
+        return false -- paused until PLAYER_REGEN_ENABLED
+    end
+    if #slicedJobs == 0 then
+        return false
+    end
+
+    currentSliceStartMs = NowMs()
+    local ranAny = false
+    while #slicedJobs > 0 do
+        if IsInCombatSafe() then
+            return false
+        end
+        local job = slicedJobs[1]
+        local budget = math.min(2.0, job.budgetMs or 1.8)
+        currentSliceBudgetMs = budget
+        if ranAny and (NowMs() - currentSliceStartMs) >= budget then
+            break
+        end
+        ranAny = true
+
+        if job.coro then
+            inSlicedCoroutine = true
+            local ok, res = coroutine.resume(job.coro)
+            inSlicedCoroutine = false
+            local dead = (not ok) or (coroutine.status(job.coro) == "dead")
+            if not ok and AC.DEBUG then
+                AC.Print("SlicedJob error [" .. tostring(job.name) .. "]: " .. tostring(res))
+            end
+            if dead then
+                table.remove(slicedJobs, 1)
+                slicedCompletedCount = slicedCompletedCount + 1
+                if type(job.onDone) == "function" then
+                    pcall(job.onDone, ok)
+                end
+            elseif res == "combat" or res == "budget" or (NowMs() - currentSliceStartMs) >= budget then
+                break
+            end
+        elseif job.steps then
+            local stepFn = job.steps[job.stepIdx]
+            if type(stepFn) == "function" then
+                job.stepIdx = job.stepIdx + 1
+                local ok, res = pcall(stepFn)
+                if not ok and AC.DEBUG then
+                    AC.Print("SlicedStep error [" .. tostring(job.name) .. "]: " .. tostring(res))
+                end
+                if res == "yield" then
+                    break
+                end
+            else
+                job.stepIdx = job.stepIdx + 1
+            end
+            if job.stepIdx > #job.steps then
+                table.remove(slicedJobs, 1)
+                slicedCompletedCount = slicedCompletedCount + 1
+                if type(job.onDone) == "function" then
+                    pcall(job.onDone, true)
+                end
+            elseif (NowMs() - currentSliceStartMs) >= budget then
+                break
+            end
+        else
+            table.remove(slicedJobs, 1)
+        end
+    end
+
+    return (#slicedJobs > 0) and (not IsInCombatSafe())
+end
+
+local function PumpSlicedJobs()
+    slicedJobScheduled = false
+    if slicedJobPumping then
+        slicedJobRepump = true
+        return
+    end
+    slicedJobPumping = true
+    local guard = 0
+    while true do
+        slicedJobRepump = false
+        local more = RunOneSlice()
+        if more then
+            ScheduleSlicedPump()
+        end
+        guard = guard + 1
+        if (not slicedJobRepump) or guard >= 512 then
+            break
+        end
+    end
+    slicedJobPumping = false
+end
+
+ScheduleSlicedPump = function()
+    if slicedJobScheduled or #slicedJobs == 0 or IsInCombatSafe() then
+        return
+    end
+    slicedJobScheduled = true
+    if C_Timer and type(C_Timer.After) == "function" then
+        C_Timer.After(0, PumpSlicedJobs)
+    else
+        PumpSlicedJobs()
+    end
+end
+
+function AC.RunSlicedJob(name, task, opts)
+    opts = opts or {}
+    if opts.replace and name then
+        for i = #slicedJobs, 1, -1 do
+            if slicedJobs[i].name == name then
+                table.remove(slicedJobs, i)
+            end
+        end
+    end
+    local job = {
+        name = name or "job",
+        budgetMs = math.min(2.0, tonumber(opts.budgetMs) or 1.8),
+        onDone = opts.onDone,
+    }
+    if type(task) == "function" then
+        job.coro = coroutine.create(task)
+    elseif type(task) == "table" then
+        job.steps = task
+        job.stepIdx = 1
+    else
+        return false
+    end
+    slicedJobs[#slicedJobs + 1] = job
+    ScheduleSlicedPump()
+    return true
+end
+
+function AC.GetSlicedJobStatus()
+    return {
+        activeCount = #slicedJobs,
+        pausedForCombat = (#slicedJobs > 0) and IsInCombatSafe(),
+        completedCount = slicedCompletedCount,
+    }
+end
+
+AC.RegisterEvent("PLAYER_REGEN_ENABLED", function()
+    if #slicedJobs > 0 then
+        ScheduleSlicedPump()
+    end
+end)
+
+-- Ordered Login Init Pipeline: Heritage Scan -> Profile Chunked Scans -> Stamps Baseline Seed
+-- Eliminates the login race (Stamps previously seeded at 4.5s before Profile scanned at 5.0s!)
+function AC.RunLoginPipeline()
+    if not AC.db then
+        return false
+    end
+    return AC.RunSlicedJob("login_pipeline", function()
+        -- Stage 1: Heritage Scan (chunked across frames, <= 1.8ms/frame)
+        local heritageOk = false
+        if AC.Heritage then
+            if AC.Heritage.ScanAllInCoroutine then
+                heritageOk = AC.Heritage.ScanAllInCoroutine()
+            elseif AC.Heritage.ScanAll then
+                heritageOk = AC.Heritage.ScanAll()
+            end
+        end
+        AC.YieldIfOverBudget()
+
+        -- Stage 2: Profile Scans (each stage chunked across frames, <= 1.8ms/frame)
+        if AC.Profile then
+            if AC.Profile.ScanAllInCoroutine then
+                AC.Profile.ScanAllInCoroutine()
+            elseif AC.Profile.ScanAll then
+                AC.Profile.ScanAll()
+            end
+        end
+        AC.YieldIfOverBudget()
+
+        -- Stage 3: Stamps Baseline Seed (STRICTLY AFTER Heritage + Profile complete!)
+        if AC.Stamps and AC.Stamps.CheckTierUps then
+            AC.Stamps.CheckTierUps(true)
+        end
+
+        -- Post-pipeline login recommendation & live UI refresh
+        if heritageOk and AC.Heritage and AC.Heritage.EmitLoginRecommendation then
+            if C_Timer and type(C_Timer.After) == "function" then
+                C_Timer.After(0.6, AC.Heritage.EmitLoginRecommendation)
+            else
+                AC.Heritage.EmitLoginRecommendation()
+            end
+        end
+        if AC.RefreshUI and AC.uiFrame and AC.uiFrame:IsShown() then
+            AC.RefreshUI(true)
+        end
+    end, { budgetMs = 1.8, replace = true })
 end
 
 -- ============================================================================
