@@ -67,6 +67,11 @@ local shellCache = {
 
 function AC.InvalidateShellCache()
     shellCache.valid = false
+    for _, vw in pairs(views) do
+        if type(vw) == "table" then
+            vw._ftStampEpoch = nil
+        end
+    end
 end
 
 local function EnsureView(tabKey, subKey)
@@ -641,6 +646,7 @@ local function CreateMainPanel()
                 if AC.Armory and AC.Armory.InvalidateDetailsCache then
                     AC.Armory.InvalidateDetailsCache()
                 end
+                AC.InvalidateShellCache()
             end)
         end
     end)
@@ -923,6 +929,32 @@ local function SyncActiveSubMode(tabKey, vw)
     end
 end
 
+local function RebindHiddenViewModels(vw, charKey)
+    if not vw then return end
+    local _, isLive = AC.Analytics.GetCharacterDB(charKey)
+    if isLive and vw.heroModel and not vw.heroModel._unitBound and type(vw.heroModel.SetUnit) == "function" then
+        if vw.offlineCrest then vw.offlineCrest:Hide() end
+        vw.heroModel:Show()
+        pcall(vw.heroModel.SetUnit, vw.heroModel, "player")
+        vw.heroModel._unitBound = true
+        if vw.heroModel.ResetCamera then vw.heroModel:ResetCamera(0.22, 1.0) end
+    end
+    if isLive and vw.altLiveModel and not vw.altLiveModel._unitBound
+        and not (vw.offlineCrest and vw.offlineCrest.IsShown and vw.offlineCrest:IsShown())
+        and type(vw.altLiveModel.SetUnit) == "function" then
+        vw.altLiveModel:Show()
+        pcall(vw.altLiveModel.SetUnit, vw.altLiveModel, "player")
+        vw.altLiveModel._unitBound = true
+    end
+    if isLive and vw.studioView and vw.studioView.IsShown and vw.studioView:IsShown()
+        and vw.studioView.studioModel and not vw.studioView.studioModel._unitBound
+        and type(vw.studioView.studioModel.SetUnit) == "function" then
+        vw.studioView.studioModel:Show()
+        pcall(vw.studioView.studioModel.SetUnit, vw.studioView.studioModel, "player")
+        vw.studioView.studioModel._unitBound = true
+    end
+end
+
 function AC.RefreshUI(isHeartbeat, tabOnly)
     if not AC.uiFrame or not AC.uiFrame:IsShown() then
         return
@@ -936,18 +968,43 @@ function AC.RefreshUI(isHeartbeat, tabOnly)
         AC.Drill.Refresh()
         return
     end
-    local activeVKey = ResolveViewKey(activeTab, activeSubTabs[activeTab])
-    local activeVw = EnsureView(activeTab, activeSubTabs[activeTab])
+    local curSub = activeSubTabs[activeTab]
+    local activeVKey = ResolveViewKey(activeTab, curSub)
+    local activeVw = EnsureView(activeTab, curSub)
     for key, vw in pairs(views) do
         if key ~= activeVKey then
             vw:Hide()
         end
     end
     if activeVw then
-        SyncActiveSubMode(activeTab, activeVw)
-        if not activeVw:IsShown() then activeVw:Show() end
-        if activeVw.Refresh then
+        local curLocale = (AC.IsEnglish and AC.IsEnglish()) and "en" or "zh"
+        local curEpoch = (AC.GetEpoch and AC.GetEpoch("all")) or nil
+        local wasHidden = not activeVw:IsShown()
+        local stampMatch = (tabOnly or isHeartbeat)
+            and curEpoch ~= nil
+            and activeVw._ftStampEpoch == curEpoch
+            and activeVw._ftStampTab == activeTab
+            and activeVw._ftStampSub == curSub
+            and activeVw._ftStampChar == selectedCharKey
+            and activeVw._ftStampLocale == curLocale
+
+        if not stampMatch then
+            SyncActiveSubMode(activeTab, activeVw)
+        end
+        if wasHidden then
+            activeVw:Show()
+        end
+        if stampMatch then
+            if wasHidden then
+                RebindHiddenViewModels(activeVw, selectedCharKey)
+            end
+        elseif activeVw.Refresh then
             activeVw:Refresh(isHeartbeat)
+            activeVw._ftStampEpoch = curEpoch
+            activeVw._ftStampTab = activeTab
+            activeVw._ftStampSub = curSub
+            activeVw._ftStampChar = selectedCharKey
+            activeVw._ftStampLocale = curLocale
         end
     end
 end
@@ -983,10 +1040,14 @@ function AC.OpenTab(tabKey, subKey)
         if vw and vw.SetSubMode then
             vw:SetSubMode(wantClassicCatalog and "classic" or "tablet", true)
         end
+        if wantClassicCatalog and vw then
+            vw._ftStampEpoch = nil
+        end
         f:Show()
-        AC.RefreshUI(false, wasShown)
+        AC.RefreshUI(false, wasShown and not wantClassicCatalog)
         if wantClassicCatalog and vw and vw.SetSubMode then
             vw:SetSubMode("classic", false)
+            vw._ftStampEpoch = nil
         end
         if not AC.GetSetting("onboardingDone") then
             AC.Dialogs.ShowOnboarding(1)
@@ -1097,8 +1158,7 @@ function AC.OpenTab(tabKey, subKey)
             activeTab = "overview"
         end
     end
-    local vw = EnsureView(tabKey, activeSubTabs[tabKey])
-    SyncActiveSubMode(tabKey, vw)
+    EnsureView(tabKey, activeSubTabs[tabKey])
     f:Show()
     AC.RefreshUI(false, wasShown)
     if not AC.GetSetting("onboardingDone") then
@@ -1109,6 +1169,12 @@ end
 function AC.SetSubTabState(tabKey, subKey)
     if tabKey and subKey and activeSubTabs[tabKey] ~= nil then
         activeSubTabs[tabKey] = subKey
+        local vKey = ResolveViewKey(tabKey, subKey)
+        local vw = views[vKey]
+        if vw then
+            vw._ftStampTab = tabKey
+            vw._ftStampSub = subKey
+        end
         UpdateShellVisuals(true)
     end
 end
