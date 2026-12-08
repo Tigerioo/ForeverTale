@@ -4060,6 +4060,22 @@ local EN = {
     ["进入实景单图"] = "Zone Map",
     ["野外累计停留"] = "Outdoor Time",
     ["阵亡记录（点击定位）"] = "Death Log (Click)",
+    -- Overview Warband Quick-Switch Roster Strip
+    ["双倍"] = "Rest ",
+    ["双倍满"] = "Rest MAX",
+    ["巡检全身装备与 CD >"] = "Inspect Gear & Lockouts >",
+    ["左键：切换查看此角色  ·  右键：巡检全身装备与 CD"] = "Left-click: Switch character  ·  Right-click: Inspect gear & lockouts",
+    ["已缓存 %d 件装备 · 均装 %.1f"] = "%d cached items · Avg iLvl %.1f",
+    ["战团总览（%d 角色）>"] = "Warband (%d Chars) >",
+    ["战团档案"] = "Warband Dossier",
+    ["离线双倍经验：%d%% / 150%%%s"] = "Projected Rested XP: %d%% / 150%%%s",
+    ["离线双倍经验：|cFF58B8FF%d%% / 150%%|r"] = "Projected Rested XP: |cFF58B8FF%d%% / 150%%|r",
+    ["离线战团角色档案"] = "Offline Warband Character",
+    ["累计冒险：%s"] = "Total Played: %s",
+    ["累计时长：%s  ·  当前金币：%s"] = "Played: %s  ·  Gold: %s",
+    ["缓存装备：%d 件（均装 %.1f） · 团本 CD：%d 个"] = "Cached Gear: %d (Avg iLvl %.1f) · Lockouts: %d",
+    ["背包空位：%d / %d"] = "Free Bag Slots: %d / %d",
+    ["（已满，适合上线刷本！）"] = " (Capped — ready to level!)",
 }
 
 if AC.RegisterEnglishTable then

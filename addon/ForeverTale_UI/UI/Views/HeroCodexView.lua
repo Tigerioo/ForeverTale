@@ -1,4 +1,4 @@
--- ForeverTale: View 01 — Hero Codex 3D Living Cover (行者小传)
+-- ForeverTale: View 01 — Hero Codex 3D Living Cover + Warband Quick-Switch Roster (行者小传)
 
 local AC = _G.ForeverTale
 if not AC then return end
@@ -8,14 +8,49 @@ local VV = AC.VisualViews
 local CONTENT_W = VV.CONTENT_W
 local CONTENT_H = VV.CONTENT_H
 local ClearPool = VV.ClearPool
-local FormatShortDate = VV.FormatShortDate
+
+local ROSTER_H = 60
+local BODY_TOP = -(ROSTER_H + 8)       -- -68
+local BODY_H   = CONTENT_H - ROSTER_H - 8 -- 532
+local MAX_VISIBLE_CARDS = 5
 
 local function GetC()
     return AC.Charts
 end
 
+local function FormatCompactGold(copper)
+    local c = tonumber(copper) or 0
+    if c >= 10000 then
+        local g = math.floor(c / 10000)
+        if g >= 10000 then
+            return string.format("%.1f万金", g / 10000)
+        end
+        return string.format("%d金", g)
+    elseif c >= 100 then
+        return string.format("%d银", math.floor(c / 100))
+    end
+    return string.format("%d铜", math.floor(c))
+end
+
+local function FormatCompactGoldEN(copper)
+    local c = tonumber(copper) or 0
+    if c >= 10000 then
+        return string.format("%dg", math.floor(c / 10000))
+    elseif c >= 100 then
+        return string.format("%ds", math.floor(c / 100))
+    end
+    return string.format("%dc", math.floor(c))
+end
+
+local function FormatRosterGold(copper)
+    if AC.IsEnglish and AC.IsEnglish() then
+        return FormatCompactGoldEN(copper)
+    end
+    return FormatCompactGold(copper)
+end
+
 -- ============================================================================
--- VIEW 01: 首页「行者小传 · 活体 3D 手账封面」(Spacious 854 x 600)
+-- VIEW 01: 首页「行者小传 · 战团角色速切 + 活体 3D 手账封面」(854 x 600)
 -- ============================================================================
 function VV.BuildHeroCodexView(parent, ctx)
     local C = GetC()
@@ -23,44 +58,151 @@ function VV.BuildHeroCodexView(parent, ctx)
     local v = CreateFrame("Frame", nil, parent)
     v:SetAllPoints(parent)
 
-    -- Left Column (278 x 600): Illuminated Museum 3D Character Pedestal (stays rich dark in BOTH skins!)
+    -- ========================================================================
+    -- TOP FULL-WIDTH WARBAND QUICK-SWITCH ROSTER STRIP (854 x 60)
+    -- Displays up to 5 character cards side-by-side; wheel/arrows page >5 alts!
+    -- ========================================================================
+    local rosterStrip = CreateFrame("Frame", nil, v)
+    rosterStrip:SetSize(CONTENT_W, ROSTER_H)
+    rosterStrip:SetPoint("TOPLEFT", 0, 0)
+    C.ApplyBox(rosterStrip, { 0.068, 0.058, 0.048, 0.98 }, C.COLORS.borderSubtle, 1, { role = "card", keepDark = true })
+    if type(rosterStrip.EnableMouseWheel) == "function" then
+        rosterStrip:EnableMouseWheel(true)
+    end
+    v.rosterStrip = rosterStrip
+    v.rosterCards = {}
+    v._rosterOffset = 0
+    v._rosterChars = {}
+
+    local prevRosterBtn = C.CreatePillButton(rosterStrip, "<", 20, 48, function()
+        if v._rosterOffset > 0 then
+            v._rosterOffset = v._rosterOffset - 1
+            if v.RefreshRosterStrip then v:RefreshRosterStrip(ctx.getCharKey()) end
+        end
+    end)
+    prevRosterBtn:SetSize(20, 48)
+    prevRosterBtn:SetPoint("LEFT", 5, 0)
+    prevRosterBtn:Hide()
+    v.prevRosterBtn = prevRosterBtn
+
+    local nextRosterBtn = C.CreatePillButton(rosterStrip, ">", 20, 48, function()
+        local maxOff = math.max(0, #(v._rosterChars or {}) - MAX_VISIBLE_CARDS)
+        if v._rosterOffset < maxOff then
+            v._rosterOffset = v._rosterOffset + 1
+            if v.RefreshRosterStrip then v:RefreshRosterStrip(ctx.getCharKey()) end
+        end
+    end)
+    nextRosterBtn:SetSize(20, 48)
+    nextRosterBtn:SetPoint("RIGHT", -5, 0)
+    nextRosterBtn:Hide()
+    v.nextRosterBtn = nextRosterBtn
+
+    -- Compact Warband Summary Pill on the right when < 5 characters (balances strip nicely!)
+    local wbMini = CreateFrame("Button", nil, rosterStrip)
+    wbMini:SetSize(166, 48)
+    wbMini:SetPoint("RIGHT", -7, 0)
+    C.ApplyBox(wbMini, { 0.088, 0.076, 0.060, 0.90 }, { 0.44, 0.35, 0.22, 0.65 }, 1, { keepDark = true })
+    wbMini.title = wbMini:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+    wbMini.title:SetPoint("TOPLEFT", 10, -8)
+    wbMini.title:SetTextColor(0.96, 0.82, 0.46)
+    wbMini.sub = wbMini:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+    wbMini.sub:SetPoint("BOTTOMLEFT", 10, 8)
+    wbMini.sub:SetWidth(146)
+    wbMini.sub:SetJustifyH("LEFT")
+    wbMini.sub:SetWordWrap(false)
+    wbMini.sub:SetTextColor(0.70, 0.64, 0.54)
+    wbMini:SetScript("OnEnter", function(s) s:SetBackdropBorderColor(0.96, 0.80, 0.36, 0.95) end)
+    wbMini:SetScript("OnLeave", function(s) s:SetBackdropBorderColor(0.44, 0.35, 0.22, 0.65) end)
+    wbMini:SetScript("OnClick", function()
+        if AC.OpenTab then AC.OpenTab("family") end
+    end)
+    wbMini:Hide()
+    v.wbMini = wbMini
+
+    rosterStrip:SetScript("OnMouseWheel", function(_, delta)
+        local maxOff = math.max(0, #(v._rosterChars or {}) - MAX_VISIBLE_CARDS)
+        if maxOff <= 0 then return end
+        local step = (delta and delta > 0) and -1 or 1
+        local nextOff = math.max(0, math.min(maxOff, (v._rosterOffset or 0) + step))
+        if nextOff ~= v._rosterOffset then
+            v._rosterOffset = nextOff
+            if v.RefreshRosterStrip then v:RefreshRosterStrip(ctx.getCharKey()) end
+        end
+    end)
+
+    -- ========================================================================
+    -- LEFT COLUMN (278 x 532): Illuminated Museum 3D Character Pedestal
+    -- ========================================================================
     local ped = CreateFrame("Frame", nil, v)
-    ped:SetSize(278, CONTENT_H)
-    ped:SetPoint("TOPLEFT", 0, 0)
+    ped:SetSize(278, BODY_H)
+    ped:SetPoint("TOPLEFT", 0, BODY_TOP)
     ped._keepDarkStage = true
     C.ApplyBox(ped, { 0.068, 0.058, 0.048, 0.99 }, C.COLORS.borderGold, 1, { role = "hero", keepDark = true, grain = true })
     C.AddGoldCorners(ped, 12, 1)
 
     v.classPill = ped:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
     if AC.Theme and AC.Theme.ApplyFont then AC.Theme.ApplyFont(v.classPill, "Caption") end
-    v.classPill:SetPoint("TOPLEFT", 12, -11)
-    v.classPill:SetWidth(164)
+    v.classPill:SetPoint("TOPLEFT", 12, -10)
+    v.classPill:SetWidth(166)
     v.classPill:SetJustifyH("LEFT")
     v.classPill:SetWordWrap(false)
     v.classPill:SetTextColor(0.96, 0.82, 0.46)
 
     local rotHint = ped:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
     if AC.Theme and AC.Theme.ApplyFont then AC.Theme.ApplyFont(rotHint, "Micro") end
-    rotHint:SetPoint("TOPRIGHT", -12, -11)
+    rotHint:SetPoint("TOPRIGHT", -12, -10)
     rotHint:SetText(L["拖动旋转"])
     rotHint:SetTextColor(0.68, 0.62, 0.52)
+    v.rotHint = rotHint
 
     local stageFrame = CreateFrame("Frame", nil, ped)
-    stageFrame:SetSize(268, 356)
-    stageFrame:SetPoint("TOP", 0, -28)
+    stageFrame:SetSize(268, 314)
+    stageFrame:SetPoint("TOP", 0, -25)
     stageFrame._keepDarkStage = true
     if type(stageFrame.SetClipsChildren) == "function" then stageFrame:SetClipsChildren(true) end
 
-    v.heroModel = VV.CreateRotatableModel(stageFrame, 264, 352, "PlayerModel")
+    v.heroModel = VV.CreateRotatableModel(stageFrame, 264, 310, "PlayerModel")
     v.heroModel:SetPoint("CENTER", 0, 0)
-    VV.DecorateModelStage(stageFrame, v.heroModel, { withBottomScrim = true, scrimHeight = 46, floorOffset = 10 })
+    VV.DecorateModelStage(stageFrame, v.heroModel, { withBottomScrim = true, scrimHeight = 42, floorOffset = 8 })
 
-    v.offlineCrest = ped:CreateFontString(nil, "OVERLAY", "GameFontNormalLarge")
-    v.offlineCrest:SetPoint("CENTER", v.heroModel, "CENTER", 0, 10)
-    v.offlineCrest:SetWidth(232)
-    v.offlineCrest:SetJustifyH("CENTER")
-    v.offlineCrest:SetTextColor(0.86, 0.72, 0.44)
-    v.offlineCrest:Hide()
+    -- Upgraded Offline Alt Showcase Panel (shown when viewing an offline alt instead of empty void!)
+    local offlinePanel = CreateFrame("Frame", nil, stageFrame)
+    offlinePanel:SetAllPoints(stageFrame)
+    offlinePanel:Hide()
+    offlinePanel.glow = offlinePanel:CreateTexture(nil, "BACKGROUND")
+    offlinePanel.glow:SetTexture(Atlas and Atlas.HALO_TEXTURE or "Interface\\Buttons\\WHITE8x8")
+    offlinePanel.glow:SetSize(148, 148)
+    offlinePanel.glow:SetPoint("TOP", 0, -24)
+    if type(offlinePanel.glow.SetBlendMode) == "function" then offlinePanel.glow:SetBlendMode("ADD") end
+    offlinePanel.ring = offlinePanel:CreateTexture(nil, "OVERLAY")
+    offlinePanel.ring:SetTexture(Atlas and Atlas.WAX_TEXTURE or "Interface\\Buttons\\WHITE8x8")
+    offlinePanel.ring:SetSize(84, 84)
+    offlinePanel.ring:SetPoint("TOP", 0, -56)
+    offlinePanel.crest = offlinePanel:CreateTexture(nil, "ARTWORK")
+    offlinePanel.crest:SetSize(56, 56)
+    offlinePanel.crest:SetPoint("CENTER", offlinePanel.ring, "CENTER", 0, 0)
+    if AC.Surface and AC.Surface.ApplyCircleMask then
+        AC.Surface.ApplyCircleMask(offlinePanel, offlinePanel.crest)
+    end
+    offlinePanel.badge = offlinePanel:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+    offlinePanel.badge:SetPoint("TOP", offlinePanel.ring, "BOTTOM", 0, -10)
+    offlinePanel.badge:SetTextColor(0.76, 0.70, 0.58)
+    offlinePanel.summary = offlinePanel:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+    offlinePanel.summary:SetPoint("TOP", offlinePanel.badge, "BOTTOM", 0, -10)
+    offlinePanel.summary:SetWidth(232)
+    offlinePanel.summary:SetJustifyH("CENTER")
+    offlinePanel.summary:SetSpacing(4)
+    offlinePanel.summary:SetTextColor(0.88, 0.84, 0.74)
+    offlinePanel.inspectBtn = C.CreatePillButton(offlinePanel, L["巡检全身装备与 CD >"], 172, 24, function()
+        local ck = ctx.getCharKey()
+        local ov = AC.Analytics and AC.Analytics.GetOverview and AC.Analytics.GetOverview(ck)
+        local nm = (ov and ov.meta and ov.meta.name) or L["战团档案"]
+        if AC.Drill then
+            AC.Drill.Push("alt_inspector", { charKey = ck }, nm)
+        end
+    end)
+    offlinePanel.inspectBtn:SetPoint("BOTTOM", 0, 26)
+    v.offlinePanel = offlinePanel
 
     v.heroName = ped:CreateFontString(nil, "OVERLAY", "GameFontNormalLarge")
     if AC.Theme and AC.Theme.ApplyFont then AC.Theme.ApplyFont(v.heroName, "Title") end
@@ -69,7 +211,7 @@ function VV.BuildHeroCodexView(parent, ctx)
 
     v.heroEpithet = ped:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
     if AC.Theme and AC.Theme.ApplyFont then AC.Theme.ApplyFont(v.heroEpithet, "Caption") end
-    v.heroEpithet:SetPoint("TOP", v.heroName, "BOTTOM", 0, -4)
+    v.heroEpithet:SetPoint("TOP", v.heroName, "BOTTOM", 0, -3)
     v.heroEpithet:SetWidth(256)
     v.heroEpithet:SetJustifyH("CENTER")
     v.heroEpithet:SetWordWrap(false)
@@ -77,16 +219,16 @@ function VV.BuildHeroCodexView(parent, ctx)
 
     local sealLbl = ped:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
     if AC.Theme and AC.Theme.ApplyFont then AC.Theme.ApplyFont(sealLbl, "Micro") end
-    sealLbl:SetPoint("TOP", v.heroEpithet, "BOTTOM", 0, -10)
+    sealLbl:SetPoint("TOP", v.heroEpithet, "BOTTOM", 0, -7)
     sealLbl:SetText(L["佩戴印章"])
     sealLbl:SetTextColor(0.62, 0.56, 0.46)
 
-    -- 3 Hardware-Circular-Masked Wearable Wax-Seal Medallion Slots (82 x 74 each across 278px!)
+    -- 3 Hardware-Circular-Masked Wearable Wax-Seal Medallion Slots (82 x 74 each!)
     v.coverSeals = {}
     for i = 1, 3 do
         local sb = CreateFrame("Button", nil, ped)
         sb:SetSize(82, 74)
-        sb:SetPoint("TOPLEFT", 11 + (i - 1) * 87, -456)
+        sb:SetPoint("TOPLEFT", 11 + (i - 1) * 87, -403)
         C.ApplyBox(sb, { 0.105, 0.090, 0.072, 0.96 }, { 0.48, 0.38, 0.22, 0.78 }, 1, { keepDark = true })
         if AC.Motion and AC.Motion.AttachHoverGlow then AC.Motion.AttachHoverGlow(sb, 1.0, 0.88, 0.46, 0.16) end
 
@@ -152,46 +294,48 @@ function VV.BuildHeroCodexView(parent, ctx)
     end
 
     local microDiv = ped:CreateTexture(nil, "ARTWORK")
-    microDiv:SetPoint("BOTTOMLEFT", 14, 42)
-    microDiv:SetPoint("BOTTOMRIGHT", -14, 42)
+    microDiv:SetPoint("BOTTOMLEFT", 14, 38)
+    microDiv:SetPoint("BOTTOMRIGHT", -14, 38)
     microDiv:SetHeight(1)
     microDiv:SetColorTexture(0.56, 0.44, 0.24, 0.42)
 
     v.microStats = ped:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
     if AC.Theme and AC.Theme.ApplyFont then AC.Theme.ApplyFont(v.microStats, "Micro") end
-    v.microStats:SetPoint("BOTTOM", 0, 14)
+    v.microStats:SetPoint("BOTTOM", 0, 12)
     v.microStats:SetWidth(258)
     v.microStats:SetJustifyH("CENTER")
     v.microStats:SetWordWrap(false)
     v.microStats:SetTextColor(0.86, 0.78, 0.62)
 
-    -- Right Column (564px wide, exact 600px vertical budget: 148 + 8 + 222 + 8 + 36 + 8 + 170 = 600!)
-    -- Right Top (564 x 148): Auto-Narrated Living Travel Scroll + Latest Note
+    -- ========================================================================
+    -- RIGHT COLUMN (564 x 532 exact: 132 + 8 + 194 + 8 + 34 + 8 + 148 = 532!)
+    -- ========================================================================
+    -- Right Top (564 x 132): Auto-Narrated Living Travel Scroll + Latest Note
     local storyCard = CreateFrame("Frame", nil, v)
-    storyCard:SetSize(564, 148)
-    storyCard:SetPoint("TOPLEFT", 290, 0)
+    storyCard:SetSize(564, 132)
+    storyCard:SetPoint("TOPLEFT", 290, BODY_TOP)
     C.ApplyBox(storyCard, { 0.125, 0.104, 0.078, 0.98 }, C.COLORS.borderGold, 1)
 
     local storyTitle = storyCard:CreateFontString(nil, "OVERLAY", "GameFontNormal")
-    storyTitle:SetPoint("TOPLEFT", 14, -10)
+    storyTitle:SetPoint("TOPLEFT", 14, -9)
     storyTitle:SetText(L["今日旅途手记 · 活体编年史"])
     storyTitle:SetTextColor(0.96, 0.82, 0.46)
 
     local storySub = storyCard:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
-    storySub:SetPoint("TOPRIGHT", -14, -11)
+    storySub:SetPoint("TOPRIGHT", -14, -10)
     storySub:SetText((type(date) == "function") and date("%Y-%m-%d") or "")
     storySub:SetTextColor(0.58, 0.52, 0.44)
 
     v.storyText = storyCard:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
-    v.storyText:SetPoint("TOPLEFT", 14, -32)
+    v.storyText:SetPoint("TOPLEFT", 14, -29)
     v.storyText:SetWidth(536)
     v.storyText:SetJustifyH("LEFT")
-    v.storyText:SetSpacing(4)
+    v.storyText:SetSpacing(3)
     v.storyText:SetTextColor(0.93, 0.88, 0.77)
 
     local noteBar = CreateFrame("Frame", nil, storyCard)
-    noteBar:SetPoint("BOTTOMLEFT", 12, 10)
-    noteBar:SetSize(540, 34)
+    noteBar:SetPoint("BOTTOMLEFT", 12, 8)
+    noteBar:SetSize(540, 30)
     C.ApplyBox(noteBar, { 0.055, 0.048, 0.040, 0.92 }, { 0.36, 0.28, 0.18, 0.65 }, 1)
 
     local noteAccent = noteBar:CreateTexture(nil, "OVERLAY")
@@ -207,38 +351,38 @@ function VV.BuildHeroCodexView(parent, ctx)
     v.latestNote:SetWordWrap(false)
     v.latestNote:SetTextColor(0.80, 0.73, 0.60)
 
-    local exportBtn = C.CreatePillButton(noteBar, L["★ 纪念手账"], 98, 24, function()
+    local exportBtn = C.CreatePillButton(noteBar, L["★ 纪念手账"], 98, 22, function()
         if AC.ShowPoster then AC.ShowPoster(ctx.getCharKey()) end
     end, true)
-    exportBtn:SetPoint("RIGHT", -8, 0)
+    exportBtn:SetPoint("RIGHT", -6, 0)
 
-    -- Right Middle (564 x 222): Lv.1 -> Lv.60 Horizontal Illustrated Adventure Scroll
-    local ribCard = C.CreateCard(v, 564, 222, C.COLORS.borderSubtle)
-    ribCard:SetPoint("TOPLEFT", 290, -156)
+    -- Right Middle (564 x 194): Lv.1 -> Lv.60 Horizontal Illustrated Adventure Scroll
+    local ribCard = C.CreateCard(v, 564, 194, C.COLORS.borderSubtle)
+    ribCard:SetPoint("TOPLEFT", 290, BODY_TOP - 140)
 
     local ribTitle = ribCard:CreateFontString(nil, "OVERLAY", "GameFontNormal")
-    ribTitle:SetPoint("TOPLEFT", 14, -10)
+    ribTitle:SetPoint("TOPLEFT", 14, -9)
     ribTitle:SetText(L["Lv.1 -> Lv.60 史诗成长长卷轴"])
     ribTitle:SetTextColor(0.94, 0.80, 0.46)
 
     local ribHint = ribCard:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
-    ribHint:SetPoint("TOPRIGHT", -14, -11)
+    ribHint:SetPoint("TOPRIGHT", -14, -10)
     ribHint:SetText(L["点击节点查看快照"])
     ribHint:SetTextColor(0.50, 0.88, 0.84)
 
     v.ribbonStage = CreateFrame("Frame", nil, ribCard)
-    v.ribbonStage:SetPoint("TOPLEFT", 14, -32)
-    v.ribbonStage:SetSize(536, 142)
+    v.ribbonStage:SetPoint("TOPLEFT", 14, -28)
+    v.ribbonStage:SetSize(536, 122)
     v.ribbonLines = {}
     v.ribbonNodes = {}
 
     v.nowCallout = v.ribbonStage:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
-    v.nowCallout:SetPoint("TOP", 0, -2)
+    v.nowCallout:SetPoint("TOP", 0, -1)
     v.nowCallout:SetTextColor(0.98, 0.88, 0.56)
 
     v.tickLeft = CreateFrame("Button", nil, ribCard)
-    v.tickLeft:SetSize(262, 30)
-    v.tickLeft:SetPoint("BOTTOMLEFT", 14, 10)
+    v.tickLeft:SetSize(262, 28)
+    v.tickLeft:SetPoint("BOTTOMLEFT", 14, 8)
     C.ApplyBox(v.tickLeft, { 0.075, 0.066, 0.056, 0.94 }, { 0.36, 0.29, 0.19, 0.72 }, 1)
     v.tickLeftTxt = v.tickLeft:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
     v.tickLeftTxt:SetPoint("LEFT", 10, 0)
@@ -250,8 +394,8 @@ function VV.BuildHeroCodexView(parent, ctx)
     end)
 
     v.tickRight = CreateFrame("Button", nil, ribCard)
-    v.tickRight:SetSize(262, 30)
-    v.tickRight:SetPoint("BOTTOMRIGHT", -14, 10)
+    v.tickRight:SetSize(262, 28)
+    v.tickRight:SetPoint("BOTTOMRIGHT", -14, 8)
     C.ApplyBox(v.tickRight, { 0.062, 0.095, 0.092, 0.94 }, { 0.26, 0.58, 0.55, 0.78 }, 1)
     v.tickRightTxt = v.tickRight:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
     v.tickRightTxt:SetPoint("LEFT", 10, 0)
@@ -262,10 +406,10 @@ function VV.BuildHeroCodexView(parent, ctx)
         if AC.OpenTab then AC.OpenTab("journey") end
     end)
 
-    -- Context-Aware "Next Best Action" 1-Line Clickable Bar (564 x 36, y = -386..-422, ZERO overlap!)
+    -- Context-Aware "Next Best Action" 1-Line Clickable Bar (564 x 34)
     local naBar = CreateFrame("Button", nil, v)
-    naBar:SetSize(564, 36)
-    naBar:SetPoint("TOPLEFT", 290, -386)
+    naBar:SetSize(564, 34)
+    naBar:SetPoint("TOPLEFT", 290, BODY_TOP - 342)
     if type(naBar.RegisterForClicks) == "function" then
         naBar:RegisterForClicks("LeftButtonUp", "RightButtonUp")
     end
@@ -330,7 +474,7 @@ function VV.BuildHeroCodexView(parent, ctx)
     end)
     v.nextActionBar = naBar
 
-    -- Right Bottom (564 x 170): 3 Spacious Medallion Doors (180 x 170 each!)
+    -- Right Bottom (564 x 148): 3 Spacious Medallion Doors (180 x 148 each!)
     v.doors = {}
     local doorSpecs = {
         { title = "人生火漆印章", go = "印章簿 >",   tab = "achievements", sub = "stamps", accent = { 0.94, 0.78, 0.42 } },
@@ -339,33 +483,33 @@ function VV.BuildHeroCodexView(parent, ctx)
     }
     for i, ds in ipairs(doorSpecs) do
         local dc = CreateFrame("Button", nil, v)
-        dc:SetSize(180, 170)
-        dc:SetPoint("TOPLEFT", 290 + (i - 1) * 192, -430)
+        dc:SetSize(180, 148)
+        dc:SetPoint("TOPLEFT", 290 + (i - 1) * 192, BODY_TOP - 384)
         C.ApplyBox(dc, { 0.095, 0.082, 0.068, 0.96 }, { 0.44, 0.35, 0.22, 0.80 }, 1)
 
         dc.head = dc:CreateFontString(nil, "OVERLAY", "GameFontNormal")
-        dc.head:SetPoint("TOPLEFT", 12, -12)
+        dc.head:SetPoint("TOPLEFT", 12, -10)
         dc.head:SetText(L[ds.title])
         dc.head:SetTextColor(ds.accent[1], ds.accent[2], ds.accent[3])
 
         dc.go = dc:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
-        dc.go:SetPoint("TOPRIGHT", -10, -13)
+        dc.go:SetPoint("TOPRIGHT", -10, -11)
         dc.go:SetText(L[ds.go])
         dc.go:SetTextColor(0.58, 0.52, 0.44)
 
         dc.big = dc:CreateFontString(nil, "OVERLAY", "GameFontNormalHuge")
-        dc.big:SetPoint("TOPLEFT", 12, -48)
+        dc.big:SetPoint("TOPLEFT", 12, -40)
         dc.big:SetTextColor(0.99, 0.93, 0.76)
 
         dc.mid = dc:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
-        dc.mid:SetPoint("TOPLEFT", 12, -96)
+        dc.mid:SetPoint("TOPLEFT", 12, -82)
         dc.mid:SetWidth(156)
         dc.mid:SetJustifyH("LEFT")
         dc.mid:SetSpacing(3)
         dc.mid:SetTextColor(0.52, 0.88, 0.84)
 
         dc.foot = dc:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
-        dc.foot:SetPoint("BOTTOMLEFT", 12, 12)
+        dc.foot:SetPoint("BOTTOMLEFT", 12, 10)
         dc.foot:SetWidth(156)
         dc.foot:SetJustifyH("LEFT")
         dc.foot:SetWordWrap(false)
@@ -381,6 +525,261 @@ function VV.BuildHeroCodexView(parent, ctx)
             end
         end)
         v.doors[i] = dc
+    end
+
+    -- ========================================================================
+    -- WARBAND ROSTER STRIP RENDERER (Fast Pooled Cards + Instant Switch!)
+    -- ========================================================================
+    function v:RefreshRosterStrip(selectedKey)
+        local chars = (AC.Analytics and AC.Analytics.ListCharacters and AC.Analytics.ListCharacters()) or {}
+        self._rosterChars = chars
+        local total = #chars
+
+        -- Auto-scroll so the selected character is visible when > 5 alts
+        local maxOff = math.max(0, total - MAX_VISIBLE_CARDS)
+        if self._rosterOffset > maxOff then self._rosterOffset = maxOff end
+        if self._rosterOffset < 0 then self._rosterOffset = 0 end
+        if maxOff > 0 and selectedKey then
+            for idx, ch in ipairs(chars) do
+                if ch.guid == selectedKey then
+                    if idx <= self._rosterOffset then
+                        self._rosterOffset = idx - 1
+                    elseif idx > self._rosterOffset + MAX_VISIBLE_CARDS then
+                        self._rosterOffset = idx - MAX_VISIBLE_CARDS
+                    end
+                    break
+                end
+            end
+        end
+
+        local needPager = total > MAX_VISIBLE_CARDS
+        self.prevRosterBtn:SetShown(needPager)
+        self.nextRosterBtn:SetShown(needPager)
+        if needPager then
+            self.prevRosterBtn:SetAlpha(self._rosterOffset > 0 and 1.0 or 0.35)
+            self.nextRosterBtn:SetAlpha(self._rosterOffset < maxOff and 1.0 or 0.35)
+        end
+
+        local visibleCount = math.min(total, MAX_VISIBLE_CARDS)
+        local gap = 6
+        local startX, cardW
+        if needPager then
+            startX = 29
+            cardW = 154 -- 5*154 + 4*6 = 794 inside 796px between arrows
+            self.wbMini:Hide()
+        elseif visibleCount == 5 then
+            startX = 7
+            cardW = 163 -- 5*163 + 4*6 = 839 inside 840px
+            self.wbMini:Hide()
+        elseif visibleCount == 4 then
+            startX = 7
+            cardW = 205 -- 4*205 + 3*6 = 838 inside 840px
+            self.wbMini:Hide()
+        else
+            -- 1..3 characters: crisp 210px cards on the left + compact Warband Summary card on the right!
+            startX = 7
+            cardW = 210
+            local totCopper, totPlayed = 0, 0
+            for _, ch in ipairs(chars) do
+                totCopper = totCopper + (ch.moneyCopper or 0)
+                totPlayed = totPlayed + (ch.totalPlayedSec or 0)
+            end
+            self.wbMini.title:SetText(string.format(L["战团总览（%d 角色）>"], total))
+            self.wbMini.sub:SetText(string.format("%s · %s", FormatRosterGold(totCopper), AC.FormatPlayTime(totPlayed)))
+            self.wbMini:Show()
+        end
+
+        ClearPool(self.rosterCards)
+        for slot = 1, visibleCount do
+            local ch = chars[self._rosterOffset + slot]
+            if not ch then break end
+            local card = self.rosterCards[slot]
+            if not card then
+                card = CreateFrame("Button", nil, self.rosterStrip)
+                card:SetHeight(48)
+                if type(card.RegisterForClicks) == "function" then
+                    card:RegisterForClicks("LeftButtonUp", "RightButtonUp")
+                end
+                C.ApplyBox(card, { 0.088, 0.076, 0.062, 0.96 }, { 0.38, 0.31, 0.21, 0.80 }, 1, { keepDark = true })
+
+                card.topBar = card:CreateTexture(nil, "OVERLAY")
+                card.topBar:SetPoint("TOPLEFT", 1, -1)
+                card.topBar:SetPoint("TOPRIGHT", -1, -1)
+                card.topBar:SetHeight(2)
+                card.topBar:SetColorTexture(0.98, 0.82, 0.36, 0.98)
+
+                card.ring = card:CreateTexture(nil, "OVERLAY")
+                card.ring:SetSize(32, 32)
+                card.ring:SetPoint("LEFT", 7, 1)
+                card.ring:SetTexture(Atlas and Atlas.WAX_TEXTURE or "Interface\\Buttons\\WHITE8x8")
+
+                card.crest = card:CreateTexture(nil, "ARTWORK")
+                card.crest:SetSize(22, 22)
+                card.crest:SetPoint("CENTER", card.ring, "CENTER", 0, 0)
+                if AC.Surface and AC.Surface.ApplyCircleMask then
+                    AC.Surface.ApplyCircleMask(card, card.crest)
+                end
+
+                card.liveDot = card:CreateTexture(nil, "OVERLAY", nil, 3)
+                card.liveDot:SetSize(9, 9)
+                card.liveDot:SetPoint("BOTTOMRIGHT", card.ring, "BOTTOMRIGHT", 1, -1)
+                card.liveDot:SetTexture(Atlas and Atlas.DOT_TEXTURE or "Interface\\Buttons\\WHITE8x8")
+                card.liveDot:SetVertexColor(0.32, 0.96, 0.56, 1.0)
+
+                card.name = card:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+                if AC.Theme and AC.Theme.ApplyFont then AC.Theme.ApplyFont(card.name, "Caption") end
+                card.name:SetPoint("TOPLEFT", 44, -7)
+                card.name:SetJustifyH("LEFT")
+                card.name:SetWordWrap(false)
+
+                card.lv = card:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+                if AC.Theme and AC.Theme.ApplyFont then AC.Theme.ApplyFont(card.lv, "Micro") end
+                card.lv:SetPoint("TOPRIGHT", -7, -8)
+                card.lv:SetJustifyH("RIGHT")
+
+                card.meta = card:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+                if AC.Theme and AC.Theme.ApplyFont then AC.Theme.ApplyFont(card.meta, "Micro") end
+                card.meta:SetPoint("TOPLEFT", 44, -25)
+                card.meta:SetJustifyH("LEFT")
+                card.meta:SetWordWrap(false)
+
+                card.restTrack = card:CreateTexture(nil, "ARTWORK")
+                card.restTrack:SetPoint("BOTTOMLEFT", 3, 2)
+                card.restTrack:SetPoint("BOTTOMRIGHT", -3, 2)
+                card.restTrack:SetHeight(2)
+                card.restTrack:SetColorTexture(0.18, 0.16, 0.13, 0.70)
+
+                card.restFill = card:CreateTexture(nil, "OVERLAY")
+                card.restFill:SetPoint("BOTTOMLEFT", 3, 2)
+                card.restFill:SetHeight(2)
+
+                self.rosterCards[slot] = card
+            end
+
+            card:SetWidth(cardW)
+            card:ClearAllPoints()
+            card:SetPoint("LEFT", self.rosterStrip, "LEFT", startX + (slot - 1) * (cardW + gap), 0)
+            card.name:SetWidth(math.max(54, cardW - 84))
+            card.meta:SetWidth(math.max(70, cardW - 50))
+
+            local isSel = (ch.guid == selectedKey)
+            local cr, cg, cb = AC.GetClassColorRGB(ch.classToken)
+            card._isSel = isSel
+            card._classRGB = { cr, cg, cb }
+
+            if AC.Theme and AC.Theme.ApplyClassCrest then
+                AC.Theme.ApplyClassCrest(card.crest, ch.classToken)
+            end
+            card.ring:SetVertexColor(cr, cg, cb, isSel and 1.0 or 0.82)
+            card.liveDot:SetShown(ch.isLive == true)
+            card.topBar:SetShown(isSel)
+
+            if isSel then
+                card:SetBackdropColor(0.195, 0.148, 0.082, 0.99)
+                card:SetBackdropBorderColor(0.98, 0.82, 0.38, 1.0)
+            else
+                card:SetBackdropColor(0.088, 0.076, 0.062, 0.96)
+                card:SetBackdropBorderColor(0.38, 0.31, 0.21, 0.78)
+            end
+
+            card.name:SetText(ch.name)
+            card.name:SetTextColor(cr, cg, cb)
+            card.lv:SetText("Lv." .. tostring(ch.level or 1))
+            card.lv:SetTextColor(isSel and 0.99 or 0.88, isSel and 0.88 or 0.78, isSel and 0.50 or 0.54)
+
+            -- Line 2: Gold + Rested XP (for < Lv.60) or Gold + Playtime (for Lv.60!)
+            local goldStr = FormatRosterGold(ch.moneyCopper or 0)
+            local rPct = math.floor((ch.restedPct or 0) + 0.5)
+            local isMaxLv = (ch.level or 1) >= 60
+            local innerBarW = math.max(10, cardW - 6)
+            if isMaxLv then
+                card.meta:SetText(string.format("%s · %s", goldStr, AC.FormatPlayTime(ch.totalPlayedSec or 0)))
+                card.meta:SetTextColor(0.78, 0.72, 0.60)
+                card.restFill:SetWidth(innerBarW)
+                card.restFill:SetColorTexture(0.92, 0.74, 0.30, isSel and 0.85 or 0.42)
+                card.restFill:Show()
+            elseif rPct >= 145 then
+                card.meta:SetText(string.format("%s · |cFF58B8FF%s|r", goldStr, L["双倍满"]))
+                card.meta:SetTextColor(0.84, 0.78, 0.64)
+                card.restFill:SetWidth(innerBarW)
+                card.restFill:SetColorTexture(0.36, 0.74, 1.0, 0.95)
+                card.restFill:Show()
+            elseif rPct > 0 then
+                card.meta:SetText(string.format("%s · |cFF68B6F0%s%d%%|r", goldStr, L["双倍"], rPct))
+                card.meta:SetTextColor(0.78, 0.72, 0.60)
+                card.restFill:SetWidth(math.max(3, math.floor(innerBarW * math.min(1, rPct / 150))))
+                card.restFill:SetColorTexture(0.32, 0.66, 0.96, 0.88)
+                card.restFill:Show()
+            else
+                card.meta:SetText(string.format("%s · %s", goldStr, AC.FormatPlayTime(ch.totalPlayedSec or 0)))
+                card.meta:SetTextColor(0.72, 0.66, 0.56)
+                card.restFill:Hide()
+            end
+
+            local chRef = ch
+            card:SetScript("OnEnter", function(s)
+                if not s._isSel then
+                    s:SetBackdropBorderColor(s._classRGB[1], s._classRGB[2], s._classRGB[3], 0.96)
+                    s:SetBackdropColor(0.135, 0.114, 0.084, 0.98)
+                end
+                if GameTooltip then
+                    GameTooltip:SetOwner(s, "ANCHOR_BOTTOM")
+                    local liveTag = chRef.isLive and (" |cFF4ADE80[" .. L["当前在线"] .. "]|r") or ""
+                    GameTooltip:SetText(string.format("%s · Lv.%d %s%s", chRef.name, chRef.level or 1, chRef.className or "", liveTag),
+                        s._classRGB[1], s._classRGB[2], s._classRGB[3])
+                    GameTooltip:AddLine(string.format(L["累计时长：%s  ·  当前金币：%s"],
+                        AC.FormatPlayTime(chRef.totalPlayedSec or 0), AC.FormatMoney and AC.FormatMoney(chRef.moneyCopper or 0) or goldStr), 0.92, 0.86, 0.74)
+                    if (chRef.level or 1) < 60 then
+                        local rp = math.floor((chRef.restedPct or 0) + 0.5)
+                        GameTooltip:AddLine(string.format(L["离线双倍经验：%d%% / 150%%%s"], rp, rp >= 145 and L["（已满，适合上线刷本！）"] or ""),
+                            0.44, 0.78, 1.0)
+                    end
+                    if AC.DeepData and AC.DeepData.GetAltDossier then
+                        local dos = AC.DeepData.GetAltDossier(chRef.guid)
+                        if dos then
+                            if (dos.avgItemLevel or 0) > 0 then
+                                GameTooltip:AddLine(string.format(L["缓存装备：%d 件（均装 %.1f） · 团本 CD：%d 个"],
+                                    #(dos.equipment or {}), dos.avgItemLevel or 0, #(dos.lockouts or {})), 0.80, 0.76, 0.68)
+                            end
+                            if dos.bags and (dos.bags.total or 0) > 0 then
+                                GameTooltip:AddLine(string.format(L["背包空位：%d / %d"], dos.bags.free or 0, dos.bags.total or 0), 0.66, 0.88, 0.82)
+                            end
+                        end
+                    end
+                    GameTooltip:AddLine(L["左键：切换查看此角色  ·  右键：巡检全身装备与 CD"], 0.58, 0.90, 0.84)
+                    GameTooltip:Show()
+                end
+            end)
+            card:SetScript("OnLeave", function(s)
+                if not s._isSel then
+                    s:SetBackdropBorderColor(0.38, 0.31, 0.21, 0.78)
+                    s:SetBackdropColor(0.088, 0.076, 0.062, 0.96)
+                end
+                if GameTooltip then GameTooltip:Hide() end
+            end)
+            card:SetScript("OnClick", function(_, btn)
+                if btn == "RightButton" then
+                    if AC.Drill then
+                        AC.Drill.Push("alt_inspector", { charKey = chRef.guid }, chRef.name)
+                    end
+                    return
+                end
+                if chRef.guid ~= ctx.getCharKey() then
+                    if ctx.setCharKey then
+                        ctx.setCharKey(chRef.guid)
+                    elseif AC.SetSelectedCharKey then
+                        AC.SetSelectedCharKey(chRef.guid)
+                    end
+                    if AC.Audio and AC.Audio.Play then AC.Audio.Play("ui_tab") end
+                    if AC.RefreshUI then
+                        AC.RefreshUI()
+                    else
+                        self:Refresh(false, true)
+                    end
+                end
+            end)
+            card:Show()
+        end
     end
 
     v:SetScript("OnHide", function(self)
@@ -403,7 +802,7 @@ function VV.BuildHeroCodexView(parent, ctx)
                 or (isHeartbeat == true and curEpoch == nil and (now - (self._lastAt or 0)) < 15)) then
             local _, isLiveFast = AC.Analytics.GetCharacterDB(charKey)
             if isLiveFast and self.heroModel and not self.heroModel._unitBound and type(self.heroModel.SetUnit) == "function" then
-                self.offlineCrest:Hide()
+                self.offlinePanel:Hide()
                 self.heroModel:Show()
                 pcall(self.heroModel.SetUnit, self.heroModel, "player")
                 self.heroModel._unitBound = true
@@ -411,6 +810,9 @@ function VV.BuildHeroCodexView(parent, ctx)
             end
             return
         end
+
+        -- Always keep the top Warband quick-switch strip synced!
+        self:RefreshRosterStrip(charKey)
 
         local db, isLive = AC.Analytics.GetCharacterDB(charKey)
         local ov = AC.Analytics.GetOverview(charKey) or {}
@@ -424,7 +826,8 @@ function VV.BuildHeroCodexView(parent, ctx)
         self.heroName:SetTextColor(cr, cg, cb)
 
         if isLive and type(self.heroModel.SetUnit) == "function" then
-            self.offlineCrest:Hide()
+            self.offlinePanel:Hide()
+            self.rotHint:Show()
             self.heroModel:Show()
             if not self.heroModel._unitBound then
                 pcall(self.heroModel.SetUnit, self.heroModel, "player")
@@ -434,9 +837,26 @@ function VV.BuildHeroCodexView(parent, ctx)
         else
             self.heroModel._unitBound = false
             self.heroModel:Hide()
-            self.offlineCrest:SetText(string.format("%s\n|cFFA89A82Lv.%d %s|r\n|cFF786E5E%s|r",
-                meta.name or "", curLv, meta.className or "", L["（离线角色 · 请登录该角色观赏 3D）"]))
-            self.offlineCrest:Show()
+            self.rotHint:Hide()
+            if AC.Theme and AC.Theme.ApplyClassCrest then
+                AC.Theme.ApplyClassCrest(self.offlinePanel.crest, meta.classToken)
+            end
+            self.offlinePanel.ring:SetVertexColor(cr, cg, cb, 0.96)
+            self.offlinePanel.glow:SetVertexColor(cr, cg, cb, 0.34)
+            self.offlinePanel.badge:SetText(L["离线战团角色档案"])
+            local dos = AC.DeepData and AC.DeepData.GetAltDossier and AC.DeepData.GetAltDossier(charKey)
+            local rested = AC.Analytics and AC.Analytics.ProjectRestedXP and AC.Analytics.ProjectRestedXP(db, false, now)
+            local lines = {
+                string.format(L["累计冒险：%s"], AC.FormatPlayTime(ov.totalPlayedSec or 0)),
+            }
+            if curLv < 60 and rested then
+                table.insert(lines, string.format(L["离线双倍经验：|cFF58B8FF%d%% / 150%%|r"], math.floor((rested.pct or 0) + 0.5)))
+            end
+            if dos and (dos.avgItemLevel or 0) > 0 then
+                table.insert(lines, string.format(L["已缓存 %d 件装备 · 均装 %.1f"], #(dos.equipment or {}), dos.avgItemLevel or 0))
+            end
+            self.offlinePanel.summary:SetText(table.concat(lines, "\n"))
+            self.offlinePanel:Show()
         end
 
         local equipped, eval = {}, { unlocked = 0, total = 45, stamps = {} }
@@ -491,7 +911,6 @@ function VV.BuildHeroCodexView(parent, ctx)
         end
 
         if self.heroModel and self.heroModel.SetStageAuraColor then
-            local cr, cg, cb = AC.GetClassColorRGB(ov.meta and ov.meta.classToken)
             self.heroModel:SetStageAuraColor(cr, cg, cb, 0.24)
         end
         local richM = AC.FormatRichMoney and AC.FormatRichMoney(ov.moneyCopper or 0, true) or ""
@@ -513,7 +932,7 @@ function VV.BuildHeroCodexView(parent, ctx)
 
         ClearPool(self.ribbonLines)
         ClearPool(self.ribbonNodes)
-        local curZone = (AC.GetPlayerMapInfo and select(2, AC.GetPlayerMapInfo())) or topZone
+        local curZone = (isLive and AC.GetPlayerMapInfo and select(2, AC.GetPlayerMapInfo())) or topZone
         self.nowCallout:SetText(string.format(L["★ 当前 Lv.%d · 本级已历 %s · %s"], curLv, AC.FormatPlayTime(ov.levelPlayedSec or 0), curZone))
 
         local snapLevels = (AC.LevelSnapshots and select(1, AC.LevelSnapshots.GetAllSnapshots(charKey))) or {}
@@ -540,8 +959,8 @@ function VV.BuildHeroCodexView(parent, ctx)
         local nNodes = #anchors
         for i, a in ipairs(anchors) do
             local x = 36 + (i - 1) * (464 / math.max(1, nNodes - 1))
-            local wave = (i % 2 == 0) and 78 or 52
-            if a.state == "current" then wave = 68 end
+            local wave = (i % 2 == 0) and 68 or 44
+            if a.state == "current" then wave = 58 end
             coords[i] = { x = x, y = wave }
         end
 
@@ -557,13 +976,14 @@ function VV.BuildHeroCodexView(parent, ctx)
             local node = self.ribbonNodes[i]
             if not node then
                 node = CreateFrame("Button", nil, self.ribbonStage)
-                node:SetSize(78, 66)
+                node:SetSize(78, 62)
                 node.halo = node:CreateTexture(nil, "BACKGROUND")
                 node.halo:SetTexture(Atlas and Atlas.HALO_TEXTURE or "Interface\\Buttons\\WHITE8x8")
-                node.halo:SetPoint("CENTER", 0, 12)
+                if type(node.halo.SetBlendMode) == "function" then node.halo:SetBlendMode("ADD") end
+                node.halo:SetPoint("CENTER", 0, 11)
                 node.dot = node:CreateTexture(nil, "ARTWORK")
                 node.dot:SetTexture(Atlas and Atlas.DOT_TEXTURE or "Interface\\Buttons\\WHITE8x8")
-                node.dot:SetPoint("CENTER", 0, 12)
+                node.dot:SetPoint("CENTER", 0, 11)
                 node.num = node:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
                 node.num:SetPoint("CENTER", node.dot, "CENTER", 0, 0)
                 node.lbl = node:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
@@ -574,27 +994,27 @@ function VV.BuildHeroCodexView(parent, ctx)
                 self.ribbonNodes[i] = node
             end
             node:ClearAllPoints()
-            node:SetPoint("CENTER", self.ribbonStage, "BOTTOMLEFT", coords[i].x, coords[i].y - 12)
+            node:SetPoint("CENTER", self.ribbonStage, "BOTTOMLEFT", coords[i].x, coords[i].y - 11)
             node.num:SetText(tostring(a.lv))
             node.lbl:SetText(a.label)
 
             if a.state == "current" then
-                node.halo:SetSize(52, 52)
+                node.halo:SetSize(50, 50)
                 node.halo:SetVertexColor(0.98, 0.80, 0.36, 0.65)
                 node.halo:Show()
-                node.dot:SetSize(30, 30)
+                node.dot:SetSize(28, 28)
                 node.dot:SetVertexColor(0.98, 0.82, 0.38, 1)
                 node.num:SetTextColor(0.10, 0.08, 0.04)
                 node.lbl:SetTextColor(0.99, 0.89, 0.62)
             elseif a.state == "done" then
                 node.halo:Hide()
-                node.dot:SetSize(24, 24)
+                node.dot:SetSize(22, 22)
                 node.dot:SetVertexColor(0.76, 0.56, 0.20, 0.96)
                 node.num:SetTextColor(0.98, 0.92, 0.78)
                 node.lbl:SetTextColor(0.84, 0.76, 0.62)
             else
                 node.halo:Hide()
-                node.dot:SetSize(22, 22)
+                node.dot:SetSize(20, 20)
                 node.dot:SetVertexColor(0.24, 0.21, 0.17, 0.92)
                 node.num:SetTextColor(0.56, 0.50, 0.42)
                 node.lbl:SetTextColor(0.48, 0.44, 0.38)
@@ -674,10 +1094,10 @@ function VV.BuildHeroCodexView(parent, ctx)
                 nextSeal = s
             end
         end
-        local cr = eval.collectorRank or { title = L["初入艾泽集邮客"], hex = "|cFFD49664" }
+        local crRank = eval.collectorRank or { title = L["初入艾泽集邮客"], hex = "|cFFD49664" }
         self.doors[1].mid:SetText(nextSeal and string.format(L["冲刺：%s %d%%"], nextSeal.nextName or nextSeal.name, nextSeal.pct or 0) or L["全印章传世圆满！"])
         self.doors[1].foot:SetText(string.format("%s★ %d/%d · %d%s|r",
-            cr.hex or "|cFFF8D264", eval.earnedStars or 0, eval.totalStars or 277, eval.score or 0, L["分"]))
+            crRank.hex or "|cFFF8D264", eval.earnedStars or 0, eval.totalStars or 277, eval.score or 0, L["分"]))
 
         local legSum = hp.summary or {}
         self.doors[2].big:SetText(string.format("%d |cFF8A7E6A/ %d|r", legSum.zoneExploreCompleted or 0, legSum.zoneExploreTotal or 43))
@@ -697,4 +1117,3 @@ function VV.BuildHeroCodexView(parent, ctx)
 
     return v
 end
-
