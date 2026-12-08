@@ -4191,6 +4191,12 @@ local EN = {
     ["选择区域查看明细"] = "Select a zone for details",
     ["钉选"] = "Pin",
     ["阵亡记录 (%d)"] = "Deaths (%d)",
+    -- World PvP Kill Enrichment & Class Breakdown
+    ["%d 杀"] = "%d Kills",
+    ["击杀后自动统计"] = "Tracked on kills",
+    ["热门交战地图 TOP 3"] = "Top PvP Zones",
+    ["江湖交手已记入恩怨录：击败敌对玩家 |cFF4ADE80%s%s|r（当前 %d胜 %d负）"] = "World PvP clash logged: Defeated |cFF4ADE80%s%s|r (%dW - %dL)",
+    ["野外击杀职业 TOP 3"] = "Top Slain Classes",
 }
 
 if AC.RegisterEnglishTable then

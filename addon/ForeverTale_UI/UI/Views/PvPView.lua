@@ -29,6 +29,16 @@ local function FormatCompactNum(n)
     return tostring(n)
 end
 
+local function GetClassDisplayName(token, fallbackName)
+    if type(fallbackName) == "string" and fallbackName ~= "" then return fallbackName end
+    if AC.PvP and AC.PvP.CLASSIC_CLASSES then
+        for _, cc in ipairs(AC.PvP.CLASSIC_CLASSES) do
+            if cc.token == token then return L[cc.name] or cc.name end
+        end
+    end
+    return token or ""
+end
+
 local function ExtractContinentBadge(raw)
     if type(raw) ~= "string" or raw == "" then return nil end
     local paren = raw:match("%((.-)%)")
@@ -174,22 +184,49 @@ function VV.BuildPvPView(parent, ctx)
     zDiv:SetColorTexture(0.36, 0.28, 0.18, 0.65)
 
     local hotLbl = offCard:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
-    hotLbl:SetPoint("TOPLEFT", 12, -164)
-    hotLbl:SetText(L["野外热门交战地图 TOP 3"])
+    hotLbl:SetPoint("TOPLEFT", 12, -163)
+    hotLbl:SetText(L["热门交战地图 TOP 3"])
     hotLbl:SetTextColor(0.92, 0.78, 0.46)
 
+    local vDiv = offCard:CreateTexture(nil, "ARTWORK")
+    vDiv:SetPoint("TOPLEFT", 190, -163)
+    vDiv:SetSize(1, 72)
+    vDiv:SetColorTexture(0.36, 0.28, 0.18, 0.50)
+
+    local clsLbl = offCard:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+    clsLbl:SetPoint("TOPLEFT", 200, -163)
+    clsLbl:SetText(L["野外击杀职业 TOP 3"])
+    clsLbl:SetTextColor(0.48, 0.90, 0.86)
+
     v.worldZoneRows = {}
+    v.worldClassRows = {}
     for i = 1, 3 do
         local r = CreateFrame("Frame", nil, offCard)
-        r:SetSize(356, 19)
+        r:SetSize(170, 19)
         r:SetPoint("TOPLEFT", 12, -182 - (i - 1) * 19)
         r.left = r:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
         r.left:SetPoint("LEFT", 0, 0)
+        r.left:SetWidth(106)
+        r.left:SetJustifyH("LEFT")
+        r.left:SetWordWrap(false)
         r.left:SetTextColor(0.86, 0.82, 0.74)
         r.right = r:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
         r.right:SetPoint("RIGHT", 0, 0)
         r.right:SetTextColor(0.96, 0.62, 0.52)
         v.worldZoneRows[i] = r
+
+        local cr = CreateFrame("Frame", nil, offCard)
+        cr:SetSize(168, 19)
+        cr:SetPoint("TOPLEFT", 200, -182 - (i - 1) * 19)
+        cr.left = cr:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+        cr.left:SetPoint("LEFT", 0, 0)
+        cr.left:SetWidth(106)
+        cr.left:SetJustifyH("LEFT")
+        cr.left:SetWordWrap(false)
+        cr.right = cr:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+        cr.right:SetPoint("RIGHT", 0, 0)
+        cr.right:SetTextColor(0.94, 0.82, 0.48)
+        v.worldClassRows[i] = cr
     end
 
     -- Right Bottom (380 x 266): Recent World Honor Kills Feed
@@ -571,18 +608,35 @@ function VV.BuildPvPView(parent, ctx)
                 local z = d.worldZones and d.worldZones[i]
                 if z then
                     row.left:SetText(string.format("%d. %s", i, z.zone))
-                    row.right:SetText(string.format(L["%d 次交锋"], z.count))
+                    row.right:SetText(string.format(L["%d 次"], z.count))
                     row:Show()
                 elseif i == 1 then
-                    row.left:SetText(d.topContinent and string.format(L["官方主战大陆：%s"], d.topContinent) or L["野外击杀敌对后将自动绘制主战地图榜"])
+                    row.left:SetText(d.topContinent or L["暂无记录"])
                     row.right:SetText("")
                     row:Show()
                 else
                     row:Hide()
                 end
+
+                local crow = self.worldClassRows[i]
+                local wc = d.worldClasses and d.worldClasses[i]
+                if wc then
+                    local cr, cg, cb = AC.GetClassColorRGB(wc.token)
+                    crow.left:SetText(string.format("%d. %s", i, GetClassDisplayName(wc.token)))
+                    crow.left:SetTextColor(cr, cg, cb)
+                    crow.right:SetText(string.format(L["%d 杀"], wc.count))
+                    crow:Show()
+                elseif i == 1 then
+                    crow.left:SetText(L["击杀后自动统计"])
+                    crow.left:SetTextColor(0.56, 0.52, 0.46)
+                    crow.right:SetText("")
+                    crow:Show()
+                else
+                    crow:Hide()
+                end
             end
 
-            -- Right Bottom: Recent World Honor Kills Feed
+            -- Right Bottom: Recent World Honor Kills Feed (42px tall rows -> zero text overlap!)
             local wKills = d.worldKills or {}
             self.wkHint:SetText(string.format(L["%d 条实时记录"], #wKills))
             ClearPool(self.wkPool)
@@ -593,33 +647,44 @@ function VV.BuildPvPView(parent, ctx)
                 local row = self.wkPool[idx]
                 if not row then
                     row = CreateFrame("Frame", nil, self.wkScroll.content)
-                    row:SetSize(344, 34)
+                    row:SetSize(344, 42)
                     C.ApplyBox(row, { 0.085, 0.076, 0.066, 0.90 }, { 0.28, 0.22, 0.16, 0.65 }, 1)
                     row.top = row:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
-                    row.top:SetPoint("TOPLEFT", 8, -4)
-                    row.top:SetWidth(238)
+                    row.top:SetPoint("TOPLEFT", 10, -6)
+                    row.top:SetWidth(244)
                     row.top:SetJustifyH("LEFT")
                     row.top:SetWordWrap(false)
                     row.bot = row:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
-                    row.bot:SetPoint("BOTTOMLEFT", 8, 4)
-                    row.bot:SetWidth(238)
+                    row.bot:SetPoint("BOTTOMLEFT", 10, 6)
+                    row.bot:SetWidth(244)
                     row.bot:SetJustifyH("LEFT")
                     row.bot:SetWordWrap(false)
                     row.bot:SetTextColor(0.60, 0.56, 0.48)
                     row.right = row:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
-                    row.right:SetPoint("RIGHT", -8, 0)
+                    row.right:SetPoint("RIGHT", -10, 0)
                     row.right:SetTextColor(0.96, 0.80, 0.44)
                     self.wkPool[idx] = row
                 end
                 row:ClearAllPoints()
                 row:SetPoint("TOPLEFT", 0, -wy)
                 local cr, cg, cb = AC.GetClassColorRGB(kl.classToken)
-                row.top:SetText(string.format(L["击败 %s"], kl.victimName or L["敌对阵营玩家"]))
+                local vName = kl.victimName or L["敌对阵营玩家"]
+                local clsDisp = GetClassDisplayName(kl.classToken, kl.className)
+                local vTag = ""
+                if (kl.victimLevel or 0) > 0 and clsDisp ~= "" then
+                    vTag = string.format(" · Lv.%d %s", kl.victimLevel, clsDisp)
+                elseif clsDisp ~= "" then
+                    vTag = " · " .. clsDisp
+                elseif (kl.victimLevel or 0) > 0 then
+                    vTag = string.format(" · Lv.%d", kl.victimLevel)
+                end
+                row.top:SetText(string.format(L["击败 %s"], vName) .. vTag)
                 row.top:SetTextColor(cr, cg, cb)
-                row.bot:SetText(string.format("%s · Lv.%d · %s", kl.zone or L["艾泽拉斯"], kl.level or 1, FormatShortDate(kl.ts)))
+                local guildPart = (kl.victimGuild and kl.victimGuild ~= "") and (" <" .. kl.victimGuild .. ">") or ""
+                row.bot:SetText(string.format("%s · %s%s", kl.zone or L["艾泽拉斯"], FormatShortDate(kl.ts), guildPart))
                 row.right:SetText((kl.honor or 0) > 0 and string.format(L["+%d 荣誉"], kl.honor) or L["荣誉击杀"])
                 row:Show()
-                wy = wy + 38
+                wy = wy + 46
             end
             if #wKills == 0 then
                 if (d.worldHK or 0) > 0 then

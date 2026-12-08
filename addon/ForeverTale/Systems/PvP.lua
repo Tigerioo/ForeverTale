@@ -17,6 +17,7 @@ local MAX_MATCHES_STORED = 250
 local MAX_DUELS_STORED = 300
 
 local lastChatHonorAt = 0
+local pendingDeltaSync = false
 local lastDuelTarget = nil -- { name, shortName, classToken, className, level, seenAt }
 
 local CLASSIC_CLASSES = {
@@ -66,12 +67,42 @@ local BG_DEFS = {
 }
 PvP.BG_DEFS = BG_DEFS
 
+local function DedupKillPairs(kills)
+    if type(kills) ~= "table" or #kills < 2 then return end
+    local i = 2
+    while i <= #kills do
+        local prev = kills[i - 1]
+        local cur = kills[i]
+        local dt = math.abs((cur.ts or 0) - (prev.ts or 0))
+        local samePlace = (prev.isBg == cur.isBg) and ((prev.zone or "") == (cur.zone or ""))
+        local oneApiZero = (prev.source == "api_delta" and (prev.honor or 0) == 0 and cur.source == "chat")
+            or (cur.source == "api_delta" and (cur.honor or 0) == 0 and prev.source == "chat")
+        if dt <= 2 and samePlace and oneApiZero then
+            -- Keep the richer "chat" record and drop the duplicate zero-honor api_delta record
+            if prev.source == "api_delta" then
+                if (cur.classToken or "") == "" and (prev.classToken or "") ~= "" then
+                    cur.classToken, cur.className = prev.classToken, prev.className
+                end
+                table.remove(kills, i - 1)
+            else
+                table.remove(kills, i)
+            end
+        else
+            i = i + 1
+        end
+    end
+end
+
 local function EnsurePvPDB(targetDB)
     local db = targetDB or AC.db
     if not db then return nil end
     db.pvpData = db.pvpData or {}
     local p = db.pvpData
     p.kills = p.kills or {}
+    if not p._dedupedV162 then
+        DedupKillPairs(p.kills)
+        p._dedupedV162 = true
+    end
     p.matches = p.matches or {}
     p.duels = p.duels or {}
     p.duelStreak = p.duelStreak or 0
@@ -225,16 +256,45 @@ local function LookupTargetClassForName(victimName)
     return "", ""
 end
 
-local function AppendKillRecord(victimName, honor, source, classToken, className)
+local function AppendKillRecord(victimName, honor, source, classToken, className, victimInfo)
     local p = EnsurePvPDB()
     if not p then return nil end
     local isBg, placeName = QueryCurrentPvPPlace()
     local now = AC.Now()
     local lv = AC.SafeNumber(AC.SafeCall(UnitLevel, "player"), (AC.db and AC.db.summary and AC.db.summary.currentLevel) or 1)
-    local cTok, cLoc = classToken or "", className or ""
-    if cTok == "" and victimName and victimName ~= "" then
-        cTok, cLoc = LookupTargetClassForName(victimName)
+
+    local info = victimInfo
+    if not info and AC.Rivals and AC.Rivals.ResolveRecentVictim then
+        local hint = (victimName and victimName ~= "" and victimName ~= L["敌对阵营玩家"]) and victimName or nil
+        info = AC.Rivals.ResolveRecentVictim(hint)
     end
+    local finalName = (victimName and victimName ~= "" and victimName ~= L["敌对阵营玩家"]) and victimName
+        or (info and info.name)
+        or L["敌对阵营玩家"]
+    local cTok = (classToken and classToken ~= "") and classToken or (info and info.classToken) or ""
+    local cLoc = (className and className ~= "") and className or (info and info.className) or ""
+    if cTok == "" and finalName ~= "" and finalName ~= L["敌对阵营玩家"] then
+        cTok, cLoc = LookupTargetClassForName(finalName)
+    end
+    local vLevel = (info and info.level and info.level > 0) and info.level or 0
+    local vRace = (info and info.race) or ""
+    local vGuild = (info and info.guild) or ""
+
+    -- Merge in-place if a zero-honor api_delta record was just written within 3s for this exact kill!
+    local lastRec = p.kills[#p.kills]
+    if source == "chat" and lastRec and lastRec.source == "api_delta" and (lastRec.honor or 0) == 0
+        and lastRec.isBg == isBg and (now - (lastRec.ts or 0)) <= 3 then
+        lastRec.honor = tonumber(honor) or 0
+        lastRec.source = "chat"
+        if finalName ~= L["敌对阵营玩家"] then lastRec.victimName = finalName end
+        if cTok ~= "" then lastRec.classToken = cTok; lastRec.className = cLoc end
+        if vLevel > 0 then lastRec.victimLevel = vLevel end
+        if vRace ~= "" then lastRec.victimRace = vRace end
+        if vGuild ~= "" then lastRec.victimGuild = vGuild end
+        if AC.RefreshUI and AC.uiFrame and AC.uiFrame:IsShown() then AC.RefreshUI() end
+        return lastRec
+    end
+
     local rec = {
         id = AC.NextEventId and AC.NextEventId() or now,
         ts = now,
@@ -242,9 +302,12 @@ local function AppendKillRecord(victimName, honor, source, classToken, className
         isBg = isBg,
         bgKey = isBg and PvP.ClassifyBattleground(placeName, false) or nil,
         zone = placeName,
-        victimName = (victimName and victimName ~= "") and victimName or L["敌对阵营玩家"],
+        victimName = finalName,
         classToken = cTok,
         className = cLoc,
+        victimLevel = vLevel,
+        victimRace = vRace,
+        victimGuild = vGuild,
         honor = tonumber(honor) or 0,
         source = source or "chat",
     }
@@ -260,7 +323,6 @@ function PvP.OnHonorGain(msg)
     if not AC.IsSafeValue(msg) or type(msg) ~= "string" then return false end
     local victim, honor = PvP.ParseHonorMessage(msg)
     if (not victim or victim == "") and honor <= 0 then
-        -- Still check if this message literally mentions honorable kill
         if not msg:find("荣誉击杀", 1, true) and not msg:lower():find("honorable kill", 1, true) then
             return false
         end
@@ -273,7 +335,8 @@ function PvP.OnHonorGain(msg)
             p.lastLifetimeHK = math.max(p.lastLifetimeHK or 0, hk)
         end
     end
-    AppendKillRecord(victim, honor, "chat")
+    local info = (AC.Rivals and AC.Rivals.ResolveRecentVictim) and AC.Rivals.ResolveRecentVictim(victim) or nil
+    AppendKillRecord(victim, honor, "chat", nil, nil, info)
     return true
 end
 
@@ -285,18 +348,22 @@ function PvP.SyncLifetimeHKDelta()
         return 0
     end
     if p.lastLifetimeHK == nil then
-        -- First-time baseline: do NOT invent fake kill timestamps for historical kills before install
         p.lastLifetimeHK = rawHk
         return 0
     end
     local delta = rawHk - p.lastLifetimeHK
     if delta > 0 then
         p.lastLifetimeHK = rawHk
-        -- If chat parser didn't already log this kill within the last 3s, backfill accurately!
-        if (AC.Now() - lastChatHonorAt) >= 3 then
+        -- If chat parser didn't already log this kill within the last 4s, backfill accurately with victim lookup!
+        if (AC.Now() - lastChatHonorAt) >= 4 then
             local capDelta = math.min(delta, 10)
-            for _ = 1, capDelta do
-                AppendKillRecord(L["敌对阵营玩家"], 0, "api_delta")
+            local resolved = (capDelta == 1 and AC.Rivals and AC.Rivals.ResolveRecentVictim) and AC.Rivals.ResolveRecentVictim(nil) or nil
+            for idx = 1, capDelta do
+                local vInfo = (idx == 1) and resolved or nil
+                AppendKillRecord(vInfo and vInfo.name or L["敌对阵营玩家"], 0, "api_delta", nil, nil, vInfo)
+            end
+            if resolved and AC.Rivals and AC.Rivals.RecordWorldKill then
+                AC.Rivals.RecordWorldKill(resolved.name, resolved)
             end
         end
         return delta
@@ -561,6 +628,10 @@ function PvP.GetSummary(charKey)
     local pvp = sp.pvp or {}
     local stats = sp.statistics or {}
     local pdata = db.pvpData or { kills = {}, matches = {}, duels = {}, duelStreak = 0, duelBestStreak = 0 }
+    if db.pvpData and db.pvpData.kills and not db.pvpData._dedupedV162 then
+        DedupKillPairs(db.pvpData.kills)
+        db.pvpData._dedupedV162 = true
+    end
     local faction = (db.meta and db.meta.faction) or "Alliance"
 
     -- Live Blizzard PvP stats (falls back cleanly to saved serverProfile.pvp for offline alts)
@@ -629,24 +700,36 @@ function PvP.GetSummary(charKey)
         end
     end
 
-    -- Include Rivals in world zone & class stats
+    -- Include Rivals in world zone & class stats WITHOUT double-counting kills already in worldKills!
     local rivalList, rivalAvenged = {}, 0
     if AC.Rivals and AC.Rivals.GetList then
         rivalList, rivalAvenged = AC.Rivals.GetList(charKey)
     end
-    local rivalDeathsSum, rivalKillsSum, pendingRivals = 0, 0, 0
+    local rivalDeathsSum, pendingRivals = 0, 0
+    local rivalZoneKills, rivalZoneDeaths, rivalClassKills = {}, {}, {}
     for _, rv in ipairs(rivalList) do
-        rivalDeathsSum = rivalDeathsSum + (rv.deaths or 0)
-        rivalKillsSum = rivalKillsSum + (rv.kills or 0)
-        if (rv.deaths or 0) > 0 and (rv.kills or 0) == 0 then
+        local rk = math.max(0, (rv.kills or 0) - (rv.bgKills or 0))
+        local rd = rv.deaths or 0
+        rivalDeathsSum = rivalDeathsSum + rd
+        if rd > 0 and (rv.kills or 0) == 0 then
             pendingRivals = pendingRivals + 1
         end
-        if rv.lastZone and rv.lastZone ~= "" and ((rv.kills or 0) > 0 or (rv.deaths or 0) > 0) then
-            worldZoneMap[rv.lastZone] = (worldZoneMap[rv.lastZone] or 0) + (rv.kills or 0) + (rv.deaths or 0)
+        if rv.lastZone and rv.lastZone ~= "" then
+            if rk > 0 then rivalZoneKills[rv.lastZone] = (rivalZoneKills[rv.lastZone] or 0) + rk end
+            if rd > 0 then rivalZoneDeaths[rv.lastZone] = (rivalZoneDeaths[rv.lastZone] or 0) + rd end
         end
-        if rv.classToken and rv.classToken ~= "" and (rv.kills or 0) > 0 then
-            worldClassMap[rv.classToken] = (worldClassMap[rv.classToken] or 0) + (rv.kills or 0)
+        if rv.classToken and rv.classToken ~= "" and rk > 0 then
+            rivalClassKills[rv.classToken] = (rivalClassKills[rv.classToken] or 0) + rk
         end
+    end
+    for zn, rk in pairs(rivalZoneKills) do
+        worldZoneMap[zn] = math.max(worldZoneMap[zn] or 0, rk)
+    end
+    for zn, rd in pairs(rivalZoneDeaths) do
+        worldZoneMap[zn] = (worldZoneMap[zn] or 0) + rd
+    end
+    for tok, rk in pairs(rivalClassKills) do
+        worldClassMap[tok] = math.max(worldClassMap[tok] or 0, rk)
     end
 
     local worldHK = math.max(statWorldHK or 0, #worldKills)
@@ -840,7 +923,17 @@ AC.RegisterEvent("CHAT_MSG_COMBAT_HONOR_GAIN", function(msg)
 end)
 
 AC.RegisterEvent("PLAYER_PVP_KILLS_CHANGED", function()
-    PvP.SyncLifetimeHKDelta()
+    -- Debounce by 1.2s so CHAT_MSG_COMBAT_HONOR_GAIN always claims the kill first with honor & victim details!
+    if C_Timer and type(C_Timer.After) == "function" then
+        if pendingDeltaSync then return end
+        pendingDeltaSync = true
+        C_Timer.After(1.2, function()
+            pendingDeltaSync = false
+            PvP.SyncLifetimeHKDelta()
+        end)
+    else
+        PvP.SyncLifetimeHKDelta()
+    end
 end)
 
 AC.RegisterEvent("DUEL_REQUESTED", function(challenger)

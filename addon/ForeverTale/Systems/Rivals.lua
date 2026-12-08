@@ -14,6 +14,10 @@ AC.Rivals = Rivals
 
 local lastEnemyPlayer = nil    -- { name, classToken, className, race, level, guild, seenAt }
 local lastEnemyAttacker = nil  -- specifically targeting player or attacking in combat (60s window)
+local lastDeadEnemy = nil      -- most recently witnessed dead enemy-faction player (15s window)
+local recentEnemies = {}       -- [lowerKey] = info (30s rolling cache for instant victim lookup)
+local lastKillLoggedKey = nil
+local lastKillLoggedAt = 0
 
 -- Note: NEVER place multi-byte UTF-8 chars inside Lua [...] character classes! Use non-greedy (.-).
 local HONOR_KILL_PATTERNS = {
@@ -105,6 +109,12 @@ local function ReadEnemyPlayerUnit(unit, allowUnflagged)
     local targetingMe = (type(UnitIsUnit) == "function") and (AC.SafeBool(AC.SafeCall(UnitIsUnit, unit .. "target", "player")) == true)
     local inCombat = (type(UnitAffectingCombat) == "function") and (AC.SafeBool(AC.SafeCall(UnitAffectingCombat, unit)) == true)
     local canAttack = (type(UnitCanAttack) == "function") and (AC.SafeBool(AC.SafeCall(UnitCanAttack, "player", unit)) == true)
+    local isDead = (type(UnitIsDeadOrGhost) == "function") and (AC.SafeBool(AC.SafeCall(UnitIsDeadOrGhost, unit)) == true)
+    if not isDead and type(UnitHealth) == "function" then
+        local hp = AC.SafeNumber(AC.SafeCall(UnitHealth, unit), 1)
+        local maxHp = type(UnitHealthMax) == "function" and AC.SafeNumber(AC.SafeCall(UnitHealthMax, unit), 1) or 1
+        if maxHp > 0 and hp <= 0 then isDead = true end
+    end
     return {
         name = name,
         classToken = AC.SafeString(clsTok, ""),
@@ -115,8 +125,94 @@ local function ReadEnemyPlayerUnit(unit, allowUnflagged)
         targetingMe = targetingMe,
         inCombat = inCombat,
         canAttack = canAttack,
+        isDead = isDead,
         seenAt = AC.Now(),
     }
+end
+
+local function CacheRecentEnemy(info)
+    if not info or not info.name then return end
+    local key = NormalizeRivalKey(info.name)
+    if not key then return end
+    local prev = recentEnemies[key]
+    if prev then
+        -- Preserve non-empty fields if unit becomes dead/out-of-range
+        if info.classToken == "" and prev.classToken ~= "" then info.classToken = prev.classToken end
+        if info.className == "" and prev.className ~= "" then info.className = prev.className end
+        if info.race == "" and prev.race ~= "" then info.race = prev.race end
+        if (info.level or 0) <= 0 and (prev.level or 0) > 0 then info.level = prev.level end
+        if info.guild == "" and prev.guild ~= "" then info.guild = prev.guild end
+    end
+    recentEnemies[key] = info
+    if info.isDead then
+        lastDeadEnemy = info
+    end
+    -- Prune entries older than 45s
+    local now = AC.Now()
+    for k, v in pairs(recentEnemies) do
+        if (now - (v.seenAt or 0)) > 45 then
+            recentEnemies[k] = nil
+        end
+    end
+end
+
+function Rivals.ResolveRecentVictim(hintName)
+    local now = AC.Now()
+    local hintKey = hintName and NormalizeRivalKey(hintName) or nil
+    local probeUnits = { "target", "mouseover", "focus", "targettarget", "party1target", "party2target", "party3target", "party4target" }
+    for i = 1, 20 do
+        local tok = "nameplate" .. tostring(i)
+        if type(UnitExists) == "function" and AC.SafeBool(AC.SafeCall(UnitExists, tok)) == true then
+            table.insert(probeUnits, tok)
+        end
+    end
+
+    if hintKey then
+        for _, u in ipairs(probeUnits) do
+            local info = ReadEnemyPlayerUnit(u, true)
+            if info and NormalizeRivalKey(info.name) == hintKey then
+                CacheRecentEnemy(info)
+                return info
+            end
+        end
+        if lastDeadEnemy and NormalizeRivalKey(lastDeadEnemy.name) == hintKey and (now - (lastDeadEnemy.seenAt or 0)) <= 30 then
+            return lastDeadEnemy
+        end
+        local cached = recentEnemies[hintKey]
+        if cached and (now - (cached.seenAt or 0)) <= 45 then
+            return cached
+        end
+        if lastEnemyAttacker and NormalizeRivalKey(lastEnemyAttacker.name) == hintKey and (now - (lastEnemyAttacker.seenAt or 0)) <= 45 then
+            return lastEnemyAttacker
+        end
+        if lastEnemyPlayer and NormalizeRivalKey(lastEnemyPlayer.name) == hintKey and (now - (lastEnemyPlayer.seenAt or 0)) <= 45 then
+            return lastEnemyPlayer
+        end
+        return nil
+    end
+
+    -- No victim name in chat (e.g. WoW 1.60.1 COMBATLOG_HONORAWARD "你获得了10点荣誉值。") ->
+    -- Priority 1: Live dead enemy player on target / mouseover / focus / nameplate
+    for _, u in ipairs(probeUnits) do
+        local info = ReadEnemyPlayerUnit(u, true)
+        if info and info.isDead then
+            CacheRecentEnemy(info)
+            return info
+        end
+    end
+    -- Priority 2: Recently observed dying enemy player (captured via UNIT_HEALTH <= 15s ago)
+    if lastDeadEnemy and (now - (lastDeadEnemy.seenAt or 0)) <= 15 then
+        return lastDeadEnemy
+    end
+    -- Priority 3: Active enemy attacker / combat target (<= 20s ago)
+    if lastEnemyAttacker and (now - (lastEnemyAttacker.seenAt or 0)) <= 20 then
+        return lastEnemyAttacker
+    end
+    -- Priority 4: Recently targeted enemy player (<= 12s ago, e.g. quick ambush / burst kill)
+    if lastEnemyPlayer and (now - (lastEnemyPlayer.seenAt or 0)) <= 12 then
+        return lastEnemyPlayer
+    end
+    return nil
 end
 
 local function ScanNearbyEnemyPlayers(strictAttackable)
@@ -165,6 +261,7 @@ function Rivals.InspectUnit(unit)
     local info = ReadEnemyPlayerUnit(unit, true)
     if not info then return nil end
 
+    CacheRecentEnemy(info)
     lastEnemyPlayer = info
     local playerInCombat = (type(UnitAffectingCombat) == "function") and (AC.SafeBool(AC.SafeCall(UnitAffectingCombat, "player")) == true)
     if info.canAttack and (info.targetingMe or (playerInCombat and info.inCombat)) then
@@ -263,41 +360,26 @@ function Rivals.OnPlayerDead()
     return true
 end
 
-function Rivals.OnHonorGain(msg)
-    if not AC.IsSafeValue(msg) or type(msg) ~= "string" then return false end
-    -- Strictly Open World ONLY: battlegrounds & arenas never pollute open-world PvP Rivals ledger
+function Rivals.RecordWorldKill(victimName, resolvedInfo)
     if AC.IsInOpenWorld and not AC.IsInOpenWorld() then return false end
-
-    local victimName = nil
-    if AC.PvP and AC.PvP.ParseHonorMessage then
-        victimName = AC.PvP.ParseHonorMessage(msg)
-    end
-    if not victimName or victimName == "" then
-        for i = 1, #HONOR_KILL_PATTERNS do
-            victimName = msg:match(HONOR_KILL_PATTERNS[i])
-            if victimName and victimName ~= "" then break end
-        end
-    end
-    if not victimName or victimName == "" then return false end
+    local matchInfo = resolvedInfo or Rivals.ResolveRecentVictim(victimName)
+    local finalName = (victimName and victimName ~= "") and victimName or (matchInfo and matchInfo.name) or nil
+    if not finalName or finalName == "" then return false end
 
     local rdb = EnsureRivalsDB()
     if not rdb then return false end
-    local key, cleanName = NormalizeRivalKey(victimName)
+    local key, cleanName = NormalizeRivalKey(finalName)
     if not key then return false end
 
-    local _, zone = AC.GetPlayerMapInfo()
     local now = AC.Now()
-    local matchInfo = ReadEnemyPlayerUnit("target", true)
-    if not matchInfo or NormalizeRivalKey(matchInfo.name) ~= key then
-        if lastEnemyAttacker and NormalizeRivalKey(lastEnemyAttacker.name) == key then
-            matchInfo = lastEnemyAttacker
-        elseif lastEnemyPlayer and NormalizeRivalKey(lastEnemyPlayer.name) == key then
-            matchInfo = lastEnemyPlayer
-        else
-            matchInfo = nil
-        end
+    -- 2-second dedup guard so chat + api_delta never double-count the same kill in Rivals!
+    if lastKillLoggedKey == key and (now - lastKillLoggedAt) <= 2 then
+        return true
     end
+    lastKillLoggedKey = key
+    lastKillLoggedAt = now
 
+    local _, zone = AC.GetPlayerMapInfo()
     local rec = rdb[key]
     local wasExistingNemesis = (rec ~= nil) and ((rec.deaths or 0) > 0 or rec.manual == true)
     if not rec then
@@ -318,10 +400,11 @@ function Rivals.OnHonorGain(msg)
         }
         rdb[key] = rec
     elseif matchInfo then
-        if matchInfo.classToken ~= "" then rec.classToken = matchInfo.classToken end
-        if matchInfo.className ~= "" then rec.className = matchInfo.className end
-        if matchInfo.level > 0 then rec.level = matchInfo.level end
-        if matchInfo.guild ~= "" then rec.guild = matchInfo.guild end
+        if matchInfo.classToken and matchInfo.classToken ~= "" then rec.classToken = matchInfo.classToken end
+        if matchInfo.className and matchInfo.className ~= "" then rec.className = matchInfo.className end
+        if matchInfo.race and matchInfo.race ~= "" then rec.race = matchInfo.race end
+        if matchInfo.level and matchInfo.level > 0 then rec.level = matchInfo.level end
+        if matchInfo.guild and matchInfo.guild ~= "" then rec.guild = matchInfo.guild end
     end
 
     local isOpenWorld = (not AC.IsInOpenWorld) or AC.IsInOpenWorld()
@@ -360,8 +443,9 @@ function Rivals.OnHonorGain(msg)
             end
         end
     else
-        AC.Print(string.format(L["江湖交手已记入恩怨录：击败敌对玩家 |cFF4ADE80%s|r（当前 %d胜 %d负）"],
-            rec.name, rec.kills, rec.deaths or 0))
+        local clsSuffix = (rec.className and rec.className ~= "") and (" (" .. rec.className .. ")") or ""
+        AC.Print(string.format(L["江湖交手已记入恩怨录：击败敌对玩家 |cFF4ADE80%s%s|r（当前 %d胜 %d负）"],
+            rec.name, clsSuffix, rec.kills, rec.deaths or 0))
     end
 
     -- Open-world PvP auto-screenshot (strictly excludes battlegrounds/arenas/instances)
@@ -382,6 +466,30 @@ function Rivals.OnHonorGain(msg)
     end
     if AC.RefreshUI then AC.RefreshUI() end
     return true
+end
+
+function Rivals.OnHonorGain(msg)
+    if not AC.IsSafeValue(msg) or type(msg) ~= "string" then return false end
+    if AC.IsInOpenWorld and not AC.IsInOpenWorld() then return false end
+
+    local victimName, honor = nil, 0
+    if AC.PvP and AC.PvP.ParseHonorMessage then
+        victimName, honor = AC.PvP.ParseHonorMessage(msg)
+    end
+    if not victimName or victimName == "" then
+        for i = 1, #HONOR_KILL_PATTERNS do
+            victimName = msg:match(HONOR_KILL_PATTERNS[i])
+            if victimName and victimName ~= "" then break end
+        end
+    end
+    -- Even when WoW 1.60.1 emits COMBATLOG_HONORAWARD ("你获得了10点荣誉值。") without a name,
+    -- resolve the dying/recently fought enemy player from target/nameplates/recent cache!
+    if (not victimName or victimName == "") and (honor or 0) <= 0 then
+        if not msg:find("荣誉", 1, true) and not msg:lower():find("honor", 1, true) then
+            return false
+        end
+    end
+    return Rivals.RecordWorldKill(victimName, nil)
 end
 
 function Rivals.PrintDebugStatus()
@@ -495,6 +603,18 @@ AC.RegisterEvent("UNIT_TARGET", function(unit)
     if type(unit) ~= "string" or unit == "player" then return end
     if unit == "target" or unit == "mouseover" or unit == "focus" or unit:sub(1, 9) == "nameplate" or unit:sub(1, 5) == "party" then
         Rivals.InspectUnit(unit)
+    end
+end)
+AC.RegisterEvent("UNIT_HEALTH", function(unit)
+    if unit ~= "target" and unit ~= "focus" and unit ~= "mouseover" then return end
+    if type(UnitIsPlayer) == "function" and AC.SafeBool(AC.SafeCall(UnitIsPlayer, unit)) == true then
+        local info = ReadEnemyPlayerUnit(unit, true)
+        if info then
+            CacheRecentEnemy(info)
+            if info.isDead then
+                lastDeadEnemy = info
+            end
+        end
     end
 end)
 AC.RegisterEvent("PLAYER_REGEN_DISABLED", function()
