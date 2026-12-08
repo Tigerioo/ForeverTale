@@ -39,6 +39,7 @@ Systems\AtlasData.lua
 Systems\RoadGraph.lua
 Systems\Navigator.lua
 Systems\GuideData.lua
+Systems\NextAction.lua
 Systems\OutfitStudioData.lua
 Systems\LiveScene.lua
 Systems\Tracker.lua
@@ -63,6 +64,7 @@ UI\Views\HeritageView.lua
 UI\Views\PvPView.lua
 UI\Views\WarbandView.lua
 UI\Views\ClassicViews.lua
+UI\QuickSearch.lua
 UI\Shell.lua
 UI\Poster.lua
 UI\Settings.lua

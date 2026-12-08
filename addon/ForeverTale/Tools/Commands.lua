@@ -77,6 +77,10 @@ SlashCmdList["FOREVERTALE"] = function(msg)
         if AC.Navigator and AC.Navigator.StartExplorationChain then
             AC.Navigator.StartExplorationChain(rest ~= "" and rest or nil, { openMap = false })
         end
+    elseif cmd == "find" or cmd == "search" or cmd == "qs" then
+        if AC.QuickSearch and AC.QuickSearch.Open then
+            AC.QuickSearch.Open(rest)
+        end
     elseif cmd == "nav" then
         local firstTok, tail = rest:match("^(%S+)%s*(.-)$")
         local sub = firstTok and firstTok:lower() or ""
@@ -89,6 +93,14 @@ SlashCmdList["FOREVERTALE"] = function(msg)
             AC.Print(nxt
                 and L["大地图与小地图道路导航折线已|cFF4ADE80开启|r。"]
                 or L["大地图与小地图道路导航折线已|cFFF87171关闭|r。"])
+        elseif sub == "pins" or sub == "pin" or sub == "fog" then
+            local cur = AC.GetSetting("navWorldPins") ~= false
+            local nxt = (arg == "on" or arg == "1") and true or ((arg == "off" or arg == "0") and false or (not cur))
+            AC.SetSetting("navWorldPins", nxt)
+            if AC.Navigator and AC.Navigator.RefreshWorldMapPins then AC.Navigator.RefreshWorldMapPins() end
+            AC.Print(nxt
+                and L["大地图未探索点图钉标注已|cFF4ADE80开启|r。"]
+                or L["大地图未探索点图钉标注已|cFFF87171关闭|r。"])
         elseif sub == "bridge" or sub == "polestar" or sub == "spf" then
             local cur = AC.GetSetting("navExternalBridge") ~= false
             local nxt = (arg == "on" or arg == "1") and true or ((arg == "off" or arg == "0") and false or (not cur))
@@ -101,12 +113,14 @@ SlashCmdList["FOREVERTALE"] = function(msg)
             if AC.Navigator and AC.Navigator.ClearWaypoint then AC.Navigator.ClearWaypoint() end
         elseif sub == "status" then
             local linesOn = AC.GetSetting("navRouteLines") ~= false
+            local pinsOn = AC.GetSetting("navWorldPins") ~= false
             local bridgeOn = AC.GetSetting("navExternalBridge") ~= false
             local _, _, extName = AC.Navigator and AC.Navigator.DetectExternalEngine and AC.Navigator.DetectExternalEngine() or nil
             local st = AC.RoadGraph and AC.RoadGraph.GetStats and AC.RoadGraph.GetStats() or {}
             local active = AC.Navigator and AC.Navigator.GetActiveNav and AC.Navigator.GetActiveNav() or nil
-            AC.Print(string.format(L["导航状态：地图道路线 %s · 外部联动 %s（检测到：%s）· 内置路网 %d 节点"],
+            AC.Print(string.format(L["导航状态：地图道路线 %s · 未探索图钉 %s · 外部联动 %s（检测到：%s）· 内置路网 %d 节点"],
                 linesOn and "|cFF4ADE80ON|r" or "|cFF9CA3AFoff|r",
+                pinsOn and "|cFF4ADE80ON|r" or "|cFF9CA3AFoff|r",
                 bridgeOn and "|cFF4ADE80ON|r" or "|cFF9CA3AFoff|r",
                 extName or L["无"],
                 st.compiledNodes or 0))
@@ -464,7 +478,8 @@ SlashCmdList["FOREVERTALE"] = function(msg)
         AC.Print(L["  |cFFFFD100/ft pet [stables|codex|skills|families|tooltip]|r — 猎人专属宠物图谱与野兽技能提示"])
         AC.Print(L["  |cFFFFD100/ft stamps|r — 打开艾泽拉斯火漆印章典藏簿与酒馆/通缉令"])
         AC.Print(L["  |cFFFFD100/ft deathmap|r — 打开「山河行纪 · 死亡修罗场」热力图与单图精确坐标"])
-        AC.Print(L["  |cFFFFD100/ft nav [lines|bridge|status|clear]|r — 道路导航折线 / Polestar联动开关 / 顺路探索"])
+        AC.Print(L["  |cFFFFD100/ft find [关键词]|r / |cFFFFD100/ft search|r — 打开全局快速检索面板（支持直接导航）"])
+        AC.Print(L["  |cFFFFD100/ft nav [lines|pins|bridge|status|clear]|r — 道路线 / 大地图未探索图钉 / 外部寻路开关"])
         AC.Print(L["  |cFFFFD100/ft feedback|r — 打开反馈建议与社区链接弹窗（CurseForge / GitHub）"])
         AC.Print(L["  |cFFFFD100/ft allies [note <玩家名> <备注>|test]|r — 同行战友录（副本队友档案 + 故人重逢提醒）"])
         AC.Print("  |cFFFFD100/ft journey|r / |cFFFFD100/ft gold|r / |cFFFFD100/ft armory|r / |cFFFFD100/ft profile|r / |cFFFFD100/ft bosses|r / |cFFFFD100/ft legacy|r")

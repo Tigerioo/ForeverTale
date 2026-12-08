@@ -256,6 +256,14 @@ function Drill.Pop()
     Drill.Refresh()
 end
 
+function Drill.HandleEscape()
+    if Drill.IsActive() then
+        Drill.Pop()
+        return true
+    end
+    return false
+end
+
 function Drill.Clear(silent)
     local wasActive = (#stack > 0) or (hostFrame and hostFrame:IsShown()) or (activeView ~= nil)
     stack = {}

@@ -390,9 +390,20 @@ local function ShowHUDTooltip(owner)
             showPct = false,
         })
     end
+    if AC.NextAction and AC.NextAction.GetTopAction then
+        local topAct = AC.NextAction.GetTopAction(AC.charKey)
+        if topAct and topAct.title and topAct.title ~= "" then
+            GameTooltip:AddLine(" ")
+            GameTooltip:AddDoubleLine(
+                L["★ 下一步建议："],
+                topAct.shortTitle or topAct.title,
+                0.96, 0.82, 0.44, 0.46, 0.94, 0.86
+            )
+        end
+    end
     GameTooltip:AddLine(" ")
     local dynTxt = (AC.GetSetting("hudDynamicMode") ~= false) and L["自动"] or L["常态"]
-    GameTooltip:AddLine(string.format(L["|cFF9CA3AF左键：手账 | 右键：快捷设置 | Shift+右键：目标 | Alt+右键：场景(%s)|r"], dynTxt))
+    GameTooltip:AddLine(string.format(L["|cFF9CA3AF左键：手账 | Shift+左键：执行建议 | 右键：快捷设置 | Alt+右键：场景(%s)|r"], dynTxt))
     GameTooltip:Show()
 end
 
@@ -508,6 +519,15 @@ local function RefreshHUDQuickMenu()
             active and { 0.92, 0.74, 0.34, 0.95 } or { 0.34, 0.28, 0.20, 0.70 }, 1)
         ob.txt:SetTextColor(active and 0.98 or 0.72, active and 0.88 or 0.68, active and 0.56 or 0.58)
     end
+    if hudQuickMenu.nextActionBtn and hudQuickMenu.nextActionBtn.txt then
+        local topAct = (AC.NextAction and AC.NextAction.GetTopAction) and AC.NextAction.GetTopAction(AC.charKey) or nil
+        hudQuickMenu.nextActionBtn._rec = topAct
+        if topAct then
+            hudQuickMenu.nextActionBtn.txt:SetText("★ " .. (topAct.shortTitle or topAct.title or L["下一步建议"]))
+        else
+            hudQuickMenu.nextActionBtn.txt:SetText(L["★ 打开全局快速检索"])
+        end
+    end
     if hudQuickMenu.navBtn and hudQuickMenu.navBtn.txt then
         local hasNav = (AC.Navigator and AC.Navigator.GetActiveNav and AC.Navigator.GetActiveNav() ~= nil)
         hudQuickMenu.navBtn.txt:SetText(hasNav and L["× 清除当前 3D 导航路标"] or L["★ 当前地图顺路探索导航"])
@@ -543,7 +563,7 @@ local function ToggleHUDQuickMenu(anchor)
 
         local m = CreateFrame("Frame", "ForeverTaleHUDQuickMenu", UIParent,
             BackdropTemplateMixin and "BackdropTemplate" or nil)
-        m:SetSize(238, 338)
+        m:SetSize(238, 368)
         m:SetFrameStrata("DIALOG")
         m:SetFrameLevel(20)
         m:SetClampedToScreen(true)
@@ -632,9 +652,30 @@ local function ToggleHUDQuickMenu(anchor)
             m.alphaBtns[i] = b
         end
 
+        local nextActionBtn = CreateFrame("Button", nil, m, BackdropTemplateMixin and "BackdropTemplate" or nil)
+        nextActionBtn:SetSize(214, 24)
+        nextActionBtn:SetPoint("TOPLEFT", 12, -226)
+        ApplyBox(nextActionBtn, { 0.16, 0.12, 0.06, 0.96 }, { 0.86, 0.68, 0.30, 0.92 }, 1)
+        nextActionBtn.txt = nextActionBtn:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+        nextActionBtn.txt:SetPoint("LEFT", 8, 0)
+        nextActionBtn.txt:SetPoint("RIGHT", -8, 0)
+        nextActionBtn.txt:SetJustifyH("CENTER")
+        nextActionBtn.txt:SetWordWrap(false)
+        nextActionBtn.txt:SetText(L["★ 下一步冒险建议"])
+        nextActionBtn.txt:SetTextColor(0.98, 0.88, 0.54)
+        nextActionBtn:SetScript("OnClick", function(self)
+            HideHUDQuickMenu()
+            if self._rec and AC.NextAction and AC.NextAction.Execute then
+                AC.NextAction.Execute(self._rec, false)
+            elseif AC.QuickSearch and AC.QuickSearch.Open then
+                AC.QuickSearch.Open()
+            end
+        end)
+        m.nextActionBtn = nextActionBtn
+
         local navBtn = CreateFrame("Button", nil, m, BackdropTemplateMixin and "BackdropTemplate" or nil)
         navBtn:SetSize(214, 24)
-        navBtn:SetPoint("TOPLEFT", 12, -226)
+        navBtn:SetPoint("TOPLEFT", 12, -256)
         ApplyBox(navBtn, { 0.08, 0.13, 0.13, 0.96 }, { 0.30, 0.76, 0.72, 0.88 }, 1)
         navBtn.txt = navBtn:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
         navBtn.txt:SetPoint("CENTER", 0, 0)
@@ -654,7 +695,7 @@ local function ToggleHUDQuickMenu(anchor)
 
         local noteBtn = CreateFrame("Button", nil, m, BackdropTemplateMixin and "BackdropTemplate" or nil)
         noteBtn:SetSize(104, 24)
-        noteBtn:SetPoint("TOPLEFT", 12, -256)
+        noteBtn:SetPoint("TOPLEFT", 12, -286)
         ApplyBox(noteBtn, { 0.12, 0.10, 0.08, 0.95 }, { 0.48, 0.38, 0.22, 0.80 }, 1)
         local nt = noteBtn:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
         nt:SetPoint("CENTER", 0, 0)
@@ -662,12 +703,12 @@ local function ToggleHUDQuickMenu(anchor)
         nt:SetTextColor(0.94, 0.86, 0.66)
         noteBtn:SetScript("OnClick", function()
             HideHUDQuickMenu()
-            if AC.OpenNoteDialog then AC.OpenNoteDialog() end
+            if AC.OpenQuickNoteDialog then AC.OpenQuickNoteDialog() end
         end)
 
         local posterBtn = CreateFrame("Button", nil, m, BackdropTemplateMixin and "BackdropTemplate" or nil)
         posterBtn:SetSize(104, 24)
-        posterBtn:SetPoint("TOPRIGHT", -12, -256)
+        posterBtn:SetPoint("TOPRIGHT", -12, -286)
         ApplyBox(posterBtn, { 0.12, 0.10, 0.08, 0.95 }, { 0.48, 0.38, 0.22, 0.80 }, 1)
         local pt = posterBtn:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
         pt:SetPoint("CENTER", 0, 0)
@@ -679,8 +720,8 @@ local function ToggleHUDQuickMenu(anchor)
         end)
 
         local div2 = m:CreateTexture(nil, "ARTWORK")
-        div2:SetPoint("TOPLEFT", 10, -288)
-        div2:SetPoint("TOPRIGHT", -10, -288)
+        div2:SetPoint("TOPLEFT", 10, -318)
+        div2:SetPoint("TOPRIGHT", -10, -318)
         div2:SetHeight(1)
         div2:SetColorTexture(0.45, 0.36, 0.22, 0.55)
 
@@ -715,6 +756,9 @@ local function ToggleHUDQuickMenu(anchor)
         m:SetScript("OnHide", function()
             if hudQuickCatcher then hudQuickCatcher:Hide() end
         end)
+        if AC.EnableSafeEscapeClose then
+            AC.EnableSafeEscapeClose(m, HideHUDQuickMenu)
+        end
         m:Hide()
         hudQuickMenu = m
     end
@@ -769,6 +813,12 @@ local function BuildCardHUD()
 
     f:SetScript("OnMouseUp", function(_, button)
         if button == "LeftButton" then
+            if type(IsShiftKeyDown) == "function" and IsShiftKeyDown() then
+                if AC.NextAction and AC.NextAction.Execute then
+                    AC.NextAction.Execute(nil, false)
+                    return
+                end
+            end
             if AC.ToggleUI then AC.ToggleUI() end
         elseif button == "RightButton" then
             if type(IsAltKeyDown) == "function" and IsAltKeyDown() then
