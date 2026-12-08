@@ -249,28 +249,18 @@ function VV.DrawSegment(parent, pool, idx, x1, y1, x2, y2, thickness, r, g, b, a
     return idx + 1
 end
 
--- Zero-BackdropTemplate Recessed Paperdoll Slot with Blizzard Native Rarity Glow!
+-- Zero-BackdropTemplate Recessed Paperdoll Slot with Crisp 2px Quality Frame (Zero Center Smudge!)
 function VV.CreatePaperdollSlot(parent, size)
     local C = GetC()
     size = size or 42
     local btn = CreateFrame("Button", nil, parent)
     btn:SetSize(size, size)
-    C.ApplyBox(btn, { 0.055, 0.048, 0.040, 0.96 }, { 0.34, 0.28, 0.20, 0.78 }, 1, { role = "well", keepDark = true })
+    C.ApplyBox(btn, { 0.055, 0.048, 0.040, 0.96 }, { 0.34, 0.28, 0.20, 0.78 }, 2, { role = "well", keepDark = true })
 
     btn.icon = btn:CreateTexture(nil, "ARTWORK")
     btn.icon:SetPoint("TOPLEFT", 2, -2)
     btn.icon:SetPoint("BOTTOMRIGHT", -2, 2)
     btn.icon:SetTexCoord(0.08, 0.92, 0.08, 0.92)
-
-    -- Blizzard native action-button additive inner rarity glow (0 KB!)
-    btn.rarityGlow = btn:CreateTexture(nil, "OVERLAY", nil, 1)
-    btn.rarityGlow:SetPoint("TOPLEFT", -6, 6)
-    btn.rarityGlow:SetPoint("BOTTOMRIGHT", 6, -6)
-    btn.rarityGlow:SetTexture("Interface\\Buttons\\UI-ActionButton-Border")
-    if type(btn.rarityGlow.SetBlendMode) == "function" then
-        pcall(btn.rarityGlow.SetBlendMode, btn.rarityGlow, "ADD")
-    end
-    btn.rarityGlow:Hide()
 
     btn.emptyLbl = btn:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
     if AC.Theme and AC.Theme.ApplyFont then AC.Theme.ApplyFont(btn.emptyLbl, "Micro") end
@@ -285,17 +275,22 @@ function VV.CreatePaperdollSlot(parent, size)
     btn.newTag:Hide()
 
     if AC.Motion and AC.Motion.AttachHoverGlow then
-        AC.Motion.AttachHoverGlow(btn, 1.0, 0.90, 0.52, 0.22)
+        AC.Motion.AttachHoverGlow(btn, 1.0, 0.90, 0.52, 0.16)
     end
 
     btn:SetScript("OnEnter", function(self)
         if AC.Motion and AC.Motion.SetHoverState then AC.Motion.SetHoverState(self, true) end
         if GameTooltip then
             GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
-            if self._item and type(self._item.link) == "string" and self._item.link ~= "" then
-                local ok = pcall(GameTooltip.SetHyperlink, GameTooltip, self._item.link)
+            if self._item then
+                local ok = false
+                if type(self._item.link) == "string" and self._item.link ~= "" then
+                    ok = pcall(GameTooltip.SetHyperlink, GameTooltip, self._item.link)
+                elseif type(self._item.itemId) == "number" and self._item.itemId > 0 and type(GameTooltip.SetItemByID) == "function" then
+                    ok = pcall(GameTooltip.SetItemByID, GameTooltip, self._item.itemId)
+                end
                 if not ok then
-                    GameTooltip:SetText(self._item.name or L["未知装备"], 0.96, 0.82, 0.46)
+                    GameTooltip:SetText(self._item.name or self._slotLabel or L["未知装备"], 0.96, 0.82, 0.46)
                 end
                 if self._extraHint and self._extraHint ~= "" then
                     GameTooltip:AddLine(" ")
@@ -337,17 +332,9 @@ function VV.CreatePaperdollSlot(parent, size)
             if highlightDiff then
                 self:SetBackdropBorderColor(0.32, 0.95, 0.86, 1.0)
                 self:SetBackdropColor(0.08, 0.18, 0.18, 0.96)
-                self.rarityGlow:SetVertexColor(0.32, 0.95, 0.86, 0.65)
-                self.rarityGlow:Show()
             else
-                self:SetBackdropBorderColor(qr, qg, qb, 0.95)
+                self:SetBackdropBorderColor(qr, qg, qb, 0.98)
                 self:SetBackdropColor(qr * 0.16, qg * 0.16, qb * 0.16, 0.94)
-                if (item.quality or 1) >= 2 then
-                    self.rarityGlow:SetVertexColor(qr, qg, qb, (item.quality or 1) >= 4 and 0.72 or 0.48)
-                    self.rarityGlow:Show()
-                else
-                    self.rarityGlow:Hide()
-                end
             end
             if isNew then
                 self.newTag:SetText(L["新"])
@@ -357,7 +344,6 @@ function VV.CreatePaperdollSlot(parent, size)
             end
         else
             self.icon:Hide()
-            self.rarityGlow:Hide()
             self.emptyLbl:SetText(slotLabel or "")
             self:SetBackdropBorderColor(0.28, 0.24, 0.19, 0.65)
             self:SetBackdropColor(0.055, 0.048, 0.040, 0.86)

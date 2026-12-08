@@ -403,10 +403,13 @@ local function ShowSlotEquipmentPicker(slotId, studioCtx)
                 card:SetScript("OnEnter", function(s)
                     if GameTooltip then
                         GameTooltip:SetOwner(s, "ANCHOR_LEFT")
+                        local okT = false
                         if itRef.link and itRef.link ~= "" then
-                            local okT = pcall(GameTooltip.SetHyperlink, GameTooltip, itRef.link)
-                            if not okT then GameTooltip:SetText(itRef.name or "", qr, qg, qb) end
-                        else
+                            okT = pcall(GameTooltip.SetHyperlink, GameTooltip, itRef.link)
+                        elseif type(itRef.itemId) == "number" and itRef.itemId > 0 and type(GameTooltip.SetItemByID) == "function" then
+                            okT = pcall(GameTooltip.SetItemByID, GameTooltip, itRef.itemId)
+                        end
+                        if not okT then
                             GameTooltip:SetText(itRef.name or "", qr, qg, qb)
                         end
                         GameTooltip:AddLine(" ")
@@ -597,12 +600,19 @@ if VV then
                 ShowSlotEquipmentPicker(sid, pickerCtx)
             end)
             btn:SetScript("OnEnter", function(self)
-                self.hl:Show()
+                if AC.Motion and AC.Motion.SetHoverState then AC.Motion.SetHoverState(self, true) end
                 if GameTooltip then
                     GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
-                    if self._item and type(self._item.link) == "string" and self._item.link ~= "" then
-                        local okT = pcall(GameTooltip.SetHyperlink, GameTooltip, self._item.link)
-                        if not okT then GameTooltip:SetText(self._item.name or sLabel, 0.96, 0.82, 0.46) end
+                    if self._item then
+                        local okT = false
+                        if type(self._item.link) == "string" and self._item.link ~= "" then
+                            okT = pcall(GameTooltip.SetHyperlink, GameTooltip, self._item.link)
+                        elseif type(self._item.itemId) == "number" and self._item.itemId > 0 and type(GameTooltip.SetItemByID) == "function" then
+                            okT = pcall(GameTooltip.SetItemByID, GameTooltip, self._item.itemId)
+                        end
+                        if not okT then
+                            GameTooltip:SetText(self._item.name or sLabel, 0.96, 0.82, 0.46)
+                        end
                         GameTooltip:AddLine(" ")
                     else
                         GameTooltip:SetText(sLabel, 0.96, 0.82, 0.46)
@@ -610,6 +620,10 @@ if VV then
                     GameTooltip:AddLine(L["左键弹出装备库搜索替换 · 右键卸下此部位"], 0.54, 0.92, 0.86)
                     GameTooltip:Show()
                 end
+            end)
+            btn:SetScript("OnLeave", function(self)
+                if AC.Motion and AC.Motion.SetHoverState then AC.Motion.SetHoverState(self, false) end
+                if GameTooltip then GameTooltip:Hide() end
             end)
             v.slotBtns[sid] = btn
         end
