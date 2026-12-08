@@ -87,6 +87,7 @@ function VV.BuildPvPView(parent, ctx)
     v:SetAllPoints(parent)
 
     local subMode = "world" -- "world" | "bg" | "duel"
+    local worldChartMode = "class" -- "class" | "zone"
     local bgLogMode = "matches" -- "matches" | "kills"
     local bgFilter = "all" -- "all" | "wsg" | "ab" | "av" | "arena" | "won"
     local duelFilter = "all" -- "all" | "won" | "lost"
@@ -148,92 +149,92 @@ function VV.BuildPvPView(parent, ctx)
     v.rivalsEmpty:Hide()
     v.rManualBtn, v.rTargetBtn = rManualBtn, rTargetBtn
 
-    -- Right Top (380 x 244): Official Blizzard World PvP Report + Hot Zones
-    local offCard = C.CreateCard(worldHost, 380, 244, C.COLORS.borderGold)
+    -- Right Top (380 x 144): Official Blizzard World PvP Report (Compact 2x2 Grid)
+    local offCard = C.CreateCard(worldHost, 380, 144, C.COLORS.borderGold)
     offCard:SetPoint("TOPLEFT", 474, 0)
     AddCardHeader(offCard, L["暴雪官方野外战报"], L["服务器永久记录"], C.COLORS.textGold)
 
     v.worldTiles = {}
     local tileCoords = {
-        { 12, -36 }, { 196, -36 },
-        { 12, -96 }, { 196, -96 },
+        { 12, -34 }, { 196, -34 },
+        { 12, -86 }, { 196, -86 },
     }
     for i = 1, 4 do
         local box = CreateFrame("Frame", nil, offCard)
-        box:SetSize(172, 52)
+        box:SetSize(172, 46)
         box:SetPoint("TOPLEFT", tileCoords[i][1], tileCoords[i][2])
         C.ApplyBox(box, { 0.08, 0.070, 0.060, 0.96 }, { 0.30, 0.24, 0.16, 0.80 }, 1)
         box.k = box:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
-        box.k:SetPoint("TOPLEFT", 10, -8)
+        box.k:SetPoint("TOPLEFT", 10, -6)
         box.k:SetWidth(152)
         box.k:SetJustifyH("LEFT")
         box.k:SetWordWrap(false)
         box.k:SetTextColor(0.62, 0.56, 0.48)
         box.v = box:CreateFontString(nil, "OVERLAY", "GameFontNormal")
-        box.v:SetPoint("BOTTOMLEFT", 10, 9)
+        box.v:SetPoint("BOTTOMLEFT", 10, 7)
         box.v:SetWidth(152)
         box.v:SetJustifyH("LEFT")
         box.v:SetWordWrap(false)
         v.worldTiles[i] = box
     end
 
-    local zDiv = offCard:CreateTexture(nil, "ARTWORK")
-    zDiv:SetPoint("TOPLEFT", 12, -156)
-    zDiv:SetPoint("TOPRIGHT", -12, -156)
-    zDiv:SetHeight(1)
-    zDiv:SetColorTexture(0.36, 0.28, 0.18, 0.65)
+    -- Right Middle (380 x 172): World PvP Class Distribution Donut Pie Chart + Hot Zones Switcher
+    local distCard = C.CreateCard(worldHost, 380, 172, C.COLORS.borderSubtle)
+    distCard:SetPoint("TOPLEFT", 474, -152)
+    v.distTitle = AddCardHeader(distCard, L["野外击杀职业分布"], "", C.COLORS.textTeal)
 
-    local hotLbl = offCard:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
-    hotLbl:SetPoint("TOPLEFT", 12, -163)
-    hotLbl:SetText(L["热门交战地图 TOP 3"])
-    hotLbl:SetTextColor(0.92, 0.78, 0.46)
+    v.distZoneBtn = C.CreatePillButton(distCard, L["热门地图"], 64, 20, function()
+        worldChartMode = "zone"
+        v:Refresh()
+    end)
+    v.distZoneBtn:SetPoint("TOPRIGHT", -10, -7)
+    v.distClassBtn = C.CreatePillButton(distCard, L["职业饼图"], 64, 20, function()
+        worldChartMode = "class"
+        v:Refresh()
+    end)
+    v.distClassBtn:SetPoint("RIGHT", v.distZoneBtn, "LEFT", -4, 0)
 
-    local vDiv = offCard:CreateTexture(nil, "ARTWORK")
-    vDiv:SetPoint("TOPLEFT", 190, -163)
-    vDiv:SetSize(1, 72)
-    vDiv:SetColorTexture(0.36, 0.28, 0.18, 0.50)
+    -- Sub-panel A: Anti-Aliased Class-Color Donut Chart + Interactive Class Legend
+    v.classChartHost = CreateFrame("Frame", nil, distCard)
+    v.classChartHost:SetPoint("TOPLEFT", 0, -32)
+    v.classChartHost:SetSize(380, 136)
 
-    local clsLbl = offCard:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
-    clsLbl:SetPoint("TOPLEFT", 200, -163)
-    clsLbl:SetText(L["野外击杀职业 TOP 3"])
-    clsLbl:SetTextColor(0.48, 0.90, 0.86)
+    v.classDonut = C.CreateDonutChart(v.classChartHost, 114)
+    v.classDonut:SetPoint("TOPLEFT", 16, -10)
 
-    v.worldZoneRows = {}
-    v.worldClassRows = {}
-    for i = 1, 3 do
-        local r = CreateFrame("Frame", nil, offCard)
-        r:SetSize(170, 19)
-        r:SetPoint("TOPLEFT", 12, -182 - (i - 1) * 19)
-        r.left = r:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
-        r.left:SetPoint("LEFT", 0, 0)
-        r.left:SetWidth(106)
-        r.left:SetJustifyH("LEFT")
-        r.left:SetWordWrap(false)
-        r.left:SetTextColor(0.86, 0.82, 0.74)
-        r.right = r:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
-        r.right:SetPoint("RIGHT", 0, 0)
-        r.right:SetTextColor(0.96, 0.62, 0.52)
-        v.worldZoneRows[i] = r
+    v.classLegendScroll = C.CreateScrollArea(v.classChartHost, 232, 122)
+    v.classLegendScroll:SetPoint("TOPLEFT", 140, -6)
+    v.classLegendPool = {}
+    v.classEmpty = v.classLegendScroll.content:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+    v.classEmpty:SetPoint("TOPLEFT", 4, -12)
+    v.classEmpty:SetWidth(206)
+    v.classEmpty:SetJustifyH("LEFT")
+    v.classEmpty:SetSpacing(4)
+    v.classEmpty:SetTextColor(0.64, 0.60, 0.52)
+    v.classEmpty:Hide()
 
-        local cr = CreateFrame("Frame", nil, offCard)
-        cr:SetSize(168, 19)
-        cr:SetPoint("TOPLEFT", 200, -182 - (i - 1) * 19)
-        cr.left = cr:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
-        cr.left:SetPoint("LEFT", 0, 0)
-        cr.left:SetWidth(106)
-        cr.left:SetJustifyH("LEFT")
-        cr.left:SetWordWrap(false)
-        cr.right = cr:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
-        cr.right:SetPoint("RIGHT", 0, 0)
-        cr.right:SetTextColor(0.94, 0.82, 0.48)
-        v.worldClassRows[i] = cr
-    end
+    -- Sub-panel B: Hot World PvP Zones Bar Breakdown
+    v.zoneChartHost = CreateFrame("Frame", nil, distCard)
+    v.zoneChartHost:SetPoint("TOPLEFT", 0, -32)
+    v.zoneChartHost:SetSize(380, 136)
+    v.zoneChartHost:Hide()
 
-    -- Right Bottom (380 x 266): Recent World Honor Kills Feed
-    local wkCard = C.CreateCard(worldHost, 380, 266)
-    wkCard:SetPoint("TOPLEFT", 474, -256)
+    v.worldZoneScroll = C.CreateScrollArea(v.zoneChartHost, 360, 122)
+    v.worldZoneScroll:SetPoint("TOPLEFT", 10, -6)
+    v.worldZonePool = {}
+    v.worldZoneEmpty = v.worldZoneScroll.content:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+    v.worldZoneEmpty:SetPoint("TOPLEFT", 6, -10)
+    v.worldZoneEmpty:SetWidth(332)
+    v.worldZoneEmpty:SetJustifyH("LEFT")
+    v.worldZoneEmpty:SetSpacing(4)
+    v.worldZoneEmpty:SetTextColor(0.64, 0.60, 0.52)
+    v.worldZoneEmpty:Hide()
+
+    -- Right Bottom (380 x 190): Recent World Honor Kills Feed
+    local wkCard = C.CreateCard(worldHost, 380, 190)
+    wkCard:SetPoint("TOPLEFT", 474, -332)
     _, v.wkHint = AddCardHeader(wkCard, L["野外荣誉击杀流水"], "")
-    v.wkScroll = C.CreateScrollArea(wkCard, 360, 222)
+    v.wkScroll = C.CreateScrollArea(wkCard, 360, 146)
     v.wkScroll:SetPoint("TOPLEFT", 10, -34)
     v.wkPool = {}
     v.wkEmpty = v.wkScroll.content:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
@@ -603,37 +604,122 @@ function VV.BuildPvPView(parent, ctx)
                 t.v:SetText(tileVals[i][2])
                 t.v:SetTextColor(tileVals[i][3][1], tileVals[i][3][2], tileVals[i][3][3])
             end
-            for i = 1, 3 do
-                local row = self.worldZoneRows[i]
-                local z = d.worldZones and d.worldZones[i]
-                if z then
-                    row.left:SetText(string.format("%d. %s", i, z.zone))
-                    row.right:SetText(string.format(L["%d 次"], z.count))
-                    row:Show()
-                elseif i == 1 then
-                    row.left:SetText(d.topContinent or L["暂无记录"])
-                    row.right:SetText("")
-                    row:Show()
-                else
-                    row:Hide()
+            -- Right Middle: World PvP Class Distribution Donut Chart / Hot Zones Switcher
+            self.distClassBtn:SetActive(worldChartMode == "class")
+            self.distZoneBtn:SetActive(worldChartMode == "zone")
+            self.classChartHost:SetShown(worldChartMode == "class")
+            self.zoneChartHost:SetShown(worldChartMode == "zone")
+
+            if worldChartMode == "class" then
+                self.distTitle:SetText(L["野外击杀职业分布"])
+                local wClasses = d.worldClasses or {}
+                local totalClsKills = 0
+                for _, wc in ipairs(wClasses) do totalClsKills = totalClsKills + (wc.count or 0) end
+
+                local slices = {}
+                for _, wc in ipairs(wClasses) do
+                    local cr, cg, cb = AC.GetClassColorRGB(wc.token)
+                    table.insert(slices, {
+                        value = wc.count or 0,
+                        r = cr, g = cg, b = cb,
+                        token = wc.token,
+                        label = GetClassDisplayName(wc.token),
+                    })
                 end
 
-                local crow = self.worldClassRows[i]
-                local wc = d.worldClasses and d.worldClasses[i]
-                if wc then
-                    local cr, cg, cb = AC.GetClassColorRGB(wc.token)
-                    crow.left:SetText(string.format("%d. %s", i, GetClassDisplayName(wc.token)))
-                    crow.left:SetTextColor(cr, cg, cb)
-                    crow.right:SetText(string.format(L["%d 杀"], wc.count))
-                    crow:Show()
-                elseif i == 1 then
-                    crow.left:SetText(L["击杀后自动统计"])
-                    crow.left:SetTextColor(0.56, 0.52, 0.46)
-                    crow.right:SetText("")
-                    crow:Show()
+                if totalClsKills > 0 then
+                    local topSlice = slices[1]
+                    local mainTxt = string.format(L["%d 杀"], totalClsKills)
+                    local subTxt = (#slices == 1 and topSlice)
+                        and (topSlice.label .. " 100%")
+                        or string.format(L["%d 个职业"], #slices)
+                    local mainRGB = (#slices == 1 and topSlice) and { topSlice.r, topSlice.g, topSlice.b } or { 0.98, 0.84, 0.46 }
+                    self.classDonut:SetData(slices, mainTxt, subTxt, mainRGB)
                 else
-                    crow:Hide()
+                    self.classDonut:SetData({}, "--", L["待收录职业"], { 0.62, 0.56, 0.48 })
                 end
+
+                ClearPool(self.classLegendPool)
+                self.classEmpty:Hide()
+                local cy = 0
+                local donutRef = self.classDonut
+                for idx, sl in ipairs(slices) do
+                    local row = self.classLegendPool[idx]
+                    if not row then
+                        row = CreateFrame("Button", nil, self.classLegendScroll.content)
+                        row:SetSize(214, 21)
+                        row.bg = row:CreateTexture(nil, "BACKGROUND")
+                        row.bg:SetAllPoints(row)
+                        row.bg:SetColorTexture(0.96, 0.82, 0.44, 0.0)
+                        row.swatch = row:CreateTexture(nil, "ARTWORK")
+                        row.swatch:SetSize(8, 8)
+                        row.swatch:SetPoint("LEFT", 5, 0)
+                        row.nm = row:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+                        row.nm:SetPoint("LEFT", 18, 0)
+                        row.nm:SetWidth(94)
+                        row.nm:SetJustifyH("LEFT")
+                        row.nm:SetWordWrap(false)
+                        row.stat = row:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+                        row.stat:SetPoint("RIGHT", -5, 0)
+                        row.stat:SetJustifyH("RIGHT")
+                        self.classLegendPool[idx] = row
+                    end
+                    local pct = math.floor(((sl.value or 0) / math.max(1, totalClsKills)) * 100 + 0.5)
+                    row:ClearAllPoints()
+                    row:SetPoint("TOPLEFT", 0, -cy)
+                    row.swatch:SetColorTexture(sl.r, sl.g, sl.b, 1.0)
+                    row.nm:SetText(sl.label)
+                    row.nm:SetTextColor(sl.r, sl.g, sl.b)
+                    row.stat:SetText(string.format(L["%d杀 · %d%%"], sl.value or 0, pct))
+                    row.stat:SetTextColor(0.84, 0.80, 0.72)
+
+                    local slRef, pctRef = sl, pct
+                    row:SetScript("OnEnter", function(s)
+                        s.bg:SetColorTexture(slRef.r, slRef.g, slRef.b, 0.14)
+                        donutRef:SetCenterText(slRef.label, string.format(L["%d杀 · %d%%"], slRef.value or 0, pctRef), slRef.r, slRef.g, slRef.b)
+                    end)
+                    row:SetScript("OnLeave", function(s)
+                        s.bg:SetColorTexture(0.96, 0.82, 0.44, 0.0)
+                        donutRef:RestoreCenter()
+                    end)
+                    row:Show()
+                    cy = cy + 23
+                end
+                if #slices == 0 then
+                    self.classEmpty:SetText(L["野外击杀敌对玩家后，自动按职业着色绘制环形分布图（盗贼 / 法师 / 战士…）。\n\n悬停任意职业可高亮占比。"])
+                    self.classEmpty:Show()
+                    cy = 84
+                end
+                self.classLegendScroll:SetContentHeight(math.max(10, cy))
+            else
+                self.distTitle:SetText(L["野外热门交战地图"])
+                ClearPool(self.worldZonePool)
+                self.worldZoneEmpty:Hide()
+                local wz = d.worldZones or {}
+                local maxZ = (wz[1] and wz[1].count) or 1
+                local zy = 0
+                for idx, z in ipairs(wz) do
+                    if idx > 10 then break end
+                    local bar = self.worldZonePool[idx]
+                    if not bar then
+                        bar = C.CreateHorizontalBarRow(self.worldZoneScroll.content, 344, false)
+                        self.worldZonePool[idx] = bar
+                    end
+                    bar:ClearAllPoints()
+                    bar:SetPoint("TOPLEFT", 0, -zy)
+                    bar:SetRow(string.format("%d. %s", idx, z.zone), string.format(L["%d 次交锋"], z.count),
+                        (z.count or 0) / math.max(1, maxZ), idx == 1 and "red" or "gold")
+                    bar:Show()
+                    zy = zy + 29
+                end
+                if #wz == 0 then
+                    self.worldZoneEmpty:SetText(d.topContinent
+                        and string.format(L["官方主战大陆：%s（野外击杀后自动统计具体地图排行）"], d.topContinent)
+                        or L["野外击杀敌对玩家后，将自动绘制热门交战地图排行。"])
+                    self.worldZoneEmpty:Show()
+                    zy = 54
+                end
+                self.worldZoneScroll:SetContentHeight(math.max(10, zy))
             end
 
             -- Right Bottom: Recent World Honor Kills Feed (42px tall rows -> zero text overlap!)

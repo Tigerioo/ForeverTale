@@ -4197,6 +4197,17 @@ local EN = {
     ["热门交战地图 TOP 3"] = "Top PvP Zones",
     ["江湖交手已记入恩怨录：击败敌对玩家 |cFF4ADE80%s%s|r（当前 %d胜 %d负）"] = "World PvP clash logged: Defeated |cFF4ADE80%s%s|r (%dW - %dL)",
     ["野外击杀职业 TOP 3"] = "Top Slain Classes",
+    -- World PvP Class Donut Pie Chart
+    ["%d 个职业"] = "%d Classes",
+    ["%d杀 · %d%%"] = "%d · %d%%",
+    ["官方主战大陆：%s（野外击杀后自动统计具体地图排行）"] = "Top Continent: %s (zone breakdown logs automatically on kills)",
+    ["待收录职业"] = "No Classes",
+    ["热门地图"] = "Hot Zones",
+    ["职业饼图"] = "Class Pie",
+    ["野外击杀敌对玩家后，将自动绘制热门交战地图排行。"] = "Open-world PvP kills will automatically chart your top PvP battlegrounds and zones.",
+    ["野外击杀敌对玩家后，自动按职业着色绘制环形分布图（盗贼 / 法师 / 战士…）。\n\n悬停任意职业可高亮占比。"] = "Open-world kills automatically chart your slain opponent classes by class color.\n\nHover any class to inspect its share.",
+    ["野外击杀职业分布"] = "Slain Classes (World PvP)",
+    ["野外热门交战地图"] = "Top World PvP Zones",
 }
 
 if AC.RegisterEnglishTable then

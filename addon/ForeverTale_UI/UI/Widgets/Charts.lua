@@ -356,6 +356,187 @@ function Charts.CreateCircularProgressRing(parent, size)
     return holder
 end
 
+-- Multi-Slice Anti-Aliased Donut / Pie Chart (Uses existing RingLeftHalfWhite.tga + Painter's Algorithm!)
+-- Supports up to 10 colored slices (all 9 Classic WoW classes + overflow), dynamic center hover text, 0 new assets.
+function Charts.CreateDonutChart(parent, size)
+    size = size or 112
+    local MAX_SLICES = 10
+    local holder = CreateFrame("Frame", nil, parent)
+    holder:SetSize(size, size)
+
+    local track = holder:CreateTexture(nil, "BACKGROUND", nil, -2)
+    track:SetAllPoints(holder)
+    track:SetTexture(RING_TRACK_TEX)
+    track:SetVertexColor(0.28, 0.24, 0.18, 0.72)
+
+    local halfW = size * 0.5
+    local rightClip = CreateFrame("Frame", nil, holder)
+    rightClip:SetSize(halfW, size)
+    rightClip:SetPoint("TOPRIGHT", holder, "TOPRIGHT", 0, 0)
+    if rightClip.SetClipsChildren then rightClip:SetClipsChildren(true) end
+
+    local leftClip = CreateFrame("Frame", nil, holder)
+    leftClip:SetSize(halfW, size)
+    leftClip:SetPoint("TOPLEFT", holder, "TOPLEFT", 0, 0)
+    if leftClip.SetClipsChildren then leftClip:SetClipsChildren(true) end
+
+    local rightTexs, leftTexs = {}, {}
+    for i = 1, MAX_SLICES do
+        local sub = -6 + i -- -5 (bottom) .. +4 (top)
+        local rt = rightClip:CreateTexture(nil, "ARTWORK", nil, sub)
+        rt:SetSize(size, size)
+        rt:SetPoint("CENTER", holder, "CENTER", 0, 0)
+        rt:SetTexture(RING_HALF_TEX)
+        rt:Hide()
+        rightTexs[i] = rt
+
+        local lt = leftClip:CreateTexture(nil, "ARTWORK", nil, sub)
+        lt:SetSize(size, size)
+        lt:SetPoint("CENTER", holder, "CENTER", 0, 0)
+        lt:SetTexture(RING_HALF_TEX)
+        lt:Hide()
+        leftTexs[i] = lt
+    end
+
+    -- Crisp dark radial separator ticks between adjacent slices (when >= 2 slices)
+    local sepLayer = CreateFrame("Frame", nil, holder)
+    sepLayer:SetAllPoints(holder)
+    sepLayer:SetFrameLevel((holder:GetFrameLevel() or 1) + 4)
+    local sepLines = {}
+    local hasLines = (type(sepLayer.CreateLine) == "function")
+
+    local valText = sepLayer:CreateFontString(nil, "OVERLAY", "GameFontNormalLarge")
+    valText:SetPoint("CENTER", holder, "CENTER", 0, 7)
+    valText:SetWidth(math.floor(size * 0.68))
+    valText:SetJustifyH("CENTER")
+    valText:SetWordWrap(false)
+    valText:SetTextColor(0.98, 0.84, 0.46)
+
+    local subText = sepLayer:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+    subText:SetPoint("TOP", valText, "BOTTOM", 0, -2)
+    subText:SetWidth(math.floor(size * 0.68))
+    subText:SetJustifyH("CENTER")
+    subText:SetWordWrap(false)
+    subText:SetTextColor(0.68, 0.64, 0.56)
+
+    holder._defaultMain = "--"
+    holder._defaultSub = ""
+    holder._defaultRGB = { 0.98, 0.84, 0.46 }
+
+    function holder:SetCenterText(mainTxt, subTxt, r, g, b)
+        valText:SetText(mainTxt or self._defaultMain)
+        subText:SetText(subTxt or self._defaultSub)
+        if r and g and b then
+            valText:SetTextColor(r, g, b)
+        else
+            local c = self._defaultRGB
+            valText:SetTextColor(c[1], c[2], c[3])
+        end
+    end
+
+    function holder:RestoreCenter()
+        self:SetCenterText(self._defaultMain, self._defaultSub, self._defaultRGB[1], self._defaultRGB[2], self._defaultRGB[3])
+    end
+
+    function holder:SetData(slices, centerMain, centerSub, mainRGB)
+        self._defaultMain = centerMain or "--"
+        self._defaultSub = centerSub or ""
+        self._defaultRGB = mainRGB or { 0.98, 0.84, 0.46 }
+        self:RestoreCenter()
+
+        for i = 1, MAX_SLICES do
+            rightTexs[i]:Hide()
+            leftTexs[i]:Hide()
+        end
+        for i = 1, #sepLines do
+            sepLines[i]:Hide()
+        end
+
+        local active = {}
+        local total = 0
+        for _, s in ipairs(slices or {}) do
+            local val = tonumber(s.value) or 0
+            if val > 0 then
+                total = total + val
+                table.insert(active, s)
+            end
+        end
+        if total <= 0 or #active == 0 then
+            return
+        end
+
+        -- Collapse tail if caller ever passes > MAX_SLICES
+        if #active > MAX_SLICES then
+            local extra = 0
+            for i = MAX_SLICES, #active do extra = extra + (tonumber(active[i].value) or 0) end
+            while #active >= MAX_SLICES do table.remove(active) end
+            table.insert(active, { value = extra, r = 0.62, g = 0.56, b = 0.48 })
+        end
+
+        local rightArcs, leftArcs, boundaries = {}, {}, {}
+        local cumPct = 0
+        for idx, s in ipairs(active) do
+            local s0 = cumPct
+            local s1 = (idx == #active) and 100 or math.min(100, cumPct + ((tonumber(s.value) or 0) / total) * 100)
+            cumPct = s1
+            if s1 > s0 then
+                if s0 < 50 then
+                    table.insert(rightArcs, { endPct = math.min(50, s1), r = s.r or 0.95, g = s.g or 0.80, b = s.b or 0.35 })
+                end
+                if s1 > 50 then
+                    table.insert(leftArcs, { endPct = s1, r = s.r or 0.95, g = s.g or 0.80, b = s.b or 0.35 })
+                end
+                table.insert(boundaries, s0)
+            end
+        end
+
+        -- Painter's Algorithm: largest endPct at bottom sublevel (1), smallest endPct on top (#arcs)
+        local nR = #rightArcs
+        for idx = 1, nR do
+            local arc = rightArcs[idx]
+            local tex = rightTexs[nR - idx + 1]
+            if tex then
+                tex:SetVertexColor(arc.r, arc.g, arc.b, 1.0)
+                tex:SetRotation(-math.rad((arc.endPct / 50) * 180))
+                tex:Show()
+            end
+        end
+        local nL = #leftArcs
+        for idx = 1, nL do
+            local arc = leftArcs[idx]
+            local tex = leftTexs[nL - idx + 1]
+            if tex then
+                tex:SetVertexColor(arc.r, arc.g, arc.b, 1.0)
+                tex:SetRotation(math.pi - math.rad(((arc.endPct - 50) / 50) * 180))
+                tex:Show()
+            end
+        end
+
+        -- Subtle radial separator lines flush with RingLeftHalfWhite.tga band (0.352..0.461)
+        if hasLines and #active >= 2 then
+            local rIn = size * 0.345
+            local rOut = size * 0.468
+            for idx, pct in ipairs(boundaries) do
+                local ln = sepLines[idx]
+                if not ln then
+                    ln = sepLayer:CreateLine(nil, "OVERLAY")
+                    sepLines[idx] = ln
+                end
+                local rad = math.rad(90 - (pct / 100) * 360)
+                local cs, sn = math.cos(rad), math.sin(rad)
+                ln:SetThickness(1.6)
+                ln:SetColorTexture(0.085, 0.074, 0.062, 0.94)
+                ln:ClearAllPoints()
+                ln:SetStartPoint("CENTER", holder, cs * rIn, sn * rIn)
+                ln:SetEndPoint("CENTER", holder, cs * rOut, sn * rOut)
+                ln:Show()
+            end
+        end
+    end
+
+    return holder
+end
+
 -- Pure GPU Gradient Vertical Bar Chart (0 KB BarGrad.tga retired!)
 function Charts.CreateVerticalBarChart(parent, w, h)
     local box = CreateFrame("Frame", nil, parent)
