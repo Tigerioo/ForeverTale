@@ -1669,32 +1669,43 @@ local function IsWorldPinsEnabled()
     return true
 end
 
+local function FindZoneExploreFromList(list, zoneKey, canon, allowPartial)
+    if type(list) ~= "table" then return nil end
+    for _, entry in pairs(list) do
+        if type(entry) == "table" and (entry.isZoneExplore or (type(entry.name) == "string" and (entry.name:find("^探索") or entry.name:find("^Explore ")))) then
+            local zk = entry.zoneKey or (entry.name and entry.name:gsub("^探索", ""):gsub("^Explore%s+", "")) or ""
+            if zk == zoneKey or zk == canon
+                or (allowPartial and zk ~= "" and (zoneKey:find(zk, 1, true) or zk:find(zoneKey, 1, true))) then
+                return entry
+            end
+        end
+    end
+    return nil
+end
+
+local function LookupZoneExploreUnified(zoneKey, charKey, allowPartial)
+    if not zoneKey or zoneKey == "" then return nil end
+    if AC.Heritage and AC.Heritage.GetExploreByZone then
+        local hit = AC.Heritage.GetExploreByZone(zoneKey)
+        if hit then return hit end
+    end
+    local canon = (AC.AtlasData and AC.AtlasData.ResolveCanonicalKey) and AC.AtlasData.ResolveCanonicalKey(zoneKey) or zoneKey
+    -- Schema v8 & v7 unified fallback via Analytics.GetAccountLegacyProgress("all")
+    if AC.Analytics and AC.Analytics.GetAccountLegacyProgress then
+        local leg = AC.Analytics.GetAccountLegacyProgress("all")
+        local hit = leg and FindZoneExploreFromList(leg.challenges, zoneKey, canon, allowPartial) or nil
+        if hit then return hit end
+    end
+    -- Legacy direct SavedVariables fallback (when Analytics isn't loaded in isolated tests)
+    local db = (AC.Analytics and AC.Analytics.GetCharacterDB) and select(1, AC.Analytics.GetCharacterDB(charKey)) or AC.db
+    return FindZoneExploreFromList(db and db.legacySnapshot, zoneKey, canon, allowPartial)
+end
+
 local function GetUnexploredPinsForMap(viewMapId, charKey)
     if not viewMapId or viewMapId <= 0 then return {}, nil end
     local rawList = EXPLORE_LANDMARKS_RAW[viewMapId]
     local zoneKey = ResolveZoneKeyFromMapID(viewMapId)
-    local ex = nil
-    if zoneKey and zoneKey ~= "" then
-        if AC.Heritage and AC.Heritage.GetExploreByZone then
-            ex = AC.Heritage.GetExploreByZone(zoneKey)
-        end
-        if not ex then
-            local db = (AC.Analytics and AC.Analytics.GetCharacterDB) and select(1, AC.Analytics.GetCharacterDB(charKey)) or AC.db
-            local snap = db and db.legacySnapshot
-            if type(snap) == "table" then
-                local canon = (AC.AtlasData and AC.AtlasData.ResolveCanonicalKey) and AC.AtlasData.ResolveCanonicalKey(zoneKey) or zoneKey
-                for _, entry in pairs(snap) do
-                    if type(entry) == "table" and (entry.isZoneExplore or (type(entry.name) == "string" and (entry.name:find("^探索") or entry.name:find("^Explore ")))) then
-                        local zk = entry.zoneKey or (entry.name and entry.name:gsub("^探索", ""):gsub("^Explore%s+", "")) or ""
-                        if zk == zoneKey or zk == canon then
-                            ex = entry
-                            break
-                        end
-                    end
-                end
-            end
-        end
-    end
+    local ex = (zoneKey and zoneKey ~= "") and LookupZoneExploreUnified(zoneKey, charKey, false) or nil
 
     local pins = {}
     local isEn = (AC.IsEnglish and AC.IsEnglish()) == true
@@ -2152,26 +2163,7 @@ Nav.ClipSegmentToRect = ClipSegmentToRect
 Nav.ClipSegmentToCircle = ClipSegmentToCircle
 
 local function LookupZoneExplore(zoneKey, charKey)
-    if not zoneKey or zoneKey == "" then return nil end
-    if AC.Heritage and AC.Heritage.GetExploreByZone then
-        local hit = AC.Heritage.GetExploreByZone(zoneKey)
-        if hit then return hit end
-    end
-    -- Fallback directly to SavedVariables legacySnapshot (works before ScanAll finishes & for offline alts)
-    local db = (AC.Analytics and AC.Analytics.GetCharacterDB) and select(1, AC.Analytics.GetCharacterDB(charKey)) or AC.db
-    local snap = db and db.legacySnapshot
-    if type(snap) == "table" then
-        local canon = (AC.AtlasData and AC.AtlasData.ResolveCanonicalKey) and AC.AtlasData.ResolveCanonicalKey(zoneKey) or zoneKey
-        for _, entry in pairs(snap) do
-            if type(entry) == "table" and (entry.isZoneExplore or (type(entry.name) == "string" and (entry.name:find("^探索") or entry.name:find("^Explore ")))) then
-                local zk = entry.zoneKey or (entry.name and entry.name:gsub("^探索", ""):gsub("^Explore%s+", "")) or ""
-                if zk == zoneKey or zk == canon or (zk ~= "" and (zoneKey:find(zk, 1, true) or zk:find(zoneKey, 1, true))) then
-                    return entry
-                end
-            end
-        end
-    end
-    return nil
+    return LookupZoneExploreUnified(zoneKey, charKey, true)
 end
 
 -- Build distance-sorted list of all missing exploration sub-zones for a zone

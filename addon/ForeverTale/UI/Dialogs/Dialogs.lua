@@ -51,6 +51,7 @@ local function SyncFrameKeyboardCapture(frame, shouldEnable)
         end
         return
     end
+    frame._safeEscNeedsRestore = false
     if shouldEnable then
         if type(frame.EnableKeyboard) == "function" then
             pcall(frame.EnableKeyboard, frame, true)
@@ -70,6 +71,30 @@ local function SyncFrameKeyboardCapture(frame, shouldEnable)
     end
 end
 
+-- Always restore SetPropagateKeyboardInput(true) at rest after consuming a single key
+-- so entering combat while the frame remains open can NEVER swallow player WASD/spell hotkeys!
+local function RestorePropagateAtRest(frame)
+    if not frame or not frame._safeEscNeedsRestore then return end
+    if IsInCombatLockdownSafe() then return end
+    frame._safeEscNeedsRestore = false
+    if type(frame.SetPropagateKeyboardInput) == "function" then
+        pcall(frame.SetPropagateKeyboardInput, frame, true)
+    end
+end
+
+local function ConsumeKeyAndRestoreAtRest(frame)
+    if not frame or IsInCombatLockdownSafe() then return end
+    if type(frame.SetPropagateKeyboardInput) == "function" then
+        pcall(frame.SetPropagateKeyboardInput, frame, false)
+    end
+    frame._safeEscNeedsRestore = true
+    if C_Timer and type(C_Timer.After) == "function" then
+        C_Timer.After(0, function()
+            RestorePropagateAtRest(frame)
+        end)
+    end
+end
+
 local function EnsureSafeEscEvents()
     if safeEscEventsHooked or not AC.RegisterEvent then return end
     safeEscEventsHooked = true
@@ -86,8 +111,12 @@ local function EnsureSafeEscEvents()
         if IsInCombatLockdownSafe() then return end
         for i = 1, #safeEscFrames do
             local f = safeEscFrames[i]
-            if f and f.IsShown and f:IsShown() then
-                SyncFrameKeyboardCapture(f, true)
+            if f then
+                if f.IsShown and f:IsShown() then
+                    SyncFrameKeyboardCapture(f, true)
+                else
+                    SyncFrameKeyboardCapture(f, false)
+                end
             end
         end
     end)
@@ -110,6 +139,9 @@ function AC.EnableSafeEscapeClose(frame, onEscape, opts)
         SafeHookScript(frame, "OnHide", function(self)
             SyncFrameKeyboardCapture(self, false)
         end)
+        SafeHookScript(frame, "OnKeyUp", function(self)
+            RestorePropagateAtRest(self)
+        end)
     end
 
     frame._safeEscHandler = escapeFn
@@ -122,20 +154,17 @@ function AC.EnableSafeEscapeClose(frame, onEscape, opts)
                 return
             end
             if key == "ESCAPE" then
-                if type(self.SetPropagateKeyboardInput) == "function" then
-                    pcall(self.SetPropagateKeyboardInput, self, false)
-                end
+                ConsumeKeyAndRestoreAtRest(self)
                 if self._safeEscHandler then
                     self._safeEscHandler(self)
                 end
                 return
             end
             if self._safeEscKeyHandler and self._safeEscKeyHandler(self, key) == true then
-                if type(self.SetPropagateKeyboardInput) == "function" then
-                    pcall(self.SetPropagateKeyboardInput, self, false)
-                end
+                ConsumeKeyAndRestoreAtRest(self)
                 return
             end
+            self._safeEscNeedsRestore = false
             if type(self.SetPropagateKeyboardInput) == "function" then
                 pcall(self.SetPropagateKeyboardInput, self, true)
             end
