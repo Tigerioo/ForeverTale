@@ -174,10 +174,10 @@ function VV.BuildArmoryAndMirrorView(parent, ctx, legacyFallbackBuilder)
         v.mirrorSlots[def.id] = sb
     end
 
-    local stageBox = CreateFrame("Frame", nil, pdCard, BackdropTemplateMixin and "BackdropTemplate" or nil)
+    local stageBox = CreateFrame("Frame", nil, pdCard)
     stageBox:SetPoint("TOPLEFT", 66, -40)
     stageBox:SetSize(412, 402)
-    C.ApplyBox(stageBox, { 0.045, 0.040, 0.036, 0.96 }, { 0.38, 0.30, 0.19, 0.68 }, 1)
+    C.ApplyBox(stageBox, { 0.045, 0.040, 0.036, 0.96 }, { 0.38, 0.30, 0.19, 0.68 }, 1, { keepDark = true })
 
     local mHalo = stageBox:CreateTexture(nil, "BACKGROUND")
     mHalo:SetTexture(Atlas and Atlas.HALO_TEXTURE or "Interface\\Buttons\\WHITE8x8")
@@ -214,7 +214,7 @@ function VV.BuildArmoryAndMirrorView(parent, ctx, legacyFallbackBuilder)
     for i = 1, 4 do
         local col = (i - 1) % 2
         local row = math.floor((i - 1) / 2)
-        local sb = CreateFrame("Frame", nil, statCard, BackdropTemplateMixin and "BackdropTemplate" or nil)
+        local sb = CreateFrame("Frame", nil, statCard)
         sb:SetSize(133, 48)
         sb:SetPoint("TOPLEFT", 12 + col * 141, -34 - row * 54)
         C.ApplyBox(sb, { 0.055, 0.048, 0.040, 0.92 }, { 0.32, 0.26, 0.18, 0.65 }, 1)
@@ -437,7 +437,7 @@ function VV.BuildArmoryAndMirrorView(parent, ctx, legacyFallbackBuilder)
     for idx = 1, 16 do
         local col = (idx - 1) % 4
         local row = math.floor((idx - 1) / 4)
-        local mb = CreateFrame("Button", nil, galCard, BackdropTemplateMixin and "BackdropTemplate" or nil)
+        local mb = CreateFrame("Button", nil, galCard)
         mb:SetSize(114, 122)
         mb:SetPoint("TOPLEFT", 14 + col * 121, -70 - row * 130)
         C.ApplyBox(mb, { 0.08, 0.072, 0.064, 0.94 }, { 0.34, 0.28, 0.20, 0.72 }, 1)
@@ -459,7 +459,7 @@ function VV.BuildArmoryAndMirrorView(parent, ctx, legacyFallbackBuilder)
 
     local showCard = C.CreateCard(museumHost, 336, 600, C.COLORS.borderGold)
     showCard:SetPoint("TOPLEFT", 518, 0)
-    C.ApplyBox(showCard, { 0.055, 0.048, 0.042, 0.98 }, C.COLORS.borderGold, 1)
+    C.ApplyBox(showCard, { 0.055, 0.048, 0.042, 0.98 }, C.COLORS.borderGold, 1, { keepDark = true })
 
     local sHalo = showCard:CreateTexture(nil, "BACKGROUND")
     sHalo:SetTexture(Atlas and Atlas.HALO_TEXTURE or "Interface\\Buttons\\WHITE8x8")
@@ -642,7 +642,7 @@ function VV.BuildArmoryAndMirrorView(parent, ctx, legacyFallbackBuilder)
             for i, lv in ipairs(displayLvs) do
                 local bb = self.beadPool[i]
                 if not bb then
-                    bb = CreateFrame("Button", nil, scrub, BackdropTemplateMixin and "BackdropTemplate" or nil)
+                    bb = CreateFrame("Button", nil, scrub)
                     bb:SetSize(58, 22)
                     bb.lbl = bb:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
                     bb.lbl:SetPoint("CENTER", 0, 0)
@@ -756,7 +756,7 @@ function VV.BuildArmoryAndMirrorView(parent, ctx, legacyFallbackBuilder)
                 for idx, ch in ipairs(diff.changes) do
                     local row = self.diffPool[idx]
                     if not row then
-                        row = CreateFrame("Frame", nil, self.diffScroll.content, BackdropTemplateMixin and "BackdropTemplate" or nil)
+                        row = CreateFrame("Frame", nil, self.diffScroll.content)
                         row:SetSize(258, 42)
                         C.ApplyBox(row, { 0.065, 0.058, 0.050, 0.92 }, { 0.24, 0.50, 0.48, 0.65 }, 1)
                         row.top = row:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
@@ -852,7 +852,7 @@ function VV.BuildArmoryAndMirrorView(parent, ctx, legacyFallbackBuilder)
             local ly = 0
             if #items == 0 then
                 if not self.linEmpty then
-                    local ef = CreateFrame("Frame", nil, self.linScroll.content, BackdropTemplateMixin and "BackdropTemplate" or nil)
+                    local ef = CreateFrame("Frame", nil, self.linScroll.content)
                     ef:SetSize(496, 120)
                     C.ApplyBox(ef, { 0.068, 0.060, 0.050, 0.94 }, { 0.42, 0.34, 0.22, 0.65 }, 1)
                     ef.t1 = ef:CreateFontString(nil, "OVERLAY", "GameFontNormal")
@@ -876,7 +876,7 @@ function VV.BuildArmoryAndMirrorView(parent, ctx, legacyFallbackBuilder)
                 for idx, it in ipairs(items) do
                     local card = self.linCardPool[idx]
                     if not card then
-                        card = CreateFrame("Button", nil, self.linScroll.content, BackdropTemplateMixin and "BackdropTemplate" or nil)
+                        card = CreateFrame("Button", nil, self.linScroll.content)
                         card:SetSize(498, 70)
                         card:RegisterForClicks("LeftButtonUp")
 
@@ -900,7 +900,7 @@ function VV.BuildArmoryAndMirrorView(parent, ctx, legacyFallbackBuilder)
                         card.genTxt:SetPoint("CENTER", card.orb, "CENTER", 0, 0)
 
                         -- Inner framed weapon card (38..498 = 460px wide!)
-                        card.box = CreateFrame("Frame", nil, card, BackdropTemplateMixin and "BackdropTemplate" or nil)
+                        card.box = CreateFrame("Frame", nil, card)
                         card.box:SetPoint("TOPLEFT", 38, 0)
                         card.box:SetSize(460, 68)
 

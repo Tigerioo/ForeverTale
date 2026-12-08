@@ -12,7 +12,7 @@ local CONTENT_W = Drill.CONTENT_W or 854
 local function MakeTextRow(pool, idx, parent, w, h)
     local row = pool[idx]
     if not row then
-        row = CreateFrame("Button", nil, parent, BackdropTemplateMixin and "BackdropTemplate" or nil)
+        row = CreateFrame("Button", nil, parent)
         row:SetSize(w, h or 28)
         row.left = row:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
         row.left:SetPoint("LEFT", 8, 0)
@@ -34,8 +34,7 @@ end
 local function ShowInlineEditDialog(titleText, hintText, initialVal, onSave)
     local C = AC.Charts
     if not AC.inlineEditDialog then
-        local d = CreateFrame("Frame", "ForeverTaleInlineEditDialog", UIParent,
-            BackdropTemplateMixin and "BackdropTemplate" or nil)
+        local d = CreateFrame("Frame", "ForeverTaleInlineEditDialog", UIParent)
         d:SetSize(430, 140)
         d:SetPoint("CENTER", UIParent, "CENTER", 0, 70)
         d:SetFrameStrata("DIALOG")
@@ -1233,7 +1232,7 @@ Drill.RegisterView("heritage_detail", function(parent, H)
     v.bar:SetPoint("TOPLEFT", 18, -64)
 
     -- In-Context Heritage Strategy & Navigation Guide Card
-    local gBox = CreateFrame("Frame", nil, card, BackdropTemplateMixin and "BackdropTemplate" or nil)
+    local gBox = CreateFrame("Frame", nil, card)
     gBox:SetSize(CONTENT_W - 36, 54)
     gBox:SetPoint("TOPLEFT", 18, -98)
     C.ApplyBox(gBox, { 0.11, 0.095, 0.064, 0.95 }, { 0.68, 0.54, 0.24, 0.85 }, 1)
@@ -1423,7 +1422,7 @@ Drill.RegisterView("alt_inspector", function(parent, H)
         for idx, eq in ipairs(d.equipment) do
             local row = self.eqPool[idx]
             if not row then
-                row = CreateFrame("Button", nil, self.eqScroll.content, BackdropTemplateMixin and "BackdropTemplate" or nil)
+                row = CreateFrame("Button", nil, self.eqScroll.content)
                 row:SetSize(378, 30)
                 row.icon = row:CreateTexture(nil, "ARTWORK")
                 row.icon:SetSize(22, 22)
@@ -1555,7 +1554,7 @@ Drill.RegisterView("chronicle_archive", function(parent, H)
         cx = cx + cd.w + 4
     end
 
-    local sb = CreateFrame("EditBox", nil, topBar, BackdropTemplateMixin and "BackdropTemplate" or nil)
+    local sb = CreateFrame("EditBox", nil, topBar)
     sb:SetSize(210, 22)
     sb:SetPoint("RIGHT", -8, 0)
     sb:SetAutoFocus(false)
@@ -1602,7 +1601,7 @@ Drill.RegisterView("chronicle_archive", function(parent, H)
             local m = d.rows[idx]
             local row = self.pool[idx]
             if not row then
-                row = CreateFrame("Frame", nil, self.scroll.content, BackdropTemplateMixin and "BackdropTemplate" or nil)
+                row = CreateFrame("Frame", nil, self.scroll.content)
                 row:SetSize(CONTENT_W - 36, 42)
                 row.title = row:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
                 row.title:SetPoint("TOPLEFT", 10, -6)
@@ -1744,7 +1743,7 @@ Drill.RegisterView("adventure_guide", function(parent, H)
             for idx, ch in ipairs(list) do
                 local row = self.qPool[idx]
                 if not row then
-                    row = CreateFrame("Frame", nil, self.scroll.content, BackdropTemplateMixin and "BackdropTemplate" or nil)
+                    row = CreateFrame("Frame", nil, self.scroll.content)
                     row:SetSize(CONTENT_W - 36, 58)
                     row.title = row:CreateFontString(nil, "OVERLAY", "GameFontNormal")
                     row.title:SetPoint("TOPLEFT", 10, -7)
@@ -1808,7 +1807,7 @@ Drill.RegisterView("adventure_guide", function(parent, H)
             for idx, gm in ipairs(list) do
                 local row = self.gPool[idx]
                 if not row then
-                    row = CreateFrame("Frame", nil, self.scroll.content, BackdropTemplateMixin and "BackdropTemplate" or nil)
+                    row = CreateFrame("Frame", nil, self.scroll.content)
                     row:SetSize(CONTENT_W - 36, 54)
                     row.title = row:CreateFontString(nil, "OVERLAY", "GameFontNormal")
                     row.title:SetPoint("TOPLEFT", 10, -7)
@@ -1866,7 +1865,7 @@ Drill.RegisterView("adventure_guide", function(parent, H)
                 local gd = rec.guide or {}
                 local row = self.hPool[idx]
                 if not row then
-                    row = CreateFrame("Button", nil, self.scroll.content, BackdropTemplateMixin and "BackdropTemplate" or nil)
+                    row = CreateFrame("Button", nil, self.scroll.content)
                     row:SetSize(CONTENT_W - 36, 54)
                     row.ico = row:CreateTexture(nil, "ARTWORK")
                     row.ico:SetSize(30, 30)

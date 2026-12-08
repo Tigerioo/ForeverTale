@@ -19,8 +19,7 @@ end
 local function ShowSaveOutfitDialog(defaultName, slots, onSaved)
     local C = GetC()
     if not AC.studioSaveDialog then
-        local d = CreateFrame("Frame", "ForeverTaleStudioSaveDialog", UIParent,
-            BackdropTemplateMixin and "BackdropTemplate" or nil)
+        local d = CreateFrame("Frame", "ForeverTaleStudioSaveDialog", UIParent)
         d:SetSize(392, 162)
         d:SetPoint("CENTER", UIParent, "CENTER", 0, 60)
         d:SetFrameStrata("DIALOG")
@@ -44,7 +43,7 @@ local function ShowSaveOutfitDialog(defaultName, slots, onSaved)
         d.summaryTxt:SetPoint("TOPLEFT", 16, -40)
         d.summaryTxt:SetTextColor(0.56, 0.88, 0.84)
 
-        local eb = CreateFrame("EditBox", nil, d, BackdropTemplateMixin and "BackdropTemplate" or nil)
+        local eb = CreateFrame("EditBox", nil, d)
         eb:SetPoint("TOPLEFT", 16, -64)
         eb:SetSize(360, 28)
         eb:SetAutoFocus(false)
@@ -96,8 +95,7 @@ local function ShowSlotEquipmentPicker(slotId, studioCtx)
     local C = GetC()
     local VV = AC.VisualViews
     if not AC.studioPickerDialog then
-        local d = CreateFrame("Frame", "ForeverTaleStudioPickerDialog", UIParent,
-            BackdropTemplateMixin and "BackdropTemplate" or nil)
+        local d = CreateFrame("Frame", "ForeverTaleStudioPickerDialog", UIParent)
         d:SetSize(468, 560)
         d:SetFrameStrata("DIALOG")
         d:EnableMouse(true)
@@ -148,7 +146,7 @@ local function ShowSlotEquipmentPicker(slotId, studioCtx)
         prevSlotBtn:SetPoint("RIGHT", nextSlotBtn, "LEFT", -4, 0)
 
         -- Search EditBox row (y = -42)
-        local sb = CreateFrame("EditBox", nil, d, BackdropTemplateMixin and "BackdropTemplate" or nil)
+        local sb = CreateFrame("EditBox", nil, d)
         sb:SetPoint("TOPLEFT", 14, -42)
         sb:SetSize(374, 26)
         sb:SetAutoFocus(false)
@@ -310,7 +308,7 @@ local function ShowSlotEquipmentPicker(slotId, studioCtx)
 
             if #results == 0 then
                 if not self.emptyFrame then
-                    local ef = CreateFrame("Frame", nil, self.gridScroll.content, BackdropTemplateMixin and "BackdropTemplate" or nil)
+                    local ef = CreateFrame("Frame", nil, self.gridScroll.content)
                     ef:SetSize(418, 96)
                     C.ApplyBox(ef, { 0.065, 0.058, 0.050, 0.92 }, { 0.36, 0.30, 0.20, 0.65 }, 1)
                     ef.txt = ef:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
@@ -338,7 +336,7 @@ local function ShowSlotEquipmentPicker(slotId, studioCtx)
                 local row = math.floor((idx - 1) / 2)
                 local card = self.itemPool[idx]
                 if not card then
-                    card = CreateFrame("Button", nil, self.gridScroll.content, BackdropTemplateMixin and "BackdropTemplate" or nil)
+                    card = CreateFrame("Button", nil, self.gridScroll.content)
                     card:SetSize(208, 52)
                     card.ico = card:CreateTexture(nil, "ARTWORK")
                     card.ico:SetSize(36, 36)
@@ -521,10 +519,10 @@ if VV then
         VV.LayoutPillRow({ bSyncCur, bStrip, bSaveSet }, 14, -34, 8)
 
         -- Central 3D Stage Box (374 x 456)
-        local stageBox = CreateFrame("Frame", nil, stageCard, BackdropTemplateMixin and "BackdropTemplate" or nil)
+        local stageBox = CreateFrame("Frame", nil, stageCard)
         stageBox:SetPoint("TOPLEFT", 64, -68)
         stageBox:SetSize(374, 456)
-        C.ApplyBox(stageBox, { 0.042, 0.038, 0.034, 0.97 }, { 0.42, 0.34, 0.21, 0.72 }, 1)
+        C.ApplyBox(stageBox, { 0.042, 0.038, 0.034, 0.97 }, { 0.42, 0.34, 0.21, 0.72 }, 1, { keepDark = true })
 
         local halo = stageBox:CreateTexture(nil, "BACKGROUND")
         halo:SetTexture(Atlas and Atlas.HALO_TEXTURE or "Interface\\Buttons\\WHITE8x8")
@@ -669,7 +667,7 @@ if VV then
         VV.LayoutPillRow({ tsSets, tsSnap, tsNear }, 0, 0, 6)
         local tplSrcBtns = { sets = tsSets, snapshots = tsSnap, near = tsNear }
 
-        local tSearch = CreateFrame("EditBox", nil, tplHost, BackdropTemplateMixin and "BackdropTemplate" or nil)
+        local tSearch = CreateFrame("EditBox", nil, tplHost)
         tSearch:SetPoint("TOPLEFT", 0, -30)
         tSearch:SetSize(262, 24)
         tSearch:SetAutoFocus(false)
@@ -849,7 +847,7 @@ if VV then
 
                 if #filtered == 0 then
                     if not self.tplEmpty then
-                        local ef = CreateFrame("Frame", nil, self.tplScroll.content, BackdropTemplateMixin and "BackdropTemplate" or nil)
+                        local ef = CreateFrame("Frame", nil, self.tplScroll.content)
                         ef:SetSize(294, 108)
                         C.ApplyBox(ef, { 0.065, 0.058, 0.050, 0.92 }, { 0.36, 0.30, 0.20, 0.65 }, 1)
                         ef.txt = ef:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
@@ -875,7 +873,7 @@ if VV then
                         local tpl = filtered[startIdx + idx]
                         local card = self.tplPool[idx]
                         if not card then
-                            card = CreateFrame("Frame", nil, self.tplScroll.content, BackdropTemplateMixin and "BackdropTemplate" or nil)
+                            card = CreateFrame("Frame", nil, self.tplScroll.content)
                             card:SetSize(294, 82)
                             C.ApplyBox(card, { 0.075, 0.066, 0.055, 0.94 }, { 0.44, 0.35, 0.22, 0.72 }, 1)
 
@@ -967,7 +965,7 @@ if VV then
 
                 if #savedList == 0 then
                     if not self.savEmpty then
-                        local ef = CreateFrame("Frame", nil, self.savScroll.content, BackdropTemplateMixin and "BackdropTemplate" or nil)
+                        local ef = CreateFrame("Frame", nil, self.savScroll.content)
                         ef:SetSize(294, 118)
                         C.ApplyBox(ef, { 0.065, 0.058, 0.050, 0.92 }, { 0.36, 0.30, 0.20, 0.65 }, 1)
                         ef.txt = ef:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
@@ -988,7 +986,7 @@ if VV then
                     for idx, rec in ipairs(savedList) do
                         local card = self.savPool[idx]
                         if not card then
-                            card = CreateFrame("Frame", nil, self.savScroll.content, BackdropTemplateMixin and "BackdropTemplate" or nil)
+                            card = CreateFrame("Frame", nil, self.savScroll.content)
                             card:SetSize(294, 88)
                             C.ApplyBox(card, { 0.078, 0.068, 0.056, 0.95 }, { 0.48, 0.38, 0.22, 0.78 }, 1)
 

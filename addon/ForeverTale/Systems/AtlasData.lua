@@ -10,7 +10,7 @@ local L = AC.L
 local Atlas = {}
 AC.AtlasData = Atlas
 
-Atlas.MAP_TEXTURE = "Interface\\AddOns\\ForeverTale\\Media\\AzerothAtlas.tga"
+Atlas.MAP_TEXTURE = nil -- Native C_Map art tiles + 0-KB ocean gradient fallback (AzerothAtlas.tga retired)
 Atlas.WAX_TEXTURE = "Interface\\AddOns\\ForeverTale\\Media\\WaxSealRing.tga"
 Atlas.HALO_TEXTURE = "Interface\\AddOns\\ForeverTale\\Media\\GlowHalo.tga"
 Atlas.DOT_TEXTURE = "Interface\\AddOns\\ForeverTale\\Media\\DotSoft.tga"

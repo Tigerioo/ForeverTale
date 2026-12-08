@@ -190,7 +190,7 @@ function VV.BuildHunterPetsView(parent, ctx)
     bondCard:SetPoint("TOPLEFT", 374, -80)
     C.ApplyBox(bondCard, { 0.062, 0.054, 0.046, 0.98 }, C.COLORS.borderGold, 1)
 
-    local stageBox = CreateFrame("Frame", nil, bondCard, BackdropTemplateMixin and "BackdropTemplate" or nil)
+    local stageBox = CreateFrame("Frame", nil, bondCard)
     stageBox:SetPoint("TOPLEFT", 12, -12)
     stageBox:SetSize(456, 250)
     C.ApplyBox(stageBox, { 0.042, 0.038, 0.034, 0.98 }, { 0.40, 0.32, 0.20, 0.72 }, 1)
@@ -224,7 +224,7 @@ function VV.BuildHunterPetsView(parent, ctx)
         { lbl = "攻速 / 快乐" },
     }
     for i, cd in ipairs(chipDefs) do
-        local ch = CreateFrame("Frame", nil, bondCard, BackdropTemplateMixin and "BackdropTemplate" or nil)
+        local ch = CreateFrame("Frame", nil, bondCard)
         ch:SetSize(108, 48)
         ch:SetPoint("TOPLEFT", 12 + (i - 1) * 116, -272)
         C.ApplyBox(ch, { 0.085, 0.074, 0.062, 0.94 }, { 0.34, 0.28, 0.19, 0.72 }, 1)
@@ -254,7 +254,7 @@ function VV.BuildHunterPetsView(parent, ctx)
     memoLbl:SetText(L["宠物专属羁绊随笔（回车保存）："])
     memoLbl:SetTextColor(0.70, 0.64, 0.54)
 
-    local memoBox = CreateFrame("EditBox", nil, bondCard, BackdropTemplateMixin and "BackdropTemplate" or nil)
+    local memoBox = CreateFrame("EditBox", nil, bondCard)
     memoBox:SetPoint("TOPLEFT", 14, -460)
     memoBox:SetSize(372, 26)
     memoBox:SetAutoFocus(false)
@@ -308,7 +308,7 @@ function VV.BuildHunterPetsView(parent, ctx)
     end
     VV.LayoutPillRow(cfList, 0, -2, 5)
 
-    local cSearch = CreateFrame("EditBox", nil, cTop, BackdropTemplateMixin and "BackdropTemplate" or nil)
+    local cSearch = CreateFrame("EditBox", nil, cTop)
     cSearch:SetPoint("RIGHT", 0, 0)
     cSearch:SetSize(136, 22)
     cSearch:SetAutoFocus(false)
@@ -351,7 +351,7 @@ function VV.BuildHunterPetsView(parent, ctx)
     showCard:SetPoint("TOPLEFT", 526, -34)
     C.ApplyBox(showCard, { 0.060, 0.052, 0.044, 0.98 }, C.COLORS.borderGold, 1)
 
-    local showStage = CreateFrame("Frame", nil, showCard, BackdropTemplateMixin and "BackdropTemplate" or nil)
+    local showStage = CreateFrame("Frame", nil, showCard)
     showStage:SetPoint("TOPLEFT", 12, -12)
     showStage:SetSize(304, 246)
     C.ApplyBox(showStage, { 0.040, 0.036, 0.032, 0.98 }, { 0.38, 0.30, 0.19, 0.72 }, 1)
@@ -595,7 +595,7 @@ function VV.BuildHunterPetsView(parent, ctx)
                 for idx, rec in ipairs(filtered) do
                     local row = self.rosterPool[idx]
                     if not row then
-                        row = CreateFrame("Button", nil, self.rosterScroll.content, BackdropTemplateMixin and "BackdropTemplate" or nil)
+                        row = CreateFrame("Button", nil, self.rosterScroll.content)
                         row:SetSize(328, 56)
                         row.ico = row:CreateTexture(nil, "ARTWORK")
                         row.ico:SetSize(34, 34)
@@ -786,7 +786,7 @@ function VV.BuildHunterPetsView(parent, ctx)
                 local rowIdx = math.floor((idx - 1) / 2)
                 local card = self.codexPool[idx]
                 if not card then
-                    card = CreateFrame("Button", nil, self.codexScroll.content, BackdropTemplateMixin and "BackdropTemplate" or nil)
+                    card = CreateFrame("Button", nil, self.codexScroll.content)
                     card:SetSize(236, 62)
                     card.ico = card:CreateTexture(nil, "ARTWORK")
                     card.ico:SetSize(32, 32)
@@ -914,7 +914,7 @@ function VV.BuildHunterPetsView(parent, ctx)
 
                 local row = self.skListPool[idx]
                 if not row then
-                    row = CreateFrame("Button", nil, self.skListScroll.content, BackdropTemplateMixin and "BackdropTemplate" or nil)
+                    row = CreateFrame("Button", nil, self.skListScroll.content)
                     row:SetSize(262, 40)
                     row.ico = row:CreateTexture(nil, "ARTWORK")
                     row.ico:SetSize(24, 24)
@@ -980,7 +980,7 @@ function VV.BuildHunterPetsView(parent, ctx)
                         shownIdx = shownIdx + 1
                         local row = self.skRankPool[shownIdx]
                         if not row then
-                            row = CreateFrame("Frame", nil, self.skRankScroll.content, BackdropTemplateMixin and "BackdropTemplate" or nil)
+                            row = CreateFrame("Frame", nil, self.skRankScroll.content)
                             row:SetSize(514, 54)
                             row.title = row:CreateFontString(nil, "OVERLAY", "GameFontNormal")
                             row.title:SetPoint("TOPLEFT", 10, -8)
@@ -1058,7 +1058,7 @@ function VV.BuildHunterPetsView(parent, ctx)
                 local rowIdx = math.floor((idx - 1) / 2)
                 local card = self.famPool[idx]
                 if not card then
-                    card = CreateFrame("Frame", nil, self.famScroll.content, BackdropTemplateMixin and "BackdropTemplate" or nil)
+                    card = CreateFrame("Frame", nil, self.famScroll.content)
                     card:SetSize(404, 118)
                     C.ApplyBox(card, { 0.088, 0.078, 0.066, 0.94 }, { 0.36, 0.30, 0.21, 0.76 }, 1)
 

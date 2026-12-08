@@ -119,7 +119,7 @@ function VV.BuildTreasuryVaultView(parent, ctx, legacyFallbackBuilder)
     v.panOutLbl = v.scaleCanvas:CreateFontString(nil, "OVERLAY", "GameFontNormal")
     v.panOutLbl:SetTextColor(0.98, 0.56, 0.52)
 
-    v.netBadge = CreateFrame("Frame", nil, v.scaleCanvas, BackdropTemplateMixin and "BackdropTemplate" or nil)
+    v.netBadge = CreateFrame("Frame", nil, v.scaleCanvas)
     v.netBadge:SetSize(220, 22)
     v.netBadge:SetPoint("BOTTOM", 0, 4)
     C.ApplyBox(v.netBadge, { 0.08, 0.16, 0.11, 0.94 }, { 0.34, 0.84, 0.54, 0.82 }, 1)
@@ -131,7 +131,7 @@ function VV.BuildTreasuryVaultView(parent, ctx, legacyFallbackBuilder)
         { x = 14,  title = "赚钱引擎", col = { 0.96, 0.82, 0.44 }, barCol = { 0.92, 0.72, 0.28 }, dst = v.inRows },
         { x = 260, title = "吞金黑洞", col = { 0.96, 0.56, 0.52 }, barCol = { 0.86, 0.36, 0.34 }, dst = v.outRows },
     }) do
-        local box = CreateFrame("Frame", nil, scaleCard, BackdropTemplateMixin and "BackdropTemplate" or nil)
+        local box = CreateFrame("Frame", nil, scaleCard)
         box:SetSize(236, 138)
         box:SetPoint("BOTTOMLEFT", spec.x, 12)
         C.ApplyBox(box, { 0.055, 0.048, 0.042, 0.92 }, { 0.32, 0.26, 0.18, 0.65 }, 1)
@@ -167,16 +167,17 @@ function VV.BuildTreasuryVaultView(parent, ctx, legacyFallbackBuilder)
     chHead:SetText(L["梦想基金宝箱"])
     chHead:SetTextColor(0.96, 0.82, 0.46)
 
-    local chestHero = CreateFrame("Frame", nil, chestCard, BackdropTemplateMixin and "BackdropTemplate" or nil)
+    local chestHero = CreateFrame("Frame", nil, chestCard)
     chestHero:SetPoint("TOPLEFT", 14, -38)
     chestHero:SetSize(304, 66)
     C.ApplyBox(chestHero, { 0.07, 0.058, 0.044, 0.94 }, { 0.64, 0.48, 0.22, 0.78 }, 1)
 
     local chIco = chestHero:CreateTexture(nil, "ARTWORK")
-    chIco:SetSize(44, 44)
+    chIco:SetSize(42, 42)
     chIco:SetPoint("LEFT", 11, 0)
     chIco:SetTexture("Interface\\Icons\\Ability_Mount_RidingHorse")
     chIco:SetTexCoord(0.08, 0.92, 0.08, 0.92)
+    if AC.Surface and AC.Surface.ApplyCircleMask then AC.Surface.ApplyCircleMask(chestHero, chIco) end
 
     v.dreamTitle = chestHero:CreateFontString(nil, "OVERLAY", "GameFontNormalLarge")
     v.dreamTitle:SetPoint("TOPLEFT", 64, -12)
@@ -188,22 +189,37 @@ function VV.BuildTreasuryVaultView(parent, ctx, legacyFallbackBuilder)
 
     v.dreamPct = chestCard:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
     v.dreamPct:SetPoint("TOPLEFT", 14, -122)
+    v.dreamPct:SetWidth(164)
+    v.dreamPct:SetJustifyH("LEFT")
+    v.dreamPct:SetWordWrap(false)
     v.dreamPct:SetTextColor(0.96, 0.84, 0.50)
 
     v.dreamGap = chestCard:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
     v.dreamGap:SetPoint("TOPRIGHT", -14, -122)
+    v.dreamGap:SetWidth(134)
+    v.dreamGap:SetJustifyH("RIGHT")
+    v.dreamGap:SetWordWrap(false)
     v.dreamGap:SetTextColor(0.64, 0.58, 0.49)
 
-    local chTrack = CreateFrame("Frame", nil, chestCard, BackdropTemplateMixin and "BackdropTemplate" or nil)
+    local chTrack = CreateFrame("Frame", nil, chestCard)
     chTrack:SetPoint("TOPLEFT", 14, -142)
-    chTrack:SetSize(304, 16)
-    C.ApplyBox(chTrack, { 0.08, 0.07, 0.055, 0.96 }, { 0.56, 0.44, 0.22, 0.78 }, 1)
-    v.dreamFill = chTrack:CreateTexture(nil, "OVERLAY")
+    chTrack:SetSize(304, 14)
+    C.ApplyBox(chTrack, { 0.055, 0.048, 0.038, 0.96 }, { 0.56, 0.44, 0.22, 0.78 }, 1, { role = "well" })
+    v.dreamFill = chTrack:CreateTexture(nil, "ARTWORK")
     v.dreamFill:SetPoint("LEFT", 2, 0)
-    v.dreamFill:SetHeight(12)
-    v.dreamFill:SetColorTexture(0.94, 0.76, 0.30, 0.96)
+    v.dreamFill:SetHeight(10)
+    if AC.Surface and AC.Surface.SetHorizontalGradient then
+        AC.Surface.SetHorizontalGradient(v.dreamFill, 0.66, 0.46, 0.12, 0.98, 0.99, 0.84, 0.36, 1.0)
+    else
+        v.dreamFill:SetColorTexture(0.94, 0.76, 0.30, 0.96)
+    end
+    local dreamCap = chTrack:CreateTexture(nil, "OVERLAY")
+    dreamCap:SetSize(3, 10)
+    dreamCap:SetPoint("TOPRIGHT", v.dreamFill, "TOPRIGHT", 0, 0)
+    if type(dreamCap.SetBlendMode) == "function" then pcall(dreamCap.SetBlendMode, dreamCap, "ADD") end
+    dreamCap:SetColorTexture(1, 0.97, 0.86, 0.82)
 
-    local etaBox = CreateFrame("Frame", nil, chestCard, BackdropTemplateMixin and "BackdropTemplate" or nil)
+    local etaBox = CreateFrame("Frame", nil, chestCard)
     etaBox:SetPoint("TOPLEFT", 14, -172)
     etaBox:SetSize(304, 72)
     C.ApplyBox(etaBox, { 0.055, 0.11, 0.11, 0.92 }, { 0.28, 0.66, 0.62, 0.72 }, 1)
@@ -231,6 +247,30 @@ function VV.BuildTreasuryVaultView(parent, ctx, legacyFallbackBuilder)
     v.curveCanvas:SetPoint("TOPLEFT", 14, -36)
     v.curveCanvas:SetSize(516, 122)
     v.curveLines = {}
+    v.curveAreaCols = {}
+    v.curveYLabels = {}
+    for gi, frac in ipairs({ 0, 0.5, 1.0 }) do
+        local gy = 14 + math.floor(frac * 94)
+        local gl = v.curveCanvas:CreateTexture(nil, "BACKGROUND")
+        gl:SetPoint("BOTTOMLEFT", v.curveCanvas, "BOTTOMLEFT", 46, gy)
+        gl:SetSize(464, 1)
+        gl:SetColorTexture(0.66, 0.54, 0.30, gi == 1 and 0.46 or 0.18)
+        local yl = v.curveCanvas:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+        if AC.Theme and AC.Theme.ApplyFont then AC.Theme.ApplyFont(yl, "Micro", "textMuted") end
+        yl:SetPoint("RIGHT", gl, "LEFT", -4, 0)
+        v.curveYLabels[gi] = yl
+    end
+    v.curvePeakHalo = v.curveCanvas:CreateTexture(nil, "OVERLAY", nil, 3)
+    v.curvePeakHalo:SetSize(20, 20)
+    v.curvePeakHalo:SetTexture(AC.MEDIA_PATH .. "GlowHalo.tga")
+    if type(v.curvePeakHalo.SetBlendMode) == "function" then pcall(v.curvePeakHalo.SetBlendMode, v.curvePeakHalo, "ADD") end
+    v.curvePeakHalo:SetVertexColor(1.0, 0.86, 0.36, 0.65)
+    v.curvePeakHalo:Hide()
+    v.curvePeakDot = v.curveCanvas:CreateTexture(nil, "OVERLAY", nil, 4)
+    v.curvePeakDot:SetSize(8, 8)
+    v.curvePeakDot:SetTexture(AC.MEDIA_PATH .. "DotSoft.tga")
+    v.curvePeakDot:SetVertexColor(1.0, 0.96, 0.78, 1.0)
+    v.curvePeakDot:Hide()
 
     local hofCard = C.CreateCard(vaultHost, 298, 172, C.COLORS.borderSubtle)
     hofCard:SetPoint("TOPLEFT", 556, -428)
@@ -281,11 +321,12 @@ function VV.BuildTreasuryVaultView(parent, ctx, legacyFallbackBuilder)
         local familyCopper = (wb and wb.totalCopper) or 0
         local charCount = (wb and wb.charCount) or 0
 
-        self.vaultKpis[1].val:SetText(AC.FormatMoney(curCopper))
-        self.vaultKpis[1].right:SetText(string.format(L["净收支 %s"], (deep.net or 0) >= 0 and ("+" .. AC.FormatMoney(deep.net or 0)) or ("-" .. AC.FormatMoney(math.abs(deep.net or 0)))))
-        self.vaultKpis[2].val:SetText(AC.FormatMoney(peakCopper))
+        local richM = AC.FormatRichMoney or AC.FormatMoney
+        self.vaultKpis[1].val:SetText(richM(curCopper, false))
+        self.vaultKpis[1].right:SetText(string.format(L["净收支 %s"], (deep.net or 0) >= 0 and ("+" .. richM(deep.net or 0, true)) or ("-" .. richM(math.abs(deep.net or 0), true))))
+        self.vaultKpis[2].val:SetText(richM(peakCopper, false))
         self.vaultKpis[2].right:SetText(string.format("Lv.%d", ov.level or 1))
-        self.vaultKpis[3].val:SetText(AC.FormatMoney(familyCopper))
+        self.vaultKpis[3].val:SetText(richM(familyCopper, false))
         self.vaultKpis[3].right:SetText(string.format(L["%d 名角色 · 明细"], charCount))
 
         -- Draw Dynamic Tilted Balance Scale inside roomy 482 x 114 canvas!
@@ -365,8 +406,8 @@ function VV.BuildTreasuryVaultView(parent, ctx, legacyFallbackBuilder)
         local pct = math.min(100, (curCopper / targetCopper) * 100)
         self.dreamTitle:SetText(targetG == 100 and L["40 级小马圆梦计划"] or L["60 级千金马圆梦计划"])
         self.dreamSub:SetText(string.format(L["目标：%d 金（骑术与战马）"], targetG))
-        self.dreamPct:SetText(string.format(L["已攒 %s (%.1f%%)"], AC.FormatCompactMoney(curCopper), pct))
-        self.dreamGap:SetText(curCopper >= targetCopper and L["已达标！"] or (L["还差 "] .. AC.FormatCompactMoney(targetCopper - curCopper)))
+        self.dreamPct:SetText(string.format(L["已攒 %s (%.0f%%)"], richM(curCopper, true), pct))
+        self.dreamGap:SetText(curCopper >= targetCopper and L["已达标！"] or (L["还差 "] .. richM(targetCopper - curCopper, true)))
         self.dreamFill:SetWidth(math.max(4, math.floor(300 * pct / 100)))
 
         if curCopper >= targetCopper then
@@ -393,6 +434,9 @@ function VV.BuildTreasuryVaultView(parent, ctx, legacyFallbackBuilder)
             or L["可在「流水与目标」查看明细与愿望单"])
 
         ClearPool(self.curveLines)
+        ClearPool(self.curveAreaCols)
+        if self.curvePeakHalo then self.curvePeakHalo:Hide() end
+        if self.curvePeakDot then self.curvePeakDot:Hide() end
         local raw = (db and db.goldLedger) or {}
         local pts = {}
         local nPts = math.min(18, #raw)
@@ -406,16 +450,55 @@ function VV.BuildTreasuryVaultView(parent, ctx, legacyFallbackBuilder)
                 if not maxB or b > maxB then maxB = b end
             end
             local span = math.max(1, (maxB or 1) - (minB or 0))
+            if self.curveYLabels then
+                self.curveYLabels[1]:SetText(richM(minB or 0, true))
+                self.curveYLabels[2]:SetText(richM(math.floor(((minB or 0) + (maxB or 0)) * 0.5), true))
+                self.curveYLabels[3]:SetText(richM(maxB or 0, true))
+            end
             local ci = 1
+            local colIdx = 0
+            local plotX0, plotW = 50, 456
+            local lastX, lastY = plotX0, 14
             for i = 1, #pts - 1 do
-                local x1 = 10 + (i - 1) * (496 / math.max(1, #pts - 1))
-                local y1 = 12 + ((pts[i] - minB) / span) * 96
-                local x2 = 10 + i * (496 / math.max(1, #pts - 1))
-                local y2 = 12 + ((pts[i + 1] - minB) / span) * 96
-                ci = VV.DrawSegment(self.curveCanvas, self.curveLines, ci, x1, y1, x2, y2, 2.4, 0.96, 0.80, 0.36, 0.96)
+                local x1 = plotX0 + (i - 1) * (plotW / math.max(1, #pts - 1))
+                local y1 = 14 + ((pts[i] - minB) / span) * 94
+                local x2 = plotX0 + i * (plotW / math.max(1, #pts - 1))
+                local y2 = 14 + ((pts[i + 1] - minB) / span) * 94
+                -- GPU Vertical Area-Gradient Column Fill under sparkline!
+                colIdx = colIdx + 1
+                local col = self.curveAreaCols[colIdx]
+                if not col then
+                    col = self.curveCanvas:CreateTexture(nil, "BACKGROUND", nil, 1)
+                    self.curveAreaCols[colIdx] = col
+                end
+                local midH = math.max(2, ((y1 + y2) * 0.5) - 14)
+                col:ClearAllPoints()
+                col:SetPoint("BOTTOMLEFT", self.curveCanvas, "BOTTOMLEFT", x1, 14)
+                col:SetSize(math.max(2, (x2 - x1) + 1), midH)
+                if AC.Surface and AC.Surface.SetVerticalGradient then
+                    AC.Surface.SetVerticalGradient(col, 0.97, 0.79, 0.30, 0.28, 0.97, 0.79, 0.30, 0.01)
+                else
+                    col:SetColorTexture(0.97, 0.79, 0.30, 0.14)
+                end
+                col:Show()
+                ci = VV.DrawSegment(self.curveCanvas, self.curveLines, ci, x1, y1, x2, y2, 2.4, 0.98, 0.82, 0.36, 0.98)
+                lastX, lastY = x2, y2
+            end
+            if self.curvePeakHalo and self.curvePeakDot then
+                self.curvePeakHalo:ClearAllPoints()
+                self.curvePeakHalo:SetPoint("CENTER", self.curveCanvas, "BOTTOMLEFT", lastX, lastY)
+                self.curvePeakHalo:Show()
+                self.curvePeakDot:ClearAllPoints()
+                self.curvePeakDot:SetPoint("CENTER", self.curveCanvas, "BOTTOMLEFT", lastX, lastY)
+                self.curvePeakDot:Show()
             end
         else
-            VV.DrawSegment(self.curveCanvas, self.curveLines, 1, 10, 52, 506, 52, 2, 0.45, 0.38, 0.25, 0.55)
+            if self.curveYLabels then
+                self.curveYLabels[1]:SetText("0")
+                self.curveYLabels[2]:SetText("")
+                self.curveYLabels[3]:SetText("")
+            end
+            VV.DrawSegment(self.curveCanvas, self.curveLines, 1, 50, 52, 506, 52, 2, 0.45, 0.38, 0.25, 0.55)
         end
 
         local bIn = deep.topIn and deep.topIn[1]

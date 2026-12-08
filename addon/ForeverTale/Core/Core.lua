@@ -252,6 +252,52 @@ function AC.FormatCompactMoney(copper)
     return isEn and string.format("%s%dg %ds", sign, g, s) or string.format("%s%d金%d银", sign, g, s)
 end
 
+-- Crisp Blizzard native inline coin icons (0 KB, ~45% narrower than Chinese text -> eliminates card truncation!)
+local COIN_GOLD   = "|TInterface\\MoneyFrame\\UI-GoldIcon:11:11:1:0|t"
+local COIN_SILVER = "|TInterface\\MoneyFrame\\UI-SilverIcon:11:11:1:0|t"
+local COIN_COPPER = "|TInterface\\MoneyFrame\\UI-CopperIcon:11:11:1:0|t"
+
+function AC.FormatRichMoney(copper, compact)
+    copper = math.floor(copper or 0)
+    local sign = copper < 0 and "-" or ""
+    local absCopper = math.abs(copper)
+    local g = math.floor(absCopper / 10000)
+    local s = math.floor((absCopper % 10000) / 100)
+    local c = absCopper % 100
+    if g > 0 then
+        if compact then
+            if g >= 1000 or s == 0 then
+                return string.format("%s%d%s", sign, g, COIN_GOLD)
+            end
+            return string.format("%s%d%s %d%s", sign, g, COIN_GOLD, s, COIN_SILVER)
+        end
+        if s > 0 and c > 0 then
+            return string.format("%s%d%s %d%s %d%s", sign, g, COIN_GOLD, s, COIN_SILVER, c, COIN_COPPER)
+        elseif s > 0 then
+            return string.format("%s%d%s %d%s", sign, g, COIN_GOLD, s, COIN_SILVER)
+        elseif c > 0 then
+            return string.format("%s%d%s %d%s", sign, g, COIN_GOLD, c, COIN_COPPER)
+        else
+            return string.format("%s%d%s", sign, g, COIN_GOLD)
+        end
+    elseif s > 0 then
+        if compact or c == 0 then
+            return string.format("%s%d%s", sign, s, COIN_SILVER)
+        end
+        return string.format("%s%d%s %d%s", sign, s, COIN_SILVER, c, COIN_COPPER)
+    else
+        return string.format("%s%d%s", sign, c, COIN_COPPER)
+    end
+end
+
+function AC.FormatSignedRichMoney(copper, compact)
+    copper = math.floor(copper or 0)
+    if copper > 0 then
+        return "+" .. AC.FormatRichMoney(copper, compact)
+    end
+    return AC.FormatRichMoney(copper, compact)
+end
+
 function AC.Print(msg)
     if DEFAULT_CHAT_FRAME then
         DEFAULT_CHAT_FRAME:AddMessage(AC.L["|cFFC89B3C[ForeverTale]|r "] .. tostring(msg))
@@ -551,6 +597,8 @@ local DEFAULT_SETTINGS = {
     navExternalBridge = true, -- Auto-bridge to Polestar / Shortest Path Forever public API when installed
     lastSeenChangelogVersion = "",
     onboardingDone = false,   -- 3-step first-open guide
+    uiTheme = "obsidian",     -- "obsidian" (Obsidian Gold Codex) | "parchment" (Classic Parchment Chronicle)
+    reducedMotion = false,    -- Disable GPU micro-animations when true
     locale = "auto",        -- "auto" | "zh" | "en"
 }
 

@@ -26,8 +26,7 @@ AC.Dialogs = Dialogs
 local function ShowNoteDialog()
     local C = GetC()
     if not AC.noteDialog then
-        local d = CreateFrame("Frame", "ForeverTaleNoteDialog", UIParent,
-            BackdropTemplateMixin and "BackdropTemplate" or nil)
+        local d = CreateFrame("Frame", "ForeverTaleNoteDialog", UIParent)
         d:SetSize(420, 130)
         d:SetPoint("CENTER", UIParent, "CENTER", 0, 80)
         d:SetFrameStrata("DIALOG")
@@ -44,7 +43,7 @@ local function ShowNoteDialog()
         title:SetText(L["记一句随笔"])
         title:SetTextColor(0.95, 0.80, 0.45)
 
-        local eb = CreateFrame("EditBox", nil, d, BackdropTemplateMixin and "BackdropTemplate" or nil)
+        local eb = CreateFrame("EditBox", nil, d)
         eb:SetSize(388, 30)
         eb:SetPoint("TOPLEFT", 16, -40)
         eb:SetAutoFocus(true)
@@ -85,8 +84,7 @@ end
 local function ShowExportDialog()
     local C = GetC()
     if not AC.exportDialog then
-        local d = CreateFrame("Frame", "ForeverTaleExportDialog", UIParent,
-            BackdropTemplateMixin and "BackdropTemplate" or nil)
+        local d = CreateFrame("Frame", "ForeverTaleExportDialog", UIParent)
         d:SetSize(560, 390)
         d:SetPoint("CENTER", UIParent, "CENTER", 0, 30)
         d:SetFrameStrata("DIALOG")
@@ -164,8 +162,7 @@ function AC.ShowFeedbackDialog()
 
         local rowH = 68
         local dlgH = 114 + #items * rowH + 44
-        local d = CreateFrame("Frame", "ForeverTaleFeedbackDialog", UIParent,
-            BackdropTemplateMixin and "BackdropTemplate" or nil)
+        local d = CreateFrame("Frame", "ForeverTaleFeedbackDialog", UIParent)
         d:SetSize(510, dlgH)
         d:SetPoint("CENTER", UIParent, "CENTER", 0, 40)
         d:SetFrameStrata("DIALOG")
@@ -196,12 +193,12 @@ function AC.ShowFeedbackDialog()
         d.boxes = {}
         local startY = -78
         for i, item in ipairs(items) do
-            local card = CreateFrame("Frame", nil, d, BackdropTemplateMixin and "BackdropTemplate" or nil)
+            local card = CreateFrame("Frame", nil, d)
             card:SetPoint("TOPLEFT", 16, startY - (i - 1) * rowH)
             card:SetSize(478, 60)
             C.ApplyBox(card, { 0.075, 0.066, 0.056, 0.94 }, { 0.40, 0.33, 0.22, 0.74 }, 1)
 
-            local pill = CreateFrame("Frame", nil, card, BackdropTemplateMixin and "BackdropTemplate" or nil)
+            local pill = CreateFrame("Frame", nil, card)
             pill:SetPoint("TOPLEFT", 8, -7)
             pill:SetSize(74, 18)
             C.ApplyBox(pill, item.badgeBg, item.badgeBorder, 1)
@@ -215,7 +212,7 @@ function AC.ShowFeedbackDialog()
             lbl:SetText(item.title)
             lbl:SetTextColor(0.92, 0.86, 0.74)
 
-            local eb = CreateFrame("EditBox", nil, card, BackdropTemplateMixin and "BackdropTemplate" or nil)
+            local eb = CreateFrame("EditBox", nil, card)
             eb:SetPoint("BOTTOMLEFT", 8, 7)
             eb:SetSize(386, 24)
             eb:SetAutoFocus(false)
@@ -274,8 +271,7 @@ end
 local function ShowAddRivalDialog()
     local C = GetC()
     if not AC.addRivalDialog then
-        local d = CreateFrame("Frame", "ForeverTaleAddRivalDialog", UIParent,
-            BackdropTemplateMixin and "BackdropTemplate" or nil)
+        local d = CreateFrame("Frame", "ForeverTaleAddRivalDialog", UIParent)
         d:SetSize(420, 186)
         d:SetPoint("CENTER", UIParent, "CENTER", 0, 70)
         d:SetFrameStrata("DIALOG")
@@ -360,8 +356,7 @@ end
 local function ShowAllyNoteDialog(allyName, currentNote)
     local C = GetC()
     if not AC.allyNoteDialog then
-        local d = CreateFrame("Frame", "ForeverTaleAllyNoteDialog", UIParent,
-            BackdropTemplateMixin and "BackdropTemplate" or nil)
+        local d = CreateFrame("Frame", "ForeverTaleAllyNoteDialog", UIParent)
         d:SetSize(420, 140)
         d:SetPoint("CENTER", UIParent, "CENTER", 0, 70)
         d:SetFrameStrata("DIALOG")
@@ -421,8 +416,7 @@ AC.OpenAddRivalDialog = ShowAddRivalDialog
 local function ShowGoalDialog()
     local C = GetC()
     if not AC.goalDialog then
-        local d = CreateFrame("Frame", "ForeverTaleGoalDialog", UIParent,
-            BackdropTemplateMixin and "BackdropTemplate" or nil)
+        local d = CreateFrame("Frame", "ForeverTaleGoalDialog", UIParent)
         d:SetSize(468, 390)
         d:SetPoint("CENTER", UIParent, "CENTER", 0, 40)
         d:SetFrameStrata("DIALOG")
@@ -537,7 +531,7 @@ local function ShowGoalDialog()
         numLbl:SetText(L["目标数值："])
         numLbl:SetTextColor(0.70, 0.66, 0.58)
 
-        local numBox = CreateFrame("EditBox", nil, d, BackdropTemplateMixin and "BackdropTemplate" or nil)
+        local numBox = CreateFrame("EditBox", nil, d)
         numBox:SetSize(84, 24)
         numBox:SetPoint("LEFT", numLbl, "RIGHT", 6, 0)
         numBox:SetAutoFocus(false)
@@ -553,7 +547,7 @@ local function ShowGoalDialog()
         nameLbl:SetText(L["名称(选填)："])
         nameLbl:SetTextColor(0.70, 0.66, 0.58)
 
-        local nameBox = CreateFrame("EditBox", nil, d, BackdropTemplateMixin and "BackdropTemplate" or nil)
+        local nameBox = CreateFrame("EditBox", nil, d)
         nameBox:SetSize(166, 24)
         nameBox:SetPoint("LEFT", nameLbl, "RIGHT", 6, 0)
         nameBox:SetAutoFocus(false)
@@ -700,7 +694,7 @@ local function ShowOnboarding(stepIdx)
     if not AC.uiFrame then return end
     local C = GetC()
     if not onboardingOverlay then
-        local ov = CreateFrame("Frame", nil, AC.uiFrame, BackdropTemplateMixin and "BackdropTemplate" or nil)
+        local ov = CreateFrame("Frame", nil, AC.uiFrame)
         ov:SetAllPoints(AC.uiFrame)
         ov:SetFrameLevel(AC.uiFrame:GetFrameLevel() + 20)
         ov:EnableMouse(true)
@@ -708,7 +702,7 @@ local function ShowOnboarding(stepIdx)
         dim:SetAllPoints(ov)
         dim:SetColorTexture(0, 0, 0, 0.62)
 
-        local box = CreateFrame("Frame", nil, ov, BackdropTemplateMixin and "BackdropTemplate" or nil)
+        local box = CreateFrame("Frame", nil, ov)
         box:SetSize(440, 208)
         box:SetPoint("CENTER", ov, "CENTER", 0, 12)
         C.ApplyBox(box, { 0.08, 0.07, 0.06, 0.99 }, C.COLORS.borderBright, 2)

@@ -419,7 +419,7 @@ Drill.RegisterView("mounts", function(parent, H)
             local m = filtered[idx]
             local row = self.listPool[idx]
             if not row then
-                row = CreateFrame("Button", nil, self.listScroll.content, BackdropTemplateMixin and "BackdropTemplate" or nil)
+                row = CreateFrame("Button", nil, self.listScroll.content)
                 row:SetSize(396, 40)
                 row.icon = row:CreateTexture(nil, "ARTWORK")
                 row.icon:SetSize(28, 28)
@@ -604,7 +604,7 @@ Drill.RegisterView("wardrobe_cat", function(parent, H)
             local it = filtered[idx]
             local row = self.itemPool[idx]
             if not row then
-                row = CreateFrame("Button", nil, self.itemScroll.content, BackdropTemplateMixin and "BackdropTemplate" or nil)
+                row = CreateFrame("Button", nil, self.itemScroll.content)
                 row:SetSize(412, 34)
                 row.icon = row:CreateTexture(nil, "ARTWORK")
                 row.icon:SetSize(24, 24)
@@ -779,7 +779,7 @@ Drill.RegisterView("transmog_sets", function(parent, H)
             for idx, pc in ipairs(chosen.pieces or {}) do
                 local row = self.piecePool[idx]
                 if not row then
-                    row = CreateFrame("Button", nil, self.pieceScroll.content, BackdropTemplateMixin and "BackdropTemplate" or nil)
+                    row = CreateFrame("Button", nil, self.pieceScroll.content)
                     row:SetSize(304, 34)
                     row.icon = row:CreateTexture(nil, "ARTWORK")
                     row.icon:SetSize(24, 24)
@@ -948,7 +948,7 @@ Drill.RegisterView("pets", function(parent, H)
             local p = list[idx]
             local row = self.listPool[idx]
             if not row then
-                row = CreateFrame("Button", nil, self.listScroll.content, BackdropTemplateMixin and "BackdropTemplate" or nil)
+                row = CreateFrame("Button", nil, self.listScroll.content)
                 row:SetSize(412, 38)
                 row.icon = row:CreateTexture(nil, "ARTWORK")
                 row.icon:SetSize(26, 26)
@@ -1048,7 +1048,7 @@ Drill.RegisterView("toys", function(parent, H)
             local t = list[idx]
             local row = self.pool[idx]
             if not row then
-                row = CreateFrame("Button", nil, self.scroll.content, BackdropTemplateMixin and "BackdropTemplate" or nil)
+                row = CreateFrame("Button", nil, self.scroll.content)
                 row:SetSize(316, 34)
                 row.icon = row:CreateTexture(nil, "ARTWORK")
                 row.icon:SetSize(24, 24)
@@ -1129,7 +1129,7 @@ Drill.RegisterView("slot_lineage", function(parent, H)
         for idx, it in ipairs(data.items or {}) do
             local row = self.pool[idx]
             if not row then
-                row = CreateFrame("Button", nil, self.scroll.content, BackdropTemplateMixin and "BackdropTemplate" or nil)
+                row = CreateFrame("Button", nil, self.scroll.content)
                 row:SetSize(CONTENT_W - 36, 52)
                 row.icon = row:CreateTexture(nil, "ARTWORK")
                 row.icon:SetSize(32, 32)

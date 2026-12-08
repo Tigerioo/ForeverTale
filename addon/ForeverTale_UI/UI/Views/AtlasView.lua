@@ -101,7 +101,11 @@ function VV.BuildAtlasJourneyView(parent, ctx, legacyFallbackBuilder)
 
     local fallbackBg = mapLayer:CreateTexture(nil, "BACKGROUND")
     fallbackBg:SetAllPoints(mapLayer)
-    fallbackBg:SetTexture(Atlas and Atlas.MAP_TEXTURE or "Interface\\Buttons\\WHITE8x8")
+    if AC.Surface and AC.Surface.SetVerticalGradient then
+        AC.Surface.SetVerticalGradient(fallbackBg, 0.08, 0.13, 0.17, 1.0, 0.04, 0.07, 0.10, 1.0)
+    else
+        fallbackBg:SetColorTexture(0.06, 0.10, 0.14, 1.0)
+    end
 
     v.mapTiles = {}
     v.heatPool = {}
@@ -233,7 +237,7 @@ function VV.BuildAtlasJourneyView(parent, ctx, legacyFallbackBuilder)
     backContBtn:SetFrameLevel(35)
     backContBtn:Hide()
 
-    local zoomFooter = CreateFrame("Frame", nil, mapCanvas, BackdropTemplateMixin and "BackdropTemplate" or nil)
+    local zoomFooter = CreateFrame("Frame", nil, mapCanvas)
     zoomFooter:SetPoint("BOTTOMLEFT", 10, 8)
     zoomFooter:SetPoint("BOTTOMRIGHT", -10, 8)
     zoomFooter:SetHeight(24)
@@ -269,7 +273,7 @@ function VV.BuildAtlasJourneyView(parent, ctx, legacyFallbackBuilder)
     v.legLine:SetTextColor(0.84, 0.78, 0.66)
 
     -- Continent explore progress bar
-    local pTrack = CreateFrame("Frame", nil, legCard, BackdropTemplateMixin and "BackdropTemplate" or nil)
+    local pTrack = CreateFrame("Frame", nil, legCard)
     pTrack:SetPoint("TOPLEFT", 12, -58)
     pTrack:SetSize(558, 12)
     C.ApplyBox(pTrack, { 0.08, 0.07, 0.055, 0.96 }, { 0.44, 0.36, 0.22, 0.72 }, 1)
@@ -316,7 +320,7 @@ function VV.BuildAtlasJourneyView(parent, ctx, legacyFallbackBuilder)
     v.pcSub:SetTextColor(0.54, 0.90, 0.86)
 
     -- Clear 2-metric truth boxes (Blizzard Official Explore vs ForeverTale Tracked Time)
-    v.pcBoxExplore = CreateFrame("Frame", nil, pc, BackdropTemplateMixin and "BackdropTemplate" or nil)
+    v.pcBoxExplore = CreateFrame("Frame", nil, pc)
     v.pcBoxExplore:SetPoint("TOPLEFT", 12, -56)
     v.pcBoxExplore:SetSize(114, 48)
     C.ApplyBox(v.pcBoxExplore, { 0.055, 0.048, 0.040, 0.92 }, { 0.38, 0.30, 0.19, 0.70 }, 1)
@@ -326,7 +330,7 @@ function VV.BuildAtlasJourneyView(parent, ctx, legacyFallbackBuilder)
     v.pcValExplore = v.pcBoxExplore:CreateFontString(nil, "OVERLAY", "GameFontNormal")
     v.pcValExplore:SetPoint("BOTTOMLEFT", 7, 7); v.pcValExplore:SetTextColor(0.96, 0.84, 0.52)
 
-    v.pcBoxTime = CreateFrame("Frame", nil, pc, BackdropTemplateMixin and "BackdropTemplate" or nil)
+    v.pcBoxTime = CreateFrame("Frame", nil, pc)
     v.pcBoxTime:SetPoint("TOPRIGHT", -12, -56)
     v.pcBoxTime:SetSize(114, 48)
     C.ApplyBox(v.pcBoxTime, { 0.055, 0.048, 0.040, 0.92 }, { 0.38, 0.30, 0.19, 0.70 }, 1)
@@ -881,7 +885,7 @@ function VV.BuildAtlasJourneyView(parent, ctx, legacyFallbackBuilder)
                     pb.orb = pb:CreateTexture(nil, "ARTWORK")
                     pb.orb:SetTexture(Atlas and Atlas.DOT_TEXTURE or "Interface\\Buttons\\WHITE8x8")
                     pb.orb:SetPoint("CENTER", 0, 0)
-                    pb.tagBg = CreateFrame("Frame", nil, pb, BackdropTemplateMixin and "BackdropTemplate" or nil)
+                    pb.tagBg = CreateFrame("Frame", nil, pb)
                     pb.tagBg:SetHeight(17)
                     pb.tagBg:SetPoint("LEFT", pb, "RIGHT", 0, 0)
                     C.ApplyBox(pb.tagBg, { 0.04, 0.036, 0.030, 0.90 }, { 0.62, 0.48, 0.24, 0.80 }, 1)
@@ -1139,7 +1143,7 @@ function VV.BuildAtlasJourneyView(parent, ctx, legacyFallbackBuilder)
                 local item = listItems[idx]
                 local row = self.radarPool[idx]
                 if not row then
-                    row = CreateFrame("Button", nil, self.radarScroll.content, BackdropTemplateMixin and "BackdropTemplate" or nil)
+                    row = CreateFrame("Button", nil, self.radarScroll.content)
                     row:SetSize(226, 30)
                     row.nm = row:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
                     row.nm:SetPoint("LEFT", 8, 0)

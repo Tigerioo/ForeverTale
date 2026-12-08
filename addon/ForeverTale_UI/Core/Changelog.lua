@@ -255,7 +255,11 @@ local changelogFrame = nil
 local isPopupMode = false
 local pendingPopupAfterCombat = false
 
-local function ApplyBox(frame, bg, border, edgeSize)
+local function ApplyBox(frame, bg, border, edgeSize, opts)
+    if AC.Surface and AC.Surface.Skin then
+        AC.Surface.Skin(frame, bg, border, edgeSize or 1, opts)
+        return
+    end
     if frame.SetBackdrop then
         frame:SetBackdrop({
             bgFile = "Interface\\Buttons\\WHITE8x8",
@@ -270,24 +274,13 @@ local function ApplyBox(frame, bg, border, edgeSize)
 end
 
 local function AddGoldCorners(parent, len)
-    len = len or 14
-    local thick = 2
-    local specs = {
-        { "TOPLEFT", 0, 0, len, thick }, { "TOPLEFT", 0, 0, thick, len },
-        { "TOPRIGHT", 0, 0, len, thick }, { "TOPRIGHT", 0, 0, thick, len },
-        { "BOTTOMLEFT", 0, 0, len, thick }, { "BOTTOMLEFT", 0, 0, thick, len },
-        { "BOTTOMRIGHT", 0, 0, len, thick }, { "BOTTOMRIGHT", 0, 0, thick, len },
-    }
-    for _, s in ipairs(specs) do
-        local t = parent:CreateTexture(nil, "OVERLAY")
-        t:SetPoint(s[1], parent, s[1], s[2], s[3])
-        t:SetSize(s[4], s[5])
-        t:SetColorTexture(0.94, 0.78, 0.42, 0.98)
+    if AC.Surface and AC.Surface.AddCornerFiligree then
+        return AC.Surface.AddCornerFiligree(parent, len or 14, 2)
     end
 end
 
 local function CreateBtn(parent, text, w, h, primary, onClick)
-    local btn = CreateFrame("Button", nil, parent, BackdropTemplateMixin and "BackdropTemplate" or nil)
+    local btn = CreateFrame("Button", nil, parent)
     btn:SetSize(w, h)
     if primary then
         ApplyBox(btn, { 0.85, 0.65, 0.24, 1 }, { 0.98, 0.84, 0.46, 1 }, 1)
@@ -371,7 +364,7 @@ local function PopulateEntries(f, latestOnly)
         local headline = (isEn and rel.titleEn) or rel.titleZh or ""
         local isCurrent = (rel.version == AC.VERSION)
 
-        local card = CreateFrame("Frame", nil, content, BackdropTemplateMixin and "BackdropTemplate" or nil)
+        local card = CreateFrame("Frame", nil, content)
         card:SetWidth(cardW)
         card:SetPoint("TOPLEFT", content, "TOPLEFT", 2, y)
         if isCurrent then
@@ -435,7 +428,7 @@ local function EnsureChangelogFrame()
         return changelogFrame
     end
 
-    local f = CreateFrame("Frame", "ForeverTaleChangelogFrame", UIParent, BackdropTemplateMixin and "BackdropTemplate" or nil)
+    local f = CreateFrame("Frame", "ForeverTaleChangelogFrame", UIParent)
     f:SetSize(534, 446)
     f:SetPoint("CENTER", UIParent, "CENTER", 0, 24)
     f:SetFrameStrata("DIALOG")
@@ -445,7 +438,7 @@ local function EnsureChangelogFrame()
     f:RegisterForDrag("LeftButton")
     f:SetScript("OnDragStart", f.StartMoving)
     f:SetScript("OnDragStop", f.StopMovingOrSizing)
-    ApplyBox(f, { 0.06, 0.054, 0.046, 0.98 }, { 0.78, 0.62, 0.28, 0.96 }, 2)
+    ApplyBox(f, { 0.06, 0.054, 0.046, 0.98 }, { 0.78, 0.62, 0.28, 0.96 }, 2, { role = "hero", grain = true, shadow = true, shadowSpread = 12 })
     AddGoldCorners(f, 14)
 
     -- Header Bar

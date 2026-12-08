@@ -15,8 +15,7 @@ local function BuildPosterFrame()
     end
     local C = AC.Charts
 
-    local f = CreateFrame("Frame", "ForeverTalePosterFrame", UIParent,
-        BackdropTemplateMixin and "BackdropTemplate" or nil)
+    local f = CreateFrame("Frame", "ForeverTalePosterFrame", UIParent)
     f:SetSize(CARD_W, CARD_H)
     f:SetPoint("CENTER", UIParent, "CENTER", 0, 26)
     f:SetFrameStrata("DIALOG")
@@ -26,44 +25,57 @@ local function BuildPosterFrame()
     f:RegisterForDrag("LeftButton")
     f:SetScript("OnDragStart", f.StartMoving)
     f:SetScript("OnDragStop", f.StopMovingOrSizing)
-    C.ApplyBox(f, { 0.055, 0.048, 0.042, 0.99 }, { 0.88, 0.68, 0.30, 0.98 }, 2)
+    C.ApplyBox(f, C.COLORS.panelBg, { 0.90, 0.72, 0.34, 0.98 }, 2, { role = "hero", themeRole = "shell", grain = true, shadow = true, shadowSpread = 16, shadowAlpha = 0.56 })
     C.AddGoldCorners(f, 18, 3)
 
     -- Inner Museum Hairline Border
-    local inner = CreateFrame("Frame", nil, f, BackdropTemplateMixin and "BackdropTemplate" or nil)
+    local inner = CreateFrame("Frame", nil, f)
     inner:SetPoint("TOPLEFT", 9, -9)
     inner:SetPoint("BOTTOMRIGHT", -9, 9)
-    C.ApplyBox(inner, { 0.068, 0.058, 0.050, 0.96 }, { 0.48, 0.38, 0.21, 0.78 }, 1)
+    C.ApplyBox(inner, C.COLORS.cardSubBg, { 0.58, 0.46, 0.24, 0.78 }, 1, { grain = true })
 
-    -- Top Banner with Custom Brand Seal
-    local logoSeal = CreateFrame("Frame", nil, inner, BackdropTemplateMixin and "BackdropTemplate" or nil)
-    logoSeal:SetSize(42, 42)
-    logoSeal:SetPoint("TOPLEFT", 24, -22)
-    C.ApplyBox(logoSeal, { 0.08, 0.07, 0.06, 1 }, { 0.84, 0.66, 0.28, 0.92 }, 1)
-    local logoTex = logoSeal:CreateTexture(nil, "ARTWORK")
-    logoTex:SetPoint("TOPLEFT", 2, -2)
-    logoTex:SetPoint("BOTTOMRIGHT", -2, 2)
+    -- Subtle Official Faction Crest Watermark (0 KB Blizzard native art @ alpha = 0.06!)
+    local wm = inner:CreateTexture(nil, "BACKGROUND", nil, 1)
+    wm:SetSize(216, 216)
+    wm:SetPoint("TOPRIGHT", inner, "TOPRIGHT", -6, -54)
+    if AC.Theme and AC.Theme.GetFactionCrestTexture then
+        wm:SetTexture(AC.Theme.GetFactionCrestTexture())
+    else
+        wm:SetTexture("Interface\\TargetingFrame\\UI-PVP-Alliance")
+    end
+    wm:SetAlpha(0.065)
+    f.factionWatermark = wm
+
+    -- Top Banner with Alpha-Cutout Floating Brand Seal (no ugly square frame!)
+    local logoTex = inner:CreateTexture(nil, "ARTWORK")
+    logoTex:SetSize(46, 46)
+    logoTex:SetPoint("TOPLEFT", 22, -18)
     logoTex:SetTexture(AC.LOGO_TEXTURE)
-    logoTex:SetTexCoord(0.03, 0.97, 0.03, 0.97)
+    logoTex:SetTexCoord(0.02, 0.98, 0.02, 0.98)
 
     local emblem = inner:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+    if AC.Theme and AC.Theme.ApplyFont then AC.Theme.ApplyFont(emblem, "Caption", "textGold") end
     emblem:SetPoint("TOP", 0, -14)
     emblem:SetText(L["★  ForeverTale · 艾泽拉斯旅行手账  ★"])
-    emblem:SetTextColor(0.78, 0.65, 0.40)
     f.emblem = emblem
 
     f.heroName = inner:CreateFontString(nil, "OVERLAY", "GameFontNormalHuge")
-    f.heroName:SetPoint("TOP", emblem, "BOTTOM", 0, -8)
+    if AC.Theme and AC.Theme.ApplyFont then AC.Theme.ApplyFont(f.heroName, "Display") end
+    f.heroName:SetPoint("TOP", emblem, "BOTTOM", 0, -7)
 
     f.heroSub = inner:CreateFontString(nil, "OVERLAY", "GameFontNormal")
-    f.heroSub:SetPoint("TOP", f.heroName, "BOTTOM", 0, -5)
-    f.heroSub:SetTextColor(0.95, 0.78, 0.42)
+    if AC.Theme and AC.Theme.ApplyFont then AC.Theme.ApplyFont(f.heroSub, "Body", "textGold") end
+    f.heroSub:SetPoint("TOP", f.heroName, "BOTTOM", 0, -4)
 
-    local div1 = inner:CreateTexture(nil, "ARTWORK")
-    div1:SetPoint("TOPLEFT", 24, -84)
-    div1:SetPoint("TOPRIGHT", -24, -84)
-    div1:SetHeight(1)
-    div1:SetColorTexture(0.54, 0.42, 0.22, 0.65)
+    if AC.Surface and AC.Surface.CreateDivider then
+        AC.Surface.CreateDivider(inner, -82, 24, true)
+    else
+        local div1 = inner:CreateTexture(nil, "ARTWORK")
+        div1:SetPoint("TOPLEFT", 24, -84)
+        div1:SetPoint("TOPRIGHT", -24, -84)
+        div1:SetHeight(1)
+        div1:SetColorTexture(0.54, 0.42, 0.22, 0.65)
+    end
 
     -- Middle Showcase: Left Glowing Ring + Right 6 Travel Stat Tiles
     f.ring = C.CreateCircularProgressRing(inner, 118)
@@ -218,6 +230,7 @@ function AC.ShowPoster(charKey)
 
     local ins = AC.Profile and AC.Profile.GetCareerInsights and AC.Profile.GetCareerInsights(charKey, "daily") or nil
 
+    local richMoney = AC.FormatRichMoney or AC.FormatCompactMoney
     f.tiles.played:SetData(AC.FormatPlayTime(ov.totalPlayedSec or 0),
         L["本级 "] .. AC.FormatShortDuration(ov.levelPlayedSec or 0))
     local mobCnt = ov.totalKills or 0
@@ -240,10 +253,10 @@ function AC.ShowPoster(charKey)
             string.format(L["击败 %d · 阵亡 %d"], mobCnt, dCnt))
     end
     if ins and (ins.goldTotal or 0) > 0 then
-        f.tiles.gold:SetData(AC.FormatCompactMoney(ins.goldTotal),
-            L["当前 "] .. AC.FormatCompactMoney(ov.moneyCopper or 0))
+        f.tiles.gold:SetData(richMoney(ins.goldTotal, true),
+            L["当前 "] .. richMoney(ov.moneyCopper or 0, true))
     else
-        f.tiles.gold:SetData(AC.FormatCompactMoney(ov.moneyCopper or 0),
+        f.tiles.gold:SetData(richMoney(ov.moneyCopper or 0, true),
             L["踏足地图 "] .. tostring(ov.zonesVisited or 0))
     end
     local lpTotal = ls.legacyPointsTotal or 0
@@ -254,7 +267,7 @@ function AC.ShowPoster(charKey)
         and string.format("%d / %d", lpDone, lpTotal)
         or (ls.total > 0 and string.format("%d / %d", ls.completed, ls.total) or string.format(L["%d 项"], ls.completed))
     local legSub = (zeTotal > 0)
-        and string.format(L["探索 %d/%d 图"], zeDone, zeTotal)
+        and string.format(L["探索 %d/%d"], zeDone, zeTotal)
         or string.format(L["完成率 %d%%"], ls.pct or 0)
     f.tiles.legacy:SetData(legText, legSub)
 
@@ -319,4 +332,6 @@ function AC.ShowPoster(charKey)
     f.footer:SetText(string.format(L["ForeverTale v%s · 生成于 %s · 魔兽世界无限服"], AC.VERSION, date("%Y-%m-%d %H:%M")))
     f.actionBar:Show()
     f:Show()
+    if AC.Motion and AC.Motion.PlayReveal then AC.Motion.PlayReveal(f, 10, 0.16) end
+    if AC.Surface and AC.Surface.RethemeFontStrings then AC.Surface.RethemeFontStrings(f) end
 end

@@ -54,7 +54,7 @@ function VV.BuildHeritageStoneTabletView(parent, ctx, legacyFallbackBuilder)
     -- ========================================================================
     v.pillarCards = {}
     for i = 1, 7 do
-        local pc = CreateFrame("Button", nil, tabletHost, BackdropTemplateMixin and "BackdropTemplate" or nil)
+        local pc = CreateFrame("Button", nil, tabletHost)
         pc:SetSize(116, 64)
         pc:SetPoint("TOPLEFT", (i - 1) * 123, 0)
         C.ApplyBox(pc, { 0.088, 0.076, 0.064, 0.95 }, { 0.34, 0.28, 0.20, 0.76 }, 1)
@@ -134,7 +134,7 @@ function VV.BuildHeritageStoneTabletView(parent, ctx, legacyFallbackBuilder)
     end, true)
     v.openGuideBtn:SetPoint("TOPRIGHT", -12, -10)
 
-    local searchBox = CreateFrame("EditBox", nil, codexCard, BackdropTemplateMixin and "BackdropTemplate" or nil)
+    local searchBox = CreateFrame("EditBox", nil, codexCard)
     searchBox:SetSize(188, 22)
     searchBox:SetPoint("RIGHT", v.openGuideBtn, "LEFT", -6, 0)
     searchBox:SetAutoFocus(false)
@@ -200,7 +200,7 @@ function VV.BuildHeritageStoneTabletView(parent, ctx, legacyFallbackBuilder)
     plaque:SetPoint("TOPLEFT", 536, -76)
     C.ApplyBox(plaque, { 0.082, 0.072, 0.062, 0.97 }, { 0.36, 0.68, 0.64, 0.82 }, 1)
 
-    v.plqIcoFrame = CreateFrame("Frame", nil, plaque, BackdropTemplateMixin and "BackdropTemplate" or nil)
+    v.plqIcoFrame = CreateFrame("Frame", nil, plaque)
     v.plqIcoFrame:SetSize(46, 46)
     v.plqIcoFrame:SetPoint("TOPLEFT", 14, -14)
     C.ApplyBox(v.plqIcoFrame, { 0.05, 0.045, 0.04, 1 }, C.COLORS.borderGold, 1)
@@ -254,7 +254,7 @@ function VV.BuildHeritageStoneTabletView(parent, ctx, legacyFallbackBuilder)
     v.plqCritPool = {}
 
     -- Actionable Strategy / Guide Card (replaces dead void and redundant boss wall!)
-    local guideBox = CreateFrame("Frame", nil, plaque, BackdropTemplateMixin and "BackdropTemplate" or nil)
+    local guideBox = CreateFrame("Frame", nil, plaque)
     guideBox:SetPoint("TOPLEFT", 12, -330)
     guideBox:SetSize(294, 138)
     C.ApplyBox(guideBox, { 0.055, 0.095, 0.092, 0.94 }, { 0.26, 0.62, 0.58, 0.76 }, 1)
@@ -683,10 +683,10 @@ function VV.BuildHeritageStoneTabletView(parent, ctx, legacyFallbackBuilder)
                 local row = math.floor((i - 1) / 2)
                 local card = self.badgeCardPool[cardIdx]
                 if not card then
-                    card = CreateFrame("Button", nil, self.codexScroll.content, BackdropTemplateMixin and "BackdropTemplate" or nil)
+                    card = CreateFrame("Button", nil, self.codexScroll.content)
                     card:SetSize(238, 56)
 
-                    card.icoFrame = CreateFrame("Frame", nil, card, BackdropTemplateMixin and "BackdropTemplate" or nil)
+                    card.icoFrame = CreateFrame("Frame", nil, card)
                     card.icoFrame:SetSize(36, 36)
                     card.icoFrame:SetPoint("LEFT", 9, 0)
                     C.ApplyBox(card.icoFrame, { 0.05, 0.045, 0.04, 1 }, { 0.36, 0.30, 0.22, 0.85 }, 1)

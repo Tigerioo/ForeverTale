@@ -45,7 +45,7 @@ end
 
 local function AttachKPIBadge(card)
     local C = GetC()
-    card.badge = CreateFrame("Frame", nil, card, BackdropTemplateMixin and "BackdropTemplate" or nil)
+    card.badge = CreateFrame("Frame", nil, card)
     card.badge:SetSize(64, 18)
     card.badge:SetPoint("TOPRIGHT", -8, -8)
     card.badge.text = card.badge:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
@@ -149,7 +149,7 @@ function VV.BuildPvPView(parent, ctx)
         { 12, -96 }, { 196, -96 },
     }
     for i = 1, 4 do
-        local box = CreateFrame("Frame", nil, offCard, BackdropTemplateMixin and "BackdropTemplate" or nil)
+        local box = CreateFrame("Frame", nil, offCard)
         box:SetSize(172, 52)
         box:SetPoint("TOPLEFT", tileCoords[i][1], tileCoords[i][2])
         C.ApplyBox(box, { 0.08, 0.070, 0.060, 0.96 }, { 0.30, 0.24, 0.16, 0.80 }, 1)
@@ -217,7 +217,7 @@ function VV.BuildPvPView(parent, ctx)
 
     v.bgCardsUI = {}
     for i = 1, 3 do
-        local bc = CreateFrame("Button", nil, bgHost, BackdropTemplateMixin and "BackdropTemplate" or nil)
+        local bc = CreateFrame("Button", nil, bgHost)
         bc:SetSize(276, 146)
         bc:SetPoint("TOPLEFT", (i - 1) * 289, 0)
         C.ApplyBox(bc, { 0.095, 0.082, 0.070, 0.96 }, { 0.42, 0.34, 0.22, 0.80 }, 1)
@@ -330,7 +330,7 @@ function VV.BuildPvPView(parent, ctx)
 
     v.duelClassBars = {}
     for i = 1, 9 do
-        local row = CreateFrame("Frame", nil, classCard, BackdropTemplateMixin and "BackdropTemplate" or nil)
+        local row = CreateFrame("Frame", nil, classCard)
         row:SetSize(356, 46)
         row:SetPoint("TOPLEFT", 12, -38 - (i - 1) * 52)
         C.ApplyBox(row, { 0.075, 0.068, 0.058, 0.94 }, { 0.28, 0.23, 0.16, 0.72 }, 1)
@@ -500,7 +500,7 @@ function VV.BuildPvPView(parent, ctx)
             for idx, rv in ipairs(rivals) do
                 local row = self.rivalsPool[idx]
                 if not row then
-                    row = CreateFrame("Frame", nil, self.rivalsScroll.content, BackdropTemplateMixin and "BackdropTemplate" or nil)
+                    row = CreateFrame("Frame", nil, self.rivalsScroll.content)
                     row:SetSize(424, 50)
                     row.name = row:CreateFontString(nil, "OVERLAY", "GameFontNormal")
                     row.name:SetPoint("TOPLEFT", 10, -7)
@@ -592,7 +592,7 @@ function VV.BuildPvPView(parent, ctx)
                 if idx > 40 then break end
                 local row = self.wkPool[idx]
                 if not row then
-                    row = CreateFrame("Frame", nil, self.wkScroll.content, BackdropTemplateMixin and "BackdropTemplate" or nil)
+                    row = CreateFrame("Frame", nil, self.wkScroll.content)
                     row:SetSize(344, 34)
                     C.ApplyBox(row, { 0.085, 0.076, 0.066, 0.90 }, { 0.28, 0.22, 0.16, 0.65 }, 1)
                     row.top = row:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
@@ -688,7 +688,7 @@ function VV.BuildPvPView(parent, ctx)
                 for idx, m in ipairs(list) do
                     local row = self.bgMatchPool[idx]
                     if not row then
-                        row = CreateFrame("Frame", nil, self.bgLogScroll.content, BackdropTemplateMixin and "BackdropTemplate" or nil)
+                        row = CreateFrame("Frame", nil, self.bgLogScroll.content)
                         row:SetSize(CONTENT_W - 38, 44)
                         row.badge = row:CreateFontString(nil, "OVERLAY", "GameFontNormal")
                         row.badge:SetPoint("LEFT", 10, 0)
@@ -755,7 +755,7 @@ function VV.BuildPvPView(parent, ctx)
                     if idx > 80 then break end
                     local row = self.bgKillPool[idx]
                     if not row then
-                        row = CreateFrame("Frame", nil, self.bgLogScroll.content, BackdropTemplateMixin and "BackdropTemplate" or nil)
+                        row = CreateFrame("Frame", nil, self.bgLogScroll.content)
                         row:SetSize(CONTENT_W - 38, 34)
                         row.badge = row:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
                         row.badge:SetPoint("LEFT", 10, 0)
@@ -836,7 +836,7 @@ function VV.BuildPvPView(parent, ctx)
             if idx > 80 then break end
             local row = self.duelPool[idx]
             if not row then
-                row = CreateFrame("Frame", nil, self.duelScroll.content, BackdropTemplateMixin and "BackdropTemplate" or nil)
+                row = CreateFrame("Frame", nil, self.duelScroll.content)
                 row:SetSize(424, 42)
                 row.badge = row:CreateFontString(nil, "OVERLAY", "GameFontNormal")
                 row.badge:SetPoint("LEFT", 10, 0)

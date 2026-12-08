@@ -68,7 +68,13 @@ local SCENE_THEMES = {
     },
 }
 
-local function ApplyBox(frame, bg, border, edgeSize)
+local function ApplyBox(frame, bg, border, edgeSize, opts)
+    if AC.Surface and AC.Surface.Skin then
+        local o = opts or {}
+        if o.keepDark == nil then o.keepDark = true end
+        AC.Surface.Skin(frame, bg, border, edgeSize or 1, o)
+        return
+    end
     if frame.SetBackdrop then
         frame:SetBackdrop({
             bgFile = "Interface\\Buttons\\WHITE8x8",
@@ -83,22 +89,8 @@ local function ApplyBox(frame, bg, border, edgeSize)
 end
 
 local function AddGoldCorners(parent, len)
-    len = len or 8
-    local thick = 2
-    local c = SCENE_THEMES.normal.corner
-    local specs = {
-        { "TOPLEFT", 0, 0, len, thick }, { "TOPLEFT", 0, 0, thick, len },
-        { "TOPRIGHT", 0, 0, len, thick }, { "TOPRIGHT", 0, 0, thick, len },
-        { "BOTTOMLEFT", 0, 0, len, thick }, { "BOTTOMLEFT", 0, 0, thick, len },
-        { "BOTTOMRIGHT", 0, 0, len, thick }, { "BOTTOMRIGHT", 0, 0, thick, len },
-    }
-    parent._corners = {}
-    for _, s in ipairs(specs) do
-        local t = parent:CreateTexture(nil, "OVERLAY")
-        t:SetPoint(s[1], parent, s[1], s[2], s[3])
-        t:SetSize(s[4], s[5])
-        t:SetColorTexture(c[1], c[2], c[3], c[4])
-        table.insert(parent._corners, t)
+    if AC.Surface and AC.Surface.AddCornerFiligree then
+        return AC.Surface.AddCornerFiligree(parent, len or 8, 2, SCENE_THEMES.normal.corner)
     end
 end
 
@@ -114,6 +106,13 @@ local function ApplyHUDTheme(card, themeKey)
     end
     if card.SetBackdropBorderColor then
         card:SetBackdropBorderColor(th.border[1], th.border[2], th.border[3], th.border[4])
+    end
+    if card.pillar then
+        if AC.Surface and AC.Surface.SetVerticalGradient then
+            AC.Surface.SetVerticalGradient(card.pillar, 1.0, 0.96, 0.88, 0.98, th.ring[1], th.ring[2], th.ring[3], 0.96)
+        else
+            card.pillar:SetColorTexture(th.ring[1], th.ring[2], th.ring[3], 0.98)
+        end
     end
     if card._corners then
         for i = 1, #card._corners do
@@ -434,24 +433,31 @@ local function CreateMiniRing(parent, size)
     local leftArc = leftClip:CreateTexture(nil, "ARTWORK")
     leftArc:SetSize(size, size)
     leftArc:SetPoint("CENTER", holder, "CENTER", 0, 0)
-    leftArc:SetTexture(MEDIA .. "RingRightHalfWhite.tga")
+    leftArc:SetTexture(MEDIA .. "RingLeftHalfWhite.tga")
+
+    -- Luminous leading-edge tip spark on progress arc
+    local tipDot = holder:CreateTexture(nil, "OVERLAY", nil, 4)
+    tipDot:SetSize(7, 7)
+    tipDot:SetTexture(MEDIA .. "DotSoft.tga")
+    if type(tipDot.SetBlendMode) == "function" then pcall(tipDot.SetBlendMode, tipDot, "ADD") end
+    tipDot:SetVertexColor(1, 0.96, 0.84, 0.92)
+    tipDot:Hide()
 
     local pctText = holder:CreateFontString(nil, "OVERLAY", "GameFontNormal")
+    if AC.Theme and AC.Theme.ApplyFont then AC.Theme.ApplyFont(pctText, "Section") end
     pctText:SetPoint("CENTER", holder, "CENTER", 0, 5)
     pctText:SetTextColor(0.98, 0.88, 0.58)
 
     local lvSub = holder:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+    if AC.Theme and AC.Theme.ApplyFont then AC.Theme.ApplyFont(lvSub, "Micro") end
     lvSub:SetPoint("CENTER", holder, "CENTER", 0, -8)
     lvSub:SetTextColor(0.72, 0.66, 0.56)
-    local fontPath, _, fontFlags = lvSub:GetFont()
-    if fontPath then
-        lvSub:SetFont(fontPath, 9.5, fontFlags or "")
-    end
 
     function holder:SetThemeColors(ringRGB, centerRGB, subRGB)
         if ringRGB then
             rightArc:SetVertexColor(ringRGB[1], ringRGB[2], ringRGB[3], ringRGB[4] or 1)
             leftArc:SetVertexColor(ringRGB[1], ringRGB[2], ringRGB[3], ringRGB[4] or 1)
+            tipDot:SetVertexColor(math.min(1, ringRGB[1] + 0.3), math.min(1, ringRGB[2] + 0.3), math.min(1, ringRGB[3] + 0.3), 0.95)
         end
         if centerRGB then
             pctText:SetTextColor(centerRGB[1], centerRGB[2], centerRGB[3])
@@ -476,6 +482,7 @@ local function CreateMiniRing(parent, size)
         if pct <= 0 then
             rightArc:Hide()
             leftArc:Hide()
+            tipDot:Hide()
         elseif pct <= 50 then
             rightArc:Show()
             rightArc:SetRotation(-math.rad((pct / 50) * 180))
@@ -484,7 +491,16 @@ local function CreateMiniRing(parent, size)
             rightArc:Show()
             rightArc:SetRotation(-math.rad(180))
             leftArc:Show()
-            leftArc:SetRotation(-math.rad(((pct - 50) / 50) * 180))
+            leftArc:SetRotation(math.pi - math.rad(((pct - 50) / 50) * 180))
+        end
+        if pct > 2 and pct < 99 then
+            local rad = math.rad(90 - (pct / 100) * 360)
+            local rMid = size * 0.40
+            tipDot:ClearAllPoints()
+            tipDot:SetPoint("CENTER", holder, "CENTER", math.cos(rad) * rMid, math.sin(rad) * rMid)
+            tipDot:Show()
+        else
+            tipDot:Hide()
         end
     end
 
@@ -561,14 +577,13 @@ local function ToggleHUDQuickMenu(anchor)
         hudQuickCatcher:SetScript("OnClick", HideHUDQuickMenu)
         hudQuickCatcher:Hide()
 
-        local m = CreateFrame("Frame", "ForeverTaleHUDQuickMenu", UIParent,
-            BackdropTemplateMixin and "BackdropTemplate" or nil)
+        local m = CreateFrame("Frame", "ForeverTaleHUDQuickMenu", UIParent)
         m:SetSize(238, 368)
         m:SetFrameStrata("DIALOG")
         m:SetFrameLevel(20)
         m:SetClampedToScreen(true)
         m:EnableMouse(true)
-        ApplyBox(m, { 0.065, 0.056, 0.048, 0.98 }, { 0.86, 0.68, 0.30, 0.96 }, 1)
+        ApplyBox(m, { 0.072, 0.062, 0.052, 0.98 }, { 0.86, 0.68, 0.30, 0.96 }, 1, { role = "hero", keepDark = true, shadow = true, shadowSpread = 10 })
         AddGoldCorners(m, 8)
 
         local hdr = m:CreateFontString(nil, "OVERLAY", "GameFontNormal")
@@ -637,7 +652,7 @@ local function ToggleHUDQuickMenu(anchor)
         m.alphaBtns = {}
         local alphaVals = { { val = 1.0, text = "100%" }, { val = 0.85, text = "85%" }, { val = 0.70, text = "70%" } }
         for i, av in ipairs(alphaVals) do
-            local b = CreateFrame("Button", nil, m, BackdropTemplateMixin and "BackdropTemplate" or nil)
+            local b = CreateFrame("Button", nil, m)
             b:SetSize(44, 20)
             b:SetPoint("TOPLEFT", 86 + (i - 1) * 48, -196)
             b.txt = b:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
@@ -652,7 +667,7 @@ local function ToggleHUDQuickMenu(anchor)
             m.alphaBtns[i] = b
         end
 
-        local nextActionBtn = CreateFrame("Button", nil, m, BackdropTemplateMixin and "BackdropTemplate" or nil)
+        local nextActionBtn = CreateFrame("Button", nil, m)
         nextActionBtn:SetSize(214, 24)
         nextActionBtn:SetPoint("TOPLEFT", 12, -226)
         ApplyBox(nextActionBtn, { 0.16, 0.12, 0.06, 0.96 }, { 0.86, 0.68, 0.30, 0.92 }, 1)
@@ -673,7 +688,7 @@ local function ToggleHUDQuickMenu(anchor)
         end)
         m.nextActionBtn = nextActionBtn
 
-        local navBtn = CreateFrame("Button", nil, m, BackdropTemplateMixin and "BackdropTemplate" or nil)
+        local navBtn = CreateFrame("Button", nil, m)
         navBtn:SetSize(214, 24)
         navBtn:SetPoint("TOPLEFT", 12, -256)
         ApplyBox(navBtn, { 0.08, 0.13, 0.13, 0.96 }, { 0.30, 0.76, 0.72, 0.88 }, 1)
@@ -693,7 +708,7 @@ local function ToggleHUDQuickMenu(anchor)
         end)
         m.navBtn = navBtn
 
-        local noteBtn = CreateFrame("Button", nil, m, BackdropTemplateMixin and "BackdropTemplate" or nil)
+        local noteBtn = CreateFrame("Button", nil, m)
         noteBtn:SetSize(104, 24)
         noteBtn:SetPoint("TOPLEFT", 12, -286)
         ApplyBox(noteBtn, { 0.12, 0.10, 0.08, 0.95 }, { 0.48, 0.38, 0.22, 0.80 }, 1)
@@ -706,7 +721,7 @@ local function ToggleHUDQuickMenu(anchor)
             if AC.OpenQuickNoteDialog then AC.OpenQuickNoteDialog() end
         end)
 
-        local posterBtn = CreateFrame("Button", nil, m, BackdropTemplateMixin and "BackdropTemplate" or nil)
+        local posterBtn = CreateFrame("Button", nil, m)
         posterBtn:SetSize(104, 24)
         posterBtn:SetPoint("TOPRIGHT", -12, -286)
         ApplyBox(posterBtn, { 0.12, 0.10, 0.08, 0.95 }, { 0.48, 0.38, 0.22, 0.80 }, 1)
@@ -725,7 +740,7 @@ local function ToggleHUDQuickMenu(anchor)
         div2:SetHeight(1)
         div2:SetColorTexture(0.45, 0.36, 0.22, 0.55)
 
-        local hideBtn = CreateFrame("Button", nil, m, BackdropTemplateMixin and "BackdropTemplate" or nil)
+        local hideBtn = CreateFrame("Button", nil, m)
         hideBtn:SetSize(96, 26)
         hideBtn:SetPoint("BOTTOMLEFT", 12, 12)
         ApplyBox(hideBtn, { 0.14, 0.08, 0.07, 0.94 }, { 0.54, 0.30, 0.26, 0.80 }, 1)
@@ -740,7 +755,7 @@ local function ToggleHUDQuickMenu(anchor)
         end)
         m.hideBtn = hideBtn
 
-        local allBtn = CreateFrame("Button", nil, m, BackdropTemplateMixin and "BackdropTemplate" or nil)
+        local allBtn = CreateFrame("Button", nil, m)
         allBtn:SetSize(110, 26)
         allBtn:SetPoint("BOTTOMRIGHT", -12, 12)
         ApplyBox(allBtn, { 0.19, 0.14, 0.08, 0.96 }, { 0.86, 0.68, 0.30, 0.92 }, 1)
@@ -771,6 +786,7 @@ local function ToggleHUDQuickMenu(anchor)
     end
     hudQuickCatcher:Show()
     hudQuickMenu:Show()
+    if AC.Motion and AC.Motion.PlayReveal then AC.Motion.PlayReveal(hudQuickMenu, 6, 0.12) end
     if hudQuickMenu.Raise then hudQuickMenu:Raise() end
     RefreshHUDQuickMenu()
 end
@@ -779,9 +795,8 @@ local function BuildCardHUD()
     if AC.hudCard then
         return AC.hudCard
     end
-    local f = CreateFrame("Frame", "ForeverTaleCardHUD", UIParent,
-        BackdropTemplateMixin and "BackdropTemplate" or nil)
-    f:SetSize(296, 88)
+    local f = CreateFrame("Frame", "ForeverTaleCardHUD", UIParent)
+    f:SetSize(298, 88)
     if AC.charDB and AC.charDB.hudCardPos then
         local p = AC.charDB.hudCardPos
         f:SetPoint(p.point or "TOPRIGHT", UIParent, p.relPoint or "TOPRIGHT", p.x or -22, p.y or -228)
@@ -793,8 +808,21 @@ local function BuildCardHUD()
     f:EnableMouse(true)
     f:RegisterForDrag("LeftButton")
     f:SetClampedToScreen(true)
-    ApplyBox(f, SCENE_THEMES.normal.bg, SCENE_THEMES.normal.border, 1)
+    ApplyBox(f, SCENE_THEMES.normal.bg, SCENE_THEMES.normal.border, 1, { role = "hud", keepDark = true, grain = true, shadow = true, shadowSpread = 10, shadowAlpha = 0.48 })
     AddGoldCorners(f, 8)
+
+    -- Left 3px Luminous Scene Accent Pillar (auto-tints with Raid/Party/PvP/Taxi/Normal!)
+    local pillar = f:CreateTexture(nil, "OVERLAY", nil, 3)
+    pillar:SetPoint("TOPLEFT", f, "TOPLEFT", 1, -8)
+    pillar:SetPoint("BOTTOMLEFT", f, "BOTTOMLEFT", 1, 8)
+    pillar:SetWidth(3)
+    local nr = SCENE_THEMES.normal.ring
+    if AC.Surface and AC.Surface.SetVerticalGradient then
+        AC.Surface.SetVerticalGradient(pillar, 1.0, 0.96, 0.86, 0.98, nr[1], nr[2], nr[3], 0.95)
+    else
+        pillar:SetColorTexture(nr[1], nr[2], nr[3], 0.95)
+    end
+    f.pillar = pillar
 
     f:SetScript("OnDragStart", function(self)
         if AC.GetSetting("hudLocked") then

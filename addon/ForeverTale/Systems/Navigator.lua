@@ -1127,8 +1127,8 @@ end
 
 local function EnsureNavArrowFrame()
     if navFrame then return navFrame end
-    local f = CreateFrame("Button", "ForeverTaleNavArrow", UIParent, BackdropTemplateMixin and "BackdropTemplate" or nil)
-    f:SetSize(236, 58)
+    local f = CreateFrame("Button", "ForeverTaleNavArrow", UIParent)
+    f:SetSize(236, 60)
     f:SetFrameStrata("MEDIUM")
     f:SetFrameLevel(18)
     f:SetClampedToScreen(true)
@@ -1146,22 +1146,22 @@ local function EnsureNavArrowFrame()
         f:SetPoint("TOP", UIParent, "TOP", 0, -96)
     end
 
-    if f.SetBackdrop then
-        f:SetBackdrop({
-            bgFile = "Interface\\Buttons\\WHITE8x8",
-            edgeFile = "Interface\\Buttons\\WHITE8x8",
-            edgeSize = 1,
-            insets = { left = 1, right = 1, top = 1, bottom = 1 },
-        })
-        f:SetBackdropColor(0.06, 0.052, 0.044, 0.92)
-        f:SetBackdropBorderColor(0.86, 0.68, 0.30, 0.92)
+    if AC.Surface and AC.Surface.Skin then
+        AC.Surface.Skin(f, { 0.072, 0.115, 0.115, 0.94 }, { 0.34, 0.86, 0.82, 0.94 }, 1, { role = "hud", keepDark = true, shadow = true, shadowSpread = 10 })
     end
 
     f.halo = f:CreateTexture(nil, "BACKGROUND")
     f.halo:SetSize(56, 56)
     f.halo:SetPoint("LEFT", 4, 0)
     f.halo:SetTexture("Interface\\AddOns\\ForeverTale\\Media\\GlowHalo.tga")
-    f.halo:SetVertexColor(0.94, 0.74, 0.28, 0.38)
+    if type(f.halo.SetBlendMode) == "function" then pcall(f.halo.SetBlendMode, f.halo, "ADD") end
+    f.halo:SetVertexColor(0.36, 0.92, 0.86, 0.42)
+
+    local wellRing = f:CreateTexture(nil, "ARTWORK")
+    wellRing:SetSize(46, 46)
+    wellRing:SetPoint("LEFT", 9, 0)
+    wellRing:SetTexture("Interface\\AddOns\\ForeverTale\\Media\\RingTrack.tga")
+    wellRing:SetVertexColor(0.36, 0.88, 0.84, 0.72)
 
     f.arrow = f:CreateTexture(nil, "OVERLAY")
     f.arrow:SetSize(38, 38)
@@ -1544,7 +1544,8 @@ local function RenderWorldMapRoute()
                 local px2, py2 = cx2 * cw, -cy2 * ch
                 local r, g, b, a = 0.98, 0.84, 0.34, 0.96
                 if s.state == "active" then
-                    r, g, b, a = 0.34, 0.94, 0.88, 0.98
+                    r, g, b, a = 0.34, 0.96, 0.90, 0.98
+                    usedLines = DrawPooledLine(worldOverlay, worldLines, MAX_WORLD_LINES, usedLines, "TOPLEFT", px1, py1, px2, py2, baseWidth * 2.8, 0.24, 0.92, 0.86, 0.26, "ARTWORK", 0)
                 elseif s.state == "walked" then
                     r, g, b, a = 0.62, 0.54, 0.36, 0.42
                 end
@@ -1596,25 +1597,32 @@ local function RenderWorldMapRoute()
         if not worldDestHalo then
             worldDestHalo = worldOverlay:CreateTexture(nil, "OVERLAY", nil, 4)
             worldDestHalo:SetTexture("Interface\\AddOns\\ForeverTale\\Media\\GlowHalo.tga")
+            if type(worldDestHalo.SetBlendMode) == "function" then pcall(worldDestHalo.SetBlendMode, worldDestHalo, "ADD") end
         end
         if not worldDestPin then
             worldDestPin = worldOverlay:CreateTexture(nil, "OVERLAY", nil, 5)
             worldDestPin:SetTexture("Interface\\AddOns\\ForeverTale\\Media\\DotSoft.tga")
         end
         local hx, hy = dx * cw, -dy * ch
-        worldDestHalo:SetSize(24 * invScale, 24 * invScale)
+        worldDestHalo:SetSize(28 * invScale, 28 * invScale)
         worldDestHalo:ClearAllPoints()
         worldDestHalo:SetPoint("CENTER", worldOverlay, "TOPLEFT", hx, hy)
-        worldDestHalo:SetVertexColor(0.98, 0.80, 0.28, 0.72)
+        worldDestHalo:SetVertexColor(1.0, 0.84, 0.32, 0.82)
         worldDestHalo:Show()
+        if AC.Motion and AC.Motion.SetBreathActive then
+            AC.Motion.SetBreathActive(worldDestHalo, true, 0.32, 0.92, 0.95, 1.32)
+        end
 
         worldDestPin:SetSize(11 * invScale, 11 * invScale)
         worldDestPin:ClearAllPoints()
         worldDestPin:SetPoint("CENTER", worldOverlay, "TOPLEFT", hx, hy)
-        worldDestPin:SetVertexColor(1.0, 0.94, 0.56, 1.0)
+        worldDestPin:SetVertexColor(1.0, 0.95, 0.60, 1.0)
         worldDestPin:Show()
     else
-        if worldDestHalo then worldDestHalo:Hide() end
+        if worldDestHalo then
+            if AC.Motion and AC.Motion.SetBreathActive then AC.Motion.SetBreathActive(worldDestHalo, false) end
+            worldDestHalo:Hide()
+        end
         if worldDestPin then worldDestPin:Hide() end
     end
 end

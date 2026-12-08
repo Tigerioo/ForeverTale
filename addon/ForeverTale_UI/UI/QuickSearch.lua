@@ -728,8 +728,7 @@ local function EnsureModal()
     qsCatcher:SetScript("OnClick", HideModal)
     qsCatcher:Hide()
 
-    local f = CreateFrame("Frame", "ForeverTaleQuickSearch", UIParent,
-        BackdropTemplateMixin and "BackdropTemplate" or nil)
+    local f = CreateFrame("Frame", "ForeverTaleQuickSearch", UIParent)
     f:SetSize(560, 446)
     f:SetPoint("CENTER", UIParent, "CENTER", 0, 52)
     f:SetFrameStrata("DIALOG")
@@ -737,13 +736,13 @@ local function EnsureModal()
     f:SetClampedToScreen(true)
     f:EnableMouse(true)
     f:EnableMouseWheel(true)
-    C.ApplyBox(f, { 0.062, 0.054, 0.046, 0.99 }, C.COLORS.borderBright, 2)
+    C.ApplyBox(f, C.COLORS.panelBg, C.COLORS.borderBright, 2, { role = "hero", grain = true, shadow = true, shadowSpread = 14 })
     C.AddGoldCorners(f, 14, 2)
 
     local hdr = f:CreateFontString(nil, "OVERLAY", "GameFontNormal")
+    if AC.Theme and AC.Theme.ApplyFont then AC.Theme.ApplyFont(hdr, "Section", "textGold") end
     hdr:SetPoint("TOPLEFT", 16, -12)
     hdr:SetText(L["★ ForeverTale · 全局快速检索"])
-    hdr:SetTextColor(0.98, 0.84, 0.46)
     f.hdr = hdr
 
     f.countTxt = f:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
@@ -754,15 +753,14 @@ local function EnsureModal()
     closeBtn:SetPoint("TOPRIGHT", -10, -8)
 
     -- Search Input Box
-    local eb = CreateFrame("EditBox", "ForeverTaleQuickSearchInput", f,
-        BackdropTemplateMixin and "BackdropTemplate" or nil)
+    local eb = CreateFrame("EditBox", "ForeverTaleQuickSearchInput", f)
     eb:SetSize(528, 30)
     eb:SetPoint("TOPLEFT", 16, -36)
     eb:SetAutoFocus(false)
     eb:SetFontObject(GameFontHighlight)
     eb:SetTextInsets(10, 28, 0, 0)
     eb:SetMaxLetters(80)
-    C.ApplyBox(eb, { 0.035, 0.032, 0.028, 0.98 }, { 0.72, 0.56, 0.26, 0.92 }, 1)
+    C.ApplyBox(eb, { 0.035, 0.032, 0.028, 0.98 }, { 0.72, 0.56, 0.26, 0.92 }, 1, { role = "well" })
 
     local placeholder = eb:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
     placeholder:SetPoint("LEFT", 10, 0)
@@ -814,14 +812,14 @@ local function EnsureModal()
     -- Bounded 10-row Result Viewport (zero per-search frame allocations!)
     f.rows = {}
     for i = 1, VISIBLE_ROWS do
-        local row = CreateFrame("Button", nil, f, BackdropTemplateMixin and "BackdropTemplate" or nil)
+        local row = CreateFrame("Button", nil, f)
         row:SetSize(528, 30)
         row:SetPoint("TOPLEFT", 16, -104 - (i - 1) * 31)
         if type(row.RegisterForClicks) == "function" then
             row:RegisterForClicks("LeftButtonUp", "RightButtonUp")
         end
 
-        row.badge = CreateFrame("Frame", nil, row, BackdropTemplateMixin and "BackdropTemplate" or nil)
+        row.badge = CreateFrame("Frame", nil, row)
         row.badge:SetSize(50, 18)
         row.badge:SetPoint("LEFT", 6, 0)
         row.badgeTxt = row.badge:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
@@ -928,6 +926,7 @@ function QS.Open(initialQuery)
     end
     qsCatcher:Show()
     f:Show()
+    if AC.Motion and AC.Motion.PlayReveal then AC.Motion.PlayReveal(f, 8, 0.12) end
     if type(f.Raise) == "function" then f:Raise() end
     if AC.Audio and AC.Audio.Play then AC.Audio.Play("ui_open") end
     local qStr = type(initialQuery) == "string" and initialQuery or ""

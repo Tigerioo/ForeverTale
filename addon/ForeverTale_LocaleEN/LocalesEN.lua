@@ -3949,6 +3949,23 @@ local EN = {
     ["打开全局快速检索，一键定位副本、探索点与火漆印章"] = "Open Global Quick-Search to jump to any dungeon, fog spot, or wax seal",
     ["全局快速检索"] = "Global Quick-Search",
     ["输入 /ft find 或按 Ctrl+K 即可秒搜艾泽拉斯全部足迹与攻略。"] = "Use /ft find or press Ctrl+K to search your entire Azeroth journal instantly.",
+    -- Dual-Skin Visual Engine & Micro-Motion Settings
+    ["典籍皮肤："] = "Codex Skin:",
+    ["黑曜鎏金典籍"] = "Obsidian Gold",
+    ["经典羊皮手账"] = "Classic Parchment",
+    ["黑曜"] = "Dark",
+    ["羊皮"] = "Paper",
+    ["减弱界面微动效"] = "Reduce UI Motion",
+    ["一键切换典籍皮肤（无需重载）"] = "Switch Codex Skin (Instant, No /reload)",
+    ["在「黑曜鎏金典籍」与「经典羊皮手账」之间实时切换"] = "Toggle live between Obsidian Gold Codex and Classic Parchment Journal.",
+    ["界面皮肤已实时切换为「|cFFF0CB7E%s|r」。"] = "UI skin switched live to \"|cFFF0CB7E%s|r\".",
+    ["用法：|cFFFFD100/ft theme [obsidian|parchment]|r（当前：%s）"] = "Usage: |cFFFFD100/ft theme [obsidian|parchment]|r (current: %s)",
+    ["  |cFFFFD100/ft theme [obsidian|parchment]|r — 实时切换皮肤（黑曜鎏金典籍 / 经典羊皮手账）"] = "  |cFFFFD100/ft theme [obsidian|parchment]|r — Switch UI skin live (Obsidian Gold / Classic Parchment)",
+    ["%d 图 · %d 航次"] = "%d Zones · %d Flights",
+    ["传承 %d"] = "Heritage %d",
+    ["已攒 %s (%.0f%%)"] = "Saved %s (%.0f%%)",
+    ["探索 %s · 差 %d 处制霸 ›"] = "Explore %s · %d left ›",
+    ["探索双大陆 43 处秘境 ›"] = "Explore all 43 Azeroth zones ›",
 }
 
 if AC.RegisterEnglishTable then

@@ -89,7 +89,7 @@ function VV.BuildCampfireWarbandView(parent, ctx)
     -- Top Campfire Alt Roster Strip (3 spacious 276 x 76 cards, with live Rested XP bar!)
     v.rosterBtns = {}
     for i = 1, 3 do
-        local rb = CreateFrame("Button", nil, v, BackdropTemplateMixin and "BackdropTemplate" or nil)
+        local rb = CreateFrame("Button", nil, v)
         rb:SetSize(276, 76)
         rb:SetPoint("TOPLEFT", (i - 1) * 289, -28)
         C.ApplyBox(rb, { 0.095, 0.082, 0.068, 0.95 }, { 0.36, 0.30, 0.21, 0.78 }, 1)
@@ -148,31 +148,34 @@ function VV.BuildCampfireWarbandView(parent, ctx)
         v.altSlots[def.id] = sb
     end
 
-    local ctr = CreateFrame("Frame", nil, pdCard, BackdropTemplateMixin and "BackdropTemplate" or nil)
+    local ctr = CreateFrame("Frame", nil, pdCard)
+    ctr._keepDarkStage = true
     ctr:SetPoint("TOPLEFT", 62, -36)
     ctr:SetSize(400, 384)
-    C.ApplyBox(ctr, { 0.052, 0.048, 0.044, 0.96 }, { 0.36, 0.29, 0.20, 0.65 }, 1)
+    C.ApplyBox(ctr, { 0.052, 0.048, 0.044, 0.96 }, { 0.36, 0.29, 0.20, 0.65 }, 1, { keepDark = true })
 
     v.ctrHalo = ctr:CreateTexture(nil, "BACKGROUND")
     v.ctrHalo:SetTexture(Atlas and Atlas.HALO_TEXTURE or "Interface\\Buttons\\WHITE8x8")
     v.ctrHalo:SetSize(270, 270)
     v.ctrHalo:SetPoint("CENTER", 0, 4)
+    if type(v.ctrHalo.SetBlendMode) == "function" then pcall(v.ctrHalo.SetBlendMode, v.ctrHalo, "ADD") end
 
     -- Live 3D Model when inspecting online character!
     v.altLiveModel = VV.CreateRotatableModel(ctr, 376, 286, "PlayerModel")
     v.altLiveModel:SetPoint("CENTER", 0, -4)
     v.altLiveModel:Hide()
 
-    v.ctrWax = ctr:CreateTexture(nil, "ARTWORK")
+    v.ctrClassIco = ctr:CreateTexture(nil, "ARTWORK")
+    v.ctrClassIco:SetSize(68, 68)
+    v.ctrClassIco:SetPoint("CENTER", 0, 14)
+    v.ctrClassIco:SetTexture("Interface\\Icons\\INV_Banner_03")
+    v.ctrClassIco:SetTexCoord(0.08, 0.92, 0.08, 0.92)
+    if AC.Surface and AC.Surface.ApplyCircleMask then AC.Surface.ApplyCircleMask(ctr, v.ctrClassIco) end
+
+    v.ctrWax = ctr:CreateTexture(nil, "OVERLAY", nil, 2)
     v.ctrWax:SetTexture(Atlas and Atlas.WAX_TEXTURE or "Interface\\Buttons\\WHITE8x8")
     v.ctrWax:SetSize(102, 102)
     v.ctrWax:SetPoint("CENTER", 0, 14)
-
-    v.ctrClassIco = ctr:CreateTexture(nil, "OVERLAY")
-    v.ctrClassIco:SetSize(52, 52)
-    v.ctrClassIco:SetPoint("CENTER", v.ctrWax, "CENTER", 0, 0)
-    v.ctrClassIco:SetTexture("Interface\\Icons\\INV_Banner_03")
-    v.ctrClassIco:SetTexCoord(0.08, 0.92, 0.08, 0.92)
 
     v.ctrName = ctr:CreateFontString(nil, "OVERLAY", "GameFontNormalLarge")
     v.ctrName:SetPoint("TOP", 0, -12)
@@ -426,7 +429,7 @@ function VV.BuildCampfireWarbandView(parent, ctx)
         if #locks == 0 then
             local empty = self.cdPool[1]
             if not empty then
-                empty = CreateFrame("Frame", nil, self.cdScroll.content, BackdropTemplateMixin and "BackdropTemplate" or nil)
+                empty = CreateFrame("Frame", nil, self.cdScroll.content)
                 empty:SetSize(278, 68)
                 empty.t = empty:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
                 empty.t:SetPoint("TOPLEFT", 10, -12)
@@ -445,7 +448,7 @@ function VV.BuildCampfireWarbandView(parent, ctx)
             for idx, lk in ipairs(locks) do
                 local row = self.cdPool[idx]
                 if not row then
-                    row = CreateFrame("Frame", nil, self.cdScroll.content, BackdropTemplateMixin and "BackdropTemplate" or nil)
+                    row = CreateFrame("Frame", nil, self.cdScroll.content)
                     row:SetSize(278, 46)
                     row.nm = row:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
                     row.nm:SetPoint("TOPLEFT", 10, -7)

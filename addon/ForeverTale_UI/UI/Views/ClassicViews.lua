@@ -55,7 +55,7 @@ local function BuildCatalogView(parent)
     v:SetAllPoints(parent)
 
     -- One-Line Action Recommendation Banner ("现在去哪里")
-    local nudgeBtn = CreateFrame("Button", nil, v, BackdropTemplateMixin and "BackdropTemplate" or nil)
+    local nudgeBtn = CreateFrame("Button", nil, v)
     nudgeBtn:SetSize(CONTENT_W, 32)
     nudgeBtn:SetPoint("TOPLEFT", 0, 0)
     C.ApplyBox(nudgeBtn, { 0.14, 0.11, 0.065, 0.96 }, C.COLORS.borderGold, 1)
@@ -115,7 +115,7 @@ local function BuildCatalogView(parent)
     tabletBackBtn:SetPoint("TOPLEFT", fx + 6, -40)
     v.tabletBackBtn = tabletBackBtn
 
-    local searchBox = CreateFrame("EditBox", nil, v, BackdropTemplateMixin and "BackdropTemplate" or nil)
+    local searchBox = CreateFrame("EditBox", nil, v)
     searchBox:SetSize(150, 24)
     searchBox:SetPoint("TOPRIGHT", -142, -40)
     searchBox:SetAutoFocus(false)
@@ -330,7 +330,7 @@ local function BuildCatalogView(parent)
             end
             local btn = self.listPool[idx]
             if not btn then
-                btn = CreateFrame("Button", nil, self.listScroll.content, BackdropTemplateMixin and "BackdropTemplate" or nil)
+                btn = CreateFrame("Button", nil, self.listScroll.content)
                 btn:SetSize(432, 44)
                 C.ApplyBox(btn, { 0.10, 0.088, 0.076, 0.90 }, { 0.30, 0.24, 0.17, 0.65 }, 1)
 
@@ -356,7 +356,11 @@ local function BuildCatalogView(parent)
                 btn.fill = btn:CreateTexture(nil, "ARTWORK")
                 btn.fill:SetPoint("TOPLEFT", btn.track, "TOPLEFT", 0, 0)
                 btn.fill:SetSize(2, 7)
-                btn.fill:SetTexture(MEDIA .. "BarGrad.tga")
+                if AC.Surface and AC.Surface.SetHorizontalGradient then
+                    AC.Surface.SetHorizontalGradient(btn.fill, 0.72, 0.52, 0.16, 0.96, 0.98, 0.82, 0.36, 1.0)
+                else
+                    btn.fill:SetColorTexture(0.92, 0.74, 0.30, 0.96)
+                end
 
                 self.listPool[idx] = btn
             end
@@ -589,7 +593,7 @@ local function BuildJourneyView(parent)
         for idx, r in ipairs(fl.routes or {}) do
             local row = self.flPool[idx]
             if not row then
-                row = CreateFrame("Frame", nil, self.flScroll.content, BackdropTemplateMixin and "BackdropTemplate" or nil)
+                row = CreateFrame("Frame", nil, self.flScroll.content)
                 row:SetSize(338, 36)
                 C.ApplyBox(row, { 0.10, 0.088, 0.076, 0.85 }, { 0.28, 0.23, 0.16, 0.60 }, 1)
                 row.top = row:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
@@ -705,7 +709,7 @@ local function BuildGoldView(parent)
         { 12, -296 }, { 226, -296 },
     }
     for i = 1, 4 do
-        local box = CreateFrame("Frame", nil, offWealthPanel, BackdropTemplateMixin and "BackdropTemplate" or nil)
+        local box = CreateFrame("Frame", nil, offWealthPanel)
         box:SetSize(204, 84)
         box:SetPoint("TOPLEFT", owCoords[i][1], owCoords[i][2])
         C.ApplyBox(box, { 0.075, 0.068, 0.058, 0.96 }, { 0.26, 0.21, 0.15, 0.85 }, 1)
@@ -1124,7 +1128,7 @@ local function BuildArmoryView(parent)
         for idx, it in ipairs(list) do
             local row = self.itemPool[idx]
             if not row then
-                row = CreateFrame("Button", nil, self.itemScroll.content, BackdropTemplateMixin and "BackdropTemplate" or nil)
+                row = CreateFrame("Button", nil, self.itemScroll.content)
                 row:SetSize(472, 34)
                 C.ApplyBox(row, { 0.10, 0.088, 0.075, 0.88 }, { 0.30, 0.24, 0.16, 0.65 }, 1)
                 row.icon = row:CreateTexture(nil, "ARTWORK")
@@ -1306,7 +1310,7 @@ local function BuildArmoryView(parent)
             for idx, rec in ipairs(list) do
                 local row = self.lifePool[idx]
                 if not row then
-                    row = CreateFrame("Button", nil, self.lifeScroll.content, BackdropTemplateMixin and "BackdropTemplate" or nil)
+                    row = CreateFrame("Button", nil, self.lifeScroll.content)
                     row:SetSize(CONTENT_W - 36, 44)
                     C.ApplyBox(row, { 0.10, 0.088, 0.075, 0.88 }, { 0.30, 0.24, 0.16, 0.62 }, 1)
                     row.icon = row:CreateTexture(nil, "ARTWORK")
@@ -1392,7 +1396,7 @@ local function BuildArmoryView(parent)
             for idx, h in ipairs(hist) do
                 local row = self.histPool[idx]
                 if not row then
-                    row = CreateFrame("Button", nil, self.histScroll.content, BackdropTemplateMixin and "BackdropTemplate" or nil)
+                    row = CreateFrame("Button", nil, self.histScroll.content)
                     row:SetSize(CONTENT_W - 36, 40)
                     C.ApplyBox(row, { 0.10, 0.088, 0.075, 0.88 }, { 0.30, 0.24, 0.16, 0.62 }, 1)
                     row.icon = row:CreateTexture(nil, "ARTWORK")
@@ -1506,7 +1510,7 @@ local function BuildArmoryView(parent)
             for idx, it in ipairs(flat) do
                 local row = self.colPool[idx]
                 if not row then
-                    row = CreateFrame("Frame", nil, self.colScroll.content, BackdropTemplateMixin and "BackdropTemplate" or nil)
+                    row = CreateFrame("Frame", nil, self.colScroll.content)
                     row:SetSize(CONTENT_W - 36, 30)
                     C.ApplyBox(row, { 0.10, 0.088, 0.075, 0.85 }, { 0.28, 0.23, 0.16, 0.55 }, 1)
                     row.icon = row:CreateTexture(nil, "ARTWORK")
@@ -1564,7 +1568,7 @@ end
 -- VIEW 5: 生涯档案 (v1.1.0 — Azeroth Life Chronicle, 30-Boss Wall, Rep/Prof & Stats)
 -- ----------------------------------------------------------------------------
 local function AttachKPIBadge(kpi)
-    local b = CreateFrame("Frame", nil, kpi, BackdropTemplateMixin and "BackdropTemplate" or nil)
+    local b = CreateFrame("Frame", nil, kpi)
     b:SetSize(64, 16)
     b:SetPoint("TOPRIGHT", -6, -6)
     GetC().ApplyBox(b, { 0.10, 0.24, 0.16, 0.90 }, { 0.34, 0.78, 0.50, 0.85 }, 1)
@@ -1795,7 +1799,7 @@ local function BuildProfileView(parent)
         { 12, -332 }, { 176, -332 },
     }
     for i = 1, 4 do
-        local box = CreateFrame("Frame", nil, wealthCard, BackdropTemplateMixin and "BackdropTemplate" or nil)
+        local box = CreateFrame("Frame", nil, wealthCard)
         box:SetSize(156, 84)
         box:SetPoint("TOPLEFT", kvCoords[i][1], kvCoords[i][2])
         C.ApplyBox(box, { 0.075, 0.068, 0.058, 0.96 }, { 0.26, 0.21, 0.15, 0.85 }, 1)
@@ -1868,7 +1872,7 @@ local function BuildProfileView(parent)
     v.profScroll:SetPoint("TOPLEFT", 10, -34)
     v.profPool = {}
 
-    local pvpMini = CreateFrame("Frame", nil, profCard, BackdropTemplateMixin and "BackdropTemplate" or nil)
+    local pvpMini = CreateFrame("Frame", nil, profCard)
     pvpMini:SetPoint("BOTTOMLEFT", 12, 12)
     pvpMini:SetSize(366, 82)
     C.ApplyBox(pvpMini, { 0.08, 0.072, 0.062, 0.96 }, { 0.42, 0.34, 0.20, 0.85 }, 1)
@@ -2212,7 +2216,7 @@ local function BuildProfileView(parent)
             for idx, item in ipairs(ins.lifeWall or {}) do
                 local row = self.lifePool[idx]
                 if not row then
-                    row = CreateFrame("Frame", nil, self.lifeScroll.content, BackdropTemplateMixin and "BackdropTemplate" or nil)
+                    row = CreateFrame("Frame", nil, self.lifeScroll.content)
                     row:SetSize(460, 52)
                     row.title = row:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
                     row.title:SetPoint("TOPLEFT", 10, -8)
@@ -2395,7 +2399,7 @@ local function BuildProfileView(parent)
                     cardIdx = cardIdx + 1
                     local card = self.bossPool[cardIdx]
                     if not card then
-                        card = CreateFrame("Button", nil, self.bossScroll.content, BackdropTemplateMixin and "BackdropTemplate" or nil)
+                        card = CreateFrame("Button", nil, self.bossScroll.content)
                         card:SetSize(263, 56)
                         card.accentBar = card:CreateTexture(nil, "OVERLAY")
                         card.accentBar:SetPoint("TOPLEFT", 1, -1)
@@ -2414,7 +2418,7 @@ local function BuildProfileView(parent)
                         card.name:SetWidth(194)
                         card.name:SetJustifyH("LEFT")
                         card.name:SetWordWrap(false)
-                        card.badge = CreateFrame("Frame", nil, card, BackdropTemplateMixin and "BackdropTemplate" or nil)
+                        card.badge = CreateFrame("Frame", nil, card)
                         card.badge:SetSize(44, 18)
                         card.badge:SetPoint("BOTTOMRIGHT", -8, 7)
                         card.badgeText = card.badge:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
@@ -2660,7 +2664,7 @@ local function BuildProfileView(parent)
                 local delta = entry.delta
                 local row = self.statPool[idx]
                 if not row then
-                    row = CreateFrame("Frame", nil, self.statScroll.content, BackdropTemplateMixin and "BackdropTemplate" or nil)
+                    row = CreateFrame("Frame", nil, self.statScroll.content)
                     row:SetSize(CONTENT_W - 36, 24)
                     row.left = row:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
                     row.left:SetPoint("LEFT", 6, 0)
@@ -2724,7 +2728,7 @@ local function BuildProfileView(parent)
             for idx, rv in ipairs(rivalList) do
                 local row = self.rivalsPool[idx]
                 if not row then
-                    row = CreateFrame("Button", nil, self.rivalsScroll.content, BackdropTemplateMixin and "BackdropTemplate" or nil)
+                    row = CreateFrame("Button", nil, self.rivalsScroll.content)
                     row:SetSize(CONTENT_W - 36, 54)
                     row.bar = row:CreateTexture(nil, "OVERLAY")
                     row.bar:SetPoint("TOPLEFT", 1, -1)
@@ -2745,7 +2749,7 @@ local function BuildProfileView(parent)
                     row.score:SetPoint("TOPRIGHT", -42, -8)
                     row.status = row:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
                     row.status:SetPoint("BOTTOMRIGHT", -42, 9)
-                    row.delBtn = CreateFrame("Button", nil, row, BackdropTemplateMixin and "BackdropTemplate" or nil)
+                    row.delBtn = CreateFrame("Button", nil, row)
                     row.delBtn:SetSize(22, 22)
                     row.delBtn:SetPoint("RIGHT", -10, 0)
                     C.ApplyBox(row.delBtn, { 0.14, 0.10, 0.09, 0.90 }, { 0.44, 0.24, 0.22, 0.80 }, 1)
@@ -2823,7 +2827,7 @@ local function BuildProfileView(parent)
             if #rivalList == 0 then
                 local empty = self.rivalsPool[1]
                 if not empty then
-                    empty = CreateFrame("Frame", nil, self.rivalsScroll.content, BackdropTemplateMixin and "BackdropTemplate" or nil)
+                    empty = CreateFrame("Frame", nil, self.rivalsScroll.content)
                     empty:SetSize(CONTENT_W - 36, 92)
                     empty.name = empty:CreateFontString(nil, "OVERLAY", "GameFontNormal")
                     empty.name:SetPoint("TOPLEFT", 14, -14)
@@ -2865,7 +2869,7 @@ local function BuildProfileView(parent)
             for idx, ally in ipairs(compList) do
                 local row = self.compPool[idx]
                 if not row then
-                    row = CreateFrame("Button", nil, self.compScroll.content, BackdropTemplateMixin and "BackdropTemplate" or nil)
+                    row = CreateFrame("Button", nil, self.compScroll.content)
                     row:SetSize(CONTENT_W - 36, 56)
                     row:EnableMouse(true)
                     row.bar = row:CreateTexture(nil, "OVERLAY")
@@ -2887,7 +2891,7 @@ local function BuildProfileView(parent)
                     row.timeTxt:SetPoint("TOPRIGHT", -66, -8)
                     row.runsTxt = row:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
                     row.runsTxt:SetPoint("BOTTOMRIGHT", -66, 10)
-                    row.noteBtn = CreateFrame("Button", nil, row, BackdropTemplateMixin and "BackdropTemplate" or nil)
+                    row.noteBtn = CreateFrame("Button", nil, row)
                     row.noteBtn:SetSize(24, 22)
                     row.noteBtn:SetPoint("RIGHT", -34, 0)
                     C.ApplyBox(row.noteBtn, { 0.11, 0.13, 0.12, 0.92 }, { 0.34, 0.62, 0.56, 0.80 }, 1)
@@ -2895,7 +2899,7 @@ local function BuildProfileView(parent)
                     row.noteBtn.txt:SetPoint("CENTER", 0, 0)
                     row.noteBtn.txt:SetText(L["注"])
                     row.noteBtn.txt:SetTextColor(0.56, 0.92, 0.86)
-                    row.delBtn = CreateFrame("Button", nil, row, BackdropTemplateMixin and "BackdropTemplate" or nil)
+                    row.delBtn = CreateFrame("Button", nil, row)
                     row.delBtn:SetSize(22, 22)
                     row.delBtn:SetPoint("RIGHT", -8, 0)
                     C.ApplyBox(row.delBtn, { 0.14, 0.10, 0.09, 0.90 }, { 0.44, 0.24, 0.22, 0.80 }, 1)
@@ -3018,7 +3022,7 @@ local function BuildProfileView(parent)
             if #compList == 0 then
                 local empty = self.compPool[1]
                 if not empty then
-                    empty = CreateFrame("Frame", nil, self.compScroll.content, BackdropTemplateMixin and "BackdropTemplate" or nil)
+                    empty = CreateFrame("Frame", nil, self.compScroll.content)
                     empty:SetSize(CONTENT_W - 36, 92)
                     empty.name = empty:CreateFontString(nil, "OVERLAY", "GameFontNormal")
                     empty.name:SetPoint("TOPLEFT", 14, -14)

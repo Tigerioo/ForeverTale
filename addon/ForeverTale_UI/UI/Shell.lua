@@ -101,10 +101,10 @@ local function ToggleCharacterDropdown(anchorBtn)
     if #chars < 2 then return end
     local C = GetC()
     if not charDropdown then
-        local dd = CreateFrame("Frame", nil, AC.uiFrame, BackdropTemplateMixin and "BackdropTemplate" or nil)
+        local dd = CreateFrame("Frame", nil, AC.uiFrame)
         dd:SetFrameStrata("DIALOG")
         dd:SetWidth(180)
-        C.ApplyBox(dd, { 0.06, 0.052, 0.045, 0.98 }, C.COLORS.borderGold, 1)
+        C.ApplyBox(dd, { 0.06, 0.052, 0.045, 0.98 }, C.COLORS.borderGold, 1, { role = "hero", keepDark = true, shadow = true, shadowSpread = 9 })
         dd.pool = {}
         charDropdown = dd
     end
@@ -161,8 +161,7 @@ local function CreateMainPanel()
     end
     local C = GetC()
 
-    local f = CreateFrame("Frame", "ForeverTaleMainFrame", UIParent,
-        BackdropTemplateMixin and "BackdropTemplate" or nil)
+    local f = CreateFrame("Frame", "ForeverTaleMainFrame", UIParent)
     f:SetSize(PANEL_W, PANEL_H)
     f:SetPoint("CENTER", UIParent, "CENTER", 0, 16)
     f:SetFrameStrata("MEDIUM")
@@ -186,47 +185,49 @@ local function CreateMainPanel()
         f:ClearAllPoints()
         f:SetPoint(p[1] or "CENTER", UIParent, p[2] or "CENTER", p[3] or 0, p[4] or 16)
     end
-    C.ApplyBox(f, C.COLORS.panelBg, C.COLORS.borderGold, 2)
+    C.ApplyBox(f, C.COLORS.panelBg, C.COLORS.borderGold, 2, { role = "hero", themeRole = "shell", grain = true, shadow = true, shadowSpread = 14, shadowAlpha = 0.52 })
     C.AddGoldCorners(f, 16, 2)
 
-    -- Left Sidebar (192px)
-    local sidebar = CreateFrame("Frame", nil, f, BackdropTemplateMixin and "BackdropTemplate" or nil)
+    -- Left Sidebar (Dark Leather Book-Spine stays rich dark across BOTH Obsidian & Parchment skins!)
+    local sidebar = CreateFrame("Frame", nil, f)
+    sidebar._keepDarkStage = true
     sidebar:SetPoint("TOPLEFT", 2, -2)
     sidebar:SetPoint("BOTTOMLEFT", 2, 2)
     sidebar:SetWidth(SIDEBAR_W)
-    C.ApplyBox(sidebar, C.COLORS.sidebarBg, { 0.30, 0.24, 0.16, 0.70 }, 1)
+    C.ApplyBox(sidebar, { 0.086, 0.072, 0.058, 0.995 }, { 0.44, 0.34, 0.20, 0.72 }, 1, { keepDark = true, grain = true })
 
     local brandIcon = sidebar:CreateTexture(nil, "ARTWORK")
-    brandIcon:SetSize(22, 22)
-    brandIcon:SetPoint("TOPLEFT", 11, -12)
+    brandIcon:SetSize(26, 26)
+    brandIcon:SetPoint("TOPLEFT", 10, -10)
     brandIcon:SetTexture(AC.LOGO_TEXTURE)
-    brandIcon:SetTexCoord(0.03, 0.97, 0.03, 0.97)
+    brandIcon:SetTexCoord(0.02, 0.98, 0.02, 0.98)
 
     local brand = sidebar:CreateFontString(nil, "OVERLAY", "GameFontNormalLarge")
+    if AC.Theme and AC.Theme.ApplyFont then AC.Theme.ApplyFont(brand, "Title") end
     brand:SetPoint("LEFT", brandIcon, "RIGHT", 6, 0)
     brand:SetText(L["ForeverTale"])
-    brand:SetTextColor(0.96, 0.80, 0.42)
+    brand:SetTextColor(0.97, 0.84, 0.46)
     f.brandText = brand
 
     local verLogBtn = CreateFrame("Button", nil, sidebar)
     verLogBtn:SetSize(SIDEBAR_W - 24, 18)
-    verLogBtn:SetPoint("TOPLEFT", 14, -35)
+    verLogBtn:SetPoint("TOPLEFT", 14, -36)
 
     f.rankSubText = verLogBtn:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
     f.rankSubText:SetPoint("LEFT", 0, 0)
     f.rankSubText:SetWidth(76)
     f.rankSubText:SetJustifyH("LEFT")
     f.rankSubText:SetWordWrap(false)
-    f.rankSubText:SetTextColor(0.58, 0.52, 0.44)
+    f.rankSubText:SetTextColor(0.60, 0.54, 0.45)
 
     f.changelogLink = verLogBtn:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
     f.changelogLink:SetPoint("RIGHT", 0, 0)
     f.changelogLink:SetText(L["更新日志 >"])
-    f.changelogLink:SetTextColor(0.84, 0.70, 0.36)
+    f.changelogLink:SetTextColor(0.88, 0.74, 0.38)
 
     verLogBtn:SetScript("OnEnter", function(self)
         f.rankSubText:SetTextColor(0.92, 0.84, 0.68)
-        f.changelogLink:SetTextColor(1.0, 0.86, 0.46)
+        f.changelogLink:SetTextColor(1.0, 0.88, 0.48)
         if GameTooltip then
             GameTooltip:SetOwner(self, "ANCHOR_BOTTOMRIGHT")
             GameTooltip:SetText(L["查看 ForeverTale 更新日志"], 0.96, 0.80, 0.42)
@@ -235,34 +236,51 @@ local function CreateMainPanel()
         end
     end)
     verLogBtn:SetScript("OnLeave", function()
-        f.rankSubText:SetTextColor(0.58, 0.52, 0.44)
-        f.changelogLink:SetTextColor(0.84, 0.70, 0.36)
+        f.rankSubText:SetTextColor(0.60, 0.54, 0.45)
+        f.changelogLink:SetTextColor(0.88, 0.74, 0.38)
         if GameTooltip then GameTooltip:Hide() end
     end)
     verLogBtn:SetScript("OnClick", function()
         if AC.ShowChangelog then AC.ShowChangelog(false) end
     end)
 
-    -- Character Box
-    local charBtn = CreateFrame("Button", nil, sidebar, BackdropTemplateMixin and "BackdropTemplate" or nil)
+    -- Character Box with Hardware Circular Masked Official Blizzard Class Crest!
+    local charBtn = CreateFrame("Button", nil, sidebar)
     charBtn:SetSize(SIDEBAR_W - 22, 54)
     charBtn:SetPoint("TOPLEFT", 11, -56)
-    C.ApplyBox(charBtn, { 0.10, 0.086, 0.070, 0.96 }, { 0.46, 0.36, 0.20, 0.85 }, 1)
+    C.ApplyBox(charBtn, { 0.125, 0.104, 0.082, 0.98 }, { 0.62, 0.48, 0.25, 0.88 }, 1, { keepDark = true })
+
+    local crestRing = charBtn:CreateTexture(nil, "OVERLAY", nil, 2)
+    crestRing:SetSize(34, 34)
+    crestRing:SetPoint("LEFT", 8, 0)
+    crestRing:SetTexture(AC.MEDIA_PATH .. "WaxSealRing.tga")
+    crestRing:SetVertexColor(0.94, 0.76, 0.34, 0.96)
+    f.charCrestRing = crestRing
+
+    local crestTex = charBtn:CreateTexture(nil, "ARTWORK", nil, 1)
+    crestTex:SetSize(24, 24)
+    crestTex:SetPoint("CENTER", crestRing, "CENTER", 0, 0)
+    if AC.Surface and AC.Surface.ApplyCircleMask then
+        AC.Surface.ApplyCircleMask(charBtn, crestTex)
+    end
+    f.charCrestTex = crestTex
 
     f.charNameText = charBtn:CreateFontString(nil, "OVERLAY", "GameFontNormal")
-    f.charNameText:SetPoint("TOPLEFT", 10, -9)
-    f.charNameText:SetWidth(134)
+    if AC.Theme and AC.Theme.ApplyFont then AC.Theme.ApplyFont(f.charNameText, "Section") end
+    f.charNameText:SetPoint("TOPLEFT", 48, -9)
+    f.charNameText:SetWidth(114)
     f.charNameText:SetJustifyH("LEFT")
     f.charNameText:SetWordWrap(false)
 
     f.charArrow = charBtn:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
-    f.charArrow:SetPoint("TOPRIGHT", -10, -10)
-    f.charArrow:SetText("v")
+    f.charArrow:SetPoint("TOPRIGHT", -8, -10)
+    f.charArrow:SetText("▾")
     f.charArrow:SetTextColor(0.92, 0.76, 0.38)
 
     f.charMetaText = charBtn:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
-    f.charMetaText:SetPoint("TOPLEFT", 10, -31)
-    f.charMetaText:SetWidth(150)
+    if AC.Theme and AC.Theme.ApplyFont then AC.Theme.ApplyFont(f.charMetaText, "Micro") end
+    f.charMetaText:SetPoint("TOPLEFT", 48, -31)
+    f.charMetaText:SetWidth(122)
     f.charMetaText:SetJustifyH("LEFT")
     f.charMetaText:SetWordWrap(false)
     f.charMetaText:SetTextColor(0.76, 0.66, 0.52)
@@ -321,17 +339,25 @@ local function CreateMainPanel()
         if nd.dividerBefore then
             local div = sidebar:CreateTexture(nil, "ARTWORK")
             div:SetSize(SIDEBAR_W - 28, 1)
-            div:SetColorTexture(0.42, 0.34, 0.22, 0.42)
+            if AC.Surface and AC.Surface.SetHorizontalGradient then
+                AC.Surface.SetHorizontalGradient(div, 0.72, 0.56, 0.28, 0.04, 0.72, 0.56, 0.28, 0.45)
+            else
+                div:SetColorTexture(0.48, 0.38, 0.24, 0.42)
+            end
             navDividers[nd.key] = div
         end
-        local nb = CreateFrame("Button", nil, sidebar, BackdropTemplateMixin and "BackdropTemplate" or nil)
+        local nb = CreateFrame("Button", nil, sidebar)
         nb:SetSize(SIDEBAR_W - 20, 26)
-        C.ApplyBox(nb, { 0.08, 0.07, 0.06, 0.0 }, { 0.30, 0.24, 0.16, 0.0 }, 1)
+        C.ApplyBox(nb, { 0.08, 0.07, 0.06, 0.0 }, { 0.30, 0.24, 0.16, 0.0 }, 1, { role = "row", keepDark = true })
 
         nb.bar = nb:CreateTexture(nil, "OVERLAY")
         nb.bar:SetPoint("LEFT", 0, 0)
         nb.bar:SetSize(3, 18)
-        nb.bar:SetColorTexture(0.95, 0.78, 0.38, 1)
+        if AC.Surface and AC.Surface.SetVerticalGradient then
+            AC.Surface.SetVerticalGradient(nb.bar, 1.0, 0.95, 0.72, 1.0, 0.92, 0.70, 0.24, 1.0)
+        else
+            nb.bar:SetColorTexture(0.95, 0.78, 0.38, 1)
+        end
         nb.bar:Hide()
 
         nb.icon = nb:CreateTexture(nil, "ARTWORK")
@@ -342,6 +368,7 @@ local function CreateMainPanel()
 
         nb.labelKey = nd.labelKey
         nb.label = nb:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
+        if AC.Theme and AC.Theme.ApplyFont then AC.Theme.ApplyFont(nb.label, "Body") end
         nb.label:SetPoint("LEFT", nb.icon, "RIGHT", 8, 0)
         nb.label:SetText(L[nd.labelKey])
         nb.label:SetTextColor(0.78, 0.72, 0.62)
@@ -350,12 +377,12 @@ local function CreateMainPanel()
         if hasChildren then
             nb.chev = nb:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
             nb.chev:SetPoint("RIGHT", -8, 0)
-            nb.chev:SetText(">")
+            nb.chev:SetText("›")
             nb.chev:SetTextColor(0.56, 0.50, 0.42)
         end
 
-        -- Lightweight progress badge (Polestar-inspired scannable micro-counters)
         nb.badge = nb:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+        if AC.Theme and AC.Theme.ApplyFont then AC.Theme.ApplyFont(nb.badge, "Micro") end
         nb.badge:SetPoint("RIGHT", hasChildren and -20 or -10, 0)
         nb.badge:SetJustifyH("RIGHT")
         nb.badge:SetTextColor(0.60, 0.54, 0.44)
@@ -363,13 +390,16 @@ local function CreateMainPanel()
 
         nb:SetScript("OnEnter", function(s)
             if activeTab ~= nd.key then
-                s:SetBackdropColor(0.14, 0.12, 0.09, 0.85)
-                s.label:SetTextColor(0.96, 0.88, 0.70)
+                if s._ftSurface and s._ftSurface.body and AC.Surface and AC.Surface.SetHorizontalGradient then
+                    AC.Surface.SetHorizontalGradient(s._ftSurface.body, 0.88, 0.70, 0.30, 0.16, 0.88, 0.70, 0.30, 0.01)
+                    s._ftSurface.body:Show()
+                end
+                s.label:SetTextColor(0.97, 0.89, 0.72)
             end
         end)
         nb:SetScript("OnLeave", function(s)
             if activeTab ~= nd.key then
-                s:SetBackdropColor(0.08, 0.07, 0.06, 0.0)
+                if s._ftSurface and s._ftSurface.body then s._ftSurface.body:Hide() end
                 s.label:SetTextColor(0.78, 0.72, 0.62)
             end
         end)
@@ -382,9 +412,9 @@ local function CreateMainPanel()
         if nd.children then
             subNavButtons[nd.key] = {}
             for _, ch in ipairs(nd.children) do
-                local sb = CreateFrame("Button", nil, sidebar, BackdropTemplateMixin and "BackdropTemplate" or nil)
+                local sb = CreateFrame("Button", nil, sidebar)
                 sb:SetSize(SIDEBAR_W - 32, 22)
-                C.ApplyBox(sb, { 0.07, 0.062, 0.052, 0.0 }, { 0.34, 0.27, 0.16, 0.0 }, 1)
+                C.ApplyBox(sb, { 0.07, 0.062, 0.052, 0.0 }, { 0.34, 0.27, 0.16, 0.0 }, 1, { role = "row", keepDark = true })
 
                 sb.dot = sb:CreateTexture(nil, "OVERLAY")
                 sb.dot:SetPoint("LEFT", 7, 0)
@@ -394,6 +424,7 @@ local function CreateMainPanel()
                 sb.labelKey = ch.labelKey
                 sb.subKey = ch.key
                 sb.label = sb:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+                if AC.Theme and AC.Theme.ApplyFont then AC.Theme.ApplyFont(sb.label, "Caption") end
                 sb.label:SetPoint("LEFT", 18, 0)
                 sb.label:SetWidth(SIDEBAR_W - 56)
                 sb.label:SetJustifyH("LEFT")
@@ -404,13 +435,16 @@ local function CreateMainPanel()
                 local pKey, cKey = nd.key, ch.key
                 sb:SetScript("OnEnter", function(s)
                     if not (activeTab == pKey and activeSubTabs[pKey] == cKey) then
-                        s:SetBackdropColor(0.14, 0.115, 0.085, 0.78)
+                        if s._ftSurface and s._ftSurface.body and AC.Surface and AC.Surface.SetHorizontalGradient then
+                            AC.Surface.SetHorizontalGradient(s._ftSurface.body, 0.88, 0.70, 0.30, 0.14, 0.88, 0.70, 0.30, 0.01)
+                            s._ftSurface.body:Show()
+                        end
                         s.label:SetTextColor(0.95, 0.86, 0.66)
                     end
                 end)
                 sb:SetScript("OnLeave", function(s)
                     if not (activeTab == pKey and activeSubTabs[pKey] == cKey) then
-                        s:SetBackdropColor(0.07, 0.062, 0.052, 0.0)
+                        if s._ftSurface and s._ftSurface.body then s._ftSurface.body:Hide() end
                         s.label:SetTextColor(0.68, 0.64, 0.56)
                     end
                 end)
@@ -424,7 +458,7 @@ local function CreateMainPanel()
         end
     end
 
-    -- Bottom Sidebar: Travel Postcard + Quick Note + Settings
+    -- Bottom Sidebar: Travel Postcard + Quick Note + 1-Click Live Skin Switch + Settings
     local posterBtn = C.CreatePillButton(sidebar, L["★ 旅行手账"], SIDEBAR_W - 22, 34, function()
         if AC.ShowPoster then
             AC.ShowPoster(selectedCharKey)
@@ -433,36 +467,86 @@ local function CreateMainPanel()
     posterBtn:SetPoint("BOTTOMLEFT", 11, 52)
     f.posterBtn = posterBtn
 
-    local noteBtn = C.CreatePillButton(sidebar, L["记随笔"], 85, 26, function()
+    local noteBtn = C.CreatePillButton(sidebar, L["随笔"], 56, 26, function()
         AC.Dialogs.ShowNote()
     end)
+    noteBtn:SetSize(56, 26)
     noteBtn:SetPoint("BOTTOMLEFT", 11, 18)
     f.noteBtn = noteBtn
 
-    local cfgBtn = C.CreatePillButton(sidebar, L["设置"], 85, 26, function()
+    local skinBtn = C.CreatePillButton(sidebar, (AC.Theme and AC.Theme.IsParchment()) and L["黑曜"] or L["羊皮"], 56, 26, function(self)
+        if AC.Theme and AC.Theme.ToggleTheme then
+            local nxt = AC.Theme.ToggleTheme()
+            if self.label then
+                self.label:SetText(nxt == "parchment" and L["黑曜"] or L["羊皮"])
+            end
+        end
+    end)
+    skinBtn:SetSize(56, 26)
+    skinBtn:SetPoint("LEFT", noteBtn, "RIGHT", 5, 0)
+    skinBtn:HookScript("OnEnter", function(self)
+        if GameTooltip then
+            GameTooltip:SetOwner(self, "ANCHOR_TOP")
+            GameTooltip:AddLine(L["一键切换典籍皮肤（无需重载）"], 0.98, 0.84, 0.46)
+            GameTooltip:AddLine(L["在「黑曜鎏金典籍」与「经典羊皮手账」之间实时切换"], 0.84, 0.80, 0.72, true)
+            GameTooltip:Show()
+        end
+    end)
+    skinBtn:HookScript("OnLeave", function() if GameTooltip then GameTooltip:Hide() end end)
+    f.skinBtn = skinBtn
+
+    local cfgBtn = C.CreatePillButton(sidebar, L["设置"], 56, 26, function()
         if AC.OpenSettings then AC.OpenSettings() end
     end)
-    cfgBtn:SetPoint("LEFT", noteBtn, "RIGHT", 8, 0)
+    cfgBtn:SetSize(56, 26)
+    cfgBtn:SetPoint("LEFT", skinBtn, "RIGHT", 5, 0)
     f.cfgBtn = cfgBtn
 
-    -- Top Headline Strip (Travel Summary + Search + Feedback + ? Guide + × Close)
+    -- Top Headline Strip (Crisp luminous indicator dots replacing blurry ◎/★/◆ glyphs!)
     local topStrip = C.CreateCard(f, CONTENT_W - 210, 44, C.COLORS.borderGold)
     topStrip:SetPoint("TOPLEFT", CONTENT_X, -12)
 
+    local dot1 = topStrip:CreateTexture(nil, "ARTWORK")
+    dot1:SetSize(9, 9)
+    dot1:SetPoint("LEFT", 13, 0)
+    dot1:SetTexture(AC.MEDIA_PATH .. "DotSoft.tga")
+    dot1:SetVertexColor(0.97, 0.80, 0.34, 0.96)
+
     f.statPlayed = topStrip:CreateFontString(nil, "OVERLAY", "GameFontNormalLarge")
-    f.statPlayed:SetPoint("LEFT", 14, 0)
-    f.statPlayed:SetTextColor(0.96, 0.80, 0.42)
+    if AC.Theme and AC.Theme.ApplyFont then AC.Theme.ApplyFont(f.statPlayed, "Title", "textGold") end
+    f.statPlayed:SetPoint("LEFT", dot1, "RIGHT", 6, 0)
+
+    local sep1 = topStrip:CreateTexture(nil, "ARTWORK")
+    sep1:SetSize(1, 20)
+    sep1:SetPoint("LEFT", topStrip, "LEFT", 214, 0)
+    sep1:SetColorTexture(0.76, 0.60, 0.28, 0.42)
+
+    local dot2 = topStrip:CreateTexture(nil, "ARTWORK")
+    dot2:SetSize(9, 9)
+    dot2:SetPoint("LEFT", sep1, "RIGHT", 14, 0)
+    dot2:SetTexture(AC.MEDIA_PATH .. "DotSoft.tga")
+    dot2:SetVertexColor(0.32, 0.90, 0.86, 0.96)
 
     f.statFootprint = topStrip:CreateFontString(nil, "OVERLAY", "GameFontNormalLarge")
-    f.statFootprint:SetPoint("CENTER", -6, 0)
-    f.statFootprint:SetTextColor(0.48, 0.88, 0.84)
+    if AC.Theme and AC.Theme.ApplyFont then AC.Theme.ApplyFont(f.statFootprint, "Title", "textTeal") end
+    f.statFootprint:SetPoint("LEFT", dot2, "RIGHT", 6, 0)
+
+    local sep2 = topStrip:CreateTexture(nil, "ARTWORK")
+    sep2:SetSize(1, 20)
+    sep2:SetPoint("RIGHT", topStrip, "RIGHT", -180, 0)
+    sep2:SetColorTexture(0.76, 0.60, 0.28, 0.42)
 
     local legacyStatBtn = CreateFrame("Button", nil, topStrip)
     legacyStatBtn:SetSize(164, 32)
     legacyStatBtn:SetPoint("RIGHT", -10, 0)
     f.statLegacy = legacyStatBtn:CreateFontString(nil, "OVERLAY", "GameFontNormalLarge")
+    if AC.Theme and AC.Theme.ApplyFont then AC.Theme.ApplyFont(f.statLegacy, "Title", "textGreen") end
     f.statLegacy:SetPoint("RIGHT", 0, 0)
-    f.statLegacy:SetTextColor(0.44, 0.89, 0.60)
+    local dot3 = legacyStatBtn:CreateTexture(nil, "ARTWORK")
+    dot3:SetSize(9, 9)
+    dot3:SetPoint("RIGHT", f.statLegacy, "LEFT", -6, 0)
+    dot3:SetTexture(AC.MEDIA_PATH .. "DotSoft.tga")
+    dot3:SetVertexColor(0.38, 0.90, 0.56, 0.96)
     legacyStatBtn:SetScript("OnClick", function()
         AC.OpenTab("catalog")
     end)
@@ -620,8 +704,9 @@ local function CreateMainPanel()
         })
     end
 
-    f:SetScript("OnShow", function()
+    f:SetScript("OnShow", function(self)
         idleCleanSeq = idleCleanSeq + 1
+        if AC.Motion and AC.Motion.PlayReveal then AC.Motion.PlayReveal(self, 8, 0.14) end
         if AC.Audio and AC.Audio.Play then AC.Audio.Play("ui_open") end
     end)
 
@@ -707,7 +792,10 @@ local function UpdateShellVisuals(tabOnly)
     if dataChanged then
         if AC.uiFrame.brandText then AC.uiFrame.brandText:SetText(L["ForeverTale"]) end
         if AC.uiFrame.posterBtn and AC.uiFrame.posterBtn.label then AC.uiFrame.posterBtn.label:SetText(L["★ 旅行手账"]) end
-        if AC.uiFrame.noteBtn and AC.uiFrame.noteBtn.label then AC.uiFrame.noteBtn.label:SetText(L["记随笔"]) end
+        if AC.uiFrame.noteBtn and AC.uiFrame.noteBtn.label then AC.uiFrame.noteBtn.label:SetText(L["随笔"]) end
+        if AC.uiFrame.skinBtn and AC.uiFrame.skinBtn.label then
+            AC.uiFrame.skinBtn.label:SetText((AC.Theme and AC.Theme.IsParchment()) and L["黑曜"] or L["羊皮"])
+        end
         if AC.uiFrame.cfgBtn and AC.uiFrame.cfgBtn.label then AC.uiFrame.cfgBtn.label:SetText(L["设置"]) end
         if AC.uiFrame.feedbackBtn and AC.uiFrame.feedbackBtn.label then AC.uiFrame.feedbackBtn.label:SetText(L["反馈"]) end
         if AC.uiFrame.searchBtn and AC.uiFrame.searchBtn.label then AC.uiFrame.searchBtn.label:SetText(L["搜索"]) end
@@ -724,14 +812,20 @@ local function UpdateShellVisuals(tabOnly)
         local ov = AC.Analytics.GetOverview(selectedCharKey)
         if ov and ov.meta then
             local cr, cg, cb = AC.GetClassColorRGB(ov.meta.classToken)
+            if AC.uiFrame.charCrestTex and AC.Theme and AC.Theme.ApplyClassCrest then
+                AC.Theme.ApplyClassCrest(AC.uiFrame.charCrestTex, ov.meta.classToken)
+            end
+            if AC.uiFrame.charCrestRing then
+                AC.uiFrame.charCrestRing:SetVertexColor(cr, cg, cb, 0.96)
+            end
             AC.uiFrame.charNameText:SetText(ov.meta.name or L["艾泽拉斯旅人"])
             AC.uiFrame.charNameText:SetTextColor(cr, cg, cb)
             local playedStr = AC.FormatPlayTime(ov.totalPlayedSec or 0)
             AC.uiFrame.charMetaText:SetText(string.format("Lv.%d %s · %s",
                 ov.level or 1, ov.meta.className or "", playedStr))
             AC.uiFrame.rankSubText:SetText("v" .. AC.VERSION)
-            AC.uiFrame.statPlayed:SetText(string.format("★ Lv.%d · %s", ov.level or 1, playedStr))
-            AC.uiFrame.statFootprint:SetText(string.format(L["◎ %d 图 · %d 航次"], ov.zonesVisited or 0, ov.totalFlights or 0))
+            AC.uiFrame.statPlayed:SetText(string.format("Lv.%d · %s", ov.level or 1, playedStr))
+            AC.uiFrame.statFootprint:SetText(string.format(L["%d 图 · %d 航次"], ov.zonesVisited or 0, ov.totalFlights or 0))
         end
 
         local leg = AC.Analytics.GetAccountLegacyProgress("all")
@@ -739,11 +833,11 @@ local function UpdateShellVisuals(tabOnly)
             local s = leg.summary
             local legStr
             if (s.legacyPointsTotal or 0) > 0 then
-                legStr = string.format(L["◆ 传承点 %d/%d"], s.legacyPointsCompleted or 0, s.legacyPointsTotal)
+                legStr = string.format(L["传承点 %d/%d"], s.legacyPointsCompleted or 0, s.legacyPointsTotal)
             elseif (s.total or 0) > 0 then
-                legStr = string.format(L["◆ 传承 %d/%d"], s.completed or 0, s.total)
+                legStr = string.format(L["传承 %d/%d"], s.completed or 0, s.total)
             else
-                legStr = string.format(L["◆ 传承 %d"], s.completed or 0)
+                legStr = string.format(L["传承 %d"], s.completed or 0)
             end
             AC.uiFrame.statLegacy:SetText(legStr)
         end
@@ -857,23 +951,24 @@ local function UpdateShellVisuals(tabOnly)
                 end
                 local isAct = (key == activeTab)
                 if isAct then
-                    nb:SetBackdropColor(0.19, 0.14, 0.08, 0.98)
-                    nb:SetBackdropBorderColor(0.86, 0.66, 0.28, 0.92)
+                    if nb._ftSurface and nb._ftSurface.body and AC.Surface and AC.Surface.SetHorizontalGradient then
+                        AC.Surface.SetHorizontalGradient(nb._ftSurface.body, 0.92, 0.72, 0.30, 0.25, 0.92, 0.72, 0.30, 0.02)
+                        nb._ftSurface.body:Show()
+                    end
                     nb.bar:Show()
                     nb.label:SetTextColor(0.99, 0.91, 0.68)
                     if nb.badge then nb.badge:SetTextColor(0.94, 0.80, 0.44) end
                     if nb.chev then
-                        nb.chev:SetText("v")
+                        nb.chev:SetText("▾")
                         nb.chev:SetTextColor(0.96, 0.80, 0.42)
                     end
                 else
-                    nb:SetBackdropColor(0.08, 0.07, 0.06, 0.0)
-                    nb:SetBackdropBorderColor(0.30, 0.24, 0.16, 0.0)
+                    if nb._ftSurface and nb._ftSurface.body then nb._ftSurface.body:Hide() end
                     nb.bar:Hide()
                     nb.label:SetTextColor(0.78, 0.72, 0.62)
                     if nb.badge then nb.badge:SetTextColor(0.56, 0.52, 0.44) end
                     if nb.chev then
-                        nb.chev:SetText(">")
+                        nb.chev:SetText("›")
                         nb.chev:SetTextColor(0.56, 0.50, 0.42)
                     end
                 end
@@ -889,13 +984,14 @@ local function UpdateShellVisuals(tabOnly)
                             end
                             local isSubAct = (activeSubTabs[key] == sb.subKey)
                             if isSubAct then
-                                sb:SetBackdropColor(0.16, 0.13, 0.08, 0.94)
-                                sb:SetBackdropBorderColor(0.76, 0.58, 0.26, 0.84)
+                                if sb._ftSurface and sb._ftSurface.body and AC.Surface and AC.Surface.SetHorizontalGradient then
+                                    AC.Surface.SetHorizontalGradient(sb._ftSurface.body, 0.88, 0.68, 0.28, 0.20, 0.88, 0.68, 0.28, 0.01)
+                                    sb._ftSurface.body:Show()
+                                end
                                 sb.dot:SetColorTexture(0.98, 0.82, 0.40, 1.0)
                                 sb.label:SetTextColor(0.99, 0.90, 0.64)
                             else
-                                sb:SetBackdropColor(0.07, 0.062, 0.052, 0.0)
-                                sb:SetBackdropBorderColor(0.34, 0.27, 0.16, 0.0)
+                                if sb._ftSurface and sb._ftSurface.body then sb._ftSurface.body:Hide() end
                                 sb.dot:SetColorTexture(0.50, 0.44, 0.36, 0.75)
                                 sb.label:SetTextColor(0.68, 0.64, 0.56)
                             end
@@ -1006,6 +1102,14 @@ function AC.RefreshUI(isHeartbeat, tabOnly)
             activeVw._ftStampSub = curSub
             activeVw._ftStampChar = selectedCharKey
             activeVw._ftStampLocale = curLocale
+        end
+        local curTheme = (AC.Theme and AC.Theme.GetKey and AC.Theme.GetKey()) or "obsidian"
+        if activeVw._ftThemeKey ~= curTheme then
+            local prevTheme = activeVw._ftThemeKey
+            activeVw._ftThemeKey = curTheme
+            if (curTheme == "parchment" or prevTheme == "parchment") and AC.Surface and AC.Surface.RethemeFontStrings then
+                AC.Surface.RethemeFontStrings(activeVw)
+            end
         end
     end
 end

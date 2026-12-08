@@ -20,6 +20,9 @@
 Core\Core.lua
 Locales\Locales.lua
 Core\UILoader.lua
+Core\Theme.lua
+Core\Surface.lua
+Core\Motion.lua
 Core\Analytics.lua
 Core\Insights.lua
 

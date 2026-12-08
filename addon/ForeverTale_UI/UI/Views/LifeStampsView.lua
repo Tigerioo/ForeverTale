@@ -34,8 +34,7 @@ local function ShowStampProgressionDialog(stamp, charKey, onChanged)
     if not stamp or not C then return end
 
     if not AC.stampDetailDialog then
-        local d = CreateFrame("Frame", "ForeverTaleStampDetailDialog", UIParent,
-            BackdropTemplateMixin and "BackdropTemplate" or nil)
+        local d = CreateFrame("Frame", "ForeverTaleStampDetailDialog", UIParent)
         d:SetSize(512, 544)
         d:SetPoint("CENTER", UIParent, "CENTER", 0, 20)
         d:SetFrameStrata("DIALOG")
@@ -51,7 +50,7 @@ local function ShowStampProgressionDialog(stamp, charKey, onChanged)
         closeX:SetPoint("TOPRIGHT", -12, -12)
 
         -- Top Hero Header (448 x 102)
-        local hero = CreateFrame("Frame", nil, d, BackdropTemplateMixin and "BackdropTemplate" or nil)
+        local hero = CreateFrame("Frame", nil, d)
         hero:SetPoint("TOPLEFT", 16, -14)
         hero:SetSize(448, 102)
         C.ApplyBox(hero, { 0.085, 0.074, 0.060, 0.96 }, C.COLORS.borderGold, 1)
@@ -59,18 +58,20 @@ local function ShowStampProgressionDialog(stamp, charKey, onChanged)
 
         d.halo = hero:CreateTexture(nil, "BACKGROUND")
         d.halo:SetTexture(Atlas and Atlas.HALO_TEXTURE or "Interface\\Buttons\\WHITE8x8")
-        d.halo:SetSize(88, 88)
+        d.halo:SetSize(92, 92)
         d.halo:SetPoint("LEFT", 6, 0)
+        if type(d.halo.SetBlendMode) == "function" then pcall(d.halo.SetBlendMode, d.halo, "ADD") end
 
-        d.wax = hero:CreateTexture(nil, "ARTWORK")
-        d.wax:SetTexture(Atlas and Atlas.WAX_TEXTURE or "Interface\\Buttons\\WHITE8x8")
-        d.wax:SetSize(62, 62)
-        d.wax:SetPoint("CENTER", d.halo, "CENTER", 0, 0)
-
-        d.ico = hero:CreateTexture(nil, "OVERLAY")
-        d.ico:SetSize(30, 30)
-        d.ico:SetPoint("CENTER", d.wax, "CENTER", 0, 0)
+        d.ico = hero:CreateTexture(nil, "ARTWORK")
+        d.ico:SetSize(44, 44)
+        d.ico:SetPoint("CENTER", d.halo, "CENTER", 0, 0)
         d.ico:SetTexCoord(0.08, 0.92, 0.08, 0.92)
+        if AC.Surface and AC.Surface.ApplyCircleMask then AC.Surface.ApplyCircleMask(hero, d.ico) end
+
+        d.wax = hero:CreateTexture(nil, "OVERLAY", nil, 2)
+        d.wax:SetTexture(Atlas and Atlas.WAX_TEXTURE or "Interface\\Buttons\\WHITE8x8")
+        d.wax:SetSize(64, 64)
+        d.wax:SetPoint("CENTER", d.halo, "CENTER", 0, 0)
 
         d.seriesTxt = hero:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
         d.seriesTxt:SetPoint("TOPLEFT", 100, -10)
@@ -113,7 +114,7 @@ local function ShowStampProgressionDialog(stamp, charKey, onChanged)
         -- 5 Tier Ladder Rows (dynamically sized: 48px tall for standard, 33px compact for compound/meta)
         d.tierRows = {}
         for i = 1, 5 do
-            local r = CreateFrame("Frame", nil, d, BackdropTemplateMixin and "BackdropTemplate" or nil)
+            local r = CreateFrame("Frame", nil, d)
             r:SetSize(480, 48)
             r:SetPoint("TOPLEFT", 16, -146 - (i - 1) * 53)
             C.ApplyBox(r, { 0.070, 0.062, 0.052, 0.94 }, { 0.34, 0.28, 0.20, 0.65 }, 1)
@@ -154,7 +155,7 @@ local function ShowStampProgressionDialog(stamp, charKey, onChanged)
         end
 
         -- Live Multi-Requirement Checklist Card (shown below compact ladder for Compound & Meta seals!)
-        local chk = CreateFrame("Frame", nil, d, BackdropTemplateMixin and "BackdropTemplate" or nil)
+        local chk = CreateFrame("Frame", nil, d)
         chk:SetPoint("TOPLEFT", 16, -332)
         chk:SetSize(480, 148)
         C.ApplyBox(chk, { 0.062, 0.058, 0.050, 0.96 }, { 0.48, 0.40, 0.24, 0.85 }, 1)
@@ -206,7 +207,7 @@ local function ShowStampProgressionDialog(stamp, charKey, onChanged)
         end
 
         -- Secret Feat Showcase / Mystery Riddle Card (shown only for kind == "secret")
-        local sec = CreateFrame("Frame", nil, d, BackdropTemplateMixin and "BackdropTemplate" or nil)
+        local sec = CreateFrame("Frame", nil, d)
         sec:SetPoint("TOPLEFT", 16, -146)
         sec:SetSize(480, 324)
         C.ApplyBox(sec, { 0.11, 0.048, 0.052, 0.96 }, { 0.78, 0.26, 0.28, 0.90 }, 1)
@@ -248,6 +249,9 @@ local function ShowStampProgressionDialog(stamp, charKey, onChanged)
             if not d._stamp or not d._stamp.unlocked then return end
             local eq = Stamps.ToggleEquip(d._charKey, d._stamp.id)
             if AC.Audio and AC.Audio.Play then AC.Audio.Play("ui_stamp") end
+            if eq and AC.Motion and AC.Motion.PlayStampImpact and d.wax then
+                AC.Motion.PlayStampImpact(d.wax)
+            end
             AC.Print(eq and string.format(L["已将「%s」火漆印章佩戴至首页封面！"], d._stamp.name)
                 or string.format(L["已从首页封面卸下「%s」印章。"], d._stamp.name))
             if d._onChanged then d._onChanged() end
@@ -572,7 +576,7 @@ function VV.BuildLifeStampsView(parent, ctx, legacyFallbackBuilder)
     for idx = 1, 9 do
         local col = (idx - 1) % 3
         local row = math.floor((idx - 1) / 3)
-        local tl = CreateFrame("Button", nil, album, BackdropTemplateMixin and "BackdropTemplate" or nil)
+        local tl = CreateFrame("Button", nil, album)
         tl:SetSize(158, 150)
         tl:SetPoint("TOPLEFT", 14 + col * 166, -81 - row * 156)
         tl:RegisterForClicks("LeftButtonUp", "RightButtonUp")
@@ -589,18 +593,20 @@ function VV.BuildLifeStampsView(parent, ctx, legacyFallbackBuilder)
 
         tl.halo = tl:CreateTexture(nil, "BACKGROUND")
         tl.halo:SetTexture(Atlas and Atlas.HALO_TEXTURE or "Interface\\Buttons\\WHITE8x8")
-        tl.halo:SetSize(68, 68)
+        tl.halo:SetSize(72, 72)
         tl.halo:SetPoint("TOP", 0, -10)
+        if type(tl.halo.SetBlendMode) == "function" then pcall(tl.halo.SetBlendMode, tl.halo, "ADD") end
 
-        tl.wax = tl:CreateTexture(nil, "ARTWORK")
-        tl.wax:SetTexture(Atlas and Atlas.WAX_TEXTURE or "Interface\\Buttons\\WHITE8x8")
-        tl.wax:SetSize(48, 48)
-        tl.wax:SetPoint("TOP", 0, -19)
-
-        tl.ico = tl:CreateTexture(nil, "OVERLAY")
-        tl.ico:SetSize(24, 24)
-        tl.ico:SetPoint("CENTER", tl.wax, "CENTER", 0, 0)
+        tl.ico = tl:CreateTexture(nil, "ARTWORK")
+        tl.ico:SetSize(34, 34)
+        tl.ico:SetPoint("CENTER", tl.halo, "CENTER", 0, 0)
         tl.ico:SetTexCoord(0.08, 0.92, 0.08, 0.92)
+        if AC.Surface and AC.Surface.ApplyCircleMask then AC.Surface.ApplyCircleMask(tl, tl.ico) end
+
+        tl.wax = tl:CreateTexture(nil, "OVERLAY", nil, 2)
+        tl.wax:SetTexture(Atlas and Atlas.WAX_TEXTURE or "Interface\\Buttons\\WHITE8x8")
+        tl.wax:SetSize(50, 50)
+        tl.wax:SetPoint("CENTER", tl.halo, "CENTER", 0, 0)
 
         tl.stars = tl:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
         tl.stars:SetPoint("TOP", tl.wax, "BOTTOM", 0, -3)
@@ -655,7 +661,7 @@ function VV.BuildLifeStampsView(parent, ctx, legacyFallbackBuilder)
     v.dossier = dos
 
     -- Hero Header (300 x 88)
-    local dHero = CreateFrame("Frame", nil, dos, BackdropTemplateMixin and "BackdropTemplate" or nil)
+    local dHero = CreateFrame("Frame", nil, dos)
     dHero:SetPoint("TOPLEFT", 12, -12)
     dHero:SetSize(300, 88)
     C.ApplyBox(dHero, { 0.062, 0.054, 0.046, 0.96 }, { 0.48, 0.38, 0.22, 0.82 }, 1)
@@ -663,18 +669,20 @@ function VV.BuildLifeStampsView(parent, ctx, legacyFallbackBuilder)
 
     dos.halo = dHero:CreateTexture(nil, "BACKGROUND")
     dos.halo:SetTexture(Atlas and Atlas.HALO_TEXTURE or "Interface\\Buttons\\WHITE8x8")
-    dos.halo:SetSize(64, 64)
+    dos.halo:SetSize(68, 68)
     dos.halo:SetPoint("LEFT", 4, 0)
+    if type(dos.halo.SetBlendMode) == "function" then pcall(dos.halo.SetBlendMode, dos.halo, "ADD") end
 
-    dos.wax = dHero:CreateTexture(nil, "ARTWORK")
-    dos.wax:SetTexture(Atlas and Atlas.WAX_TEXTURE or "Interface\\Buttons\\WHITE8x8")
-    dos.wax:SetSize(48, 48)
-    dos.wax:SetPoint("CENTER", dos.halo, "CENTER", 0, 0)
-
-    dos.ico = dHero:CreateTexture(nil, "OVERLAY")
-    dos.ico:SetSize(24, 24)
-    dos.ico:SetPoint("CENTER", dos.wax, "CENTER", 0, 0)
+    dos.ico = dHero:CreateTexture(nil, "ARTWORK")
+    dos.ico:SetSize(34, 34)
+    dos.ico:SetPoint("CENTER", dos.halo, "CENTER", 0, 0)
     dos.ico:SetTexCoord(0.08, 0.92, 0.08, 0.92)
+    if AC.Surface and AC.Surface.ApplyCircleMask then AC.Surface.ApplyCircleMask(dHero, dos.ico) end
+
+    dos.wax = dHero:CreateTexture(nil, "OVERLAY", nil, 2)
+    dos.wax:SetTexture(Atlas and Atlas.WAX_TEXTURE or "Interface\\Buttons\\WHITE8x8")
+    dos.wax:SetSize(50, 50)
+    dos.wax:SetPoint("CENTER", dos.halo, "CENTER", 0, 0)
 
     dos.seriesTxt = dHero:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
     dos.seriesTxt:SetPoint("TOPLEFT", 64, -9)
@@ -720,7 +728,7 @@ function VV.BuildLifeStampsView(parent, ctx, legacyFallbackBuilder)
     -- 5-Tier Evolution Ladder Rows
     dos.tierRows = {}
     for ti = 1, 5 do
-        local r = CreateFrame("Frame", nil, dos, BackdropTemplateMixin and "BackdropTemplate" or nil)
+        local r = CreateFrame("Frame", nil, dos)
         r:SetSize(300, 48)
         r:SetPoint("TOPLEFT", 12, -152 - (ti - 1) * 54)
         C.ApplyBox(r, { 0.068, 0.060, 0.052, 0.94 }, { 0.32, 0.26, 0.19, 0.66 }, 1)
@@ -762,7 +770,7 @@ function VV.BuildLifeStampsView(parent, ctx, legacyFallbackBuilder)
     end
 
     -- Compound & Meta Live Requirements Checklist Card
-    local dChk = CreateFrame("Frame", nil, dos, BackdropTemplateMixin and "BackdropTemplate" or nil)
+    local dChk = CreateFrame("Frame", nil, dos)
     dChk:SetPoint("TOPLEFT", 12, -326)
     dChk:SetSize(300, 148)
     C.ApplyBox(dChk, { 0.058, 0.054, 0.048, 0.96 }, { 0.44, 0.36, 0.22, 0.82 }, 1)
@@ -809,7 +817,7 @@ function VV.BuildLifeStampsView(parent, ctx, legacyFallbackBuilder)
     end
 
     -- Secret Feat Mystery / Proof Card
-    local dSec = CreateFrame("Frame", nil, dos, BackdropTemplateMixin and "BackdropTemplate" or nil)
+    local dSec = CreateFrame("Frame", nil, dos)
     dSec:SetPoint("TOPLEFT", 12, -152)
     dSec:SetSize(300, 322)
     C.ApplyBox(dSec, { 0.105, 0.048, 0.050, 0.96 }, { 0.74, 0.26, 0.26, 0.88 }, 1)
@@ -842,7 +850,7 @@ function VV.BuildLifeStampsView(parent, ctx, legacyFallbackBuilder)
     dSec.foot:SetTextColor(0.76, 0.68, 0.60)
 
     -- Strategy / Source Tip Box
-    local tipBox = CreateFrame("Frame", nil, dos, BackdropTemplateMixin and "BackdropTemplate" or nil)
+    local tipBox = CreateFrame("Frame", nil, dos)
     tipBox:SetPoint("BOTTOMLEFT", 12, 50)
     tipBox:SetSize(300, 66)
     C.ApplyBox(tipBox, { 0.055, 0.092, 0.090, 0.92 }, { 0.26, 0.60, 0.56, 0.70 }, 1)

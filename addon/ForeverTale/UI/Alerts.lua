@@ -20,7 +20,13 @@ local activeBanner = nil
 local pillTimer = nil
 local combatDeferredTimer = nil
 
-local function ApplyBox(frame, bg, border, edgeSize)
+local function ApplyBox(frame, bg, border, edgeSize, opts)
+    if AC.Surface and AC.Surface.Skin then
+        local o = opts or {}
+        if o.keepDark == nil then o.keepDark = true end
+        AC.Surface.Skin(frame, bg, border, edgeSize or 1, o)
+        return
+    end
     if frame.SetBackdrop then
         frame:SetBackdrop({
             bgFile = "Interface\\Buttons\\WHITE8x8",
@@ -35,34 +41,24 @@ local function ApplyBox(frame, bg, border, edgeSize)
 end
 
 local function AddGoldCorners(parent, len, color)
-    len = len or 12
-    local thick = 2
-    local c = color or { 0.94, 0.78, 0.42, 0.98 }
-    local specs = {
-        { "TOPLEFT", 0, 0, len, thick }, { "TOPLEFT", 0, 0, thick, len },
-        { "TOPRIGHT", 0, 0, len, thick }, { "TOPRIGHT", 0, 0, thick, len },
-        { "BOTTOMLEFT", 0, 0, len, thick }, { "BOTTOMLEFT", 0, 0, thick, len },
-        { "BOTTOMRIGHT", 0, 0, len, thick }, { "BOTTOMRIGHT", 0, 0, thick, len },
-    }
-    parent._corners = {}
-    for _, s in ipairs(specs) do
-        local t = parent:CreateTexture(nil, "OVERLAY")
-        t:SetPoint(s[1], parent, s[1], s[2], s[3])
-        t:SetSize(s[4], s[5])
-        t:SetColorTexture(c[1], c[2], c[3], c[4])
-        table.insert(parent._corners, t)
+    if AC.Surface and AC.Surface.AddCornerFiligree then
+        return AC.Surface.AddCornerFiligree(parent, len or 12, 2, color or { 0.94, 0.78, 0.42, 0.98 })
     end
 end
 
 local function CreateActionBtn(parent, label, w, h, primary, onClick)
-    local btn = CreateFrame("Button", nil, parent, BackdropTemplateMixin and "BackdropTemplate" or nil)
+    local btn = CreateFrame("Button", nil, parent)
     btn:SetSize(w, h)
     if primary then
-        ApplyBox(btn, { 0.85, 0.65, 0.24, 1 }, { 0.98, 0.84, 0.46, 1 }, 1)
+        ApplyBox(btn, { 0.85, 0.65, 0.24, 1 }, { 0.98, 0.84, 0.46, 1 }, 1, { role = "pill", keepDark = true })
     else
-        ApplyBox(btn, { 0.14, 0.12, 0.10, 0.96 }, { 0.68, 0.54, 0.28, 0.90 }, 1)
+        ApplyBox(btn, { 0.14, 0.12, 0.10, 0.96 }, { 0.68, 0.54, 0.28, 0.90 }, 1, { role = "pill", keepDark = true })
+    end
+    if AC.Motion and AC.Motion.AttachHoverGlow then
+        AC.Motion.AttachHoverGlow(btn, 1.0, 0.92, 0.56, 0.18)
     end
     btn.label = btn:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+    if AC.Theme and AC.Theme.ApplyFont then AC.Theme.ApplyFont(btn.label, "Caption") end
     btn.label:SetPoint("CENTER", 0, 0)
     btn.label:SetText(label)
     if primary then
@@ -71,6 +67,7 @@ local function CreateActionBtn(parent, label, w, h, primary, onClick)
         btn.label:SetTextColor(0.93, 0.85, 0.66)
     end
     btn:SetScript("OnEnter", function(self)
+        if AC.Motion and AC.Motion.SetHoverState then AC.Motion.SetHoverState(self, true) end
         if primary then
             self:SetBackdropColor(0.95, 0.76, 0.34, 1)
         else
@@ -79,6 +76,7 @@ local function CreateActionBtn(parent, label, w, h, primary, onClick)
         end
     end)
     btn:SetScript("OnLeave", function(self)
+        if AC.Motion and AC.Motion.SetHoverState then AC.Motion.SetHoverState(self, false) end
         if primary then
             self:SetBackdropColor(0.85, 0.65, 0.24, 1)
         else
@@ -147,18 +145,18 @@ function Alerts.NotifyPill(key, iconPath, text, cooldownSec)
     end
 
     if not Alerts.pillFrame then
-        local p = CreateFrame("Frame", "ForeverTaleCompanionPill", UIParent,
-            BackdropTemplateMixin and "BackdropTemplate" or nil)
+        local p = CreateFrame("Frame", "ForeverTaleCompanionPill", UIParent)
         p:SetHeight(34)
         p:SetFrameStrata("HIGH")
         p:EnableMouse(false)
-        ApplyBox(p, { 0.095, 0.084, 0.068, 0.95 }, { 0.86, 0.68, 0.30, 0.96 }, 1)
+        ApplyBox(p, { 0.095, 0.084, 0.068, 0.95 }, { 0.86, 0.68, 0.30, 0.96 }, 1, { role = "hud", keepDark = true, shadow = true, shadowSpread = 9 })
         AddGoldCorners(p, 7)
 
         p.icon = p:CreateTexture(nil, "ARTWORK")
-        p.icon:SetSize(20, 20)
-        p.icon:SetPoint("LEFT", p, "LEFT", 12, 0)
+        p.icon:SetSize(22, 22)
+        p.icon:SetPoint("LEFT", p, "LEFT", 11, 0)
         p.icon:SetTexCoord(0.08, 0.92, 0.08, 0.92)
+        if AC.Surface and AC.Surface.ApplyCircleMask then AC.Surface.ApplyCircleMask(p, p.icon) end
 
         p.text = p:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
         p.text:SetPoint("LEFT", p.icon, "RIGHT", 9, 0)
@@ -277,35 +275,36 @@ local function DrainBannerQueue()
     activeBanner = payload
 
     if not Alerts.bannerFrame then
-        local b = CreateFrame("Frame", "ForeverTaleMilestoneBanner", UIParent,
-            BackdropTemplateMixin and "BackdropTemplate" or nil)
+        local b = CreateFrame("Frame", "ForeverTaleMilestoneBanner", UIParent)
         b:SetSize(496, 94)
         b:SetPoint("TOP", UIParent, "TOP", 0, -172)
         b:SetFrameStrata("HIGH")
         b:EnableMouse(true)
         if b.SetClipsChildren then b:SetClipsChildren(true) end
-        ApplyBox(b, BANNER_PALETTES.gold.bg, BANNER_PALETTES.gold.border, 2)
+        ApplyBox(b, BANNER_PALETTES.gold.bg, BANNER_PALETTES.gold.border, 2, { role = "hero", keepDark = true, grain = true, shadow = true, shadowSpread = 12 })
         AddGoldCorners(b, 12)
 
         -- Subtle top ceremonial header ribbon (shown in ceremony style)
-        local ribbon = CreateFrame("Frame", nil, b, BackdropTemplateMixin and "BackdropTemplate" or nil)
+        local ribbon = CreateFrame("Frame", nil, b)
         ribbon:SetPoint("TOPLEFT", b, "TOPLEFT", 2, -2)
         ribbon:SetPoint("TOPRIGHT", b, "TOPRIGHT", -2, -2)
         ribbon:SetHeight(22)
-        ApplyBox(ribbon, BANNER_PALETTES.gold.ribbon, { 0.45, 0.36, 0.22, 0.45 }, 1)
+        ApplyBox(ribbon, BANNER_PALETTES.gold.ribbon, { 0.45, 0.36, 0.22, 0.45 }, 1, { keepDark = true })
         b.ribbon = ribbon
 
         b.tagText = ribbon:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+        if AC.Theme and AC.Theme.ApplyFont then AC.Theme.ApplyFont(b.tagText, "Caption") end
         b.tagText:SetPoint("LEFT", ribbon, "LEFT", 14, 0)
         b.tagText:SetJustifyH("LEFT")
         b.tagText:SetWordWrap(false)
 
         b.scoreText = ribbon:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+        if AC.Theme and AC.Theme.ApplyFont then AC.Theme.ApplyFont(b.scoreText, "Caption") end
         b.scoreText:SetPoint("RIGHT", ribbon, "RIGHT", -28, 0)
         b.scoreText:SetJustifyH("RIGHT")
         b.scoreText:SetWordWrap(false)
 
-        -- Left Glowing Medallion (circular ring + emblem icon)
+        -- Left Hardware-Circular-Masked Glowing Medallion (0 square corners, 1 half-ring texture!)
         local med = CreateFrame("Frame", nil, b)
         med:SetSize(56, 56)
         med:SetPoint("LEFT", b, "LEFT", 14, -9)
@@ -315,24 +314,24 @@ local function DrainBannerQueue()
         b.medTrack:SetAllPoints(med)
         b.medTrack:SetTexture(MEDIA .. "RingTrack.tga")
 
-        b.medRingL = med:CreateTexture(nil, "OVERLAY")
+        b.medRingL = med:CreateTexture(nil, "OVERLAY", nil, 2)
         b.medRingL:SetAllPoints(med)
         b.medRingL:SetTexture(MEDIA .. "RingLeftHalfWhite.tga")
 
-        b.medRingR = med:CreateTexture(nil, "OVERLAY")
+        b.medRingR = med:CreateTexture(nil, "OVERLAY", nil, 2)
         b.medRingR:SetAllPoints(med)
-        b.medRingR:SetTexture(MEDIA .. "RingRightHalfWhite.tga")
+        b.medRingR:SetTexture(MEDIA .. "RingLeftHalfWhite.tga")
+        b.medRingR:SetRotation(math.pi)
 
-        local iconBox = CreateFrame("Frame", nil, med, BackdropTemplateMixin and "BackdropTemplate" or nil)
-        iconBox:SetSize(38, 38)
+        local iconBox = CreateFrame("Frame", nil, med)
+        iconBox:SetSize(40, 40)
         iconBox:SetPoint("CENTER", med, "CENTER", 0, 0)
-        ApplyBox(iconBox, { 0.12, 0.10, 0.08, 1 }, { 0.82, 0.64, 0.30, 0.90 }, 1)
         b.iconBox = iconBox
 
         b.icon = iconBox:CreateTexture(nil, "ARTWORK")
-        b.icon:SetPoint("TOPLEFT", 2, -2)
-        b.icon:SetPoint("BOTTOMRIGHT", -2, 2)
+        b.icon:SetAllPoints(iconBox)
         b.icon:SetTexCoord(0.08, 0.92, 0.08, 0.92)
+        if AC.Surface and AC.Surface.ApplyCircleMask then AC.Surface.ApplyCircleMask(iconBox, b.icon) end
 
         b.title = b:CreateFontString(nil, "OVERLAY", "GameFontNormal")
         b.title:SetPoint("TOPLEFT", med, "TOPRIGHT", 12, -2)
@@ -405,7 +404,7 @@ local function DrainBannerQueue()
         b.progressBar:SetHeight(3)
         b.progressBar:SetPoint("BOTTOMLEFT", b, "BOTTOMLEFT", 2, 2)
         b.progressBar:SetPoint("BOTTOMRIGHT", b, "BOTTOMRIGHT", -2, 2)
-        b.progressBar:SetStatusBarTexture(MEDIA .. "BarGrad.tga")
+        b.progressBar:SetStatusBarTexture("Interface\\Buttons\\WHITE8x8")
         b.progressBar:SetMinMaxValues(0, 1)
 
         b.paused = false
@@ -431,7 +430,9 @@ local function DrainBannerQueue()
 
     b.medRingL:SetVertexColor(ringCol[1], ringCol[2], ringCol[3], ringCol[4] or 1)
     b.medRingR:SetVertexColor(ringCol[1], ringCol[2], ringCol[3], ringCol[4] or 1)
-    b.iconBox:SetBackdropBorderColor(pal.border[1], pal.border[2], pal.border[3], 0.92)
+    if b.iconBox and b.iconBox.SetBackdropBorderColor then
+        b.iconBox:SetBackdropBorderColor(pal.border[1], pal.border[2], pal.border[3], 0.92)
+    end
     b.icon:SetTexture(payload.icon or AC.LOGO_TEXTURE)
 
     if isCeremony then
@@ -523,7 +524,6 @@ local function DrainBannerQueue()
 
     local duration = payload.duration or (isCeremony and 9.0 or 8.0)
     local remaining = duration
-    local age = 0
     local accum = 0
     local targetAlpha = IsInCombatNow() and 0.62 or 1.0
     local baseY = -172
@@ -531,44 +531,26 @@ local function DrainBannerQueue()
 
     b.paused = false
     b:ClearAllPoints()
-    b:SetPoint("TOP", UIParent, "TOP", 0, baseY + 26)
-    b:SetAlpha(0.05)
+    b:SetPoint("TOP", UIParent, "TOP", 0, baseY)
+    b:SetAlpha(targetAlpha)
+    b.sheen:ClearAllPoints()
+    b.sheen:SetPoint("LEFT", b, "LEFT", -70, 0)
     b.sheen:SetVertexColor(pal.sheen[1], pal.sheen[2], pal.sheen[3])
     b.sheen:SetAlpha(0)
     b:Show()
+    -- Native C++ GPU drop-in reveal + sheen sweep (0 per-frame Lua layout math!)
+    if AC.Motion and AC.Motion.PlayReveal then
+        AC.Motion.PlayReveal(b, -18, 0.24)
+    end
+    if AC.Motion and AC.Motion.PlaySheenSweep then
+        AC.Motion.PlaySheenSweep(b.sheen, cardW + 140, isCeremony and 0.32 or 0.20, 0.64)
+    end
     if Alerts.pillFrame and Alerts.pillFrame:IsShown() then
         AnchorPillTopCenter(Alerts.pillFrame)
     end
 
-    -- Temporary animation + countdown OnUpdate (detached immediately on Hide -> 0 idle OnUpdate!)
+    -- Lightweight 20Hz countdown bar ticker ONLY while visible (detached immediately on Hide -> 0 idle OnUpdate!)
     b:SetScript("OnUpdate", function(self, elapsed)
-        age = age + elapsed
-        -- Smooth 0.30s ease-out drop-in + fade-in
-        if age <= 0.32 then
-            local t = math.min(1, age / 0.30)
-            local ease = 1 - ((1 - t) * (1 - t) * (1 - t))
-            self:ClearAllPoints()
-            self:SetPoint("TOP", UIParent, "TOP", 0, baseY + 26 * (1 - ease))
-            self:SetAlpha(targetAlpha * ease)
-        elseif not self._settled then
-            self._settled = true
-            self:ClearAllPoints()
-            self:SetPoint("TOP", UIParent, "TOP", 0, baseY)
-            self:SetAlpha(targetAlpha)
-        end
-
-        -- Luminous diagonal/horizontal sheen sweep from 0.08s -> 0.68s
-        if age >= 0.08 and age <= 0.70 then
-            local st = (age - 0.08) / 0.60
-            local sx = -70 + (cardW + 140) * math.min(1, st)
-            local sa = math.sin(math.min(1, st) * math.pi) * (isCeremony and 0.32 or 0.20)
-            self.sheen:ClearAllPoints()
-            self.sheen:SetPoint("LEFT", self, "LEFT", sx, 0)
-            self.sheen:SetAlpha(sa)
-        elseif self.sheen:GetAlpha() > 0 then
-            self.sheen:SetAlpha(0)
-        end
-
         if self.paused then
             return
         end
@@ -584,7 +566,6 @@ local function DrainBannerQueue()
             self.progressBar:SetValue(remaining / duration)
         end
     end)
-    b._settled = false
 end
 
 function Alerts.HideBanner()
@@ -622,8 +603,7 @@ local function BuildCeremonyModal()
         return Alerts.ceremonyFrame
     end
 
-    local f = CreateFrame("Frame", "ForeverTaleCeremonyModal", UIParent,
-        BackdropTemplateMixin and "BackdropTemplate" or nil)
+    local f = CreateFrame("Frame", "ForeverTaleCeremonyModal", UIParent)
     f:SetSize(486, 376)
     f:SetPoint("CENTER", UIParent, "CENTER", 0, 52)
     f:SetFrameStrata("DIALOG")
@@ -633,21 +613,22 @@ local function BuildCeremonyModal()
     f:SetScript("OnDragStart", f.StartMoving)
     f:SetScript("OnDragStop", f.StopMovingOrSizing)
     f:SetClampedToScreen(true)
-    ApplyBox(f, { 0.095, 0.086, 0.075, 0.98 }, { 0.80, 0.62, 0.28, 0.98 }, 2)
+    ApplyBox(f, { 0.095, 0.086, 0.075, 0.98 }, { 0.80, 0.62, 0.28, 0.98 }, 2, { role = "hero", keepDark = true, grain = true, shadow = true, shadowSpread = 14 })
     AddGoldCorners(f, 14)
 
     -- Header bar
-    local hdr = CreateFrame("Frame", nil, f, BackdropTemplateMixin and "BackdropTemplate" or nil)
+    local hdr = CreateFrame("Frame", nil, f)
     hdr:SetPoint("TOPLEFT", f, "TOPLEFT", 2, -2)
     hdr:SetPoint("TOPRIGHT", f, "TOPRIGHT", -2, -2)
     hdr:SetHeight(36)
-    ApplyBox(hdr, { 0.15, 0.12, 0.09, 0.98 }, { 0.45, 0.36, 0.22, 0.80 }, 1)
+    ApplyBox(hdr, { 0.15, 0.12, 0.09, 0.98 }, { 0.45, 0.36, 0.22, 0.80 }, 1, { keepDark = true })
 
     f.headerTitle = hdr:CreateFontString(nil, "OVERLAY", "GameFontNormal")
+    if AC.Theme and AC.Theme.ApplyFont then AC.Theme.ApplyFont(f.headerTitle, "Section") end
     f.headerTitle:SetPoint("CENTER", hdr, "CENTER", 0, 0)
     f.headerTitle:SetTextColor(0.96, 0.82, 0.48)
 
-    -- Glowing circular emblem
+    -- Glowing circular emblem (single RingLeftHalfWhite.tga + pi rotation!)
     local badge = CreateFrame("Frame", nil, f)
     badge:SetSize(72, 72)
     badge:SetPoint("TOP", hdr, "BOTTOM", 0, -14)
@@ -656,10 +637,13 @@ local function BuildCeremonyModal()
     ring:SetTexture(MEDIA .. "RingTrack.tga")
     local glow = badge:CreateTexture(nil, "OVERLAY")
     glow:SetAllPoints(badge)
-    glow:SetTexture(MEDIA .. "RingLeftHalf.tga")
+    glow:SetTexture(MEDIA .. "RingLeftHalfWhite.tga")
+    glow:SetVertexColor(0.98, 0.80, 0.34, 1)
     local glow2 = badge:CreateTexture(nil, "OVERLAY")
     glow2:SetAllPoints(badge)
-    glow2:SetTexture(MEDIA .. "RingRightHalf.tga")
+    glow2:SetTexture(MEDIA .. "RingLeftHalfWhite.tga")
+    glow2:SetRotation(math.pi)
+    glow2:SetVertexColor(0.98, 0.80, 0.34, 1)
 
     f.badgeText = badge:CreateFontString(nil, "OVERLAY", "GameFontNormalHuge")
     f.badgeText:SetPoint("CENTER", badge, "CENTER", 0, 0)
@@ -681,10 +665,10 @@ local function BuildCeremonyModal()
     f.statsRow:SetPoint("TOP", f.subtitleText, "BOTTOM", 0, -14)
     f.statBoxes = {}
     for i = 1, 3 do
-        local box = CreateFrame("Frame", nil, f.statsRow, BackdropTemplateMixin and "BackdropTemplate" or nil)
+        local box = CreateFrame("Frame", nil, f.statsRow)
         box:SetSize(142, 54)
         box:SetPoint("LEFT", f.statsRow, "LEFT", (i - 1) * 152, 0)
-        ApplyBox(box, { 0.07, 0.065, 0.058, 0.95 }, { 0.34, 0.28, 0.20, 0.80 }, 1)
+        ApplyBox(box, { 0.07, 0.065, 0.058, 0.95 }, { 0.34, 0.28, 0.20, 0.80 }, 1, { keepDark = true })
 
         local lbl = box:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
         lbl:SetPoint("TOP", box, "TOP", 0, -9)
@@ -1015,47 +999,43 @@ local function BuildRivalAlertFrames()
         return t
     end
 
-    -- 3-layer crimson screen-edge vignette (soft outer wash + mid glow + crisp pulse rim)
-    local edges = {
-        { MakeEdge("TOPLEFT", "TOPRIGHT", true, 92),      0.78, 0.05, 0.06, 0.22 },
-        { MakeEdge("BOTTOMLEFT", "BOTTOMRIGHT", true, 92),0.78, 0.05, 0.06, 0.22 },
-        { MakeEdge("TOPLEFT", "BOTTOMLEFT", false, 92),   0.78, 0.05, 0.06, 0.22 },
-        { MakeEdge("TOPRIGHT", "BOTTOMRIGHT", false, 92), 0.78, 0.05, 0.06, 0.22 },
-        { MakeEdge("TOPLEFT", "TOPRIGHT", true, 42),      0.90, 0.09, 0.09, 0.36 },
-        { MakeEdge("BOTTOMLEFT", "BOTTOMRIGHT", true, 42),0.90, 0.09, 0.09, 0.36 },
-        { MakeEdge("TOPLEFT", "BOTTOMLEFT", false, 42),   0.90, 0.09, 0.09, 0.36 },
-        { MakeEdge("TOPRIGHT", "BOTTOMRIGHT", false, 42), 0.90, 0.09, 0.09, 0.36 },
-        { MakeEdge("TOPLEFT", "TOPRIGHT", true, 6),       1.00, 0.18, 0.14, 0.96 },
-        { MakeEdge("BOTTOMLEFT", "BOTTOMRIGHT", true, 6), 1.00, 0.18, 0.14, 0.96 },
-        { MakeEdge("TOPLEFT", "BOTTOMLEFT", false, 6),    1.00, 0.18, 0.14, 0.96 },
-        { MakeEdge("TOPRIGHT", "BOTTOMRIGHT", false, 6),  1.00, 0.18, 0.14, 0.96 },
-    }
-    for _, e in ipairs(edges) do
-        e[1]:SetVertexColor(e[2], e[3], e[4], e[5])
+    -- Smooth GPU gradient crimson screen-edge vignette (4 feathered edge gradients instead of 12 blocky rectangles!)
+    local topV = MakeEdge("TOPLEFT", "TOPRIGHT", true, 96)
+    local botV = MakeEdge("BOTTOMLEFT", "BOTTOMRIGHT", true, 96)
+    local leftV = MakeEdge("TOPLEFT", "BOTTOMLEFT", false, 96)
+    local rightV = MakeEdge("TOPRIGHT", "BOTTOMRIGHT", false, 96)
+    if AC.Surface and AC.Surface.SetVerticalGradient then
+        AC.Surface.SetVerticalGradient(topV, 0.95, 0.12, 0.10, 0.62, 0.78, 0.04, 0.05, 0.0)
+        AC.Surface.SetVerticalGradient(botV, 0.78, 0.04, 0.05, 0.0,  0.95, 0.12, 0.10, 0.62)
+        AC.Surface.SetHorizontalGradient(leftV,  0.95, 0.12, 0.10, 0.62, 0.78, 0.04, 0.05, 0.0)
+        AC.Surface.SetHorizontalGradient(rightV, 0.78, 0.04, 0.05, 0.0,  0.95, 0.12, 0.10, 0.62)
+    else
+        topV:SetVertexColor(0.90, 0.10, 0.10, 0.36)
+        botV:SetVertexColor(0.90, 0.10, 0.10, 0.36)
+        leftV:SetVertexColor(0.90, 0.10, 0.10, 0.36)
+        rightV:SetVertexColor(0.90, 0.10, 0.10, 0.36)
     end
-    vig.edges = edges
+    vig.edges = { topV, botV, leftV, rightV }
     vig:Hide()
     Alerts.rivalVignette = vig
 
     -- 2. Top-Center Crimson Dramatic Alert Banner (click-through in combat so it never blocks)
-    local b = CreateFrame("Frame", "ForeverTaleRivalBanner", UIParent,
-        BackdropTemplateMixin and "BackdropTemplate" or nil)
+    local b = CreateFrame("Frame", "ForeverTaleRivalBanner", UIParent)
     b:SetSize(536, 86)
     b:SetPoint("TOP", UIParent, "TOP", 0, -104)
     b:SetFrameStrata("FULLSCREEN_DIALOG")
     b:EnableMouse(false)
-    ApplyBox(b, { 0.14, 0.035, 0.035, 0.96 }, { 0.96, 0.22, 0.18, 0.98 }, 2)
+    ApplyBox(b, { 0.14, 0.035, 0.035, 0.96 }, { 0.96, 0.22, 0.18, 0.98 }, 2, { role = "hero", keepDark = true, shadow = true, shadowSpread = 12 })
     AddGoldCorners(b, 14, { 1.0, 0.32, 0.24, 1.0 })
 
-    local iconBox = CreateFrame("Frame", nil, b, BackdropTemplateMixin and "BackdropTemplate" or nil)
+    local iconBox = CreateFrame("Frame", nil, b)
     iconBox:SetSize(48, 48)
     iconBox:SetPoint("LEFT", 16, 0)
-    ApplyBox(iconBox, { 0.22, 0.05, 0.05, 1 }, { 0.96, 0.26, 0.20, 0.95 }, 1)
     local ico = iconBox:CreateTexture(nil, "ARTWORK")
-    ico:SetPoint("TOPLEFT", 2, -2)
-    ico:SetPoint("BOTTOMRIGHT", -2, 2)
+    ico:SetAllPoints(iconBox)
     ico:SetTexture("Interface\\Icons\\INV_Sword_04")
     ico:SetTexCoord(0.08, 0.92, 0.08, 0.92)
+    if AC.Surface and AC.Surface.ApplyCircleMask then AC.Surface.ApplyCircleMask(iconBox, ico) end
 
     b.header = b:CreateFontString(nil, "OVERLAY", "GameFontNormalLarge")
     b.header:SetPoint("TOPLEFT", iconBox, "TOPRIGHT", 14, 2)
@@ -1114,29 +1094,27 @@ function Alerts.TriggerRivalAlert(rival, isTest)
     PlayAudioCue("rival_alert", isTest and { force = true } or nil)
 
     local duration = 4.6
-    local elapsedTotal = 0
-    local accum = 0
     vig:SetAlpha(1)
     b:SetAlpha(1)
     vig:Show()
     b:Show()
 
-    -- Throttled 20Hz crimson pulse; immediately detached when alert finishes (0 idle CPU!)
-    vig:SetScript("OnUpdate", function(self, elapsed)
-        accum = accum + elapsed
-        if accum < 0.05 then return end
-        elapsedTotal = elapsedTotal + accum
-        accum = 0
-        if elapsedTotal >= duration then
-            self:SetScript("OnUpdate", nil)
-            self:Hide()
-            b:Hide()
-            return
+    -- Native C++ GPU BOUNCE pulse + C_Timer hide -> ZERO Lua OnUpdate CPU!
+    if AC.Motion and AC.Motion.SetBreathActive then
+        AC.Motion.SetBreathActive(vig, true, 0.38, 1.0, 0.42, 1.0)
+    end
+    if AC.Motion and AC.Motion.PlayReveal then
+        AC.Motion.PlayReveal(b, -16, 0.22)
+    end
+    if Alerts._rivalHideTimer and Alerts._rivalHideTimer.Cancel then
+        Alerts._rivalHideTimer:Cancel()
+    end
+    Alerts._rivalHideTimer = C_Timer.NewTimer(duration, function()
+        if AC.Motion and AC.Motion.SetBreathActive then
+            AC.Motion.SetBreathActive(vig, false)
         end
-        local pulse = 0.38 + 0.62 * math.abs(math.sin(elapsedTotal * 4.8))
-        local fade = (elapsedTotal > (duration - 0.9)) and math.max(0, (duration - elapsedTotal) / 0.9) or 1.0
-        self:SetAlpha(pulse * fade)
-        b:SetAlpha(fade)
+        vig:Hide()
+        b:Hide()
     end)
 
     return true

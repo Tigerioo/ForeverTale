@@ -23,32 +23,37 @@ function VV.BuildHeroCodexView(parent, ctx)
     local v = CreateFrame("Frame", nil, parent)
     v:SetAllPoints(parent)
 
-    -- Left Column (278 x 600): Live 3D Rotating Character Pedestal + 3 Wearable Wax Seals
-    local ped = C.CreateCard(v, 278, CONTENT_H, C.COLORS.borderGold)
+    -- Left Column (278 x 600): Illuminated Museum 3D Character Pedestal (stays rich dark in BOTH skins!)
+    local ped = CreateFrame("Frame", nil, v)
+    ped:SetSize(278, CONTENT_H)
     ped:SetPoint("TOPLEFT", 0, 0)
-    C.ApplyBox(ped, { 0.055, 0.048, 0.042, 0.98 }, C.COLORS.borderGold, 1)
+    ped._keepDarkStage = true
+    C.ApplyBox(ped, { 0.068, 0.058, 0.048, 0.99 }, C.COLORS.borderGold, 1, { role = "hero", keepDark = true, grain = true })
     C.AddGoldCorners(ped, 12, 1)
 
-    local pedHalo = ped:CreateTexture(nil, "BACKGROUND")
-    pedHalo:SetTexture(Atlas and Atlas.HALO_TEXTURE or "Interface\\Buttons\\WHITE8x8")
-    pedHalo:SetSize(256, 256)
-    pedHalo:SetPoint("TOP", 0, -44)
-    pedHalo:SetVertexColor(0.92, 0.72, 0.30, 0.24)
-
     v.classPill = ped:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+    if AC.Theme and AC.Theme.ApplyFont then AC.Theme.ApplyFont(v.classPill, "Caption") end
     v.classPill:SetPoint("TOPLEFT", 12, -11)
     v.classPill:SetWidth(164)
     v.classPill:SetJustifyH("LEFT")
     v.classPill:SetWordWrap(false)
-    v.classPill:SetTextColor(0.92, 0.78, 0.46)
+    v.classPill:SetTextColor(0.96, 0.82, 0.46)
 
     local rotHint = ped:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+    if AC.Theme and AC.Theme.ApplyFont then AC.Theme.ApplyFont(rotHint, "Micro") end
     rotHint:SetPoint("TOPRIGHT", -12, -11)
     rotHint:SetText(L["拖动旋转"])
-    rotHint:SetTextColor(0.62, 0.56, 0.46)
+    rotHint:SetTextColor(0.68, 0.62, 0.52)
 
-    v.heroModel = VV.CreateRotatableModel(ped, 260, 352, "PlayerModel")
-    v.heroModel:SetPoint("TOP", 0, -30)
+    local stageFrame = CreateFrame("Frame", nil, ped)
+    stageFrame:SetSize(268, 356)
+    stageFrame:SetPoint("TOP", 0, -28)
+    stageFrame._keepDarkStage = true
+    if type(stageFrame.SetClipsChildren) == "function" then stageFrame:SetClipsChildren(true) end
+
+    v.heroModel = VV.CreateRotatableModel(stageFrame, 264, 352, "PlayerModel")
+    v.heroModel:SetPoint("CENTER", 0, 0)
+    VV.DecorateModelStage(stageFrame, v.heroModel, { withBottomScrim = true, scrimHeight = 46, floorOffset = 10 })
 
     v.offlineCrest = ped:CreateFontString(nil, "OVERLAY", "GameFontNormalLarge")
     v.offlineCrest:SetPoint("CENTER", v.heroModel, "CENTER", 0, 10)
@@ -58,48 +63,64 @@ function VV.BuildHeroCodexView(parent, ctx)
     v.offlineCrest:Hide()
 
     v.heroName = ped:CreateFontString(nil, "OVERLAY", "GameFontNormalLarge")
-    v.heroName:SetPoint("TOP", v.heroModel, "BOTTOM", 0, -4)
-    v.heroName:SetTextColor(0.98, 0.88, 0.62)
+    if AC.Theme and AC.Theme.ApplyFont then AC.Theme.ApplyFont(v.heroName, "Title") end
+    v.heroName:SetPoint("TOP", stageFrame, "BOTTOM", 0, -2)
+    v.heroName:SetTextColor(0.98, 0.90, 0.66)
 
     v.heroEpithet = ped:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+    if AC.Theme and AC.Theme.ApplyFont then AC.Theme.ApplyFont(v.heroEpithet, "Caption") end
     v.heroEpithet:SetPoint("TOP", v.heroName, "BOTTOM", 0, -4)
     v.heroEpithet:SetWidth(256)
     v.heroEpithet:SetJustifyH("CENTER")
     v.heroEpithet:SetWordWrap(false)
-    v.heroEpithet:SetTextColor(0.84, 0.70, 0.42)
+    v.heroEpithet:SetTextColor(0.92, 0.76, 0.42)
 
     local sealLbl = ped:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
-    sealLbl:SetPoint("TOP", v.heroEpithet, "BOTTOM", 0, -12)
+    if AC.Theme and AC.Theme.ApplyFont then AC.Theme.ApplyFont(sealLbl, "Micro") end
+    sealLbl:SetPoint("TOP", v.heroEpithet, "BOTTOM", 0, -10)
     sealLbl:SetText(L["佩戴印章"])
-    sealLbl:SetTextColor(0.58, 0.52, 0.44)
+    sealLbl:SetTextColor(0.62, 0.56, 0.46)
 
-    -- 3 Wearable Wax-Seal Medallion Slots (82 x 72 each across 278px!)
+    -- 3 Hardware-Circular-Masked Wearable Wax-Seal Medallion Slots (82 x 74 each across 278px!)
     v.coverSeals = {}
     for i = 1, 3 do
-        local sb = CreateFrame("Button", nil, ped, BackdropTemplateMixin and "BackdropTemplate" or nil)
-        sb:SetSize(82, 72)
+        local sb = CreateFrame("Button", nil, ped)
+        sb:SetSize(82, 74)
         sb:SetPoint("TOPLEFT", 11 + (i - 1) * 87, -456)
-        C.ApplyBox(sb, { 0.095, 0.082, 0.068, 0.94 }, { 0.42, 0.34, 0.22, 0.72 }, 1)
+        C.ApplyBox(sb, { 0.105, 0.090, 0.072, 0.96 }, { 0.48, 0.38, 0.22, 0.78 }, 1, { keepDark = true })
+        if AC.Motion and AC.Motion.AttachHoverGlow then AC.Motion.AttachHoverGlow(sb, 1.0, 0.88, 0.46, 0.16) end
 
-        sb.ring = sb:CreateTexture(nil, "ARTWORK")
-        sb.ring:SetTexture(Atlas and Atlas.WAX_TEXTURE or "Interface\\Buttons\\WHITE8x8")
-        sb.ring:SetSize(34, 34)
-        sb.ring:SetPoint("TOP", 0, -5)
+        if AC.Surface and AC.Surface.CreateMedallion then
+            sb.med = AC.Surface.CreateMedallion(sb, 38, { withHalo = true })
+            sb.med:SetPoint("TOP", 0, -4)
+            sb.ring = sb.med.ring
+            sb.ico  = sb.med.icon
+        else
+            sb.ring = sb:CreateTexture(nil, "OVERLAY")
+            sb.ring:SetTexture(Atlas and Atlas.WAX_TEXTURE or "Interface\\Buttons\\WHITE8x8")
+            sb.ring:SetSize(36, 36)
+            sb.ring:SetPoint("TOP", 0, -4)
+            sb.ico = sb:CreateTexture(nil, "ARTWORK")
+            sb.ico:SetSize(24, 24)
+            sb.ico:SetPoint("CENTER", sb.ring, "CENTER", 0, 0)
+            sb.ico:SetTexCoord(0.08, 0.92, 0.08, 0.92)
+        end
 
-        sb.ico = sb:CreateTexture(nil, "OVERLAY")
-        sb.ico:SetSize(18, 18)
-        sb.ico:SetPoint("CENTER", sb.ring, "CENTER", 0, 0)
-        sb.ico:SetTexCoord(0.08, 0.92, 0.08, 0.92)
-
+        if AC.Surface and AC.Surface.CreateStarRow then
+            sb.starRow = AC.Surface.CreateStarRow(sb, 5, 9, 1)
+            sb.starRow:SetPoint("TOP", sb.med or sb.ring, "BOTTOM", 0, -2)
+        end
         sb.stars = sb:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
-        sb.stars:SetPoint("TOP", sb.ring, "BOTTOM", 0, -1)
+        sb.stars:SetPoint("TOP", sb.med or sb.ring, "BOTTOM", 0, -1)
+        if sb.starRow then sb.stars:Hide() end
 
         sb.txt = sb:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
-        sb.txt:SetPoint("BOTTOM", 0, 5)
+        if AC.Theme and AC.Theme.ApplyFont then AC.Theme.ApplyFont(sb.txt, "Micro") end
+        sb.txt:SetPoint("BOTTOM", 0, 4)
         sb.txt:SetWidth(78)
         sb.txt:SetJustifyH("CENTER")
         sb.txt:SetWordWrap(false)
-        sb.txt:SetTextColor(0.92, 0.84, 0.66)
+        sb.txt:SetTextColor(0.94, 0.86, 0.68)
 
         sb:SetScript("OnClick", function(self)
             if self._stamp and AC.ShowStampDetail then
@@ -109,7 +130,8 @@ function VV.BuildHeroCodexView(parent, ctx)
             end
         end)
         sb:SetScript("OnEnter", function(self)
-            self:SetBackdropBorderColor(0.95, 0.78, 0.38, 1)
+            self:SetBackdropBorderColor(0.98, 0.82, 0.40, 1)
+            if AC.Motion and AC.Motion.SetHoverState then AC.Motion.SetHoverState(self, true) end
             if GameTooltip and self._stamp then
                 local st = self._stamp
                 GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
@@ -121,8 +143,9 @@ function VV.BuildHeroCodexView(parent, ctx)
             end
         end)
         sb:SetScript("OnLeave", function(self)
-            local bc = self._borderRGB or { 0.42, 0.34, 0.22 }
-            self:SetBackdropBorderColor(bc[1], bc[2], bc[3], 0.78)
+            local bc = self._borderRGB or { 0.48, 0.38, 0.22 }
+            self:SetBackdropBorderColor(bc[1], bc[2], bc[3], 0.82)
+            if AC.Motion and AC.Motion.SetHoverState then AC.Motion.SetHoverState(self, false) end
             if GameTooltip then GameTooltip:Hide() end
         end)
         v.coverSeals[i] = sb
@@ -132,20 +155,22 @@ function VV.BuildHeroCodexView(parent, ctx)
     microDiv:SetPoint("BOTTOMLEFT", 14, 42)
     microDiv:SetPoint("BOTTOMRIGHT", -14, 42)
     microDiv:SetHeight(1)
-    microDiv:SetColorTexture(0.45, 0.36, 0.20, 0.38)
+    microDiv:SetColorTexture(0.56, 0.44, 0.24, 0.42)
 
     v.microStats = ped:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
-    v.microStats:SetPoint("BOTTOM", 0, 15)
-    v.microStats:SetWidth(256)
+    if AC.Theme and AC.Theme.ApplyFont then AC.Theme.ApplyFont(v.microStats, "Micro") end
+    v.microStats:SetPoint("BOTTOM", 0, 14)
+    v.microStats:SetWidth(258)
     v.microStats:SetJustifyH("CENTER")
     v.microStats:SetWordWrap(false)
-    v.microStats:SetTextColor(0.84, 0.76, 0.60)
+    v.microStats:SetTextColor(0.86, 0.78, 0.62)
 
     -- Right Column (564px wide, exact 600px vertical budget: 148 + 8 + 222 + 8 + 36 + 8 + 170 = 600!)
     -- Right Top (564 x 148): Auto-Narrated Living Travel Scroll + Latest Note
-    local storyCard = C.CreateCard(v, 564, 148, C.COLORS.borderGold)
+    local storyCard = CreateFrame("Frame", nil, v)
+    storyCard:SetSize(564, 148)
     storyCard:SetPoint("TOPLEFT", 290, 0)
-    C.ApplyBox(storyCard, { 0.115, 0.095, 0.072, 0.96 }, C.COLORS.borderGold, 1)
+    C.ApplyBox(storyCard, { 0.125, 0.104, 0.078, 0.98 }, C.COLORS.borderGold, 1)
 
     local storyTitle = storyCard:CreateFontString(nil, "OVERLAY", "GameFontNormal")
     storyTitle:SetPoint("TOPLEFT", 14, -10)
@@ -164,7 +189,7 @@ function VV.BuildHeroCodexView(parent, ctx)
     v.storyText:SetSpacing(4)
     v.storyText:SetTextColor(0.93, 0.88, 0.77)
 
-    local noteBar = CreateFrame("Frame", nil, storyCard, BackdropTemplateMixin and "BackdropTemplate" or nil)
+    local noteBar = CreateFrame("Frame", nil, storyCard)
     noteBar:SetPoint("BOTTOMLEFT", 12, 10)
     noteBar:SetSize(540, 34)
     C.ApplyBox(noteBar, { 0.055, 0.048, 0.040, 0.92 }, { 0.36, 0.28, 0.18, 0.65 }, 1)
@@ -211,7 +236,7 @@ function VV.BuildHeroCodexView(parent, ctx)
     v.nowCallout:SetPoint("TOP", 0, -2)
     v.nowCallout:SetTextColor(0.98, 0.88, 0.56)
 
-    v.tickLeft = CreateFrame("Button", nil, ribCard, BackdropTemplateMixin and "BackdropTemplate" or nil)
+    v.tickLeft = CreateFrame("Button", nil, ribCard)
     v.tickLeft:SetSize(262, 30)
     v.tickLeft:SetPoint("BOTTOMLEFT", 14, 10)
     C.ApplyBox(v.tickLeft, { 0.075, 0.066, 0.056, 0.94 }, { 0.36, 0.29, 0.19, 0.72 }, 1)
@@ -224,7 +249,7 @@ function VV.BuildHeroCodexView(parent, ctx)
         if AC.Drill then AC.Drill.Push("chronicle", {}, L["完整编年史档案"]) end
     end)
 
-    v.tickRight = CreateFrame("Button", nil, ribCard, BackdropTemplateMixin and "BackdropTemplate" or nil)
+    v.tickRight = CreateFrame("Button", nil, ribCard)
     v.tickRight:SetSize(262, 30)
     v.tickRight:SetPoint("BOTTOMRIGHT", -14, 10)
     C.ApplyBox(v.tickRight, { 0.062, 0.095, 0.092, 0.94 }, { 0.26, 0.58, 0.55, 0.78 }, 1)
@@ -238,7 +263,7 @@ function VV.BuildHeroCodexView(parent, ctx)
     end)
 
     -- Context-Aware "Next Best Action" 1-Line Clickable Bar (564 x 36, y = -386..-422, ZERO overlap!)
-    local naBar = CreateFrame("Button", nil, v, BackdropTemplateMixin and "BackdropTemplate" or nil)
+    local naBar = CreateFrame("Button", nil, v)
     naBar:SetSize(564, 36)
     naBar:SetPoint("TOPLEFT", 290, -386)
     if type(naBar.RegisterForClicks) == "function" then
@@ -252,7 +277,7 @@ function VV.BuildHeroCodexView(parent, ctx)
     naBar.stripe:SetWidth(3)
     naBar.stripe:SetColorTexture(0.36, 0.92, 0.84, 0.98)
 
-    naBar.pill = CreateFrame("Frame", nil, naBar, BackdropTemplateMixin and "BackdropTemplate" or nil)
+    naBar.pill = CreateFrame("Frame", nil, naBar)
     naBar.pill:SetSize(68, 20)
     naBar.pill:SetPoint("LEFT", 10, 0)
     C.ApplyBox(naBar.pill, { 0.10, 0.18, 0.17, 0.96 }, { 0.34, 0.78, 0.72, 0.90 }, 1)
@@ -313,7 +338,7 @@ function VV.BuildHeroCodexView(parent, ctx)
         { title = "时光试衣镜",   go = "装备快照 >", tab = "armory",       sub = "mirror", accent = { 0.58, 0.78, 1.00 } },
     }
     for i, ds in ipairs(doorSpecs) do
-        local dc = CreateFrame("Button", nil, v, BackdropTemplateMixin and "BackdropTemplate" or nil)
+        local dc = CreateFrame("Button", nil, v)
         dc:SetSize(180, 170)
         dc:SetPoint("TOPLEFT", 290 + (i - 1) * 192, -430)
         C.ApplyBox(dc, { 0.095, 0.082, 0.068, 0.96 }, { 0.44, 0.35, 0.22, 0.80 }, 1)
@@ -427,30 +452,51 @@ function VV.BuildHeroCodexView(parent, ctx)
             local st = equipped[i]
             sb._stamp = st
             if st then
-                local wc = st.waxRGB or { 0.88, 0.67, 0.24 }
-                local bc = st.borderRGB or { 0.58, 0.46, 0.26 }
+                local wc = st.waxRGB or { 0.94, 0.76, 0.30 }
+                local bc = st.borderRGB or { 0.64, 0.50, 0.28 }
                 sb._borderRGB = bc
-                sb:SetBackdropBorderColor(bc[1], bc[2], bc[3], 0.85)
-                sb.ring:SetVertexColor(wc[1], wc[2], wc[3], 0.98)
-                sb.ico:SetTexture(st.icon)
+                sb:SetBackdropBorderColor(bc[1], bc[2], bc[3], 0.88)
+                if sb.med and sb.med.SetMedallion then
+                    sb.med:SetMedallion(st.icon, wc[1], wc[2], wc[3], 0.34, false)
+                else
+                    sb.ring:SetVertexColor(wc[1], wc[2], wc[3], 0.98)
+                    sb.ico:SetTexture(st.icon)
+                end
                 sb.ico:Show()
-                sb.stars:SetText(st.starsText or "")
+                if sb.starRow and sb.starRow.SetStars then
+                    sb.starRow:SetStars(st.tier or 1, st.maxTier or 5, wc[1], wc[2], wc[3])
+                else
+                    sb.stars:SetText(st.starsText or "")
+                end
                 sb.txt:SetText(st.name)
                 sb.txt:SetTextColor(0.98, 0.90, 0.70)
             else
                 sb._borderRGB = { 0.42, 0.34, 0.22 }
                 sb:SetBackdropBorderColor(0.42, 0.34, 0.22, 0.72)
-                sb.ring:SetVertexColor(0.26, 0.22, 0.18, 0.72)
-                sb.ico:SetTexture("Interface\\Icons\\INV_Misc_QuestionMark")
+                if sb.med and sb.med.SetMedallion then
+                    sb.med:SetMedallion("Interface\\Icons\\INV_Misc_QuestionMark", 0.36, 0.32, 0.26, 0, true)
+                else
+                    sb.ring:SetVertexColor(0.26, 0.22, 0.18, 0.72)
+                    sb.ico:SetTexture("Interface\\Icons\\INV_Misc_QuestionMark")
+                end
                 sb.ico:Show()
-                sb.stars:SetText("|cFF4A4236★★★★★|r")
+                if sb.starRow and sb.starRow.SetStars then
+                    sb.starRow:SetStars(0, 5)
+                else
+                    sb.stars:SetText("|cFF4A4236★★★★★|r")
+                end
                 sb.txt:SetText(L["待解锁"])
                 sb.txt:SetTextColor(0.52, 0.47, 0.40)
             end
         end
 
-        self.microStats:SetText(string.format(L["%s · %d任务 · %d击杀"],
-            AC.FormatPlayTime(ov.totalPlayedSec or 0), ov.totalQuests or 0, ov.totalKills or 0))
+        if self.heroModel and self.heroModel.SetStageAuraColor then
+            local cr, cg, cb = AC.GetClassColorRGB(ov.meta and ov.meta.classToken)
+            self.heroModel:SetStageAuraColor(cr, cg, cb, 0.24)
+        end
+        local richM = AC.FormatRichMoney and AC.FormatRichMoney(ov.moneyCopper or 0, true) or ""
+        self.microStats:SetText(string.format(L["任务 %d · 击杀 %d · %s"],
+            ov.totalQuests or 0, ov.totalKills or 0, richM))
 
         if AC.Stamps and AC.Stamps.BuildDailyNarrative then
             self.storyText:SetText(AC.Stamps.BuildDailyNarrative(charKey))
@@ -586,9 +632,9 @@ function VV.BuildHeroCodexView(parent, ctx)
         local near1 = hp.nearZones and hp.nearZones[1]
         if near1 then
             local rem = math.max(1, (near1.max or 1) - (near1.cur or 0))
-            self.tickRightTxt:SetText(string.format(L["|cFF56E8DC◎|r %s 差 %d 处制霸 >"], near1.zoneName or near1.name, rem))
+            self.tickRightTxt:SetText(string.format(L["探索 %s · 差 %d 处制霸 ›"], near1.zoneName or near1.name, rem))
         else
-            self.tickRightTxt:SetText(L["|cFF56E8DC◎|r 探索双大陆 43 处秘境 >"])
+            self.tickRightTxt:SetText(L["探索双大陆 43 处秘境 ›"])
         end
 
         -- Refresh Context-Aware #1 "Next Best Action" Bar
