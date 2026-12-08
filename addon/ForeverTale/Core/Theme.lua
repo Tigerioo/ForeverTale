@@ -1,6 +1,6 @@
--- ForeverTale: Unified Design Token System, Dual-Skin Engine & Semantic Typography
+-- ForeverTale: Unified Design Token System & Semantic Typography
 -- Zero extra disk/VRAM assets: leverages Blizzard native client textures/atlases + GPU gradients.
--- Supports live hot-switching between "obsidian" (Obsidian Gold Codex) and "parchment" (Classic Parchment Chronicle).
+-- Single unified Obsidian Gold Codex style.
 
 local _, AC = ...
 if not AC then return end
@@ -9,7 +9,7 @@ local Theme = {}
 AC.Theme = Theme
 
 -- ============================================================================
--- 1. Dual-Skin Semantic Design Token Tables (Obsidian Gold & Classic Parchment)
+-- 1. Semantic Design Token Table (Obsidian Gold Codex)
 -- ============================================================================
 Theme.SKINS = {
     obsidian = {
@@ -79,93 +79,24 @@ Theme.SKINS = {
         naGoldRight   = { 0.115, 0.092, 0.062, 0.98 },
         naGoldBorder  = { 0.88, 0.68, 0.30, 0.90 },
     },
-    parchment = {
-        key = "parchment",
-        isLight = true,
-        -- Warm Illuminated Parchment Pages + Dark Leather Book Spine Sidebar!
-        shellTop      = { 0.925, 0.878, 0.768, 0.990 },
-        shellBot      = { 0.835, 0.748, 0.576, 0.995 },
-        sidebarTop    = { 0.168, 0.130, 0.092, 0.995 }, -- Leather book-spine stays rich dark!
-        sidebarBot    = { 0.110, 0.084, 0.060, 0.995 },
-        cardTop       = { 0.958, 0.918, 0.825, 0.985 },
-        cardBot       = { 0.906, 0.842, 0.712, 0.990 },
-        cardAccentTop = { 0.975, 0.938, 0.855, 0.990 },
-        cardAccentBot = { 0.922, 0.858, 0.728, 0.995 },
-        subTop        = { 0.918, 0.864, 0.746, 0.980 },
-        subBot        = { 0.868, 0.802, 0.668, 0.985 },
-        wellTop       = { 0.838, 0.764, 0.608, 0.980 },
-        wellBot       = { 0.892, 0.828, 0.692, 0.985 },
-        pillTop       = { 0.936, 0.886, 0.768, 0.990 },
-        pillBot       = { 0.856, 0.774, 0.608, 0.995 },
-        pillHoverTop  = { 0.975, 0.925, 0.805, 1.000 },
-        pillHoverBot  = { 0.895, 0.815, 0.648, 1.000 },
-        -- Crimson Wax Seal primary accent on Parchment (matching Prototype #2!)
-        pillActTop    = { 0.620, 0.175, 0.145, 1.000 },
-        pillActBot    = { 0.425, 0.106, 0.086, 1.000 },
-        -- Antique Brass Borders & Ivory Specular
-        borderGold    = { 0.68, 0.48, 0.18, 0.92 },
-        borderBright  = { 0.82, 0.58, 0.20, 1.00 },
-        borderSubtle  = { 0.62, 0.48, 0.28, 0.74 },
-        borderDark    = { 0.46, 0.34, 0.18, 0.86 },
-        specular      = { 1.00, 0.98, 0.92, 0.52 },
-        specularGold  = { 1.00, 0.96, 0.86, 0.62 },
-        divider       = { 0.64, 0.46, 0.20, 0.65 },
-        -- Blizzard Built-in Parchment Tile (0 KB!)
-        grainTexture  = "Interface\\Collections\\CollectionsBackgroundTile",
-        grainAlpha    = 0.16,
-        grainTint     = { 0.88, 0.78, 0.58 },
-        -- High-Contrast Sepia & Espresso Ink Colors
-        textPrimary   = { 0.17, 0.12, 0.07 },
-        textGold      = { 0.49, 0.30, 0.04 },
-        textSub       = { 0.35, 0.27, 0.18 },
-        textMuted     = { 0.48, 0.39, 0.28 },
-        textTeal      = { 0.07, 0.42, 0.39 },
-        textBlue      = { 0.12, 0.33, 0.58 },
-        textGreen     = { 0.10, 0.43, 0.22 },
-        textRed       = { 0.68, 0.16, 0.14 },
-        textOnAccent  = { 1.00, 0.96, 0.89 },
-        textOnPill    = { 0.24, 0.16, 0.09 },
-        shadowRGBA    = { 1.00, 0.97, 0.90, 0.45 },
-        scrollFadeRGB = { 0.910, 0.848, 0.720 },
-        rowHoverLeft  = { 0.72, 0.52, 0.20, 0.20 },
-        rowHoverRight = { 0.72, 0.52, 0.20, 0.02 },
-        bars = {
-            gold  = { c1 = { 0.66, 0.44, 0.10 }, c2 = { 0.88, 0.64, 0.18 }, track = { 0.78, 0.70, 0.54, 0.92 } },
-            teal  = { c1 = { 0.08, 0.44, 0.42 }, c2 = { 0.18, 0.66, 0.62 }, track = { 0.76, 0.72, 0.60, 0.92 } },
-            blue  = { c1 = { 0.15, 0.34, 0.62 }, c2 = { 0.28, 0.52, 0.84 }, track = { 0.76, 0.71, 0.60, 0.92 } },
-            red   = { c1 = { 0.56, 0.15, 0.14 }, c2 = { 0.78, 0.26, 0.24 }, track = { 0.80, 0.70, 0.58, 0.92 } },
-            green = { c1 = { 0.12, 0.46, 0.24 }, c2 = { 0.24, 0.68, 0.38 }, track = { 0.76, 0.72, 0.58, 0.92 } },
-            muted = { c1 = { 0.48, 0.40, 0.29 }, c2 = { 0.64, 0.54, 0.40 }, track = { 0.80, 0.73, 0.58, 0.92 } },
-        },
-        naBgLeft      = { 0.855, 0.925, 0.900, 0.98 },
-        naBgRight     = { 0.912, 0.885, 0.798, 0.98 },
-        naBorder      = { 0.14, 0.50, 0.46, 0.78 },
-        naGoldLeft    = { 0.950, 0.886, 0.735, 0.98 },
-        naGoldRight   = { 0.915, 0.848, 0.710, 0.98 },
-        naGoldBorder  = { 0.68, 0.48, 0.16, 0.86 },
-    },
 }
 
 -- ============================================================================
--- 2. Active Theme State & Live Hot-Switch Listeners
+-- 2. Unified Theme Accessors (Obsidian Gold Codex)
 -- ============================================================================
 local activeKey = "obsidian"
 local listeners = {}
 
 function Theme.GetKey()
-    local saved = AC.GetSetting and AC.GetSetting("uiTheme") or nil
-    if saved and Theme.SKINS[saved] then
-        activeKey = saved
-    end
-    return activeKey
+    return "obsidian"
 end
 
 function Theme.Get()
-    return Theme.SKINS[Theme.GetKey()] or Theme.SKINS.obsidian
+    return Theme.SKINS.obsidian
 end
 
 function Theme.IsParchment()
-    return Theme.GetKey() == "parchment"
+    return false
 end
 
 function Theme.IsReducedMotion()
@@ -183,96 +114,17 @@ function Theme.RegisterListener(fn)
     end
 end
 
--- Map light-on-dark colors to crisp high-contrast ink when Parchment theme is active
+-- Pass-through compatibility helpers (single Obsidian Gold style)
 function Theme.AdaptTextColor(r, g, b)
-    if not Theme.IsParchment() then
-        return r, g, b
-    end
-    r = r or 0.9
-    g = g or 0.85
-    b = b or 0.75
-    local lum = 0.299 * r + 0.587 * g + 0.114 * b
-    if lum < 0.46 then
-        return r, g, b
-    end
-    -- Detect hue family so semantic colors stay meaningful on warm parchment!
-    if g > r + 0.14 and b > r + 0.12 then
-        -- Cyan / Teal -> Deep Jade Teal
-        return 0.06, 0.42, 0.39
-    elseif g > r + 0.16 and g > b + 0.10 then
-        -- Bright Green -> Forest Emerald
-        return 0.09, 0.43, 0.21
-    elseif b > r + 0.14 and b > g + 0.05 then
-        -- Sky Blue -> Cobalt Ink
-        return 0.11, 0.32, 0.58
-    elseif r > g + 0.22 and r > b + 0.22 then
-        -- Coral Red -> Deep Crimson Ink
-        return 0.68, 0.15, 0.14
-    elseif r > b + 0.22 and g > b + 0.12 then
-        -- Warm Gold -> Antique Burnished Gold Ink
-        return 0.48, 0.29, 0.04
-    elseif lum >= 0.76 then
-        -- Bright Cream / White -> Deep Espresso Ink
-        return 0.17, 0.12, 0.07
-    else
-        -- Muted Stone -> Warm Sepia Ink
-        return 0.38, 0.30, 0.20
-    end
+    return r, g, b
 end
 
--- Map dark-card RGB fills to warm parchment equivalents when Parchment theme is active
 function Theme.AdaptSurfaceColor(r, g, b, a)
-    if not Theme.IsParchment() then
-        return r, g, b, a
-    end
-    r = r or 0.09
-    g = g or 0.08
-    b = b or 0.07
-    a = a or 0.95
-    if a <= 0.02 then
-        return r, g, b, a
-    end
-    local lum = 0.299 * r + 0.587 * g + 0.114 * b
-    if lum > 0.48 then
-        return r, g, b, a
-    end
-    -- Accent tint detection on dark cards (teal / crimson / green / purple / dark gold)
-    if g > r + 0.025 and b > r + 0.020 then
-        return 0.85, 0.91, 0.88, math.min(0.98, a)
-    elseif r > g + 0.040 and r > b + 0.040 then
-        return 0.93, 0.84, 0.80, math.min(0.98, a)
-    elseif g > r + 0.025 and g > b + 0.015 then
-        return 0.86, 0.92, 0.84, math.min(0.98, a)
-    elseif lum < 0.068 then
-        -- Recessed well
-        return 0.855, 0.788, 0.642, math.min(0.98, a)
-    elseif lum < 0.105 then
-        -- Standard card
-        return 0.935, 0.884, 0.772, math.min(0.98, a)
-    else
-        -- Elevated / highlighted card
-        return 0.962, 0.920, 0.822, math.min(0.99, a)
-    end
+    return r, g, b, a
 end
 
 function Theme.AdaptBorderColor(r, g, b, a)
-    if not Theme.IsParchment() then
-        return r, g, b, a
-    end
-    r = r or 0.5
-    g = g or 0.4
-    b = b or 0.24
-    a = a or 0.85
-    if a <= 0.02 then return r, g, b, a end
-    if g > r + 0.15 and b > r + 0.12 then
-        return 0.14, 0.50, 0.46, math.min(0.90, a)
-    elseif r > g + 0.20 and r > b + 0.20 then
-        return 0.66, 0.20, 0.18, math.min(0.92, a)
-    elseif r > 0.72 and g > 0.56 then
-        return 0.68, 0.48, 0.18, math.min(0.95, a)
-    else
-        return 0.60, 0.46, 0.26, math.min(0.82, a)
-    end
+    return r, g, b, a
 end
 
 function Theme.SyncChartsPalette()
@@ -306,36 +158,17 @@ function Theme.SyncChartsPalette()
     end
 end
 
-function Theme.SetTheme(themeKey, silent)
-    local key = Theme.SKINS[themeKey] and themeKey or "obsidian"
-    activeKey = key
+function Theme.SetTheme(_, _)
+    activeKey = "obsidian"
     if AC.SetSetting then
-        AC.SetSetting("uiTheme", key)
+        AC.SetSetting("uiTheme", "obsidian")
     end
     Theme.SyncChartsPalette()
     Theme.RefreshFonts()
-    if AC.Surface and AC.Surface.ApplyThemeToAll then
-        AC.Surface.ApplyThemeToAll()
-    end
-    for i = 1, #listeners do
-        pcall(listeners[i], key)
-    end
-    if AC.InvalidateShellCache then AC.InvalidateShellCache() end
-    if AC.RefreshUI and AC.uiFrame and AC.uiFrame.IsShown and AC.uiFrame:IsShown() then
-        pcall(AC.RefreshUI, true)
-    end
-    if AC.RefreshHUD then pcall(AC.RefreshHUD) end
-    if not silent and AC.Print then
-        local L = AC.L
-        local lbl = (key == "parchment") and L["经典羊皮手账"] or L["黑曜鎏金典籍"]
-        AC.Print(string.format(L["界面皮肤已实时切换为「|cFFF0CB7E%s|r」。"], lbl))
-    end
 end
 
 function Theme.ToggleTheme()
-    local nextKey = Theme.IsParchment() and "obsidian" or "parchment"
-    Theme.SetTheme(nextKey, false)
-    return nextKey
+    return "obsidian"
 end
 
 -- ============================================================================

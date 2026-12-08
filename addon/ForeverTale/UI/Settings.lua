@@ -87,7 +87,7 @@ local function BuildSettingsPanel()
     end)
 
     local content = CreateFrame("Frame", nil, scrollFrame)
-    content:SetSize(580, 1446)
+    content:SetSize(580, 1410)
     scrollFrame:SetScrollChild(content)
 
     local title = content:CreateFontString(nil, "OVERLAY", "GameFontNormalLarge")
@@ -323,22 +323,8 @@ local function BuildSettingsPanel()
         if AC.ShowFeedbackDialog then AC.ShowFeedbackDialog() end
     end)
 
-    -- Visual Skin & Micro-Motion Section (Zero-Cost Live Hot-Switch!)
-    local skinLabel = content:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
-    skinLabel:SetPoint("TOPLEFT", 20, -1262)
-    skinLabel:SetTextColor(0.85, 0.78, 0.62)
-    skinLabel:SetText(L["典籍皮肤："])
-
-    AddBtn(L["黑曜鎏金典籍"], 96, -1256, 112, function()
-        if AC.Theme and AC.Theme.SetTheme then AC.Theme.SetTheme("obsidian") end
-    end)
-    AddBtn(L["经典羊皮手账"], 214, -1256, 112, function()
-        if AC.Theme and AC.Theme.SetTheme then AC.Theme.SetTheme("parchment") end
-    end)
-    CreateCompactCheckbox(content, L["减弱界面微动效"], "reducedMotion", 344, -1256)
-
     local langLabel = content:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
-    langLabel:SetPoint("TOPLEFT", 20, -1302)
+    langLabel:SetPoint("TOPLEFT", 20, -1264)
     langLabel:SetTextColor(0.85, 0.78, 0.62)
     langLabel:SetText(L["界面语言："])
 
@@ -348,16 +334,17 @@ local function BuildSettingsPanel()
             AC.Print(string.format(L["语言已切换为 %s（部分静态标签 /reload 后完全刷新）。"], labelText))
         end
     end
-    AddBtn(L["自动"], 96, -1296, 68, function() SwitchLang("auto", L["自动"]) end)
-    AddBtn("简体中文", 170, -1296, 78, function() SwitchLang("zh", "简体中文") end)
-    AddBtn("English", 254, -1296, 78, function() SwitchLang("en", "English") end)
+    AddBtn(L["自动"], 96, -1258, 68, function() SwitchLang("auto", L["自动"]) end)
+    AddBtn("简体中文", 170, -1258, 78, function() SwitchLang("zh", "简体中文") end)
+    AddBtn("English", 254, -1258, 78, function() SwitchLang("en", "English") end)
+    CreateCompactCheckbox(content, L["减弱界面微动效"], "reducedMotion", 344, -1258)
 
     panel.perfText = content:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
-    panel.perfText:SetPoint("TOPLEFT", 350, -1302)
+    panel.perfText:SetPoint("TOPLEFT", 20, -1300)
     panel.perfText:SetTextColor(0.62, 0.72, 0.62)
 
     local communityHint = content:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
-    communityHint:SetPoint("TOPLEFT", 20, -1344)
+    communityHint:SetPoint("TOPLEFT", 20, -1326)
     communityHint:SetWidth(520)
     communityHint:SetJustifyH("LEFT")
     communityHint:SetTextColor(0.64, 0.76, 0.74)

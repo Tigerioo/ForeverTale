@@ -448,18 +448,6 @@ SlashCmdList["FOREVERTALE"] = function(msg)
         else
             AC.OpenTab("journey")
         end
-    elseif cmd == "theme" or cmd == "skin" then
-        local sub = rest:lower()
-        if sub == "obsidian" or sub == "dark" or sub == "黑曜" then
-            if AC.Theme and AC.Theme.SetTheme then AC.Theme.SetTheme("obsidian") end
-        elseif sub == "parchment" or sub == "light" or sub == "paper" or sub == "羊皮" then
-            if AC.Theme and AC.Theme.SetTheme then AC.Theme.SetTheme("parchment") end
-        elseif sub == "" or sub == "toggle" then
-            if AC.Theme and AC.Theme.ToggleTheme then AC.Theme.ToggleTheme() end
-        else
-            local cur = (AC.Theme and AC.Theme.GetKey and AC.Theme.GetKey()) or "obsidian"
-            AC.Print(string.format(L["用法：|cFFFFD100/ft theme [obsidian|parchment]|r（当前：%s）"], cur))
-        end
     elseif cmd == "lang" or cmd == "language" then
         local sub = rest:lower()
         if sub == "cn" or sub == "zhcn" or sub == "zh_cn" or sub == "zhtw" or sub == "中文" then
@@ -500,7 +488,6 @@ SlashCmdList["FOREVERTALE"] = function(msg)
         AC.Print(L["  |cFFFFD100/ft screenshot [on|off|status]|r — 开关关键时刻自动截图（升级/副本/野外PvP/复仇）"])
         AC.Print(L["  |cFFFFD100/ft changelog|r — 查看插件内历代版本更新日志"])
         AC.Print(L["  |cFFFFD100/ft audit|r — 生成客户端接口与数据一致性只读审计报告"])
-        AC.Print(L["  |cFFFFD100/ft theme [obsidian|parchment]|r — 实时切换皮肤（黑曜鎏金典籍 / 经典羊皮手账）"])
         AC.Print(L["  |cFFFFD100/ft lang [auto|zh|en]|r — 切换界面语言（自动 / 中文 / English）"])
         AC.Print(L["  |cFFFFD100/ft config|r / |cFFFFD100/ft stats|r / |cFFFFD100/ft prune|r — 设置 / 快捷统计 / 日志瘦身"])
     else

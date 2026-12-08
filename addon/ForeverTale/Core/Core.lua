@@ -597,7 +597,7 @@ local DEFAULT_SETTINGS = {
     navExternalBridge = true, -- Auto-bridge to Polestar / Shortest Path Forever public API when installed
     lastSeenChangelogVersion = "",
     onboardingDone = false,   -- 3-step first-open guide
-    uiTheme = "obsidian",     -- "obsidian" (Obsidian Gold Codex) | "parchment" (Classic Parchment Chronicle)
+    uiTheme = "obsidian",     -- Unified Obsidian Gold Codex style
     reducedMotion = false,    -- Disable GPU micro-animations when true
     locale = "auto",        -- "auto" | "zh" | "en"
 }

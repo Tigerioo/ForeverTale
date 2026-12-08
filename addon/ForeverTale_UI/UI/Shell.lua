@@ -458,7 +458,7 @@ local function CreateMainPanel()
         end
     end
 
-    -- Bottom Sidebar: Travel Postcard + Quick Note + 1-Click Live Skin Switch + Settings
+    -- Bottom Sidebar: Travel Postcard + Quick Note + Settings
     local posterBtn = C.CreatePillButton(sidebar, L["★ 旅行手账"], SIDEBAR_W - 22, 34, function()
         if AC.ShowPoster then
             AC.ShowPoster(selectedCharKey)
@@ -467,39 +467,19 @@ local function CreateMainPanel()
     posterBtn:SetPoint("BOTTOMLEFT", 11, 52)
     f.posterBtn = posterBtn
 
-    local noteBtn = C.CreatePillButton(sidebar, L["随笔"], 56, 26, function()
+    local halfBtnW = math.floor((SIDEBAR_W - 22 - 6) * 0.5)
+    local noteBtn = C.CreatePillButton(sidebar, L["随笔"], halfBtnW, 26, function()
         AC.Dialogs.ShowNote()
     end)
-    noteBtn:SetSize(56, 26)
+    noteBtn:SetSize(halfBtnW, 26)
     noteBtn:SetPoint("BOTTOMLEFT", 11, 18)
     f.noteBtn = noteBtn
 
-    local skinBtn = C.CreatePillButton(sidebar, (AC.Theme and AC.Theme.IsParchment()) and L["黑曜"] or L["羊皮"], 56, 26, function(self)
-        if AC.Theme and AC.Theme.ToggleTheme then
-            local nxt = AC.Theme.ToggleTheme()
-            if self.label then
-                self.label:SetText(nxt == "parchment" and L["黑曜"] or L["羊皮"])
-            end
-        end
-    end)
-    skinBtn:SetSize(56, 26)
-    skinBtn:SetPoint("LEFT", noteBtn, "RIGHT", 5, 0)
-    skinBtn:HookScript("OnEnter", function(self)
-        if GameTooltip then
-            GameTooltip:SetOwner(self, "ANCHOR_TOP")
-            GameTooltip:AddLine(L["一键切换典籍皮肤（无需重载）"], 0.98, 0.84, 0.46)
-            GameTooltip:AddLine(L["在「黑曜鎏金典籍」与「经典羊皮手账」之间实时切换"], 0.84, 0.80, 0.72, true)
-            GameTooltip:Show()
-        end
-    end)
-    skinBtn:HookScript("OnLeave", function() if GameTooltip then GameTooltip:Hide() end end)
-    f.skinBtn = skinBtn
-
-    local cfgBtn = C.CreatePillButton(sidebar, L["设置"], 56, 26, function()
+    local cfgBtn = C.CreatePillButton(sidebar, L["设置"], halfBtnW, 26, function()
         if AC.OpenSettings then AC.OpenSettings() end
     end)
-    cfgBtn:SetSize(56, 26)
-    cfgBtn:SetPoint("LEFT", skinBtn, "RIGHT", 5, 0)
+    cfgBtn:SetSize(halfBtnW, 26)
+    cfgBtn:SetPoint("LEFT", noteBtn, "RIGHT", 6, 0)
     f.cfgBtn = cfgBtn
 
     -- Top Headline Strip (Crisp luminous indicator dots replacing blurry ◎/★/◆ glyphs!)
@@ -793,9 +773,6 @@ local function UpdateShellVisuals(tabOnly)
         if AC.uiFrame.brandText then AC.uiFrame.brandText:SetText(L["ForeverTale"]) end
         if AC.uiFrame.posterBtn and AC.uiFrame.posterBtn.label then AC.uiFrame.posterBtn.label:SetText(L["★ 旅行手账"]) end
         if AC.uiFrame.noteBtn and AC.uiFrame.noteBtn.label then AC.uiFrame.noteBtn.label:SetText(L["随笔"]) end
-        if AC.uiFrame.skinBtn and AC.uiFrame.skinBtn.label then
-            AC.uiFrame.skinBtn.label:SetText((AC.Theme and AC.Theme.IsParchment()) and L["黑曜"] or L["羊皮"])
-        end
         if AC.uiFrame.cfgBtn and AC.uiFrame.cfgBtn.label then AC.uiFrame.cfgBtn.label:SetText(L["设置"]) end
         if AC.uiFrame.feedbackBtn and AC.uiFrame.feedbackBtn.label then AC.uiFrame.feedbackBtn.label:SetText(L["反馈"]) end
         if AC.uiFrame.searchBtn and AC.uiFrame.searchBtn.label then AC.uiFrame.searchBtn.label:SetText(L["搜索"]) end
@@ -1102,14 +1079,6 @@ function AC.RefreshUI(isHeartbeat, tabOnly)
             activeVw._ftStampSub = curSub
             activeVw._ftStampChar = selectedCharKey
             activeVw._ftStampLocale = curLocale
-        end
-        local curTheme = (AC.Theme and AC.Theme.GetKey and AC.Theme.GetKey()) or "obsidian"
-        if activeVw._ftThemeKey ~= curTheme then
-            local prevTheme = activeVw._ftThemeKey
-            activeVw._ftThemeKey = curTheme
-            if (curTheme == "parchment" or prevTheme == "parchment") and AC.Surface and AC.Surface.RethemeFontStrings then
-                AC.Surface.RethemeFontStrings(activeVw)
-            end
         end
     end
 end
