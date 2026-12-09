@@ -887,6 +887,9 @@ function Profile.ScanNativeStatistics()
         sp.statMap = statMap
         UpdateStatSnapshots(sp, numMap)
         SyncOfficialRecipeCounts(sp)
+        if AC.OneLife and AC.OneLife.OnServerStatsReady then
+            AC.OneLife.OnServerStatsReady()
+        end
     end
     if #bosses > 0 then
         sp.bosses = bosses

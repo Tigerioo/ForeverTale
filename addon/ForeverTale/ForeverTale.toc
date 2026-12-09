@@ -40,6 +40,7 @@ Systems\Navigator.lua
 Systems\GuideData.lua
 Systems\OutfitStudioData.lua
 Systems\LiveScene.lua
+Systems\OneLife.lua
 Systems\Tracker.lua
 
 # 3. UI Widgets, Overlays, Dialogs & Drilldowns
@@ -61,6 +62,7 @@ UI\Views\TreasuryView.lua
 UI\Views\HeritageView.lua
 UI\Views\PvPView.lua
 UI\Views\WarbandView.lua
+UI\Views\OneLifeView.lua
 UI\Views\ClassicViews.lua
 UI\Shell.lua
 UI\Poster.lua

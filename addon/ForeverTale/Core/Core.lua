@@ -503,6 +503,12 @@ local DEFAULT_SETTINGS = {
     autoShotPvpFirstKill = true,     -- Capture first open-world kill per enemy player (excludes BG/arena/instance)
     autoShotPvpRevenge = true,       -- Capture open-world revenge kill on a tracked rival (excludes BG/arena/instance)
     autoShotHeritage = true,         -- Capture Heritage / zone exploration achievements
+    autoShotOneLifeDeath = true,     -- Capture One-Life fallen moment
+    autoShotOneLifeImmortal = true,  -- Capture One-Life Lv.60 Immortal crowning
+    oneLifeAutoPrompt = true,        -- Gentle one-time enrollment nudge for brand-new Lv.1 zero-death characters
+    oneLifeLowHpAlert = true,        -- Crimson screen-edge heartbeat pulse when One-Life HP drops low in combat
+    oneLifeLowHpThreshold = 25,      -- Low-HP heartbeat threshold (%)
+    oneLifeGuildAnnounce = true,     -- One-Life guild announcements (oath / 10-lv milestones / Lv.60 crowning / obituary)
     trackZoneIntervalSec = 15,
     showMinimapButton = true,
     minimapAngle = 220,
@@ -585,6 +591,8 @@ local AUTO_SHOT_RULES = {
     pvp_first_kill = { setting = "autoShotPvpFirstKill", delay = 0.5, openWorldOnly = true  },
     pvp_revenge    = { setting = "autoShotPvpRevenge",   delay = 0.5, openWorldOnly = true  },
     heritage       = { setting = "autoShotHeritage",     delay = 0.8, openWorldOnly = false },
+    onelife_death  = { setting = "autoShotOneLifeDeath", delay = 0.25, openWorldOnly = false },
+    onelife_immortal = { setting = "autoShotOneLifeImmortal", delay = 0.6, openWorldOnly = false },
 }
 
 local function GetMonoTime()
@@ -702,6 +710,7 @@ function AC.InitDB()
         ForeverTaleDB.settings.hudMode = "card"
     end
     ForeverTaleDB.characters = ForeverTaleDB.characters or {}
+    ForeverTaleDB.oneLifeHall = ForeverTaleDB.oneLifeHall or {}
 
     local guid = AC.SafeString(AC.SafeCall(UnitGUID, "player"), "")
     local fullName = select(1, AC.GetUnitFullNameSafe("player"))

@@ -610,3 +610,138 @@ def test_rolling_backups_survive_multiple_sync_rounds_and_stay_out_of_git(tmp_pa
     st = subprocess.run(["git", "-C", str(repo), "status", "--porcelain"], capture_output=True, text=True, check=True)
     assert st.stdout.strip() == ""
 
+
+def test_one_life_monotonic_crdt_merge_and_hall_persistence(tmp_path: Path) -> None:
+    """One-Life CRDT rules: death is irreversible, violations cannot be erased, close calls deduplicate, Hall survives deletion."""
+    pc_alive_newer = _sample_mac_db()
+    pc_alive_newer["characters"]["Player-Forever-100"]["sessions"].append(
+        {
+            "sessionId": "later-alive",
+            "loginAt": 1797005000,
+            "logoutAt": 1797009000,
+            "activeSeconds": 4000,
+            "afkSeconds": 0,
+            "xpGained": 5000,
+            "copperDelta": 1000,
+            "startLevel": 24,
+            "endLevel": 24,
+        }
+    )
+    pc_alive_newer["characters"]["Player-Forever-100"]["oneLife"] = {
+        "enabled": True,
+        "status": "alive",
+        "trustTier": "gold",
+        "generation": 1,
+        "oathText": "不达 60 誓不回头",
+        "enrolledAt": 1796000000,
+        "enrolledLevel": 1,
+        "trackedSecSinceEnroll": 72000,
+        "serverVerifiedAt": 1797008000,
+        "affixes": {"noAH": True, "noTrade": True, "noMail": False, "soloMode": "dungeon_only"},
+        "affixViolations": [],
+        "closeCalls": [
+            {"id": 1, "at": 1796500000, "level": 18, "minHpPct": 9.4, "zone": "西部荒野", "mob": "迪菲亚掠夺者", "miracle": False},
+            {"id": 2, "at": 1796900000, "level": 24, "minHpPct": 3.8, "zone": "暮色森林", "mob": "缝合怪", "miracle": True},
+        ],
+        "milestones": {10: {"at": 1796100000, "playedSec": 14400, "zone": "艾尔文森林"}},
+    }
+    pc_alive_newer["oneLifeHall"] = {
+        "Player-Forever-OLD": {
+            "charGuid": "Player-Forever-OLD",
+            "name": "铁蛋",
+            "status": "fallen",
+            "generation": 1,
+            "maxLevel": 22,
+            "survivedPlayedSec": 64800,
+            "kills": 900,
+            "quests": 120,
+            "closeCallCount": 2,
+            "deathInfo": {"at": 1795000000, "zone": "赤脊山", "cause": "倒在黑石兽人手下", "epitaph": "初出茅庐"},
+        }
+    }
+
+    pc_fallen_older_ts = _sample_win_db()
+    pc_fallen_older_ts["characters"]["Player-Forever-100"]["oneLife"] = {
+        "enabled": True,
+        "status": "fallen",
+        "trustTier": "gold",
+        "generation": 1,
+        "oathText": "不达 60 誓不回头",
+        "enrolledAt": 1796000000,
+        "enrolledLevel": 1,
+        "trackedSecSinceEnroll": 65000,
+        "serverVerifiedAt": 1796800000,
+        "affixes": {"noAH": True, "noTrade": True, "noMail": False, "soloMode": "dungeon_only"},
+        "affixViolations": [
+            {"affix": "noAH", "at": 1796700000, "level": 21, "reason": "server_ah_stat", "detail": "拍卖行成交"}
+        ],
+        "closeCalls": [
+            {"id": 1, "at": 1796500000, "level": 18, "minHpPct": 9.4, "zone": "西部荒野", "mob": "迪菲亚掠夺者", "miracle": False},
+            {"id": 2, "at": 1796850000, "level": 23, "minHpPct": 12.0, "zone": "赤脊山", "mob": "黑石暗影法师", "miracle": False},
+        ],
+        "milestones": {
+            10: {"at": 1796100000, "playedSec": 14400, "zone": "艾尔文森林"},
+            20: {"at": 1796600000, "playedSec": 50000, "zone": "西部荒野"},
+        },
+        "fallen": {
+            "at": 1796990000,
+            "level": 25,
+            "playedSec": 75000,
+            "zone": "暮色森林",
+            "cause": "与 缝合怪（精英） 激战后力竭陨落",
+            "lastWords": "快跑！",
+            "epitaph": "来世再战",
+        },
+    }
+    pc_fallen_older_ts["oneLifeHall"] = {
+        "Player-Forever-100": {
+            "charGuid": "Player-Forever-100",
+            "name": "艾拉",
+            "status": "fallen",
+            "generation": 1,
+            "maxLevel": 25,
+            "survivedPlayedSec": 75000,
+            "kills": 1100,
+            "quests": 160,
+            "closeCallCount": 2,
+            "deathInfo": {"at": 1796990000, "zone": "暮色森林", "cause": "缝合怪", "epitaph": "来世再战"},
+            "finalGearSnapshot": {
+                "level": 25,
+                "ts": 1796990000,
+                "source": "live",
+                "slotCount": 1,
+                "slots": {16: {"slotId": 16, "itemId": 5191, "name": "残酷倒钩", "quality": 3}},
+            },
+        }
+    }
+
+    merged = merge_saved_variables_dicts([pc_alive_newer, pc_fallen_older_ts])
+    ol = merged["characters"]["Player-Forever-100"]["oneLife"]
+
+    # 1. Death is strictly irreversible even if the alive copy had a newer session timestamp
+    assert ol["status"] == "fallen"
+    assert ol["fallen"]["zone"] == "暮色森林"
+    assert ol["fallen"]["epitaph"] == "来世再战"
+
+    # 2. Affix violation cannot be wiped by syncing an older clean PC
+    assert len(ol["affixViolations"]) == 1
+    assert ol["affixViolations"][0]["affix"] == "noAH"
+
+    # 3. Close calls deduplicated across devices (3 unique out of 4 raw) and milestones unioned
+    assert len(ol["closeCalls"]) == 3
+    assert [c["id"] for c in ol["closeCalls"]] == [1, 2, 3]
+    assert sorted(ol["milestones"].keys()) == [10, 20]
+    assert ol["trackedSecSinceEnroll"] == 72000
+
+    # 4. Hall of the Fallen preserves BOTH deleted old hero and newly fallen hero with final gear snapshot
+    hall = merged["oneLifeHall"]
+    assert set(hall.keys()) == {"Player-Forever-OLD", "Player-Forever-100"}
+    assert hall["Player-Forever-OLD"]["deathInfo"]["epitaph"] == "初出茅庐"
+    assert 16 in hall["Player-Forever-100"]["finalGearSnapshot"]["slots"]
+
+    # 5. Strict idempotency + Lua round-trip
+    lua_text = dump_saved_variables(merged, "ForeverTaleDB")
+    reparsed = parse_saved_variables(lua_text)["ForeverTaleDB"]
+    merged_again = merge_saved_variables_dicts([reparsed, pc_alive_newer, pc_fallen_older_ts])
+    assert merged_again == merged
+

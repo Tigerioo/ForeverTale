@@ -286,6 +286,23 @@ function AC.RunClientAudit()
             type(C_DeathInfo) == "table" and "YES" or "NO",
             type(C_DeathRecap) == "table" and "YES" or "NO")
     end)
+    probe("One-Life API Readiness (1.60.1)", function()
+        local rawHp = type(UnitHealth) == "function" and AC.SafeCall(UnitHealth, "player") or nil
+        local rawMax = type(UnitHealthMax) == "function" and AC.SafeCall(UnitHealthMax, "player") or nil
+        local hpSecret = AC.IsSecret(rawHp) or AC.IsSecret(rawMax)
+        local hpStr = hpSecret and "SECRET" or string.format("%s/%s", tostring(rawHp or "?"), tostring(rawMax or "?"))
+        local function stVal(id)
+            return type(GetStatistic) == "function" and CleanStr(AC.SafeCall(GetStatistic, id)) or "N/A"
+        end
+        local olSt = AC.OneLife and AC.OneLife.GetStatus and AC.OneLife.GetStatus(AC.charKey) or "none"
+        local hallCnt = (ForeverTaleDB and type(ForeverTaleDB.oneLifeHall) == "table") and 0 or 0
+        if ForeverTaleDB and type(ForeverTaleDB.oneLifeHall) == "table" then
+            for _ in pairs(ForeverTaleDB.oneLifeHall) do hallCnt = hallCnt + 1 end
+        end
+        return string.format("HP=%s Feign=%s | #60=%s #329=%s #330=%s #919=%s #1148=%s | status=%s hall=%d",
+            hpStr, type(UnitIsFeignDeath) == "function" and "YES" or "NO",
+            stVal(60), stVal(329), stVal(330), stVal(919), stVal(1148), olSt, hallCnt)
+    end)
     probe("Mounts (Raw vs Faction-Filtered)", function()
         if not (C_MountJournal and IsFn(C_MountJournal, "GetMountIDs") and IsFn(C_MountJournal, "GetMountInfoByID")) then
             return "NO"

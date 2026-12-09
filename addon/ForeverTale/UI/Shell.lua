@@ -22,6 +22,7 @@ local activeSubTabs = {
     collections  = "museum",
     gold         = "vault",
     achievements = "stamps",
+    onelife      = "dashboard",
 }
 -- Share lazy views cleanly across MECE 10-item sidebar (zero duplicate frames/RAM!)
 local function ResolveViewKey(tabKey, subKey)
@@ -279,6 +280,10 @@ local function CreateMainPanel()
             { key = "life",     labelKey = "生活统计" },
         } },
         { key = "family",       labelKey = "战团", icon = "Interface\\Icons\\INV_Banner_03" },
+        { key = "onelife",      labelKey = "一命", icon = "Interface\\Icons\\Ability_Warrior_ShieldWall", children = {
+            { key = "dashboard", labelKey = "铁血行记" },
+            { key = "hall",      labelKey = "英灵殿" },
+        } },
     }
     navDividers = {}
     for _, nd in ipairs(navTreeDefs) do
@@ -532,6 +537,11 @@ local function CreateMainPanel()
         family = function()
             return VV.BuildCampfireWarbandView(contentHost, vvCtx)
         end,
+        onelife = function()
+            return (VV and VV.BuildOneLifeView)
+                and VV.BuildOneLifeView(contentHost, vvCtx)
+                or CreateFrame("Frame", nil, contentHost)
+        end,
     }
 
     if AC.Drill and AC.Drill.Attach then
@@ -637,6 +647,19 @@ local function UpdateShellVisuals()
     local badges = {}
     if #chars > 1 then
         badges.family = tostring(#chars)
+    end
+    if AC.OneLife then
+        local olSt = AC.OneLife.GetStatus(selectedCharKey)
+        if olSt == "alive" then
+            badges.onelife = L["0死"]
+        elseif olSt == "immortal" then
+            badges.onelife = "60"
+        elseif olSt == "fallen" or olSt == "fallen_immortal" then
+            badges.onelife = "RIP"
+        else
+            local hList = AC.OneLife.ListHallEntries and AC.OneLife.ListHallEntries("all", "recent") or {}
+            if #hList > 0 then badges.onelife = tostring(#hList) end
+        end
     end
     local selDb = select(1, AC.Analytics.GetCharacterDB(selectedCharKey))
     if selDb and selDb.serverProfile and selDb.serverProfile.collections then
@@ -790,7 +813,7 @@ end
 local VALID_TABS = {
     overview = true, journey = true, dungeons = true, pvp = true,
     armory = true, collections = true, reputation = true, gold = true,
-    achievements = true, family = true,
+    achievements = true, family = true, onelife = true,
 }
 
 function AC.OpenTab(tabKey, subKey)
@@ -885,6 +908,12 @@ function AC.OpenTab(tabKey, subKey)
         tabKey = "gold"
     elseif tabKey == "alts" or tabKey == "characters" or tabKey == "warband" then
         tabKey = "family"
+    elseif tabKey == "hc" or tabKey == "hardcore" or tabKey == "ironman" then
+        tabKey = "onelife"
+        subKey = subKey or "dashboard"
+    elseif tabKey == "hall" or tabKey == "fallen" or tabKey == "memorial" then
+        tabKey = "onelife"
+        subKey = "hall"
     elseif tabKey == "notes" or tabKey == "more" then
         tabKey = "overview"
     end

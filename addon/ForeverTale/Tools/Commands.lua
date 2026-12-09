@@ -374,6 +374,45 @@ SlashCmdList["FOREVERTALE"] = function(msg)
         else
             AC.OpenTab("journey")
         end
+    elseif cmd == "onelife" or cmd == "hc" or cmd == "ol" or cmd == "hardcore" or cmd == "hall" then
+        local firstTok, tail = rest:match("^(%S+)%s*(.-)$")
+        local sub = (cmd == "hall") and "hall" or (firstTok and firstTok:lower() or "")
+        if sub == "" or sub == "open" or sub == "dashboard" then
+            if AC.OpenTab then AC.OpenTab("onelife", "dashboard") end
+        elseif sub == "hall" or sub == "fallen" or sub == "memorial" then
+            if AC.OpenTab then AC.OpenTab("onelife", "hall") end
+        elseif sub == "enroll" or sub == "oath" or sub == "start" then
+            if AC.Dialogs and AC.Dialogs.ShowOneLifeEnroll then
+                AC.Dialogs.ShowOneLifeEnroll()
+            end
+        elseif sub == "poster" or sub == "card" then
+            if AC.ShowOneLifePoster then AC.ShowOneLifePoster(AC.charKey) end
+        elseif sub == "verify" or sub == "check" then
+            if AC.Profile and AC.Profile.ScanNativeStatistics then AC.Profile.ScanNativeStatistics() end
+            if AC.OneLife and AC.OneLife.VerifyWithServerStats then AC.OneLife.VerifyWithServerStats() end
+            AC.Print(L["已完成暴雪服务端一命数据核验。"])
+        elseif sub == "status" then
+            if AC.OneLife then
+                local ol, db, isLive = AC.OneLife.GetData(AC.charKey)
+                if ol and ol.enabled then
+                    local cov, played = AC.OneLife.ComputeCoverage(ol, db, isLive)
+                    AC.Print(string.format(L["一命状态：%s（%s）| 存活 %s | 覆盖率 %d%% | 鬼门关 %d 次"],
+                        AC.OneLife.GetStatusLabel(ol.status),
+                        AC.OneLife.GetTrustLabel(ol.trustTier),
+                        AC.FormatPlayTime(played), cov, #(ol.closeCalls or {})))
+                else
+                    local elig = AC.OneLife.GetEligibility()
+                    AC.Print(L["当前角色未开启一命模式："] .. (elig.reason or ""))
+                end
+            end
+        elseif sub == "test" or sub == "preview" then
+            local tKind = (tail and tail ~= "") and tail:match("^(%S+)") or "fallen"
+            if AC.OneLife and AC.OneLife.RunTest then
+                AC.OneLife.RunTest(tKind)
+            end
+        else
+            AC.Print(L["用法：|cFFFFD100/ft hc [open|enroll|hall|poster|status|verify|test lowhp/closecall/fallen/immortal]|r"])
+        end
     elseif cmd == "lang" or cmd == "language" then
         local sub = rest:lower()
         if sub == "cn" or sub == "zhcn" or sub == "zh_cn" or sub == "zhtw" or sub == "中文" then
@@ -403,6 +442,7 @@ SlashCmdList["FOREVERTALE"] = function(msg)
         AC.Print(L["  |cFFFFD100/ft studio|r — 打开「幻化试衣间」自由换装搜索、套装一键试衣与保存方案"])
         AC.Print(L["  |cFFFFD100/ft stamps|r — 打开艾泽拉斯火漆印章典藏簿与酒馆/通缉令"])
         AC.Print(L["  |cFFFFD100/ft deathmap|r — 打开「山河行纪 · 死亡修罗场」热力图与单图精确坐标"])
+        AC.Print(L["  |cFFFFD100/ft hc [enroll|hall|poster|status|test]|r — 一命模式（誓约 / 英灵殿 / 悼念卡 / 预览测试）"])
         AC.Print(L["  |cFFFFD100/ft feedback|r — 打开反馈建议与社区链接弹窗（CurseForge / GitHub）"])
         AC.Print(L["  |cFFFFD100/ft allies [note <玩家名> <备注>|test]|r — 同行战友录（副本队友档案 + 故人重逢提醒）"])
         AC.Print("  |cFFFFD100/ft journey|r / |cFFFFD100/ft gold|r / |cFFFFD100/ft armory|r / |cFFFFD100/ft profile|r / |cFFFFD100/ft bosses|r / |cFFFFD100/ft legacy|r")

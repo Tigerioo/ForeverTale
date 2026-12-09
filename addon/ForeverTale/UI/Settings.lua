@@ -85,7 +85,7 @@ local function BuildSettingsPanel()
     end)
 
     local content = CreateFrame("Frame", nil, scrollFrame)
-    content:SetSize(580, 1214)
+    content:SetSize(580, 1418)
     scrollFrame:SetScrollChild(content)
 
     local title = content:CreateFontString(nil, "OVERLAY", "GameFontNormalLarge")
@@ -249,48 +249,69 @@ local function BuildSettingsPanel()
     table.insert(autoShotSubChecks, CreateCompactCheckbox(content, L["副本全部首领击杀"], "autoShotBossAll", 305, -918))
     table.insert(autoShotSubChecks, CreateCompactCheckbox(content, L["野外首次击杀敌对玩家"], "autoShotPvpFirstKill", 42, -944))
     table.insert(autoShotSubChecks, CreateCompactCheckbox(content, L["野外复仇反杀宿敌"], "autoShotPvpRevenge", 305, -944))
+    table.insert(autoShotSubChecks, CreateCompactCheckbox(content, L["一命陨落现场定格"], "autoShotOneLifeDeath", 42, -970))
+    table.insert(autoShotSubChecks, CreateCompactCheckbox(content, L["一命满级不朽加冕"], "autoShotOneLifeImmortal", 305, -970))
 
     local shotHint = content:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
-    shotHint:SetPoint("TOPLEFT", content, "TOPLEFT", 46, -974)
+    shotHint:SetPoint("TOPLEFT", content, "TOPLEFT", 46, -1000)
     shotHint:SetWidth(515)
     shotHint:SetJustifyH("LEFT")
     shotHint:SetWordWrap(true)
     shotHint:SetTextColor(0.60, 0.58, 0.52)
     shotHint:SetText(L["PvP 截图仅限野外并自动排除战场与副本；每名敌对玩家首次击杀仅拍一次，复仇按冷却留影。"])
 
+    -- One-Life Mode Section
+    local olLabel = content:CreateFontString(nil, "OVERLAY", "GameFontNormal")
+    olLabel:SetPoint("TOPLEFT", 20, -1038)
+    olLabel:SetText(L["|cFFF0CB7E一命模式（One-Life / Hardcore）|r"])
+
+    CreateCheckbox(content, L["全新 Lv.1 零死角色首次登录时轻声提醒开启一命誓约"],
+        L["仅对刚建号且服务端 0 死的新角色弹出一次非阻塞微提示，不影响老角色"], "oneLifeAutoPrompt", -1062)
+
+    CreateCheckbox(content, L["一命战斗低血量濒危脉冲预警（生命值 <= 25%）"],
+        L["仅对一命存活角色生效：点击穿透暗红脉冲边缘 + 心跳音，<=15% 脱战自动记入鬼门关"], "oneLifeLowHpAlert", -1100)
+
+    CreateCheckbox(content, L["一命专属公会播报（立誓 / 每 10 级 / Lv.60 加冕 / 阵亡讣告）"],
+        L["遵循上方「公会高光自动播报」总开关；关闭后不再发送一命相关公会消息"], "oneLifeGuildAnnounce", -1138)
+
+    AddBtn(L["打开一命殿堂"], 20, -1180, 114, function() if AC.OpenTab then AC.OpenTab("onelife", "dashboard") end end)
+    AddBtn(L["瞻仰英灵殿"], 142, -1180, 108, function() if AC.OpenTab then AC.OpenTab("onelife", "hall") end end)
+    AddBtn(L["预览低血脉冲"], 258, -1180, 114, function() if AC.OneLife then AC.OneLife.RunTest("lowhp") end end)
+    AddBtn(L["预览悼念仪式"], 380, -1180, 114, function() if AC.OneLife then AC.OneLife.RunTest("fallen") end end)
+
     -- Quick Tools Section
     local advLabel = content:CreateFontString(nil, "OVERLAY", "GameFontNormal")
-    advLabel:SetPoint("TOPLEFT", 20, -1012)
+    advLabel:SetPoint("TOPLEFT", 20, -1220)
     advLabel:SetText(L["|cFFF0CB7E旅行手账快捷工具|r"])
 
-    AddBtn(L["打开旅行手账"], 20, -1038, 108, function() if AC.ToggleUI then AC.ToggleUI() end end)
-    AddBtn(L["生成手账卡片"], 136, -1038, 118, function() if AC.ShowPoster then AC.ShowPoster() end end)
-    AddBtn(L["晒数据到公会"], 262, -1038, 108, function()
+    AddBtn(L["打开旅行手账"], 20, -1246, 108, function() if AC.ToggleUI then AC.ToggleUI() end end)
+    AddBtn(L["生成手账卡片"], 136, -1246, 118, function() if AC.ShowPoster then AC.ShowPoster() end end)
+    AddBtn(L["晒数据到公会"], 262, -1246, 108, function()
         if AC.Alerts and AC.Alerts.ShareSummaryToChat then
             AC.Alerts.ShareSummaryToChat("GUILD")
         end
     end)
-    AddBtn(L["查看更新日志"], 378, -1038, 108, function()
+    AddBtn(L["查看更新日志"], 378, -1246, 108, function()
         if AC.ShowChangelog then AC.ShowChangelog(false) end
     end)
 
-    AddBtn(L["导出文字日志"], 20, -1070, 108, function() if AC.OpenExportDialog then AC.OpenExportDialog() end end)
-    AddBtn(L["清理旧流水瘦身"], 136, -1070, 118, function()
+    AddBtn(L["导出文字日志"], 20, -1278, 108, function() if AC.OpenExportDialog then AC.OpenExportDialog() end end)
+    AddBtn(L["清理旧流水瘦身"], 136, -1278, 118, function()
         if AC.PruneSavedVariables then
             local n = AC.PruneSavedVariables(120)
             AC.Print(string.format(L["已清理 %d 条历史流水，汇总统计、里程碑与随笔完整保留。"], n))
         end
     end)
-    AddBtn(L["重看新手导览"], 262, -1070, 108, function()
+    AddBtn(L["重看新手导览"], 262, -1278, 108, function()
         AC.SetSetting("onboardingDone", false)
         if AC.OpenTab then AC.OpenTab("overview") end
     end)
-    AddBtn(L["反馈与建议"], 378, -1070, 108, function()
+    AddBtn(L["反馈与建议"], 378, -1278, 108, function()
         if AC.ShowFeedbackDialog then AC.ShowFeedbackDialog() end
     end)
 
     local langLabel = content:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
-    langLabel:SetPoint("TOPLEFT", 20, -1110)
+    langLabel:SetPoint("TOPLEFT", 20, -1318)
     langLabel:SetTextColor(0.85, 0.78, 0.62)
     langLabel:SetText(L["界面语言："])
 
@@ -300,16 +321,16 @@ local function BuildSettingsPanel()
             AC.Print(string.format(L["语言已切换为 %s（部分静态标签 /reload 后完全刷新）。"], labelText))
         end
     end
-    AddBtn(L["自动"], 96, -1104, 68, function() SwitchLang("auto", L["自动"]) end)
-    AddBtn("简体中文", 170, -1104, 78, function() SwitchLang("zh", "简体中文") end)
-    AddBtn("English", 254, -1104, 78, function() SwitchLang("en", "English") end)
+    AddBtn(L["自动"], 96, -1312, 68, function() SwitchLang("auto", L["自动"]) end)
+    AddBtn("简体中文", 170, -1312, 78, function() SwitchLang("zh", "简体中文") end)
+    AddBtn("English", 254, -1312, 78, function() SwitchLang("en", "English") end)
 
     panel.perfText = content:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
-    panel.perfText:SetPoint("TOPLEFT", 350, -1110)
+    panel.perfText:SetPoint("TOPLEFT", 350, -1318)
     panel.perfText:SetTextColor(0.62, 0.72, 0.62)
 
     local communityHint = content:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
-    communityHint:SetPoint("TOPLEFT", 20, -1148)
+    communityHint:SetPoint("TOPLEFT", 20, -1356)
     communityHint:SetWidth(520)
     communityHint:SetJustifyH("LEFT")
     communityHint:SetTextColor(0.64, 0.76, 0.74)

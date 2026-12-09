@@ -66,6 +66,17 @@ local SCENE_THEMES = {
         line2   = { 0.62,  0.84,  0.98 },
         line3   = { 0.74,  0.80,  0.86 },
     },
+    onelife = {
+        bg      = { 0.115, 0.054, 0.048, 0.94 },
+        border  = { 0.90,  0.54,  0.22,  0.94 },
+        corner  = { 1.00,  0.72,  0.32,  0.98 },
+        ring    = { 0.98,  0.46,  0.22,  1.00 },
+        center  = { 1.00,  0.86,  0.54 },
+        sub     = { 0.94,  0.62,  0.44 },
+        line1   = { 1.00,  0.88,  0.68 },
+        line2   = { 0.98,  0.68,  0.42 },
+        line3   = { 0.86,  0.78,  0.70 },
+    },
 }
 
 local function ApplyBox(frame, bg, border, edgeSize)
@@ -291,6 +302,17 @@ local function ShowHUDTooltip(owner)
         GameTooltip:AddDoubleLine(L["★ 3D 导航路标："],
             string.format("%s · %s", activeNav.title or "", navPos),
             0.46, 0.92, 0.86, 0.98, 0.88, 0.52)
+        GameTooltip:AddLine(" ")
+    end
+
+    if AC.OneLife and AC.OneLife.IsActive and AC.OneLife.IsActive() then
+        local ol = AC.db.oneLife
+        local cov = AC.OneLife.ComputeCoverage(ol, AC.db, true)
+        GameTooltip:AddLine(string.format("|cFFFFA242◆ %s（%s）|r",
+            AC.OneLife.GetStatusLabel(ol.status), AC.OneLife.GetTrustLabel(ol.trustTier)))
+        GameTooltip:AddDoubleLine(L["鬼门关 / 覆盖率："],
+            string.format(L["%d 次丝血逃生 · %d%% 在线率"], #(ol.closeCalls or {}), cov),
+            0.84, 0.74, 0.64, 0.98, 0.78, 0.42)
         GameTooltip:AddLine(" ")
     end
 
@@ -1002,16 +1024,41 @@ function AC.RefreshHUD()
         end
 
     else
-        -- Classic Obsidian Gold Normal Modes (Goal > Lv.60 Endgame > Lv.1-59 Leveling)
-        ApplyHUDTheme(c, "normal")
+        -- Classic Obsidian Gold Normal Modes (Goal > One-Life Active > Lv.60 Endgame > Lv.1-59 Leveling)
+        local olActive = AC.OneLife and AC.OneLife.IsActive and AC.OneLife.IsActive()
         local goalProg = (AC.Goals and AC.Goals.ShouldShowOnHUD and AC.Goals.ShouldShowOnHUD())
             and AC.Goals.GetActiveProgress() or nil
         if goalProg then
+            ApplyHUDTheme(c, olActive and "onelife" or "normal")
             c.ring:SetRingData(goalProg.pct or 0, string.format("%d%%", goalProg.pct or 0), L["目标"])
             c.line1:SetText(goalProg.line1 or "")
             c.line2:SetText(goalProg.line2 or "")
             c.line3:SetText(goalProg.line3 or "")
+        elseif olActive then
+            ApplyHUDTheme(c, "onelife")
+            local ol = AC.db.oneLife
+            local isImmortal = (ol.status == "immortal")
+            local tierShort = (ol.trustTier == "gold") and L["金印"] or L["零死"]
+            local ccCnt = #(ol.closeCalls or {})
+            if isImmortal then
+                c.ring:SetRingData(100, "Lv." .. tostring(lv), L["不朽"])
+                c.line1:SetText(string.format(L["★ 一命不朽[%s] · %s"], tierShort, zoneName))
+                c.line2:SetText(string.format(L["0死存活 %s · 鬼门关 %d 次"], AC.FormatPlayTime(totalPlayed or 0), ccCnt))
+            else
+                c.ring:SetRingData(pct, string.format("%d%%", pct), L["一命"])
+                c.line1:SetText(string.format(L["◆ 一命[%s] · %s"], tierShort, zoneName))
+                local etaSec = AC.EstimateLevelETA()
+                local etaPart = etaSec and (L["约剩 "] .. AC.FormatShortDuration(etaSec)) or (L["本级 "] .. AC.FormatShortDuration(levelPlayed))
+                c.line2:SetText(string.format(L["0死 %s · %s"], AC.FormatPlayTime(totalPlayed or 0), etaPart))
+            end
+            local afItems = AC.OneLife.GetAffixLabels(ol.affixes, ol.affixViolations)
+            local intactA = 0
+            for _, it in ipairs(afItems) do if not it.broken then intactA = intactA + 1 end end
+            local afTag = (#afItems > 0) and string.format(L[" · 词缀 %d/%d"], intactA, #afItems) or ""
+            c.line3:SetText(string.format(L["鬼门关 %d 次%s · 净 %s"],
+                ccCnt, afTag, AC.FormatSignedMoney((AC.db.summary and AC.db.summary.levelGoldDelta) or 0)))
         elseif isMaxLevel then
+            ApplyHUDTheme(c, "normal")
             local hs = AC.Heritage and AC.Heritage.GetSummary and AC.Heritage.GetSummary() or nil
             local hTotal = (hs and (hs.legacyPointsTotal or 0) > 0 and hs.legacyPointsTotal)
                 or (AC.db.summary and (AC.db.summary.legacyPointsTotal or 0) > 0 and AC.db.summary.legacyPointsTotal)
@@ -1053,6 +1100,7 @@ function AC.RefreshHUD()
                     AC.FormatSignedMoney(sessG)))
             end
         else
+            ApplyHUDTheme(c, "normal")
             local etaSec = AC.EstimateLevelETA()
             c.ring:SetProgress(lv, pct, false)
             local pinned = AC.Heritage and AC.Heritage.GetPinnedChallenge and AC.Heritage.GetPinnedChallenge() or nil

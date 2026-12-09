@@ -56,6 +56,7 @@ _KNOWN_CHAR_KEYS: frozenset[str] = frozenset(
         "stampTiers",
         "charSheet",
         "recentLootOrigins",
+        "oneLife",
     }
 )
 
@@ -67,8 +68,17 @@ _KNOWN_ROOT_KEYS: frozenset[str] = frozenset(
         "characters",
         "savedOutfits",
         "auditReport",
+        "oneLifeHall",
     }
 )
+
+_ONE_LIFE_STATUS_RANK: dict[str, int] = {
+    "none": 0,
+    "alive": 1,
+    "immortal": 2,
+    "fallen": 3,
+    "fallen_immortal": 4,
+}
 
 _KNOWN_SERVER_PROFILE_KEYS: frozenset[str] = frozenset(
     {
@@ -486,6 +496,192 @@ def _merge_saved_outfits(ordered_dbs: list[dict[str, Any]]) -> list[dict[str, An
         by_key.values(),
         key=lambda o: (-int(o.get("updatedAt") or o.get("createdAt") or 0), str(o.get("id") or "")),
     )
+
+
+def _resolve_one_life_status(statuses: list[str], has_immortal: bool, has_fallen: bool) -> str:
+    if "fallen_immortal" in statuses or (has_immortal and has_fallen):
+        return "fallen_immortal"
+    best = "none"
+    best_rank = 0
+    for st in statuses:
+        rk = _ONE_LIFE_STATUS_RANK.get(st, 0)
+        if rk > best_rank:
+            best_rank = rk
+            best = st
+    return best
+
+
+def _merge_one_life_violations(lists: list[Any]) -> list[dict[str, Any]]:
+    by_affix: dict[str, dict[str, Any]] = {}
+    for raw in lists:
+        for item in _as_list(raw):
+            affix = str(item.get("affix") or "")
+            if not affix:
+                continue
+            prev = by_affix.get(affix)
+            if prev is None or int(item.get("at") or 0) < int(prev.get("at") or 0):
+                by_affix[affix] = copy.deepcopy(item)
+    return sorted(by_affix.values(), key=lambda x: (int(x.get("at") or 0), str(x.get("affix") or "")))
+
+
+def _merge_one_life_close_calls(lists: list[Any]) -> list[dict[str, Any]]:
+    by_key: dict[tuple[int, int, float], dict[str, Any]] = {}
+    for raw in lists:
+        for item in _as_list(raw):
+            at = int(item.get("at") or 0)
+            lv = int(item.get("level") or 0)
+            hp = round(float(item.get("minHpPct") or 0.0), 1)
+            key = (at, lv, hp)
+            prev = by_key.get(key)
+            if prev is None:
+                by_key[key] = copy.deepcopy(item)
+            else:
+                by_key[key] = _merge_prefer_richer(prev, item)
+    merged = sorted(by_key.values(), key=lambda x: (int(x.get("at") or 0), int(x.get("level") or 0)))
+    for idx, rec in enumerate(merged, start=1):
+        rec["id"] = idx
+    return merged
+
+
+def _merge_one_life_death_info(infos: list[dict[str, Any]]) -> dict[str, Any] | None:
+    valid = [d for d in infos if isinstance(d, dict) and d]
+    if not valid:
+        return None
+    merged = copy.deepcopy(valid[0])
+    for nxt in valid[1:]:
+        prev_ep = str(merged.get("epitaph") or "")
+        nxt_ep = str(nxt.get("epitaph") or "")
+        merged = _merge_prefer_richer(merged, nxt)
+        if nxt_ep:
+            merged["epitaph"] = nxt_ep
+        elif prev_ep:
+            merged["epitaph"] = prev_ep
+        # Prefer earliest authentic death timestamp
+        t1, t2 = int(merged.get("at") or 0), int(nxt.get("at") or 0)
+        if t1 > 0 and t2 > 0:
+            merged["at"] = min(t1, t2)
+    return merged
+
+
+def _merge_one_life(ordered: list[dict[str, Any]]) -> dict[str, Any] | None:
+    ols = [b.get("oneLife") for b in ordered if isinstance(b.get("oneLife"), dict) and b.get("oneLife")]
+    if not ols:
+        return None
+
+    enabled = any(bool(o.get("enabled")) for o in ols)
+    statuses = [str(o.get("status") or "none") for o in ols]
+    has_immortal = any(o.get("status") in ("immortal", "fallen_immortal") or o.get("immortalAt") for o in ols)
+    has_fallen = any(o.get("status") in ("fallen", "fallen_immortal") or isinstance(o.get("fallen"), dict) for o in ols)
+    final_status = _resolve_one_life_status(statuses, has_immortal, has_fallen)
+
+    base = copy.deepcopy(ols[-1])
+    for o in ols:
+        base = _merge_prefer_richer(base, o)
+
+    enrolled_times = [int(o.get("enrolledAt") or 0) for o in ols if int(o.get("enrolledAt") or 0) > 0]
+    enrolled_levels = [int(o.get("enrolledLevel") or 0) for o in ols if int(o.get("enrolledLevel") or 0) > 0]
+    immortal_times = [int(o.get("immortalAt") or 0) for o in ols if int(o.get("immortalAt") or 0) > 0]
+    immortal_played = [int(o.get("immortalPlayedSec") or 0) for o in ols if int(o.get("immortalPlayedSec") or 0) > 0]
+
+    # Merge affixes (once enabled on any device, keep enabled so vows stay truthful)
+    merged_affixes: dict[str, Any] = {"noAH": False, "noTrade": False, "noMail": False, "soloMode": "off"}
+    solo_rank = {"off": 0, "dungeon_only": 1, "strict_solo": 2}
+    for o in ols:
+        af = o.get("affixes")
+        if isinstance(af, dict):
+            for k in ("noAH", "noTrade", "noMail"):
+                if af.get(k):
+                    merged_affixes[k] = True
+            sm = str(af.get("soloMode") or "off")
+            if solo_rank.get(sm, 0) > solo_rank.get(str(merged_affixes["soloMode"]), 0):
+                merged_affixes["soloMode"] = sm
+
+    # Merge 10-level milestones by level int key
+    merged_milestones: dict[int, dict[str, Any]] = {}
+    for o in ols:
+        ms = o.get("milestones")
+        if isinstance(ms, dict):
+            for mk, mv in ms.items():
+                if not isinstance(mv, dict):
+                    continue
+                try:
+                    lv_key = int(mk)
+                except (TypeError, ValueError):
+                    continue
+                prev = merged_milestones.get(lv_key)
+                if prev is None or int(mv.get("at") or 0) < int(prev.get("at") or 0):
+                    merged_milestones[lv_key] = copy.deepcopy(mv)
+
+    base["enabled"] = enabled
+    base["status"] = final_status
+    base["generation"] = max(int(o.get("generation") or 1) for o in ols)
+    base["enrolledAt"] = min(enrolled_times) if enrolled_times else 0
+    base["enrolledLevel"] = min(enrolled_levels) if enrolled_levels else 1
+    base["trackedSecSinceEnroll"] = max(int(o.get("trackedSecSinceEnroll") or 0) for o in ols)
+    base["serverVerifiedAt"] = max(int(o.get("serverVerifiedAt") or 0) for o in ols)
+    base["affixes"] = merged_affixes
+    base["affixViolations"] = _merge_one_life_violations([o.get("affixViolations") for o in ols])
+    base["closeCalls"] = _merge_one_life_close_calls([o.get("closeCalls") for o in ols])
+    base["milestones"] = merged_milestones
+    if immortal_times:
+        base["immortalAt"] = min(immortal_times)
+    if immortal_played:
+        base["immortalPlayedSec"] = min(immortal_played)
+    fallen_merged = _merge_one_life_death_info([o.get("fallen") for o in ols if isinstance(o.get("fallen"), dict)])
+    if fallen_merged is not None:
+        base["fallen"] = fallen_merged
+    elif "fallen" in base:
+        del base["fallen"]
+    return base
+
+
+def _merge_one_life_hall(ordered_dbs: list[dict[str, Any]]) -> dict[str, dict[str, Any]]:
+    grouped: dict[str, list[dict[str, Any]]] = {}
+    for d in ordered_dbs:
+        hall = d.get("oneLifeHall")
+        if isinstance(hall, dict):
+            for guid, entry in hall.items():
+                if isinstance(entry, dict) and entry:
+                    grouped.setdefault(str(guid), []).append(entry)
+
+    result: dict[str, dict[str, Any]] = {}
+    for guid, entries in grouped.items():
+        merged = copy.deepcopy(entries[-1])
+        for e in entries:
+            merged = _merge_prefer_richer(merged, e)
+        statuses = [str(e.get("status") or "none") for e in entries]
+        has_imm = any(e.get("status") in ("immortal", "fallen_immortal") for e in entries)
+        has_fal = any(e.get("status") in ("fallen", "fallen_immortal") or isinstance(e.get("deathInfo"), dict) for e in entries)
+        merged["charGuid"] = guid
+        merged["status"] = _resolve_one_life_status(statuses, has_imm, has_fal)
+        merged["generation"] = max(int(e.get("generation") or 1) for e in entries)
+        merged["maxLevel"] = max(int(e.get("maxLevel") or 1) for e in entries)
+        merged["survivedPlayedSec"] = max(int(e.get("survivedPlayedSec") or 0) for e in entries)
+        merged["kills"] = max(int(e.get("kills") or 0) for e in entries)
+        merged["quests"] = max(int(e.get("quests") or 0) for e in entries)
+        merged["affixViolations"] = _merge_one_life_violations([e.get("affixViolations") for e in entries])
+        merged_cc = _merge_one_life_close_calls([e.get("closeCalls") for e in entries])
+        if merged_cc:
+            merged["closeCalls"] = merged_cc
+        merged["closeCallCount"] = max(max(int(e.get("closeCallCount") or 0) for e in entries), len(merged_cc))
+        death_merged = _merge_one_life_death_info([e.get("deathInfo") for e in entries if isinstance(e.get("deathInfo"), dict)])
+        if death_merged is not None:
+            merged["deathInfo"] = death_merged
+        # Pick richest finalGearSnapshot
+        best_snap = None
+        best_rank = (-1, -1, -1, -1)
+        for e in entries:
+            sn = e.get("finalGearSnapshot")
+            if isinstance(sn, dict) and sn:
+                norm = _normalize_snapshot_entry(sn, int(sn.get("level") or merged["maxLevel"]))
+                rk = _snapshot_rank(norm)
+                if rk >= best_rank:
+                    best_rank = rk
+                    best_snap = norm
+        if best_snap is not None:
+            merged["finalGearSnapshot"] = best_snap
+        result[guid] = merged
+    return result
 
 
 def _merge_character(bundles: list[dict[str, Any]]) -> dict[str, Any]:
@@ -1144,6 +1340,9 @@ def _merge_character(bundles: list[dict[str, Any]]) -> dict[str, Any]:
         result["charSheet"] = char_sheet
     if recent_loot_origins or any("recentLootOrigins" in b for b in ordered):
         result["recentLootOrigins"] = recent_loot_origins
+    one_life_merged = _merge_one_life(ordered)
+    if one_life_merged is not None:
+        result["oneLife"] = one_life_merged
 
     # 9. Forward-compatible pass-through for any future/unknown per-character keys
     for b in ordered:
@@ -1209,6 +1408,9 @@ def merge_saved_variables_dicts(dbs: list[dict[str, Any]]) -> dict[str, Any]:
     saved_outfits = _merge_saved_outfits(ordered_dbs)
     if saved_outfits or any("savedOutfits" in d for d in ordered_dbs):
         result["savedOutfits"] = saved_outfits
+    one_life_hall = _merge_one_life_hall(ordered_dbs)
+    if one_life_hall or any("oneLifeHall" in d for d in ordered_dbs):
+        result["oneLifeHall"] = one_life_hall
     if latest_audit is not None:
         result["auditReport"] = latest_audit
     for rk, rv in extra_root.items():

@@ -337,6 +337,9 @@ local function StartHeartbeat()
         if AC.LiveScene and AC.LiveScene.OnHeartbeat then
             AC.LiveScene.OnHeartbeat()
         end
+        if AC.OneLife and AC.OneLife.OnHeartbeat then
+            AC.OneLife.OnHeartbeat(dt)
+        end
 
         local inCombat = (type(InCombatLockdown) == "function") and (AC.SafeBool(AC.SafeCall(InCombatLockdown)) == true)
         if not inCombat and AC.RefreshUI and AC.uiFrame and AC.uiFrame:IsShown() then
@@ -484,6 +487,9 @@ local function RecordMoneyChange()
 
     if AC.LiveScene and AC.LiveScene.OnMoneyDelta then
         AC.LiveScene.OnMoneyDelta(delta, category)
+    end
+    if AC.OneLife and AC.OneLife.OnMoneyDelta then
+        AC.OneLife.OnMoneyDelta(delta, category)
     end
     AC.ScheduleHUDRefresh()
 end
@@ -676,6 +682,9 @@ AC.RegisterEvent("PLAYER_DEAD", function()
     AC.state.sessionDeaths = AC.state.sessionDeaths + 1
     if AC.LiveScene and AC.LiveScene.OnDeath then
         AC.LiveScene.OnDeath()
+    end
+    if AC.OneLife and AC.OneLife.OnPlayerDead then
+        AC.OneLife.OnPlayerDead()
     end
     AC.ScheduleHUDRefresh()
 end)
@@ -1275,6 +1284,10 @@ AC.RegisterEvent("PLAYER_LEVEL_UP", function(newLevel)
                 newLevel, topZone, AC.FormatDuration(prevLevelDuration), prevQuests, prevKills
             ), false)
         end
+    end
+
+    if AC.OneLife and AC.OneLife.OnLevelUp then
+        AC.OneLife.OnLevelUp(newLevel)
     end
 
     C_Timer.After(1.0, function()

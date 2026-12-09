@@ -63,8 +63,42 @@ local CUES = {
         combatPass = true,
         labelKey = "野外复仇雪耻",
     },
+    onelife_oath = {
+        group = "glory",
+        kits = { "ACHIEVEMENT_MENU_OPEN", "UI_EPICLOOT_TOAST", "IG_QUEST_LIST_COMPLETE" },
+        fallbackId = 878,
+        cooldown = 2.0,
+        combatPass = true,
+        labelKey = "一命誓约落印",
+    },
+    onelife_fallen = {
+        group = "glory",
+        kits = { "RAID_BOSS_EMOTE_WARNING", "ALARM_CLOCK_WARNING_3", "RAID_WARNING" },
+        fallbackId = 12197,
+        cooldown = 3.0,
+        combatPass = true,
+        urgentMaster = true,
+        labelKey = "一命英灵陨落钟声",
+    },
 
     -- Group 2: Radar & Safety (Urgent alt-tab & danger awareness)
+    onelife_heartbeat = {
+        group = "radar",
+        kits = { "ALARM_CLOCK_WARNING_3", "RAID_WARNING" },
+        fallbackId = 8959,
+        cooldown = 8.0,
+        combatPass = true,
+        urgentMaster = true,
+        labelKey = "一命低血量濒危心跳",
+    },
+    onelife_closecall = {
+        group = "glory",
+        kits = { "READY_CHECK", "IG_QUEST_LIST_COMPLETE" },
+        fallbackId = 8960,
+        cooldown = 3.0,
+        combatPass = true,
+        labelKey = "一命鬼门关丝血生还",
+    },
     rival_alert = {
         group = "radar",
         kits = { "RAID_WARNING", "ALARM_CLOCK_WARNING_3" },

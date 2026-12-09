@@ -1247,3 +1247,302 @@ function Alerts.ShareSummaryToChat(channel, charKey)
     end
     return Alerts.BroadcastToGuild(msg, true, channel)
 end
+
+-- ============================================================================
+-- One-Life Mode: Low-HP Heartbeat Pulse + Fallen / Immortal Ceremony Modals
+-- ============================================================================
+
+local function BuildLowHpPulseFrame()
+    if Alerts.lowHpVignette then
+        return Alerts.lowHpVignette, Alerts.lowHpBadge
+    end
+
+    local vig = CreateFrame("Frame", "ForeverTaleOneLifePulse", UIParent)
+    vig:SetAllPoints(UIParent)
+    vig:SetFrameStrata("FULLSCREEN")
+    vig:EnableMouse(false)
+
+    local function MakeEdge(p1, p2, horizontal, thick)
+        local t = vig:CreateTexture(nil, "BACKGROUND")
+        t:SetTexture("Interface\\Buttons\\WHITE8x8")
+        t:SetPoint(p1, vig, p1, 0, 0)
+        t:SetPoint(p2, vig, p2, 0, 0)
+        if horizontal then t:SetHeight(thick) else t:SetWidth(thick) end
+        return t
+    end
+
+    local edges = {
+        { MakeEdge("TOPLEFT", "TOPRIGHT", true, 68),      0.72, 0.04, 0.06, 0.24 },
+        { MakeEdge("BOTTOMLEFT", "BOTTOMRIGHT", true, 68),0.72, 0.04, 0.06, 0.24 },
+        { MakeEdge("TOPLEFT", "BOTTOMLEFT", false, 68),   0.72, 0.04, 0.06, 0.24 },
+        { MakeEdge("TOPRIGHT", "BOTTOMRIGHT", false, 68), 0.72, 0.04, 0.06, 0.24 },
+        { MakeEdge("TOPLEFT", "TOPRIGHT", true, 22),      0.92, 0.10, 0.10, 0.42 },
+        { MakeEdge("BOTTOMLEFT", "BOTTOMRIGHT", true, 22),0.92, 0.10, 0.10, 0.42 },
+        { MakeEdge("TOPLEFT", "BOTTOMLEFT", false, 22),   0.92, 0.10, 0.10, 0.42 },
+        { MakeEdge("TOPRIGHT", "BOTTOMRIGHT", false, 22), 0.92, 0.10, 0.10, 0.42 },
+    }
+    for _, e in ipairs(edges) do
+        e[1]:SetVertexColor(e[2], e[3], e[4], e[5])
+    end
+    vig:Hide()
+    Alerts.lowHpVignette = vig
+
+    local badge = CreateFrame("Frame", "ForeverTaleOneLifeLowHpBadge", UIParent,
+        BackdropTemplateMixin and "BackdropTemplate" or nil)
+    badge:SetSize(272, 34)
+    badge:SetPoint("TOP", UIParent, "TOP", 0, -148)
+    badge:SetFrameStrata("FULLSCREEN_DIALOG")
+    badge:EnableMouse(false)
+    ApplyBox(badge, { 0.16, 0.035, 0.04, 0.94 }, { 0.96, 0.24, 0.20, 0.96 }, 1)
+    AddGoldCorners(badge, 7, { 1.0, 0.34, 0.28, 0.95 })
+
+    badge.text = badge:CreateFontString(nil, "OVERLAY", "GameFontNormal")
+    badge.text:SetPoint("CENTER", 0, 0)
+    badge.text:SetTextColor(1.0, 0.84, 0.78)
+    badge:Hide()
+    Alerts.lowHpBadge = badge
+
+    return vig, badge
+end
+
+function Alerts.TriggerLowHpPulse(hpPct, isTest)
+    local vig, badge = BuildLowHpPulseFrame()
+    local pct = tonumber(hpPct) or 15.0
+    local prefix = isTest and L["[预览] "] or ""
+    badge.text:SetText(string.format(L["%s⚠ 一命濒危 · 生命值 %.1f%%"], prefix, pct))
+
+    local duration = 2.6
+    local elapsedTotal = 0
+    local accum = 0
+    vig:SetAlpha(1)
+    badge:SetAlpha(1)
+    vig:Show()
+    badge:Show()
+
+    vig:SetScript("OnUpdate", function(self, elapsed)
+        accum = accum + elapsed
+        if accum < 0.05 then return end
+        elapsedTotal = elapsedTotal + accum
+        accum = 0
+        if elapsedTotal >= duration then
+            self:SetScript("OnUpdate", nil)
+            self:Hide()
+            badge:Hide()
+            return
+        end
+        local pulse = 0.35 + 0.65 * math.abs(math.sin(elapsedTotal * 6.0))
+        local fade = (elapsedTotal > (duration - 0.7)) and math.max(0, (duration - elapsedTotal) / 0.7) or 1.0
+        self:SetAlpha(pulse * fade)
+        badge:SetAlpha(fade)
+    end)
+end
+
+local function BuildOneLifeCeremonyModal()
+    if Alerts.oneLifeModal then
+        return Alerts.oneLifeModal
+    end
+    local f = CreateFrame("Frame", "ForeverTaleOneLifeCeremonyModal", UIParent,
+        BackdropTemplateMixin and "BackdropTemplate" or nil)
+    f:SetSize(486, 360)
+    f:SetPoint("CENTER", UIParent, "CENTER", 0, 36)
+    f:SetFrameStrata("DIALOG")
+    f:SetClampedToScreen(true)
+    f:EnableMouse(true)
+    f:SetMovable(true)
+    f:RegisterForDrag("LeftButton")
+    f:SetScript("OnDragStart", f.StartMoving)
+    f:SetScript("OnDragStop", f.StopMovingOrSizing)
+    ApplyBox(f, { 0.06, 0.052, 0.050, 0.98 }, { 0.78, 0.66, 0.42, 0.96 }, 2)
+    AddGoldCorners(f, 16)
+
+    f.emblem = f:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+    f.emblem:SetPoint("TOP", 0, -16)
+
+    f.title = f:CreateFontString(nil, "OVERLAY", "GameFontNormalHuge")
+    f.title:SetPoint("TOP", f.emblem, "BOTTOM", 0, -8)
+
+    f.heroLine = f:CreateFontString(nil, "OVERLAY", "GameFontNormal")
+    f.heroLine:SetPoint("TOP", f.title, "BOTTOM", 0, -6)
+
+    local div = f:CreateTexture(nil, "ARTWORK")
+    div:SetPoint("TOPLEFT", 24, -92)
+    div:SetPoint("TOPRIGHT", -24, -92)
+    div:SetHeight(1)
+    div:SetColorTexture(0.55, 0.48, 0.36, 0.55)
+    f.div = div
+
+    local detailBox = CreateFrame("Frame", nil, f, BackdropTemplateMixin and "BackdropTemplate" or nil)
+    detailBox:SetPoint("TOPLEFT", 24, -104)
+    detailBox:SetSize(438, 176)
+    ApplyBox(detailBox, { 0.085, 0.078, 0.072, 0.94 }, { 0.42, 0.36, 0.28, 0.75 }, 1)
+    f.detailBox = detailBox
+
+    f.statRow = detailBox:CreateFontString(nil, "OVERLAY", "GameFontNormal")
+    f.statRow:SetPoint("TOPLEFT", 14, -14)
+    f.statRow:SetWidth(410)
+    f.statRow:SetJustifyH("LEFT")
+
+    f.causeText = detailBox:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
+    f.causeText:SetPoint("TOPLEFT", 14, -44)
+    f.causeText:SetWidth(410)
+    f.causeText:SetJustifyH("LEFT")
+    f.causeText:SetSpacing(4)
+
+    f.wordsText = detailBox:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+    f.wordsText:SetPoint("TOPLEFT", 14, -98)
+    f.wordsText:SetWidth(410)
+    f.wordsText:SetJustifyH("LEFT")
+    f.wordsText:SetSpacing(3)
+    f.wordsText:SetTextColor(0.84, 0.78, 0.66)
+
+    f.hintText = detailBox:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+    f.hintText:SetPoint("BOTTOMLEFT", 14, 12)
+    f.hintText:SetWidth(410)
+    f.hintText:SetJustifyH("LEFT")
+    f.hintText:SetTextColor(0.60, 0.56, 0.50)
+
+    f.btnPoster = CreateActionBtn(f, L["生成纪念明信片"], 136, 30, true, function()
+        if f._entry and AC.ShowOneLifePoster then
+            AC.ShowOneLifePoster(f._entry)
+        end
+    end)
+    f.btnPoster:SetPoint("BOTTOMLEFT", 24, 20)
+
+    f.btnSecondary = CreateActionBtn(f, L["写墓志铭"], 96, 30, false, function()
+        if f._isFallen and f._entry and not f._entry.isPreview and AC.Dialogs and AC.Dialogs.ShowOneLifeEpitaph then
+            local cur = (f._entry.deathInfo and f._entry.deathInfo.epitaph) or ""
+            AC.Dialogs.ShowOneLifeEpitaph(f._entry.charGuid, cur, function(newText)
+                if f._entry and f._entry.deathInfo then
+                    f._entry.deathInfo.epitaph = newText
+                end
+                f.wordsText:SetText(string.format(L["墓志铭：「%s」"], newText))
+            end)
+        elseif AC.OpenTab then
+            f:Hide()
+            AC.OpenTab("onelife", "hall")
+        end
+    end)
+    f.btnSecondary:SetPoint("LEFT", f.btnPoster, "RIGHT", 10, 0)
+
+    f.btnHall = CreateActionBtn(f, L["英灵殿"], 86, 30, false, function()
+        f:Hide()
+        if AC.OpenTab then AC.OpenTab("onelife", "hall") end
+    end)
+    f.btnHall:SetPoint("LEFT", f.btnSecondary, "RIGHT", 10, 0)
+
+    f.btnClose = CreateActionBtn(f, L["关闭"], 82, 30, false, function()
+        f:Hide()
+    end)
+    f.btnClose:SetPoint("BOTTOMRIGHT", -24, 20)
+
+    f:Hide()
+    Alerts.oneLifeModal = f
+    return f
+end
+
+function Alerts.NotifyOneLifeFallen(hallEntry, isPreview)
+    if type(hallEntry) ~= "table" then return end
+    local f = BuildOneLifeCeremonyModal()
+    f._entry = hallEntry
+    f._isFallen = true
+
+    ApplyBox(f, { 0.068, 0.052, 0.056, 0.99 }, { 0.72, 0.74, 0.80, 0.94 }, 2)
+    if f._corners then
+        for _, c in ipairs(f._corners) do c:SetColorTexture(0.84, 0.30, 0.28, 0.95) end
+    end
+
+    local previewTag = isPreview and L["（预览模式 · 不改存档）"] or ""
+    f.emblem:SetText(L["★  ForeverTale · 一命英灵悼念仪式  ★"] .. previewTag)
+    f.emblem:SetTextColor(0.76, 0.78, 0.84)
+
+    local wasImmortal = (hallEntry.status == "fallen_immortal")
+    f.title:SetText(wasImmortal and L["不朽英灵 · 传奇落幕"] or L["英灵陨落 · 一命长眠"])
+    f.title:SetTextColor(0.94, 0.42, 0.38)
+
+    local cr, cg, cb = AC.GetClassColorRGB(hallEntry.classToken)
+    local genTag = ((hallEntry.generation or 1) > 1) and string.format(L[" · 第 %d 代"], hallEntry.generation) or ""
+    f.heroLine:SetText(string.format("%s%s  |  Lv.%d %s  |  %s",
+        hallEntry.name or L["无名英雄"], genTag, hallEntry.maxLevel or 1,
+        hallEntry.className or "",
+        AC.OneLife and AC.OneLife.GetTrustLabel(hallEntry.trustTier) or ""))
+    f.heroLine:SetTextColor(cr, cg, cb)
+
+    local d = hallEntry.deathInfo or {}
+    local coordStr = (d.x and d.y) and string.format(" (%.1f, %.1f)", d.x * 100, d.y * 100) or ""
+    f.statRow:SetText(string.format(L["存活时长：%s  ·  斩怪 %d  ·  鬼门关 %d 次"],
+        AC.FormatPlayTime(hallEntry.survivedPlayedSec or 0),
+        hallEntry.kills or 0,
+        hallEntry.closeCallCount or 0))
+    f.statRow:SetTextColor(0.92, 0.84, 0.66)
+
+    f.causeText:SetText(string.format(L["陨落之地：%s%s\n致命原因：%s"],
+        d.zone or L["艾泽拉斯"], coordStr, d.cause or L["力竭陨落"]))
+    f.causeText:SetTextColor(0.96, 0.88, 0.84)
+
+    local quoteLines = {}
+    if d.lastWords and d.lastWords ~= "" then
+        table.insert(quoteLines, string.format(L["临终遗言：「%s」"], d.lastWords))
+    end
+    if d.epitaph and d.epitaph ~= "" then
+        table.insert(quoteLines, string.format(L["墓志铭：「%s」"], d.epitaph))
+    elseif #quoteLines == 0 then
+        table.insert(quoteLines, L["临终未留遗言，可点击下方「写墓志铭」刻下纪念语。"])
+    end
+    f.wordsText:SetText(table.concat(quoteLines, "\n"))
+
+    f.hintText:SetText(L["完整 19 槽最终装备与生平已永久封存入战网「英灵殿」，即便删号重练亦永不丢失。"])
+    f.btnPoster.label:SetText(L["生成英灵悼念卡"])
+    f.btnSecondary.label:SetText(isPreview and L["查看英灵殿"] or L["写墓志铭"])
+    f.btnHall:Show()
+    f.btnClose.label:SetText(L["致敬关闭"])
+    f:Show()
+end
+
+function Alerts.NotifyOneLifeImmortal(hallEntry, isPreview)
+    if type(hallEntry) ~= "table" then return end
+    local f = BuildOneLifeCeremonyModal()
+    f._entry = hallEntry
+    f._isFallen = false
+
+    ApplyBox(f, { 0.085, 0.068, 0.040, 0.99 }, { 0.98, 0.80, 0.34, 0.98 }, 2)
+    if f._corners then
+        for _, c in ipairs(f._corners) do c:SetColorTexture(1.0, 0.84, 0.36, 1.0) end
+    end
+
+    local previewTag = isPreview and L["（预览模式 · 不改存档）"] or ""
+    f.emblem:SetText(L["★  ForeverTale · 不朽传奇加冕仪式  ★"] .. previewTag)
+    f.emblem:SetTextColor(0.98, 0.84, 0.44)
+
+    f.title:SetText(string.format(L["一命登顶 Lv.%d · 永恒不朽！"], hallEntry.maxLevel or 60))
+    f.title:SetTextColor(1.0, 0.86, 0.38)
+
+    local cr, cg, cb = AC.GetClassColorRGB(hallEntry.classToken)
+    f.heroLine:SetText(string.format("%s  |  %s  |  %s",
+        hallEntry.name or L["传奇行者"],
+        hallEntry.className or "",
+        AC.OneLife and AC.OneLife.GetTrustLabel(hallEntry.trustTier) or ""))
+    f.heroLine:SetTextColor(cr, cg, cb)
+
+    f.statRow:SetText(string.format(L["零死登顶耗时：%s  ·  全程覆盖率 %d%%"],
+        AC.FormatPlayTime(hallEntry.survivedPlayedSec or 0),
+        hallEntry.coveragePct or 100))
+    f.statRow:SetTextColor(0.54, 0.96, 0.72)
+
+    local affixItems = AC.OneLife and AC.OneLife.GetAffixLabels(hallEntry.affixes, hallEntry.affixViolations) or {}
+    local pureParts = {}
+    for _, it in ipairs(affixItems) do
+        if not it.broken then table.insert(pureParts, it.label) end
+    end
+    local affixLine = (#pureParts > 0) and table.concat(pureParts, " · ") or L["标准一命挑战"]
+    f.causeText:SetText(string.format(L["斩怪 %d · 任务 %d · 闯过 %d 次鬼门关\n保持完好词缀：%s"],
+        hallEntry.kills or 0, hallEntry.quests or 0, hallEntry.closeCallCount or 0, affixLine))
+    f.causeText:SetTextColor(0.96, 0.90, 0.78)
+
+    f.wordsText:SetText(string.format(L["出征誓言：「%s」"], hallEntry.oathText or L["此生仅有一命，不达 60 誓不回头！"]))
+    f.hintText:SetText(L["你的传奇已永久镌刻入战网「不朽殿堂」，即使满级后继续团本开荒，60 级不朽金印亦永存！"])
+    f.btnPoster.label:SetText(L["生成不朽证书"])
+    f.btnSecondary.label:SetText(L["英灵殿堂"])
+    f.btnHall:Hide()
+    f.btnClose.label:SetText(L["收下荣光"])
+    f:Show()
+end

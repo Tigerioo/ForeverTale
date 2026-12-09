@@ -757,6 +757,244 @@ local function ShowOnboarding(stepIdx)
 end
 
 
+-- ============================================================================
+-- One-Life Mode Modals: Iron Oath Enrollment & Fallen Epitaph Editor
+-- ============================================================================
+
+local function ShowOneLifeEnrollDialog()
+    local C = GetC()
+    if not AC.oneLifeEnrollDialog then
+        local d = CreateFrame("Frame", "ForeverTaleOneLifeEnrollDialog", UIParent,
+            BackdropTemplateMixin and "BackdropTemplate" or nil)
+        d:SetSize(486, 434)
+        d:SetPoint("CENTER", UIParent, "CENTER", 0, 24)
+        d:SetFrameStrata("DIALOG")
+        d:SetClampedToScreen(true)
+        d:EnableMouse(true)
+        d:SetMovable(true)
+        d:RegisterForDrag("LeftButton")
+        d:SetScript("OnDragStart", d.StartMoving)
+        d:SetScript("OnDragStop", d.StopMovingOrSizing)
+        C.ApplyBox(d, { 0.068, 0.056, 0.048, 0.99 }, C.COLORS.borderGold, 2)
+        C.AddGoldCorners(d, 14, 2)
+
+        local title = d:CreateFontString(nil, "OVERLAY", "GameFontNormalLarge")
+        title:SetPoint("TOPLEFT", 18, -14)
+        title:SetText(L["铁血一命誓约书 · Oath of One Life"])
+        title:SetTextColor(0.98, 0.82, 0.42)
+        d.title = title
+
+        local sub = d:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+        sub:SetPoint("TOPLEFT", 18, -36)
+        sub:SetWidth(450)
+        sub:SetJustifyH("LEFT")
+        sub:SetTextColor(0.76, 0.72, 0.64)
+        sub:SetText(L["以暴雪战网服务端总死亡数（stat #60 == 0）为不可篡改铁证；阵亡后永久封存入战网英灵殿。"])
+
+        local statusCard = CreateFrame("Frame", nil, d, BackdropTemplateMixin and "BackdropTemplate" or nil)
+        statusCard:SetPoint("TOPLEFT", 18, -62)
+        statusCard:SetSize(450, 52)
+        C.ApplyBox(statusCard, { 0.095, 0.082, 0.066, 0.96 }, { 0.52, 0.42, 0.24, 0.85 }, 1)
+        d.statusCard = statusCard
+
+        d.eligTitle = statusCard:CreateFontString(nil, "OVERLAY", "GameFontNormal")
+        d.eligTitle:SetPoint("TOPLEFT", 12, -8)
+        d.eligDesc = statusCard:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+        d.eligDesc:SetPoint("TOPLEFT", 12, -28)
+        d.eligDesc:SetWidth(426)
+        d.eligDesc:SetJustifyH("LEFT")
+        d.eligDesc:SetWordWrap(false)
+
+        local affixLbl = d:CreateFontString(nil, "OVERLAY", "GameFontNormal")
+        affixLbl:SetPoint("TOPLEFT", 18, -126)
+        affixLbl:SetText(L["可选硬核自强词缀（SSF · 破戒仅降级词缀，不剥夺一命存活资格）"])
+        affixLbl:SetTextColor(0.94, 0.80, 0.46)
+
+        local function MakeCheck(y, label)
+            local cb = CreateFrame("CheckButton", nil, d, "InterfaceOptionsCheckButtonTemplate")
+            cb:SetPoint("TOPLEFT", 18, y)
+            if cb.Text then
+                cb.Text:SetText("  " .. label)
+                cb.Text:SetTextColor(0.92, 0.86, 0.74)
+            end
+            return cb
+        end
+
+        d.cbNoAH = MakeCheck(-148, L["禁拍卖行（No AH · 服务端 #329/#330/#919 双核验）"])
+        d.cbNoTrade = MakeCheck(-174, L["禁玩家交易（No Trade · 成交瞬间判定，看框不误判）"])
+        d.cbNoMail = MakeCheck(-200, L["禁资助邮件（No Mail · 豁免 NPC/任务邮件，服务端 #1148 核验）"])
+
+        local soloLbl = d:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+        soloLbl:SetPoint("TOPLEFT", 22, -234)
+        soloLbl:SetText(L["组队规则（独行侠词缀 · 含 10 秒误组宽限期）："])
+        soloLbl:SetTextColor(0.84, 0.78, 0.66)
+
+        d.soloMode = "off"
+        d.soloBtns = {}
+        local soloOpts = {
+            { key = "off",          label = L["允许组队"],         w = 112 },
+            { key = "dungeon_only", label = L["野外独狼(可5人本)"], w = 166 },
+            { key = "strict_solo",  label = L["纯独狼(禁一切组队)"], w = 156 },
+        }
+        local function UpdateSoloBtnStyles()
+            for _, opt in ipairs(soloOpts) do
+                local b = d.soloBtns[opt.key]
+                if b then
+                    local act = (d.soloMode == opt.key)
+                    if act then
+                        b:SetBackdropColor(0.78, 0.58, 0.22, 0.96)
+                        b:SetBackdropBorderColor(0.98, 0.84, 0.44, 1)
+                        b.label:SetTextColor(0.10, 0.08, 0.04)
+                    else
+                        b:SetBackdropColor(0.12, 0.10, 0.08, 0.95)
+                        b:SetBackdropBorderColor(0.42, 0.34, 0.22, 0.80)
+                        b.label:SetTextColor(0.84, 0.78, 0.66)
+                    end
+                end
+            end
+        end
+        local sx = 18
+        for _, opt in ipairs(soloOpts) do
+            local key = opt.key
+            local b = C.CreatePillButton(d, opt.label, opt.w, 26, function()
+                d.soloMode = key
+                UpdateSoloBtnStyles()
+            end)
+            b:SetPoint("TOPLEFT", sx, -254)
+            d.soloBtns[key] = b
+            sx = sx + opt.w + 8
+        end
+        d.UpdateSoloBtnStyles = UpdateSoloBtnStyles
+
+        local oathLbl = d:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+        oathLbl:SetPoint("TOPLEFT", 18, -294)
+        oathLbl:SetText(L["出征宣言（将铭刻于一命档案与不朽证书）："])
+        oathLbl:SetTextColor(0.86, 0.80, 0.66)
+
+        local eb = CreateFrame("EditBox", nil, d, BackdropTemplateMixin and "BackdropTemplate" or nil)
+        eb:SetSize(450, 30)
+        eb:SetPoint("TOPLEFT", 18, -314)
+        eb:SetAutoFocus(false)
+        eb:SetFontObject(GameFontHighlight)
+        eb:SetTextInsets(8, 8, 0, 0)
+        eb:SetMaxLetters(90)
+        C.ApplyBox(eb, { 0.04, 0.04, 0.04, 0.98 }, { 0.48, 0.38, 0.22, 0.85 }, 1)
+        eb:SetScript("OnEscapePressed", function() d:Hide() end)
+        d.oathEdit = eb
+
+        d.cbAnnounce = MakeCheck(-352, L["立誓时向公会发送出征宣言（可在设置中随时关闭）"])
+
+        d.btnConfirm = C.CreatePillButton(d, L["落印立誓 · 开启一命"], 172, 32, function()
+            if not AC.OneLife then return end
+            local ok = AC.OneLife.Enroll({
+                oathText = d.oathEdit:GetText(),
+                noAH = d.cbNoAH:GetChecked() == true,
+                noTrade = d.cbNoTrade:GetChecked() == true,
+                noMail = d.cbNoMail:GetChecked() == true,
+                soloMode = d.soloMode,
+                announce = d.cbAnnounce:GetChecked() == true,
+            })
+            if ok then
+                d:Hide()
+            end
+        end, true)
+        d.btnConfirm:SetPoint("BOTTOMRIGHT", -18, 16)
+
+        local cancelBtn = C.CreatePillButton(d, L["暂缓"], 84, 32, function() d:Hide() end)
+        cancelBtn:SetPoint("RIGHT", d.btnConfirm, "LEFT", -10, 0)
+
+        AC.oneLifeEnrollDialog = d
+    end
+
+    local d = AC.oneLifeEnrollDialog
+    local elig = AC.OneLife and AC.OneLife.GetEligibility and AC.OneLife.GetEligibility() or { eligible = false, reason = L["模块未就绪"] }
+
+    if elig.eligible then
+        local isGold = (elig.projectedTier == "gold")
+        d.eligTitle:SetText(isGold and L["🥇 符合【黄金全程认证】资格（Lv.1 零死启程）"] or string.format(L["🥈 符合【服务端零死认证】资格（自 Lv.%d 接入）"], elig.level or 1))
+        d.eligTitle:SetTextColor(isGold and 1.0 or 0.56, isGold and 0.82 or 0.90, isGold and 0.34 or 0.86)
+        d.eligDesc:SetText(elig.reason or "")
+        d.eligDesc:SetTextColor(0.76, 0.90, 0.74)
+        d.btnConfirm:Enable()
+        d.btnConfirm:SetAlpha(1.0)
+    else
+        d.eligTitle:SetText(L["当前角色暂不可开启一命模式"])
+        d.eligTitle:SetTextColor(0.96, 0.44, 0.40)
+        d.eligDesc:SetText(elig.reason or "")
+        d.eligDesc:SetTextColor(0.86, 0.72, 0.68)
+        d.btnConfirm:Disable()
+        d.btnConfirm:SetAlpha(0.45)
+    end
+
+    d.cbNoAH:SetChecked(false)
+    d.cbNoTrade:SetChecked(false)
+    d.cbNoMail:SetChecked(false)
+    d.cbAnnounce:SetChecked(AC.GetSetting("oneLifeGuildAnnounce") ~= false)
+    d.soloMode = "off"
+    d.UpdateSoloBtnStyles()
+    d.oathEdit:SetText(L["此生仅有一命，不达 60 誓不回头！"])
+    d:Show()
+end
+
+local function ShowOneLifeEpitaphDialog(guid, currentText, onSaved)
+    local C = GetC()
+    if not AC.oneLifeEpitaphDialog then
+        local d = CreateFrame("Frame", "ForeverTaleOneLifeEpitaphDialog", UIParent,
+            BackdropTemplateMixin and "BackdropTemplate" or nil)
+        d:SetSize(440, 142)
+        d:SetPoint("CENTER", UIParent, "CENTER", 0, 60)
+        d:SetFrameStrata("DIALOG")
+        d:EnableMouse(true)
+        d:SetMovable(true)
+        d:RegisterForDrag("LeftButton")
+        d:SetScript("OnDragStart", d.StartMoving)
+        d:SetScript("OnDragStop", d.StopMovingOrSizing)
+        C.ApplyBox(d, C.COLORS.panelBg, C.COLORS.borderGold, 2)
+        C.AddGoldCorners(d, 10, 2)
+
+        local title = d:CreateFontString(nil, "OVERLAY", "GameFontNormal")
+        title:SetPoint("TOPLEFT", 16, -12)
+        title:SetText(L["镌刻英灵墓志铭（将印在英灵殿与悼念明信片上）"])
+        title:SetTextColor(0.95, 0.80, 0.45)
+
+        local eb = CreateFrame("EditBox", nil, d, BackdropTemplateMixin and "BackdropTemplate" or nil)
+        eb:SetSize(408, 30)
+        eb:SetPoint("TOPLEFT", 16, -42)
+        eb:SetAutoFocus(true)
+        eb:SetFontObject(GameFontHighlight)
+        eb:SetTextInsets(8, 8, 0, 0)
+        eb:SetMaxLetters(140)
+        C.ApplyBox(eb, { 0.04, 0.04, 0.04, 0.98 }, { 0.48, 0.38, 0.22, 0.85 }, 1)
+
+        local function Submit()
+            local text = (eb:GetText() or ""):match("^%s*(.-)%s*$") or ""
+            if AC.OneLife and AC.OneLife.SetEpitaph then
+                AC.OneLife.SetEpitaph(d._guid, text)
+            end
+            if type(d._onSaved) == "function" then
+                d._onSaved(text)
+            end
+            d:Hide()
+        end
+        eb:SetScript("OnEnterPressed", Submit)
+        eb:SetScript("OnEscapePressed", function() d:Hide() end)
+
+        local saveBtn = C.CreatePillButton(d, L["刻录墓志铭"], 108, 28, Submit, true)
+        saveBtn:SetPoint("BOTTOMRIGHT", -16, 14)
+        local cancelBtn = C.CreatePillButton(d, L["取消"], 74, 28, function() d:Hide() end)
+        cancelBtn:SetPoint("RIGHT", saveBtn, "LEFT", -8, 0)
+
+        d.editBox = eb
+        AC.oneLifeEpitaphDialog = d
+    end
+    local d = AC.oneLifeEpitaphDialog
+    d._guid = guid or AC.charKey
+    d._onSaved = onSaved
+    d.editBox:SetText(currentText or "")
+    d:Show()
+    d.editBox:SetFocus()
+end
+
 Dialogs.ShowNote = ShowNoteDialog
 Dialogs.ShowExport = ShowExportDialog
 Dialogs.ShowFeedback = AC.ShowFeedbackDialog
@@ -764,3 +1002,8 @@ Dialogs.ShowAddRival = ShowAddRivalDialog
 Dialogs.ShowAllyNote = ShowAllyNoteDialog
 Dialogs.ShowGoal = ShowGoalDialog
 Dialogs.ShowOnboarding = ShowOnboarding
+Dialogs.ShowOneLifeEnroll = ShowOneLifeEnrollDialog
+Dialogs.ShowOneLifeEpitaph = ShowOneLifeEpitaphDialog
+
+AC.OpenOneLifeEnrollDialog = ShowOneLifeEnrollDialog
+AC.OpenOneLifeEpitaphDialog = ShowOneLifeEpitaphDialog
