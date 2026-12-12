@@ -3,7 +3,7 @@
 --   * 0 BackdropTemplate frames (67% fewer C++ Texture Regions!)
 --   * Pure GPU SetGradient bars, cards, buttons & top/bottom ScrollArea edge fades
 --   * Single-texture anti-aliased Circular Progress Ring (RingLeftHalfWhite.tga + pi rotation)
---   * Live Dual-Skin support (Obsidian Gold Codex / Classic Parchment Chronicle) with 0 extra assets!
+--   * Colors follow the selected journal palette.
 
 local AC = _G.ForeverTale
 if not AC then return end
@@ -96,29 +96,10 @@ function Charts.CreatePillButton(parent, text, w, h, onClick, isAccent)
 
     local function ResolveColors(active, hovered)
         local sk = GetTheme()
-        local isLight = sk and sk.isLight
-        if active or btn._isAccent then
-            if isLight then
-                -- Classic Parchment: Crimson Wax Seal primary button!
-                local bg = hovered and { 0.68, 0.21, 0.17, 1.0 } or { 0.54, 0.15, 0.12, 1.0 }
-                local bd = hovered and { 0.92, 0.68, 0.28, 1.0 } or { 0.78, 0.56, 0.24, 0.96 }
-                return bg, bd, { 1.00, 0.96, 0.88 }
-            else
-                local bg = hovered and { 0.34, 0.25, 0.11, 1.0 } or (active and { 0.28, 0.20, 0.09, 1.0 } or { 0.25, 0.18, 0.08, 0.99 })
-                local bd = hovered and { 1.00, 0.84, 0.44, 1.0 } or { 0.92, 0.74, 0.34, 0.98 }
-                return bg, bd, { 1.00, 0.94, 0.76 }
-            end
-        else
-            if isLight then
-                local bg = hovered and { 0.96, 0.91, 0.79, 1.0 } or { 0.90, 0.83, 0.69, 0.99 }
-                local bd = hovered and { 0.76, 0.54, 0.20, 1.0 } or { 0.62, 0.48, 0.28, 0.86 }
-                return bg, bd, { 0.22, 0.15, 0.08 }
-            else
-                local bg = hovered and { 0.24, 0.19, 0.12, 1.0 } or { 0.145, 0.122, 0.094, 0.98 }
-                local bd = hovered and { 0.95, 0.78, 0.36, 1.0 } or { 0.48, 0.39, 0.24, 0.88 }
-                return bg, bd, hovered and { 1.00, 0.94, 0.78 } or { 0.90, 0.84, 0.70 }
-            end
-        end
+        local accent = active or btn._isAccent
+        local bg = hovered and sk.pillHoverTop or (accent and sk.pillActTop or sk.pillTop)
+        local bd = (hovered or accent) and sk.borderBright or sk.borderSubtle
+        return bg, bd, (hovered or accent) and sk.textOnAccent or sk.textOnPill
     end
 
     local initBg, initBd, initTxt = ResolveColors(false, false)

@@ -10,6 +10,59 @@ local CONTENT_H = VV.CONTENT_H
 local ClearPool = VV.ClearPool
 local FormatShortDate = VV.FormatShortDate
 
+local function IsEstimate(snapshot)
+    return snapshot and (snapshot.estimated == true or snapshot.source == "backfill")
+end
+
+local function ChangeLabel(change)
+    if not change.newItem then return L["卸下"] end
+    if not change.oldItem then return L["新增"] end
+    return L["更换"]
+end
+
+local function ItemName(item)
+    if not item then return L["空槽位"] end
+    return item.name and item.name ~= "" and item.name or L["未知装备"]
+end
+
+-- Count only recorded items and known attributes. An undocumented slot is not an empty one.
+local function ReadCoverage(Snap, snapshot)
+    local result = { equipped = 0, empty = 0, unknown = 0, levels = 0, qualities = 0, qualityCounts = {} }
+    for _, def in ipairs(Snap.ALL_SLOTS) do
+        local item = snapshot.slots and snapshot.slots[def.id]
+        if Snap.IsUnknownSlot(snapshot, def.id) then
+            result.unknown = result.unknown + 1
+        elseif item then
+            result.equipped = result.equipped + 1
+            if def.id ~= 4 and def.id ~= 19 then
+                if (tonumber(item.ilvl) or 0) > 0 then result.levels = result.levels + 1
+                else result.missingLevel = true end
+            end
+            local q = tonumber(item.quality)
+            if q and q >= 0 then
+                result.qualities = result.qualities + 1
+                result.qualityCounts[q] = (result.qualityCounts[q] or 0) + 1
+            end
+        else
+            result.empty = result.empty + 1
+        end
+    end
+    return result
+end
+
+local function QualityBreakdown(counts)
+    local tiers, parts = {}, {}
+    local colors = { [0] = L["灰"], L["白"], L["绿"], L["蓝"], L["紫"], L["橙"] }
+    for quality in pairs(counts) do tiers[#tiers + 1] = quality end
+    table.sort(tiers, function(a, b) return a > b end)
+    for _, q in ipairs(tiers) do
+        local _, _, _, hex = AC.Armory.GetQualityColor(q)
+        local name = colors[q] or _G["ITEM_QUALITY" .. q .. "_DESC"] or ("Q" .. q)
+        parts[#parts + 1] = (hex or "") .. counts[q] .. name .. "|r"
+    end
+    return parts
+end
+
 local function GetC()
     return AC.Charts
 end
@@ -25,7 +78,7 @@ function VV.BuildArmoryAndMirrorView(parent, ctx, legacyFallbackBuilder)
     v:SetAllPoints(parent)
 
     local subMode = "mirror" -- "mirror" | "studio" | "lineage" | "museum" | "wardrobe"
-    local selectedSnapLv = nil
+    local selectedSnapLv, requestedLevel, mirrorCharKey
     local compareWithLive = false
     local playTicker = nil
 
@@ -60,38 +113,34 @@ function VV.BuildArmoryAndMirrorView(parent, ctx, legacyFallbackBuilder)
 
     v.scrubMeta = scrub:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
     v.scrubMeta:SetPoint("TOPLEFT", 14, -12)
-    v.scrubMeta:SetWidth(476)
     v.scrubMeta:SetJustifyH("LEFT")
     v.scrubMeta:SetWordWrap(false)
     v.scrubMeta:SetTextColor(0.88, 0.80, 0.64)
 
-    local captureNowBtn = C.CreatePillButton(scrub, L["立即抓拍本级"], 96, 22, function()
-        if Snap and Snap.Capture then
-            local s = Snap.Capture(nil, "manual", false)
-            if s then
-                selectedSnapLv = s.level
-                if AC.Audio and AC.Audio.Play then AC.Audio.Play("ui_save") end
-                AC.Print(string.format(L["已定格 Lv.%d 全身装备快照（%d 件装备，均装等 %.1f）。"],
-                    s.level, s.slotCount or 0, s.avgIlvl or 0))
-                v:Refresh()
-            end
-        end
-    end, true)
-    captureNowBtn:SetPoint("TOPRIGHT", -12, -8)
-
-    v.nextLvBtn = C.CreatePillButton(scrub, L["下一级 >"], 66, 22, function()
+    local function SelectLevel(level)
+        if not level then return end
         StopPlayback()
-        if v._snapLevels and #v._snapLevels > 0 then
-            for i, lv in ipairs(v._snapLevels) do
-                if lv == selectedSnapLv and i < #v._snapLevels then
-                    selectedSnapLv = v._snapLevels[i + 1]
-                    v:Refresh()
-                    return
-                end
-            end
+        selectedSnapLv = level
+        v:Refresh()
+    end
+
+    v.captureNowBtn = C.CreatePillButton(scrub, L["立即抓拍本级"], 100, 22, function()
+        if not AC.charKey or ctx.getCharKey() ~= AC.charKey or not Snap or not Snap.Capture then return end
+        StopPlayback()
+        -- Never write current equipment to a browsed historical level.
+        local saved, captured = Snap.Capture(nil, "manual", false)
+        if not captured or not saved then
+            AC.Print(L["未完整读取装备，未保存新快照。请稍后再试。"])
+            return
         end
-    end)
-    v.nextLvBtn:SetPoint("RIGHT", captureNowBtn, "LEFT", -6, 0)
+        if AC.Audio and AC.Audio.Play then AC.Audio.Play("ui_save") end
+        AC.Print(string.format(L["已保存 Lv.%d 装备快照（%d 件）。"], saved.level, saved.slotCount or 0))
+        SelectLevel(saved.level)
+    end, true)
+    v.captureNowBtn:SetPoint("TOPRIGHT", -12, -8)
+
+    v.nextLvBtn = C.CreatePillButton(scrub, L["下一级 >"], 66, 22, function() SelectLevel(v._nextLevel) end)
+    v.nextLvBtn:SetPoint("RIGHT", v.captureNowBtn, "LEFT", -6, 0)
 
     v.playBtn = C.CreatePillButton(scrub, L["> 播放变装"], 88, 22, function()
         if playTicker then
@@ -124,25 +173,24 @@ function VV.BuildArmoryAndMirrorView(parent, ctx, legacyFallbackBuilder)
     end, true)
     v.playBtn:SetPoint("RIGHT", v.nextLvBtn, "LEFT", -6, 0)
 
-    v.prevLvBtn = C.CreatePillButton(scrub, L["< 上一级"], 70, 22, function()
-        StopPlayback()
-        if v._snapLevels and #v._snapLevels > 0 then
-            for i, lv in ipairs(v._snapLevels) do
-                if lv == selectedSnapLv and i > 1 then
-                    selectedSnapLv = v._snapLevels[i - 1]
-                    v:Refresh()
-                    return
-                end
-            end
-        end
-    end)
+    v.prevLvBtn = C.CreatePillButton(scrub, L["< 上一级"], 70, 22, function() SelectLevel(v._prevLevel) end)
     v.prevLvBtn:SetPoint("RIGHT", v.playBtn, "LEFT", -6, 0)
+    v.scrubMeta:SetPoint("TOPRIGHT", v.prevLvBtn, "TOPLEFT", -6, -4)
+    scrub:EnableMouseWheel(true)
+    scrub:SetScript("OnMouseWheel", function(_, delta)
+        if delta > 0 then SelectLevel(v._prevLevel) else SelectLevel(v._nextLevel) end
+    end)
 
     local railLine = scrub:CreateTexture(nil, "ARTWORK")
     railLine:SetPoint("BOTTOMLEFT", 22, 19)
     railLine:SetPoint("BOTTOMRIGHT", -22, 19)
     railLine:SetHeight(2)
     railLine:SetColorTexture(0.55, 0.44, 0.24, 0.55)
+    local pageSize = 10
+    v.prevPageBtn = C.CreatePillButton(scrub, "<<", 36, 22, function() SelectLevel(v._prevPage) end)
+    v.prevPageBtn:SetPoint("BOTTOMLEFT", 12, 8)
+    v.nextPageBtn = C.CreatePillButton(scrub, ">>", 36, 22, function() SelectLevel(v._nextPage) end)
+    v.nextPageBtn:SetPoint("BOTTOMRIGHT", -12, 8)
     v.beadPool = {}
 
     -- Left Paperdoll + HUGE Live 3D DressUpModel Card (544 x 510)
@@ -151,10 +199,16 @@ function VV.BuildArmoryAndMirrorView(parent, ctx, legacyFallbackBuilder)
 
     v.pdHeader = pdCard:CreateFontString(nil, "OVERLAY", "GameFontNormal")
     v.pdHeader:SetPoint("TOPLEFT", 14, -11)
+    v.pdHeader:SetWidth(212)
+    v.pdHeader:SetJustifyH("LEFT")
+    v.pdHeader:SetWordWrap(false)
     v.pdHeader:SetTextColor(0.95, 0.80, 0.46)
 
     v.pdIlvlBadge = pdCard:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
     v.pdIlvlBadge:SetPoint("TOPRIGHT", -14, -11)
+    v.pdIlvlBadge:SetWidth(298)
+    v.pdIlvlBadge:SetJustifyH("RIGHT")
+    v.pdIlvlBadge:SetWordWrap(false)
     v.pdIlvlBadge:SetTextColor(0.54, 0.90, 0.86)
 
     v.mirrorSlots = {}
@@ -185,11 +239,14 @@ function VV.BuildArmoryAndMirrorView(parent, ctx, legacyFallbackBuilder)
     mHalo:SetPoint("CENTER", 0, 8)
     mHalo:SetVertexColor(0.92, 0.72, 0.30, 0.22)
 
-    v.mirrorModel = VV.CreateRotatableModel(stageBox, 400, 368, "DressUpModel")
+    v.mirrorModel = VV.CreateRotatableModel(stageBox, 400, 350, "DressUpModel")
     v.mirrorModel:SetPoint("CENTER", 0, -2)
 
     v.mirrorLvTag = stageBox:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
     v.mirrorLvTag:SetPoint("TOPLEFT", 10, -8)
+    v.mirrorLvTag:SetWidth(222)
+    v.mirrorLvTag:SetJustifyH("LEFT")
+    v.mirrorLvTag:SetWordWrap(false)
     v.mirrorLvTag:SetTextColor(0.98, 0.86, 0.54)
 
     local mRot = stageBox:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
@@ -199,6 +256,9 @@ function VV.BuildArmoryAndMirrorView(parent, ctx, legacyFallbackBuilder)
 
     v.mirrorSourceNote = stageBox:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
     v.mirrorSourceNote:SetPoint("BOTTOM", 0, 8)
+    v.mirrorSourceNote:SetWidth(398)
+    v.mirrorSourceNote:SetJustifyH("CENTER")
+    v.mirrorSourceNote:SetWordWrap(false)
     v.mirrorSourceNote:SetTextColor(0.56, 0.86, 0.82)
 
     -- Right Panel (298 x 510): Level Slice Dossier + Upgrade Diff
@@ -209,8 +269,8 @@ function VV.BuildArmoryAndMirrorView(parent, ctx, legacyFallbackBuilder)
     v.sliceTitle:SetPoint("TOPLEFT", 12, -10)
     v.sliceTitle:SetTextColor(0.95, 0.80, 0.46)
 
-    v.sliceBoxes = {}
-    local sLabels = { "平均装等", "最大生命", "当时身价", "品质构成" }
+    v.sliceBoxes, v.sliceLabels = {}, {}
+    local sLabels = { L["已知均装等"], L["最大生命"], L["金币"], L["已知品质"] }
     for i = 1, 4 do
         local col = (i - 1) % 2
         local row = math.floor((i - 1) / 2)
@@ -220,8 +280,21 @@ function VV.BuildArmoryAndMirrorView(parent, ctx, legacyFallbackBuilder)
         C.ApplyBox(sb, { 0.055, 0.048, 0.040, 0.92 }, { 0.32, 0.26, 0.18, 0.65 }, 1)
         local lb = sb:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
         lb:SetPoint("TOPLEFT", 8, -6)
-        lb:SetText(L[sLabels[i]])
-        lb:SetTextColor(0.58, 0.52, 0.44)
+        lb:SetWidth(118)
+        lb:SetWordWrap(false)
+        lb:SetJustifyH("LEFT")
+        lb:SetText(sLabels[i])
+        lb:SetTextColor(0.74, 0.68, 0.58)
+        v.sliceLabels[i] = lb
+        sb:EnableMouse(true)
+        sb:SetScript("OnEnter", function()
+            if not GameTooltip then return end
+            GameTooltip:SetOwner(sb, "ANCHOR_LEFT")
+            GameTooltip:SetText(lb:GetText(), 0.96, 0.84, 0.52)
+            GameTooltip:AddLine(sb.detail or v.sliceBoxes[i]:GetText(), 0.90, 0.86, 0.76, true)
+            GameTooltip:Show()
+        end)
+        sb:SetScript("OnLeave", function() if GameTooltip then GameTooltip:Hide() end end)
         local vl = sb:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
         vl:SetPoint("BOTTOMLEFT", 8, 7)
         vl:SetWidth(118)
@@ -236,16 +309,28 @@ function VV.BuildArmoryAndMirrorView(parent, ctx, legacyFallbackBuilder)
 
     v.diffTitle = diffCard:CreateFontString(nil, "OVERLAY", "GameFontNormal")
     v.diffTitle:SetPoint("TOPLEFT", 12, -10)
-    v.diffTitle:SetText(L["本阶段焕新换装"])
+    v.diffTitle:SetText(L["装备变化"])
+    v.diffTitle:SetWidth(116)
+    v.diffTitle:SetJustifyH("LEFT")
+    v.diffTitle:SetWordWrap(false)
     v.diffTitle:SetTextColor(0.95, 0.80, 0.46)
 
     v.diffMeta = diffCard:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
     v.diffMeta:SetPoint("TOPRIGHT", -12, -11)
+    v.diffMeta:SetWidth(154)
+    v.diffMeta:SetJustifyH("RIGHT")
+    v.diffMeta:SetWordWrap(false)
     v.diffMeta:SetTextColor(0.54, 0.88, 0.84)
 
     v.diffScroll = C.CreateScrollArea(diffCard, 274, 238)
     v.diffScroll:SetPoint("TOPLEFT", 12, -34)
     v.diffPool = {}
+    v.diffEmpty = v.diffScroll.content:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+    v.diffEmpty:SetPoint("TOPLEFT", 4, -6)
+    v.diffEmpty:SetWidth(248)
+    v.diffEmpty:SetJustifyH("LEFT")
+    v.diffEmpty:SetSpacing(4)
+    v.diffEmpty:SetTextColor(0.76, 0.70, 0.60)
 
     v.posterSnapBtn = C.CreatePillButton(diffCard, L["★ 导出成长手账卡片"], 274, 28, function()
         if AC.ShowPoster then AC.ShowPoster(ctx.getCharKey()) end
@@ -552,8 +637,244 @@ function VV.BuildArmoryAndMirrorView(parent, ctx, legacyFallbackBuilder)
         StopPlayback()
         subMode = "mirror"
         if AC.SetSubTabState then AC.SetSubTabState("armory", "mirror") end
-        selectedSnapLv = tonumber(targetLv) or selectedSnapLv
+        selectedSnapLv, requestedLevel = nil, tonumber(targetLv)
         self:Refresh()
+    end
+
+    local function RenderLevels(levels, map)
+        v._snapLevels = levels
+        local selectedIndex = 1
+        v._prevLevel, v._nextLevel = nil, nil
+        for i, level in ipairs(levels) do
+            if level < selectedSnapLv then
+                v._prevLevel = level
+            elseif level > selectedSnapLv then
+                v._nextLevel = level
+                break
+            end
+            selectedIndex = i
+        end
+        local first = math.floor((selectedIndex - 1) / pageSize) * pageSize + 1
+        local last = math.min(#levels, first + pageSize - 1)
+        v._prevPage, v._nextPage = levels[first - pageSize], levels[last + 1]
+        v.prevPageBtn:SetShown(v._prevPage ~= nil)
+        v.nextPageBtn:SetShown(v._nextPage ~= nil)
+        v.prevLvBtn:SetEnabled(v._prevLevel ~= nil)
+        v.nextLvBtn:SetEnabled(v._nextLevel ~= nil)
+        v.prevLvBtn:SetAlpha(v._prevLevel and 1 or 0.48)
+        v.nextLvBtn:SetAlpha(v._nextLevel and 1 or 0.48)
+
+        -- Consecutive pages ensure even intermediate levels have a clickable marker.
+        ClearPool(v.beadPool)
+        for index = first, last do
+            local i = index - first + 1
+            local lv = levels[index]
+            local bb = v.beadPool[i]
+            if not bb then
+                bb = CreateFrame("Button", nil, scrub)
+                bb:SetSize(66, 22)
+                bb.lbl = bb:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+                bb.lbl:SetPoint("CENTER", 0, 0)
+                bb:SetScript("OnClick", function() SelectLevel(bb.level) end)
+                v.beadPool[i] = bb
+            end
+            bb.level = lv
+            bb:ClearAllPoints()
+            bb:SetPoint("CENTER", scrub, "BOTTOMLEFT", 427 + (index - (first + last) / 2) * 75, 19)
+            if lv == selectedSnapLv then
+                C.ApplyBox(bb, { 0.82, 0.62, 0.22, 1.0 }, { 1.0, 0.92, 0.64, 1.0 }, 1)
+                bb.lbl:SetText("★ Lv." .. tostring(lv))
+                bb.lbl:SetTextColor(0.08, 0.06, 0.03)
+            else
+                C.ApplyBox(bb, { 0.13, 0.11, 0.08, 0.96 }, { 0.56, 0.44, 0.24, 0.85 }, 1)
+                bb.lbl:SetText("Lv." .. tostring(lv))
+                if IsEstimate(map[lv]) then bb.lbl:SetTextColor(0.74, 0.70, 0.62)
+                else bb.lbl:SetTextColor(0.92, 0.82, 0.56) end
+            end
+            bb:Show()
+        end
+    end
+
+    local function RenderChanges(diff, noRecord)
+        ClearPool(v.diffPool)
+        local changes = diff.changes or {}
+        local compared = diff.comparableCount or 0
+        v.diffTitle:SetText(diff.prevLevel and string.format(L["对比 Lv.%d"], diff.prevLevel) or L["装备变化"])
+        v.diffMeta:SetText(diff.prevLevel and string.format(L["可比 %d 槽 · 变化 %d"], compared, #changes) or "")
+        v.diffEmpty:SetShown(#changes == 0)
+        if #changes == 0 then
+            if noRecord then
+                v.diffEmpty:SetText(noRecord)
+            elseif not diff.prevLevel then
+                v.diffEmpty:SetText(L["首个定格快照 · 升级后自动对比换装变更"])
+            elseif compared == 0 then
+                v.diffEmpty:SetText(L["两份记录没有可比较的部位。"])
+            elseif (diff.unknownCount or 0) > 0 then
+                v.diffEmpty:SetText(L["可比较的部位没有变化。未知部位不参与比较。"])
+            else
+                v.diffEmpty:SetText(L["与上一存档等级相比无换装变更"])
+            end
+        end
+        for i, change in ipairs(changes) do
+            local row = v.diffPool[i]
+            if not row then
+                row = CreateFrame("Frame", nil, v.diffScroll.content)
+                row:SetSize(258, 42)
+                C.ApplyBox(row, { 0.065, 0.058, 0.050, 0.92 }, { 0.24, 0.50, 0.48, 0.65 }, 1)
+                row.top = row:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+                row.top:SetPoint("TOPLEFT", 8, -5)
+                row.top:SetWidth(242)
+                row.top:SetJustifyH("LEFT")
+                row.top:SetWordWrap(false)
+                row.bot = row:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+                row.bot:SetPoint("TOPLEFT", 8, -22)
+                row.bot:SetWidth(242)
+                row.bot:SetJustifyH("LEFT")
+                row.bot:SetWordWrap(false)
+                row.bot:SetTextColor(0.74, 0.68, 0.60)
+                row:EnableMouse(true)
+                row:SetScript("OnEnter", function()
+                    if not GameTooltip then return end
+                    GameTooltip:SetOwner(row, "ANCHOR_LEFT")
+                    GameTooltip:SetText(row.top:GetText())
+                    GameTooltip:AddLine(row.bot:GetText(), 0.9, 0.86, 0.76, true)
+                    GameTooltip:Show()
+                end)
+                row:SetScript("OnLeave", function() if GameTooltip then GameTooltip:Hide() end end)
+                v.diffPool[i] = row
+            end
+            row:ClearAllPoints()
+            row:SetPoint("TOPLEFT", 0, -(i - 1) * 46)
+            local _, _, _, color = AC.Armory.GetQualityColor(change.newItem and change.newItem.quality)
+            row.top:SetText(string.format("|cFFC7BDA9[%s] %s|r  %s%s|r", change.slotName, ChangeLabel(change),
+                change.newItem and color or "|cFFE29E86", ItemName(change.newItem)))
+            row.bot:SetText(change.oldItem and (L["旧："] .. ItemName(change.oldItem)) or L["旧：空槽位"])
+            row:Show()
+        end
+        v.diffScroll:SetContentHeight(#changes * 46)
+    end
+
+    local function RenderStats(snap, coverage, diff, previous)
+        v.sliceTitle:SetText(IsEstimate(snap) and string.format("Lv.%d · %s", snap.level, L["历史推算"])
+            or string.format(L["Lv.%d 定格档案"], snap.level))
+        v.sliceLabels[1]:SetText(L["已知均装等"] .. " · " .. string.format(L["%d 件"], coverage.levels))
+        v.sliceLabels[4]:SetText(L["已知品质"] .. " · " .. string.format(L["%d 件"], coverage.qualities))
+        local average = tonumber(snap.avgIlvl) or 0
+        local ilvl = coverage.levels > 0 and average > 0 and string.format("%.1f", average) or L["未知"]
+        if previous and not IsEstimate(snap) and not IsEstimate(previous) and (diff.ilvlDelta or 0) > 0
+            and not coverage.missingLevel and diff.unknownCount == 0 and not ReadCoverage(Snap, previous).missingLevel then
+            ilvl = ilvl .. string.format(" |cFF5CE892+%.1f|r", diff.ilvlDelta)
+        end
+        local hp = not IsEstimate(snap) and tonumber(snap.maxHp)
+        local money = not IsEstimate(snap) and tonumber(snap.goldCopper)
+        local hpText = hp and hp > 0 and tostring(hp) or L["未知"]
+        if hp and hp > 0 and not IsEstimate(previous) and (diff.hpDelta or 0) > 0 then
+            hpText = hpText .. string.format(" |cFF5CE892+%d|r", diff.hpDelta)
+        end
+        local parts = QualityBreakdown(coverage.qualityCounts)
+        local qualities = #parts > 0 and table.concat(parts, " ") or L["未知"]
+        v.sliceBoxes[1]:SetText(ilvl)
+        v.sliceBoxes[2]:SetText(hpText)
+        v.sliceBoxes[3]:SetText(money and money >= 0 and AC.FormatMoney(money) or L["未知"])
+        v.sliceBoxes[4]:SetText(qualities)
+        v.sliceBoxes[4]:GetParent().detail = qualities
+        if v.sliceBoxes[4].IsTruncated and v.sliceBoxes[4]:IsTruncated() and #parts > 1 then
+            v.sliceBoxes[4]:SetText(parts[1] .. " …")
+        end
+    end
+
+    local function ClearMirror()
+        local message = selectedSnapLv and string.format(L["Lv.%d 暂无快照"], selectedSnapLv) or L["暂无等级快照"]
+        v.scrubMeta:SetText(message)
+        v.pdHeader:SetText(message)
+        v.pdIlvlBadge:SetText("")
+        v.mirrorLvTag:SetText("")
+        v.mirrorSourceNote:SetText(#v._snapLevels > 0 and L["此等级暂无快照，点击浏览其他等级。"] or "")
+        v.mirrorModel._snapSig = nil
+        v.mirrorModel:Hide()
+        for _, def in ipairs(Snap.ALL_SLOTS) do
+            v.mirrorSlots[def.id]:SetSlotItem(def.id, L[def.short or def.name], nil, false, nil, false, { unknown = true })
+        end
+        v.sliceTitle:SetText(L["等级快照"])
+        for i, box in ipairs(v.sliceBoxes) do
+            v.sliceLabels[i]:SetText(sLabels[i])
+            box:SetText(L["未知"])
+            box:GetParent().detail = nil
+        end
+        RenderChanges({}, message)
+    end
+
+    local function RefreshMirror(charKey, db, online)
+        if mirrorCharKey ~= charKey then
+            StopPlayback()
+            selectedSnapLv, compareWithLive, mirrorCharKey = nil, false, charKey
+        end
+        if requestedLevel then selectedSnapLv, requestedLevel = requestedLevel, nil end
+
+        local snap, levels, map = Snap.GetSnapshot(charKey, selectedSnapLv)
+        if snap then selectedSnapLv = snap.level end
+        if v._mirrorLevel ~= selectedSnapLv or v._mirrorKey ~= charKey then
+            v.diffScroll:ResetScroll()
+            v._mirrorLevel, v._mirrorKey = selectedSnapLv, charKey
+        end
+        RenderLevels(levels, map)
+
+        local liveLevel = online and AC.SafeNumber(AC.SafeCall(UnitLevel, "player"), 0) or 0
+        v.captureNowBtn:SetShown(online)
+        v.nextLvBtn:ClearAllPoints()
+        if online then v.nextLvBtn:SetPoint("RIGHT", v.captureNowBtn, "LEFT", -6, 0)
+        else v.nextLvBtn:SetPoint("TOPRIGHT", scrub, "TOPRIGHT", -12, -8) end
+        v.captureNowBtn.label:SetText(liveLevel > 0 and string.format(L["抓拍 Lv.%d"], liveLevel) or L["立即抓拍本级"])
+        local liveSnap = liveLevel > 0 and map[liveLevel]
+        local canCompare = snap and liveSnap and liveSnap.source == "live" and liveLevel ~= snap.level
+        v.diffLiveBtn:SetShown(not not canCompare)
+        v.posterSnapBtn:SetShown(snap ~= nil)
+        mRot:SetShown(snap ~= nil)
+        mHalo:SetShown(snap ~= nil)
+        if not snap then
+            ClearMirror()
+            return
+        end
+        if canCompare then
+            v.diffLiveBtn.label:SetText(string.format(L["高亮与 Lv.%d 实拍的差异"], liveLevel))
+            v.diffLiveBtn:SetActive(compareWithLive)
+        end
+        local diff = Snap.GetDiff(charKey, snap.level, nil, levels, map)
+        local liveDiff = canCompare and compareWithLive and Snap.GetDiff(charKey, snap.level, liveLevel, levels, map)
+        local coverage = ReadCoverage(Snap, snap)
+        local estimated = IsEstimate(snap)
+        local source = estimated and L["历史推算"] or (coverage.unknown > 0 and L["部分实拍"] or L["整套实拍"])
+        local played = tonumber(snap.playedSec) or 0
+        local duration = played > 0 and AC.FormatShortDuration(played) or L["游戏时间未知"]
+        local ts = tonumber(snap.ts) or 0
+        local zone = snap.zone and snap.zone ~= "" and snap.zone or L["未知区域"]
+        v.scrubMeta:SetText(table.concat({
+            string.format(estimated and L["到达 Lv.%d"] or L["实拍 Lv.%d"], snap.level),
+            ts > 0 and date("%Y-%m-%d %H:%M", ts) or L["未知日期"], zone, duration,
+        }, " · "))
+        v.pdHeader:SetText(string.format("Lv.%d · %s", snap.level, source))
+        v.pdIlvlBadge:SetText(string.format(L["已知 %d 件 · 空槽 %d · 未知 %d"], coverage.equipped, coverage.empty, coverage.unknown))
+        v.mirrorLvTag:SetText(online and ((db and db.meta and db.meta.name) or "") or L["离线预览 · 使用当前角色模型"])
+        v.mirrorSourceNote:SetText(coverage.unknown > 0 and L["? 表示未知 · 只试穿有记录的装备"]
+            or (estimated and L["推算的是该等级最后有记录的装备。"] or L["实时定格快照 · Shift+点击发链接"]))
+
+        for _, def in ipairs(Snap.ALL_SLOTS) do
+            local item = snap.slots and snap.slots[def.id]
+            local unknown = Snap.IsUnknownSlot(snap, def.id)
+            local change = diff.changedBySlot[def.id]
+            local highlight = liveDiff and liveDiff.changedBySlot[def.id] ~= nil
+            local tag, hint
+            if change then
+                tag = not change.newItem and "−" or (change.oldItem and "↔" or "+")
+                hint = ChangeLabel(change) .. " · " .. ItemName(change.oldItem) .. " → " .. ItemName(change.newItem)
+            end
+            v.mirrorSlots[def.id]:SetSlotItem(def.id, L[def.short or def.name], item, false, hint, highlight,
+                { unknown = unknown, estimated = estimated, tag = tag })
+        end
+        v.mirrorModel:Show()
+        Snap.ApplyToDressUpModel(v.mirrorModel, snap, online)
+        RenderStats(snap, coverage, diff, map[diff.prevLevel])
+        RenderChanges(diff)
     end
 
     function v:Refresh(isHeartbeat)
@@ -605,183 +926,7 @@ function VV.BuildArmoryAndMirrorView(parent, ctx, legacyFallbackBuilder)
         end
 
         if subMode == "mirror" then
-            -- If current level live snapshot previously had 0 avgIlvl (pre-fix), silently refresh it once!
-            if isLive and Snap and Snap.Capture then
-                local curLv = AC.SafeNumber(AC.SafeCall(UnitLevel, "player"), 1)
-                local existingCur = db and db.levelSnapshots and db.levelSnapshots[curLv]
-                if not existingCur or ((existingCur.slotCount or 0) > 0 and (existingCur.avgIlvl or 0) == 0) then
-                    Snap.Capture(curLv, "ilvl_heal", false)
-                end
-            end
-
-            local snap, levels, snapMap = Snap.GetSnapshot(charKey, selectedSnapLv)
-            self._snapLevels = levels or {}
-            if snap then selectedSnapLv = snap.level end
-
-            ClearPool(self.beadPool)
-            local displayLvs = {}
-            if #self._snapLevels <= 10 then
-                for _, lv in ipairs(self._snapLevels) do table.insert(displayLvs, lv) end
-            else
-                local picked = {}
-                local function addLv(lv)
-                    if lv and not picked[lv] then picked[lv] = true; table.insert(displayLvs, lv) end
-                end
-                addLv(self._snapLevels[1])
-                addLv(selectedSnapLv)
-                addLv(self._snapLevels[#self._snapLevels])
-                local step = math.max(1, math.floor(#self._snapLevels / 8))
-                for i = 1, #self._snapLevels, step do
-                    if #displayLvs >= 10 then break end
-                    addLv(self._snapLevels[i])
-                end
-                table.sort(displayLvs)
-            end
-
-            local nBeads = math.max(1, #displayLvs)
-            for i, lv in ipairs(displayLvs) do
-                local bb = self.beadPool[i]
-                if not bb then
-                    bb = CreateFrame("Button", nil, scrub)
-                    bb:SetSize(58, 22)
-                    bb.lbl = bb:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
-                    bb.lbl:SetPoint("CENTER", 0, 0)
-                    self.beadPool[i] = bb
-                end
-                local bx = (nBeads == 1) and 427 or (44 + (i - 1) * (766 / (nBeads - 1)))
-                bb:ClearAllPoints()
-                bb:SetPoint("CENTER", scrub, "BOTTOMLEFT", bx, 19)
-                local isSel = (lv == selectedSnapLv)
-                local sObj = snapMap[lv]
-                if isSel then
-                    C.ApplyBox(bb, { 0.82, 0.62, 0.22, 1.0 }, { 1.0, 0.92, 0.64, 1.0 }, 1)
-                    bb.lbl:SetText("★ Lv." .. tostring(lv))
-                    bb.lbl:SetTextColor(0.08, 0.06, 0.03)
-                else
-                    C.ApplyBox(bb, { 0.13, 0.11, 0.08, 0.96 }, { 0.56, 0.44, 0.24, 0.85 }, 1)
-                    bb.lbl:SetText("Lv." .. tostring(lv))
-                    bb.lbl:SetTextColor(sObj and sObj.source == "backfill" and 0.66 or 0.92,
-                        sObj and sObj.source == "backfill" and 0.62 or 0.82,
-                        sObj and sObj.source == "backfill" and 0.54 or 0.56)
-                end
-                local targetLv = lv
-                bb:SetScript("OnClick", function()
-                    StopPlayback()
-                    selectedSnapLv = targetLv
-                    v:Refresh()
-                end)
-                bb:Show()
-            end
-
-            if not snap then
-                self.scrubMeta:SetText(L["暂无等级快照 — 点击右上角「立即抓拍本级」定格此刻全身行头"])
-                self.mirrorModel:Hide()
-                return
-            end
-
-            local diff = Snap.GetDiff(charKey, snap.level, nil)
-            local liveSnap = isLive and snapMap[self._snapLevels[#self._snapLevels]] or nil
-            local liveDiff = (compareWithLive and liveSnap and liveSnap.level ~= snap.level)
-                and Snap.GetDiff(charKey, snap.level, liveSnap.level) or nil
-
-            self.scrubMeta:SetText(string.format(L["定格 |cFFFAE0A0Lv.%d|r · %s（%s）· %s · %d 级"],
-                snap.level, FormatShortDate(snap.ts), snap.zone or L["艾泽拉斯"], AC.FormatPlayTime(snap.playedSec or 0), #self._snapLevels))
-            self.pdHeader:SetText(string.format(L["Lv.%d 全身装备与 3D 实时试穿（%d 件）"], snap.level, snap.slotCount or 0))
-            self.pdIlvlBadge:SetText(string.format(L["装等 %.1f"], snap.avgIlvl or 0))
-            self.mirrorLvTag:SetText(string.format("%s · Lv.%d", (db and db.meta and db.meta.name) or "", snap.level))
-            self.mirrorSourceNote:SetText(snap.source == "backfill"
-                and L["历史换装回溯快照"]
-                or L["实时定格快照 · Shift+点击发链接"])
-
-            for _, def in ipairs(Snap.ALL_SLOTS) do
-                local btn = self.mirrorSlots[def.id]
-                if btn then
-                    local item = snap.slots and snap.slots[def.id]
-                    local ch = diff.changedBySlot and diff.changedBySlot[def.id]
-                    local hlDiff = (liveDiff and liveDiff.changedBySlot and liveDiff.changedBySlot[def.id] ~= nil) or false
-                    local hint = nil
-                    if ch then
-                        hint = ch.oldItem
-                            and string.format(L["本阶段换装：自【%s】升级而来"], ch.oldItem.name or "")
-                            or L["本阶段新佩戴装备"]
-                    end
-                    btn:SetSlotItem(def.id, L[def.short or def.name], item, ch ~= nil, hint, hlDiff)
-                end
-            end
-
-            self.mirrorModel:Show()
-            Snap.ApplyToDressUpModel(self.mirrorModel, snap, isLive)
-
-            self.sliceTitle:SetText(diff.prevLevel and string.format(L["Lv.%d 定格档案（vs Lv.%d）"], snap.level, diff.prevLevel) or string.format(L["Lv.%d 定格档案"], snap.level))
-            local ilvlStr = string.format("%.1f", snap.avgIlvl or 0)
-            if (diff.ilvlDelta or 0) > 0 then ilvlStr = ilvlStr .. string.format(" |cFF5CE892+%.1f|r", diff.ilvlDelta) end
-            local hpStr = (snap.maxHp or 0) > 0 and tostring(snap.maxHp) or "--"
-            if (diff.hpDelta or 0) > 0 then hpStr = hpStr .. string.format(" |cFF5CE892+%d|r", diff.hpDelta) end
-            local qc = snap.qualityCounts or {}
-            local qParts = {}
-            if (qc[5] or 0) > 0 then table.insert(qParts, string.format("|cFFFF8000%d橙|r", qc[5])) end
-            if (qc[4] or 0) > 0 then table.insert(qParts, string.format("|cFFA335EE%d紫|r", qc[4])) end
-            if (qc[3] or 0) > 0 then table.insert(qParts, string.format("|cFF4DA6FF%d蓝|r", qc[3])) end
-            if (qc[2] or 0) > 0 then table.insert(qParts, string.format("|cFF3CE678%d绿|r", qc[2])) end
-            self.sliceBoxes[1]:SetText(ilvlStr)
-            self.sliceBoxes[2]:SetText(hpStr)
-            self.sliceBoxes[3]:SetText((snap.goldCopper or 0) > 0 and AC.FormatMoney(snap.goldCopper) or "--")
-            self.sliceBoxes[4]:SetText(#qParts > 0 and table.concat(qParts, " ") or L["成长中"])
-
-            self.diffMeta:SetText(string.format(L["变更 %d 件"], #(diff.changes or {})))
-            self.diffLiveBtn:SetActive(compareWithLive)
-            ClearPool(self.diffPool)
-            local dy = 0
-            if #(diff.changes or {}) == 0 then
-                local row = self.diffPool[1]
-                if not row then
-                    row = CreateFrame("Frame", nil, self.diffScroll.content)
-                    row:SetSize(256, 54)
-                    row.txt = row:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
-                    row.txt:SetPoint("TOPLEFT", 4, -6)
-                    row.txt:SetWidth(248)
-                    row.txt:SetJustifyH("LEFT")
-                    row.txt:SetSpacing(3)
-                    row.txt:SetTextColor(0.64, 0.58, 0.49)
-                    self.diffPool[1] = row
-                end
-                row:ClearAllPoints()
-                row:SetPoint("TOPLEFT", 0, 0)
-                row.txt:SetText(diff.prevLevel
-                    and L["与上一存档等级相比无换装变更"]
-                    or L["首个定格快照 · 升级后自动对比换装变更"])
-                row:Show()
-                dy = 58
-            else
-                for idx, ch in ipairs(diff.changes) do
-                    local row = self.diffPool[idx]
-                    if not row then
-                        row = CreateFrame("Frame", nil, self.diffScroll.content)
-                        row:SetSize(258, 42)
-                        C.ApplyBox(row, { 0.065, 0.058, 0.050, 0.92 }, { 0.24, 0.50, 0.48, 0.65 }, 1)
-                        row.top = row:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
-                        row.top:SetPoint("TOPLEFT", 8, -5)
-                        row.top:SetWidth(242)
-                        row.top:SetJustifyH("LEFT")
-                        row.top:SetWordWrap(false)
-                        row.bot = row:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
-                        row.bot:SetPoint("TOPLEFT", 8, -22)
-                        row.bot:SetWidth(242)
-                        row.bot:SetJustifyH("LEFT")
-                        row.bot:SetWordWrap(false)
-                        self.diffPool[idx] = row
-                    end
-                    row:ClearAllPoints()
-                    row:SetPoint("TOPLEFT", 0, -dy)
-                    local _, _, _, qHex = AC.Armory.GetQualityColor(ch.newItem and ch.newItem.quality or 1)
-                    row.top:SetText(string.format("|cFF968A76[%s]|r %s%s|r", ch.slotName, qHex, ch.newItem and ch.newItem.name or ""))
-                    row.bot:SetText(ch.oldItem and (L["旧："] .. (ch.oldItem.name or "")) or L["旧：空槽位"])
-                    row.bot:SetTextColor(0.56, 0.52, 0.46)
-                    row:Show()
-                    dy = dy + 46
-                end
-            end
-            self.diffScroll:SetContentHeight(math.max(10, dy))
+            RefreshMirror(charKey, db, isLive and charKey ~= nil and charKey == AC.charKey)
             return
         end
 

@@ -497,7 +497,7 @@ def test_sync_perf_core_compact_schema_v8_full_layout(tmp_path: Path) -> None:
     assert cats["repair"]["expense_gold"] == 0.5
     # Historical biggest expense from rolledUpGold.topExpenses preserved!
     assert gold["biggest_expenses"][0]["category"] == "trainer"
-    assert gold["biggest_expenses"][0]["spent_gold"] == 5.02
+    assert gold["biggest_expenses"][0]["spent_gold"] == 50220 / 10000  # Keep the last 20 copper.
 
     # Zones: summary.zoneTimeTotals ({m,z,s,v,lo,hi,a,b}) + compact zoneSessions ({a,b,s,m,z})
     zf = an.get_zone_footprint(guid)

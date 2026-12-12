@@ -842,8 +842,9 @@ local function BuildCardHUD()
     f:SetScript("OnMouseUp", function(_, button)
         if button == "LeftButton" then
             if type(IsShiftKeyDown) == "function" and IsShiftKeyDown() then
-                if AC.NextAction and AC.NextAction.Execute then
-                    AC.NextAction.Execute(nil, false)
+                local rec = AC.NextAction and AC.NextAction.GetTopAction(AC.charKey)
+                if rec then
+                    AC.NextAction.Execute(rec, false)
                     return
                 end
             end

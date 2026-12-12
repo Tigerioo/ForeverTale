@@ -4,9 +4,9 @@ build-backend = "hatchling.build"
 
 [project]
 name = "azeroth-chronicle"
-version = "1.2.4"
-description = "Local-first World of Warcraft Forever (1.60.x) companion for ForeverTale: SavedVariables CRDT multi-PC merger, SQLite analytics, 12-sheet Excel export, Web dashboard, and MCP Server."
-readme = "../README.md"
+version = "1.7.1"
+description = "Local-first World of Warcraft Forever (1.60.x) companion for ForeverTale: SavedVariables CRDT multi-PC merger, SQLite analytics, multi-sheet Excel export, Web dashboard, and MCP Server."
+readme = "README.md"
 license = { text = "MIT" }
 authors = [{ name = "Tigerio" }]
 requires-python = ">=3.11"
@@ -33,6 +33,9 @@ forevertale-sync = "azeroth_chronicle.merger:main"
 
 [tool.hatch.build.targets.wheel]
 packages = ["azeroth_chronicle"]
+
+[tool.hatch.build.targets.wheel.force-include]
+"static" = "azeroth_chronicle/static"
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

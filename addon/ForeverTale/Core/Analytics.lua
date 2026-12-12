@@ -91,15 +91,12 @@ function Analytics.GetGoldCategoryLabel(cat)
 end
 
 function Analytics.GetCharacterDB(charKey)
-    if not ForeverTaleDB or not ForeverTaleDB.characters then
-        return AC.db, true
-    end
     local key = charKey or AC.charKey
-    local db = ForeverTaleDB.characters[key]
-    if not db then
-        return AC.db, true
-    end
-    return db, (key == AC.charKey)
+    local chars = ForeverTaleDB and ForeverTaleDB.characters
+    local db = chars and chars[key]
+    if key == AC.charKey then return db or AC.db, true end
+    -- A stale selection must never masquerade as the currently logged-in alt.
+    return db, false
 end
 
 -- Classic / WoW Forever offline Rested XP real-time projection:
@@ -182,7 +179,8 @@ function Analytics.ListCharacters()
     local epMeta = GetEpochSafe("meta")
     local epGold = GetEpochSafe("gold")
     local epXp = GetEpochSafe("xp")
-    local liveMoney = AC.SafeNumber(AC.SafeCall(GetMoney), 0)
+    local liveSummary = (chars[liveKey] and chars[liveKey].summary) or EMPTY_TBL
+    local liveMoney = AC.ReadCounter(AC.SafeCall(GetMoney)) or liveSummary.lastMoney or 0
     local liveLv = AC.SafeNumber(AC.SafeCall(UnitLevel, "player"), 0)
 
     local charCount, sig = 0, 0
@@ -233,7 +231,7 @@ function Analytics.ListCharacters()
             faction = meta.faction or "",
             level = level,
             totalPlayedSec = totalPlayed,
-            moneyCopper = isLive and AC.SafeNumber(AC.SafeCall(GetMoney), s.lastMoney or 0) or (s.lastMoney or 0),
+            moneyCopper = isLive and liveMoney or (s.lastMoney or 0),
             rested = rested,
             restedPct = rested and rested.pct or 0,
             lastSeenAt = isLive and now or (s.lastLogoutAt or s.restedSavedAt or 0),
@@ -660,15 +658,14 @@ function Analytics.GetZoneFootprint(charKey)
     return CollectZonesMap(db, isLive, charKey)
 end
 
-local function ComputeArchetype(db, isLive, level, totalPlayedSec, zones, legacyDone, flightsCount)
-    local s = db.summary or {}
-    local deaths = s.totalDeaths or 0
-    local quests = s.totalQuests or 0
-    local kills = s.totalKills or 0
+local function ComputeArchetype(db, sources, level, totalPlayedSec, zones, legacyDone, flightsCount)
+    local deaths = sources.deaths.value
+    local quests = sources.quests.value
+    local kills = sources.kills.value
     local className = (db.meta and db.meta.className) or L["冒险者"]
 
     local prefix = L["艾泽拉斯行者"]
-    if deaths == 0 and level >= 15 then
+    if sources.deaths.official == 0 and level >= 15 then
         prefix = L["不灭铁人"]
     elseif deaths <= 3 and totalPlayedSec >= 36000 then
         prefix = L["坚毅先锋"]
@@ -691,7 +688,7 @@ local function ComputeArchetype(db, isLive, level, totalPlayedSec, zones, legacy
 
     local traits = {}
     if deaths == 0 and level >= 10 then
-        table.insert(traits, L["零阵亡纪录"])
+        table.insert(traits, sources.deaths.official == 0 and L["零阵亡纪录"] or L["记录期内保持零阵亡"])
     elseif deaths > 0 then
         table.insert(traits, string.format(L["%d次阵亡"], deaths))
     end
@@ -732,7 +729,7 @@ function Analytics.GetOverview(charKey)
             totalPlayedSec, levelPlayedSec = AC.GetLivePlayedSeconds()
         end
         level = AC.SafeNumber(AC.SafeCall(UnitLevel, "player"), level)
-        moneyCopper = AC.SafeNumber(AC.SafeCall(GetMoney), moneyCopper)
+        moneyCopper = AC.ReadCounter(AC.SafeCall(GetMoney)) or moneyCopper
         local xp = AC.SafeNumber(AC.SafeCall(UnitXP, "player"), 0)
         local xpMax = AC.SafeNumber(AC.SafeCall(UnitXPMax, "player"), 1)
         if xpMax > 0 then
@@ -764,7 +761,8 @@ function Analytics.GetOverview(charKey)
         and slot.tDeaths == (s.totalDeaths or 0) and slot.tFlights == (s.totalFlights or 0)
         and slot.legComp == (s.legacyCompleted or 0) and slot.lpComp == (s.legacyPointsCompleted or 0)
         and slot.zeComp == (s.zoneExploreCompleted or 0)
-        and ((curTrackedQuests >= 120) == (slot.tQuests >= 120)) then
+        and ((curTrackedQuests >= 120) == (slot.tQuests >= 120))
+        and ((totalPlayedSec >= 36000) == (slot.result.totalPlayedSec >= 36000)) then
         -- Lightweight live overlay (0 allocations!)
         local out = slot.result
         out.totalPlayedSec = totalPlayedSec
@@ -774,8 +772,11 @@ function Analytics.GetOverview(charKey)
         if curTrackedQuests ~= slot.tQuests then
             slot.tQuests = curTrackedQuests
             out.trackedQuests = curTrackedQuests
-            if (out.officialQuests or 0) <= 0 then
+            out.sources.quests.tracked = curTrackedQuests
+            out.sources.quests.trackedKnown = s.totalQuests ~= nil
+            if out.sources.quests.source == "tracked" then
                 out.totalQuests = curTrackedQuests
+                out.sources.quests.value = curTrackedQuests
             end
         end
         if isLive then
@@ -831,7 +832,8 @@ function Analytics.GetOverview(charKey)
     end
 
     local flightsCount = math.max(s.totalFlights or 0, flLen)
-    local archetypeTitle, traits = ComputeArchetype(db, isLive, level, totalPlayedSec, zones,
+    local sources = AC.Profile.GetSourceReport(charKey).metrics
+    local archetypeTitle, traits = ComputeArchetype(db, sources, level, totalPlayedSec, zones,
         legacyPointsTotal > 0 and legacyPointsCompleted or legacyCompleted, flightsCount)
 
     -- Recent milestones (newest first)
@@ -847,21 +849,6 @@ function Analytics.GetOverview(charKey)
         topZones[i] = zones[i]
     end
 
-    -- Unified Lifetime Truth Policy
-    local ins = (AC.Profile and AC.Profile.GetCareerInsights) and AC.Profile.GetCareerInsights(charKey, "daily") or nil
-    local officialQuests = (ins and ins.officialQuests) or 0
-    local officialKills  = (ins and ins.mobsKilled) or 0
-    local officialDeaths = (ins and ins.deathsTotal) or 0
-
-    local trackedQuests = s.totalQuests or 0
-    local trackedKills  = s.totalKills or 0
-    local trackedDeaths = s.totalDeaths or 0
-
-    local effectiveQuests = (officialQuests > 0) and officialQuests or trackedQuests
-    local effectiveKills  = (officialKills  > 0) and officialKills  or trackedKills
-    local effectiveDeaths = (officialDeaths > 0) and officialDeaths or trackedDeaths
-    local hasOfficialStats = (officialQuests > 0 or officialKills > 0 or officialDeaths > 0)
-
     local out = {
         isLive = isLive,
         meta = meta,
@@ -870,16 +857,17 @@ function Analytics.GetOverview(charKey)
         totalPlayedSec = totalPlayedSec,
         levelPlayedSec = levelPlayedSec,
         moneyCopper = moneyCopper,
-        totalQuests = effectiveQuests,
-        trackedQuests = trackedQuests,
-        officialQuests = officialQuests,
-        totalKills = effectiveKills,
-        trackedKills = trackedKills,
-        officialKills = officialKills,
-        totalDeaths = effectiveDeaths,
-        trackedDeaths = trackedDeaths,
-        officialDeaths = officialDeaths,
-        hasOfficialStats = hasOfficialStats,
+        sources = sources,
+        totalQuests = sources.quests.value,
+        trackedQuests = sources.quests.tracked,
+        officialQuests = sources.quests.official or 0,
+        totalKills = sources.kills.value,
+        trackedKills = sources.kills.tracked,
+        officialKills = sources.kills.official or 0,
+        totalDeaths = sources.deaths.value,
+        trackedDeaths = sources.deaths.tracked,
+        officialDeaths = sources.deaths.official or 0,
+        hasOfficialStats = sources.quests.official ~= nil or sources.kills.official ~= nil or sources.deaths.official ~= nil,
         totalFlights = flightsCount,
         totalFlightSeconds = s.totalFlightSeconds or 0,
         legacyCompleted = legacyCompleted,
@@ -910,9 +898,9 @@ function Analytics.GetOverview(charKey)
         flLen = flLen,
         spUpdated = spUpdated,
         ahRef = ahRef,
-        tQuests = trackedQuests,
-        tKills = trackedKills,
-        tDeaths = trackedDeaths,
+        tQuests = out.trackedQuests,
+        tKills = out.trackedKills,
+        tDeaths = out.trackedDeaths,
         tFlights = s.totalFlights or 0,
         legComp = s.legacyCompleted or 0,
         lpComp = s.legacyPointsCompleted or 0,
@@ -1182,11 +1170,20 @@ function Analytics.GetNemesisAndCompanions(charKey)
     local nemMap = {}
     for _, d in ipairs(deaths) do
         local killer = d.killerName or L["环境 / 未知敌人"]
-        if killer ~= L["环境 / 未知敌人"] and killer ~= "" then
-            local rec = nemMap[killer]
+        local tracked = d.rivalKey and not d.rivalRemoved
+        local legacy = not d.rivalSource and not d.rivalUpdatedAt
+        if (tracked or legacy or d.rivalSource == "other") and killer ~= L["环境 / 未知敌人"] and killer ~= "" then
+            local key = tracked and ("player:" .. d.rivalKey) or ("npc:" .. killer)
+            local rec = nemMap[key]
             if not rec then
                 rec = { name = killer, deaths = 0, lastZone = d.zone or "", lastLevel = d.level or 1 }
-                nemMap[killer] = rec
+                if tracked then
+                    local rival = db.rivals and db.rivals[d.rivalKey]
+                    rec.kills = rival and math.max(0, (rival.kills or 0) - (rival.bgKills or 0)) or 0
+                else
+                    rec.kills = killsByName[killer] or 0
+                end
+                nemMap[key] = rec
             end
             rec.deaths = rec.deaths + 1
             rec.lastZone = d.zone or rec.lastZone
@@ -1196,7 +1193,6 @@ function Analytics.GetNemesisAndCompanions(charKey)
 
     local nemeses = {}
     for _, rec in pairs(nemMap) do
-        rec.kills = killsByName[rec.name] or 0
         rec.avenged = rec.kills > 0
         table.insert(nemeses, rec)
     end
@@ -1257,7 +1253,7 @@ function Analytics.GetGoldAnalytics(charKey)
 
     local currentCopper = (db.summary and db.summary.lastMoney) or 0
     if isLive then
-        currentCopper = AC.SafeNumber(AC.SafeCall(GetMoney), currentCopper)
+        currentCopper = AC.ReadCounter(AC.SafeCall(GetMoney)) or currentCopper
     end
 
     local effKey = charKey or AC.charKey or "__live__"
@@ -1938,7 +1934,7 @@ function Analytics.BuildMarkdownRecap(charKey)
             table.insert(lines, "")
             table.insert(lines, L["## 艾泽拉斯生活志与副本首领墙"])
             table.insert(lines, string.format(L["- 野外生存：累计斩怪 **%d** | 露营 **%d** 次 | 炉石 **%d** 次 | 绷带 **%d** 卷 | 阵亡 **%d** 次（溺水 %d）"],
-                ins.mobsKilled or 0, ins.camps or 0, ins.hearth or 0, ins.bandages or 0, ins.deathsTotal or 0, ins.drownDeaths or 0))
+                ov.totalKills, ins.camps or 0, ins.hearth or 0, ins.bandages or 0, ov.totalDeaths, ins.drownDeaths or 0))
             if (ins.bossTotal or 0) > 0 then
                 table.insert(lines, string.format(L["- 副本首领墙：已通关 **%d / %d**（经典 %d/%d · 无限服新本 %d/%d）"],
                     ins.bossCleared or 0, ins.bossTotal or 0,

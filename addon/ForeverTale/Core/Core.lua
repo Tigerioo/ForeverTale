@@ -8,7 +8,8 @@ _G.AzerothChronicle = AC
 AC.ADDON_NAME = ADDON_NAME
 AC.BRAND_ZH = "ForeverTale"
 AC.BRAND_EN = "ForeverTale"
-AC.VERSION = "1.6.2"
+AC.VERSION = "1.7.1"
+AC.DISPLAY_VERSION = AC.VERSION
 AC.SCHEMA_VERSION = 8
 AC.MEDIA_PATH = "Interface\\AddOns\\" .. (ADDON_NAME or "ForeverTale") .. "\\Media\\"
 AC.LOGO_TEXTURE = AC.MEDIA_PATH .. "Logo.tga"
@@ -33,9 +34,6 @@ AC.L = setmetatable({}, {
 -- ============================================================================
 
 function AC.IsSecret(v)
-    if v == nil then
-        return false
-    end
     if type(issecretvalue) == "function" then
         local ok, secret = pcall(issecretvalue, v)
         return (not ok) or (secret == true)
@@ -84,11 +82,16 @@ function AC.SafeNumber(v, fallback)
     if not AC.IsSafeValue(v) then
         return fallback or 0
     end
-    if type(v) == "number" and v == v and v < math.huge and v > -math.huge then
-        return v
-    end
     local n = tonumber(v)
-    return n or (fallback or 0)
+    if n and n == n and n < math.huge and n > -math.huge then return n end
+    return fallback or 0
+end
+
+-- Event counters must distinguish a legitimate zero from a failed/protected read.
+function AC.ReadCounter(v)
+    local n = AC.SafeNumber(v, -1)
+    if n >= 0 and n == math.floor(n) then return n end
+    return nil
 end
 
 function AC.SafeBool(v)
@@ -588,7 +591,8 @@ local DEFAULT_SETTINGS = {
     soundUI = true,           -- Group 4: Journal Book Open/Close, Tab Flip, Wax Seal Stamp, Outfit Try-On, Save
     soundCombatMute = true,   -- Suppress non-urgent audio cues while in combat
     soundChannel = "SFX",     -- "SFX" (respects SFX slider; urgent alerts escalate to Master) | "Master" | "Dialog"
-    guildAnnounce = true,     -- Guild chat celebration on level-up / heritage / boss first-kill / goal / rival revenge (20s cooldown)
+    guildAnnounce = false,    -- Explicit opt-in on new installs. Keep existing choices.
+    quietMode = false,        -- Pause automatic interruptions without rewriting individual preferences.
     showUpdatePopup = true,   -- Show once-per-version What's New popup after login
     itemTooltipHistory = true,-- Show gear acquisition time & companionship stats in item tooltips
     beastTooltipHint = true,  -- Hunter-only wild beast tooltip: unlearned pet skills & notable rare codex hints
@@ -597,7 +601,11 @@ local DEFAULT_SETTINGS = {
     navExternalBridge = true, -- Auto-bridge to Polestar / Shortest Path Forever public API when installed
     lastSeenChangelogVersion = "",
     onboardingDone = false,   -- 3-step first-open guide
-    uiTheme = "obsidian",     -- Unified Obsidian Gold Codex style
+    uiTheme = "obsidian",
+    journalScale = 1,
+    adviceMode = "auto",      -- auto | explore | dungeon | goal | off
+    posterMasked = false,     -- Omit identity, free text and money on the postcard itself.
+    posterNotes = "featured", -- featured | latest | off
     reducedMotion = false,    -- Disable GPU micro-animations when true
     locale = "auto",        -- "auto" | "zh" | "en"
 }
@@ -623,14 +631,14 @@ local function HasAnyKey(tbl)
 end
 
 function AC.GetSetting(key)
-    if ForeverTaleDB and ForeverTaleDB.settings and ForeverTaleDB.settings[key] ~= nil then
+    if type(ForeverTaleDB) == "table" and type(ForeverTaleDB.settings) == "table" and ForeverTaleDB.settings[key] ~= nil then
         return ForeverTaleDB.settings[key]
     end
     return DEFAULT_SETTINGS[key]
 end
 
 function AC.SetSetting(key, val)
-    if ForeverTaleDB and ForeverTaleDB.settings then
+    if not AC.storageError and type(ForeverTaleDB) == "table" and type(ForeverTaleDB.settings) == "table" then
         ForeverTaleDB.settings[key] = val
         if key == "autoScreenshot" then
             ForeverTaleDB.settings.autoScreenshotOnLevelUp = val == true
@@ -913,6 +921,7 @@ function AC.MakeGoldRow(ts, delta, balance, category, level, zone, mapId, questI
     if zone and zone ~= "" then
         row.z = zone
     end
+    if mapId and mapId > 0 then row.m = mapId end
     if questInfo then
         if (questInfo.questId or 0) > 0 then row.qid = questInfo.questId end
         if type(questInfo.questTitle) == "string" and questInfo.questTitle ~= "" then row.qt = questInfo.questTitle end
@@ -945,7 +954,7 @@ function AC.MakeQuestRow(questId, title, level, mapId, zone, turnedInAt, accepte
         z = zone or "",
         t = turnedInAt or AC.Now(),
     }
-    if (not zone or zone == "") and mapId and mapId > 0 then row.m = mapId end
+    if mapId and mapId > 0 then row.m = mapId end
     if (xpReward or 0) > 0 then row.x = xpReward end
     if (copperReward or 0) > 0 then row.c = copperReward end
     if (acceptedAt or 0) > 0 and acceptedAt ~= row.t then row.a = acceptedAt end
@@ -1435,7 +1444,7 @@ end
 
 -- Lossless Gold Ledger Rollup: folds rows beyond recent 400 (or >90d) into db.summary.rolledUpGold
 -- AND coalesces historical (>1h) tiny positive (<1g) "other"/"loot" coin bursts by (day, level, zone, category).
-function AC.RollupGoldLedger(db, now)
+function AC.RollupGoldLedger(db, now, keepLast)
     if type(db) ~= "table" or type(db.goldLedger) ~= "table" then return 0 end
     local raw = db.goldLedger
     if #raw == 0 then return 0 end
@@ -1465,6 +1474,8 @@ function AC.RollupGoldLedger(db, now)
         end
     end
 
+    -- A confirmed manual prune has an exact preview. Leave retained rows untouched.
+    if keepLast then rollupEnd = math.max(0, #raw - keepLast) end
     local rolled = 0
     if rollupEnd > 0 then
         local ru = db.summary.rolledUpGold
@@ -1501,6 +1512,7 @@ function AC.RollupGoldLedger(db, now)
             local zn = g.z or g.zone or ""
 
             ru.count = (ru.count or 0) + 1
+            ru.cutoffTs = math.max(ru.cutoffTs or 0, ts)
             local bc = ru.byCat[cat]
             if not bc then
                 bc = { inc = 0, exp = 0, net = 0, cnt = 0 }
@@ -1523,7 +1535,7 @@ function AC.RollupGoldLedger(db, now)
 
             local dk = (ts > 0) and AC.DateKey(ts) or AC.L["未知日期"]
             ru.dayNet[dk] = (ru.dayNet[dk] or 0) + d
-            if bal > 0 then
+            if g.b ~= nil or g.balanceCopper ~= nil then
                 ru.byLevel[lv] = bal
             end
             rolled = rolled + 1
@@ -1537,10 +1549,17 @@ function AC.RollupGoldLedger(db, now)
         ru.topExpenses = top8
     end
 
-    -- Compact kept rows to short keys & coalesce >1h tiny positive (<1g) "other"/"loot" bursts by (day, level, zone, cat)
+    if keepLast then
+        local retained = {}
+        for i = rollupEnd + 1, #raw do retained[#retained + 1] = raw[i] end
+        db.goldLedger = retained
+        return rolled
+    end
+
+    -- Combine adjacent bursts only. Combining across a purchase reorders balances.
     local burstCutoff = latestTs - 3600
     local kept = {}
-    local bucketIdx = {}
+    local lastBurst
     for i = rollupEnd + 1, #raw do
         local g = raw[i]
         local ts = g.t or g.recordedAt or g.ts or 0
@@ -1549,6 +1568,7 @@ function AC.RollupGoldLedger(db, now)
         local cat = g.c or g.category or "other"
         local lv = g.l or g.level or 1
         local zn = g.z or g.zone or ""
+        local mid = g.m or g.mapId or 0
         local qid = g.qid or g.questId
         local qt = g.qt or g.questTitle
         local xp = g.xp or g.xpReward
@@ -1556,28 +1576,28 @@ function AC.RollupGoldLedger(db, now)
 
         local isTinyBurst = (d > 0 and d < 10000 and (cat == "other" or cat == "loot") and ts > 0 and ts < burstCutoff and not qid)
         if isTinyBurst then
-            local bk = AC.DateKey(ts) .. "|" .. tostring(lv) .. "|" .. zn .. "|" .. cat
-            local idx = bucketIdx[bk]
-            if idx then
-                local row = kept[idx]
+            local bk = AC.DateKey(ts) .. "|" .. tostring(lv) .. "|" .. mid .. "|" .. zn .. "|" .. cat
+            if lastBurst == bk then
+                local row = kept[#kept]
                 row.d = (row.d or 0) + d
                 if ts >= (row.t or 0) then
                     row.t = ts
-                    if bal > 0 then row.b = bal end
+                    row.b = bal
                 end
             else
-                local row = AC.MakeGoldRow(ts, d, bal, cat, lv, zn)
+                local row = AC.MakeGoldRow(ts, d, bal, cat, lv, zn, mid)
                 kept[#kept + 1] = row
-                bucketIdx[bk] = #kept
+                lastBurst = bk
             end
         else
+            lastBurst = nil
             local qInfo = (qid or qt or xp or at) and {
                 questId = qid,
                 questTitle = qt,
                 xpReward = xp,
                 acceptedAt = at,
             } or nil
-            kept[#kept + 1] = AC.MakeGoldRow(ts, d, bal, cat, lv, zn, nil, qInfo)
+            kept[#kept + 1] = AC.MakeGoldRow(ts, d, bal, cat, lv, zn, mid, qInfo)
         end
     end
 
@@ -1586,7 +1606,7 @@ function AC.RollupGoldLedger(db, now)
 end
 
 -- Lossless Zone Sessions Coalescing + >300 Row Rollup into db.summary.zoneTimeTotals
-function AC.RollupZoneSessions(db, activeSessionId)
+function AC.RollupZoneSessions(db, activeSessionId, keepLast)
     if type(db) ~= "table" or type(db.zoneSessions) ~= "table" then return 0 end
     local raw = db.zoneSessions
     if #raw == 0 then return 0 end
@@ -1605,7 +1625,9 @@ function AC.RollupZoneSessions(db, activeSessionId)
         local vis = z.v or z.visits or 1
         local sid = z.sid or z.sessionId or ""
 
-        if activeSessionId and activeSessionId ~= "" and sid == activeSessionId then
+        if keepLast then
+            coalesced[#coalesced + 1] = z
+        elseif activeSessionId and activeSessionId ~= "" and sid == activeSessionId then
             coalesced[#coalesced + 1] = AC.MakeZoneRow(mid, zn, z.sz or z.subzone, lv, sec, ea, la, sid, vis)
         else
             local key = tostring(mid) .. "|" .. zn .. "|" .. tostring(lv)
@@ -1624,8 +1646,9 @@ function AC.RollupZoneSessions(db, activeSessionId)
     end
 
     local rolled = 0
-    if #coalesced > ZONE_ROLLUP_MAX_ROWS then
-        local excess = #coalesced - ZONE_ROLLUP_MAX_ROWS
+    local limit = keepLast or ZONE_ROLLUP_MAX_ROWS
+    if #coalesced > limit then
+        local excess = #coalesced - limit
         local ztt = db.summary.zoneTimeTotals
         if type(ztt) ~= "table" then
             ztt = {}
@@ -1633,11 +1656,11 @@ function AC.RollupZoneSessions(db, activeSessionId)
         end
         for i = 1, excess do
             local r = coalesced[i]
-            local mid = r.m or 0
-            local zn = r.z or ""
-            local lv = r.l or 1
-            local sec = r.s or 0
-            local vis = r.v or 1
+            local mid = r.m or r.mapId or 0
+            local zn = r.z or r.zone or ""
+            local lv = r.l or r.level or 1
+            local sec = r.s or r.activeSeconds or 0
+            local vis = r.v or r.visits or 1
             local zKey = (mid > 0) and ("m:" .. tostring(mid)) or ("n:" .. zn)
             local bucket = ztt[zKey]
             if not bucket then
@@ -1648,8 +1671,9 @@ function AC.RollupZoneSessions(db, activeSessionId)
             bucket.v = (bucket.v or 0) + vis
             if lv < (bucket.lo or 999) then bucket.lo = lv end
             if lv > (bucket.hi or 0) then bucket.hi = lv end
-            if (r.a or 0) > 0 and ((bucket.a or 0) == 0 or r.a < bucket.a) then bucket.a = r.a end
-            if (r.b or 0) > (bucket.b or 0) then bucket.b = r.b end
+            local first, last = r.a or r.enteredAt or 0, r.b or r.leftAt or 0
+            if first > 0 and ((bucket.a or 0) == 0 or first < bucket.a) then bucket.a = first end
+            if last > (bucket.b or 0) then bucket.b = last end
             rolled = rolled + 1
         end
         local kept = {}
@@ -1744,10 +1768,14 @@ function AC.CompactCharacterSchemaV8(db, now)
                 if rawget(d, "t") ~= nil and rawget(d, "diedAt") == nil then
                     dr[#dr + 1] = setmetatable(d, DEATH_ROW_MT)
                 else
-                    dr[#dr + 1] = AC.MakeDeathRow(
+                    local row = AC.MakeDeathRow(
                         d.level, d.mapId, d.zone, d.subzone, d.x, d.y,
                         d.inInstance, d.diedAt, d.killerName, d.killingSpell, d.damageAmount
                     )
+                    row.rivalSource, row.rivalKey, row.rivalHint = d.rivalSource, d.rivalKey, d.rivalHint
+                    row.rivalUpdatedAt, row.rivalRemoved = d.rivalUpdatedAt, d.rivalRemoved
+                    row.rivalOriginalSource, row.rivalOriginalKiller = d.rivalOriginalSource, d.rivalOriginalKiller
+                    dr[#dr + 1] = row
                 end
             end
         end
@@ -1850,7 +1878,9 @@ function AC.CompactCharacterSchemaV8(db, now)
                     }
                     if m.subzone and m.subzone ~= "" and m.subzone ~= m.zone then nr.sz = m.subzone end
                     if type(m.detail) == "table" and next(m.detail) ~= nil then nr.d = m.detail end
-                    if m.type == "custom_note" and m.id then nr.id = m.id end
+                    if m.type == "custom_note" then
+                        nr.id, nr.noteKey, nr.editedAt = m.id, m.noteKey, m.editedAt
+                    end
                     db.milestones[i] = setmetatable(nr, MILESTONE_ROW_MT)
                 end
             end
@@ -1933,13 +1963,14 @@ end
 function AC.IsInOpenWorld()
     if type(IsInInstance) == "function" then
         local inInst, instType = AC.SafeCall(IsInInstance)
+        if AC.IsSecret(inInst) or AC.IsSecret(instType) then return false end
         if inInst == true or (type(instType) == "string" and instType ~= "" and instType ~= "none") then
             return false
         end
     end
     if type(UnitInBattleground) == "function" then
         local bg = AC.SafeCall(UnitInBattleground, "player")
-        if bg ~= nil and bg ~= false then
+        if AC.IsSecret(bg) or (bg ~= nil and bg ~= false and bg ~= 0) then
             return false
         end
     end
@@ -1961,10 +1992,10 @@ function AC.TryAutoScreenshot(kind, opts)
     if not rule then
         return false, "unknown_kind"
     end
-    if not AC.GetSetting("autoScreenshot") then
+    if AC.GetSetting("quietMode") or AC.GetSetting("autoScreenshot") ~= true then
         return false, "disabled"
     end
-    if not AC.GetSetting(rule.setting) then
+    if AC.GetSetting(rule.setting) ~= true then
         return false, "rule_disabled"
     end
     if rule.openWorldOnly and not AC.IsInOpenWorld() then
@@ -1986,6 +2017,10 @@ function AC.TryAutoScreenshot(kind, opts)
     local milestone = opts and opts.milestone or nil
 
     local function DoCapture()
+        if AC.GetSetting("quietMode") or AC.GetSetting("autoScreenshot") ~= true
+            or AC.GetSetting(rule.setting) ~= true or (rule.openWorldOnly and not AC.IsInOpenWorld()) then
+            return
+        end
         local ok = pcall(Screenshot)
         if ok then
             local tag = date("%m%d%y_%H%M%S", AC.Now())
@@ -2007,7 +2042,43 @@ function AC.TryAutoScreenshot(kind, opts)
     return true, "scheduled"
 end
 
+-- Validate before the first login handler starts timers or migrates anything.
+-- In particular, never silently downgrade a save made by a newer addon.
+local function StorageError()
+    local invalid = AC.L["存档结构异常，已暂停记录。请备份存档并检查文件。"]
+    local account = ForeverTaleDB
+    if (account ~= nil and type(account) ~= "table")
+        or (ForeverTaleCharDB ~= nil and type(ForeverTaleCharDB) ~= "table") then return invalid end
+    if account and account.characters ~= nil and type(account.characters) ~= "table" then return invalid end
+    local function checkVersion(db)
+        if not db or db.schemaVersion == nil then return end
+        local version = AC.ReadCounter(db.schemaVersion)
+        if not version then return invalid end
+        if version > AC.SCHEMA_VERSION then
+            return AC.L["存档来自较新版本，已暂停记录。请更新 ForeverTale 后重载界面。"]
+        end
+    end
+    local err = checkVersion(account)
+    if err then return err end
+    if not (account and HasAnyKey(account.characters)) and type(AzerothChronicleDB) == "table"
+        and HasAnyKey(AzerothChronicleDB.characters) then
+        account = AzerothChronicleDB
+        err = checkVersion(account)
+        if err then return err end
+    end
+    if not account then return end
+    for _, db in pairs(account.characters or {}) do
+        if type(db) ~= "table" or type(db.meta) ~= "table" or type(db.summary) ~= "table" then return invalid end
+        for _, key in ipairs({ "sessions", "milestones", "goldLedger", "zoneSessions", "levelHistory",
+            "flightRecords", "questEvents", "deathRecords", "serverProfile", "deletedNotes" }) do
+            if db[key] ~= nil and type(db[key]) ~= "table" then return invalid end
+        end
+    end
+end
+
 function AC.InitDB()
+    AC.storageError = StorageError()
+    if AC.storageError then return nil end
     -- Seamless in-memory migration if legacy AzerothChronicleDB is loaded alongside ForeverTale
     if (not ForeverTaleDB or not HasAnyKey(ForeverTaleDB.characters))
         and type(_G.AzerothChronicleDB) == "table"
@@ -2023,13 +2094,13 @@ function AC.InitDB()
     ForeverTaleDB = ForeverTaleDB or {}
     local prevSchema = tonumber(ForeverTaleDB.schemaVersion) or 0
     ForeverTaleDB.addonVersion = AC.VERSION
-    ForeverTaleDB.settings = ForeverTaleDB.settings or {}
+    if type(ForeverTaleDB.settings) ~= "table" then ForeverTaleDB.settings = {} end
     -- Preserve legacy /ft screenshot opt-in for upgrading players without overwriting explicit choices
     if ForeverTaleDB.settings.autoScreenshot == nil and ForeverTaleDB.settings.autoScreenshotOnLevelUp == true then
         ForeverTaleDB.settings.autoScreenshot = true
     end
     for k, v in pairs(DEFAULT_SETTINGS) do
-        if ForeverTaleDB.settings[k] == nil then
+        if type(ForeverTaleDB.settings[k]) ~= type(v) then
             ForeverTaleDB.settings[k] = v
         end
     end
@@ -2129,6 +2200,7 @@ function AC.InitDB()
             rivals = {},
             pvpData = { kills = {}, matches = {}, duels = {}, duelStreak = 0, duelBestStreak = 0 },
             hunterPets = { roster = {}, learnedSkills = {}, tamedNotable = {}, wishlist = {} },
+            dungeonStats = {},
         }
         ForeverTaleDB.characters[guid] = db
     else
@@ -2187,9 +2259,34 @@ function AC.InitDB()
         db.hunterPets.learnedSkills = db.hunterPets.learnedSkills or {}
         db.hunterPets.tamedNotable = db.hunterPets.tamedNotable or {}
         db.hunterPets.wishlist = db.hunterPets.wishlist or {}
+        db.dungeonStats = db.dungeonStats or {}
     end
 
     AC.db = db
+    -- Old journals could drop note IDs during compaction. Never guess which of
+    -- several undifferentiated notes from the same second a remote deletion meant.
+    local missing, nextId = {}, AC.ReadCounter(db.nextEventId) or 1
+    for _, m in ipairs(db.milestones or {}) do
+        if m.type == "custom_note" then
+            local id = AC.ReadCounter(m.id)
+            if id and id > 0 then
+                nextId = math.max(nextId, id + 1)
+            else
+                local ts = m.occurredAt or 0
+                missing[ts] = (missing[ts] or 0) + 1
+            end
+        end
+    end
+    db.nextEventId = math.max(1, nextId)
+    if next(missing) then
+        for _, m in ipairs(db.milestones) do
+            if m.type == "custom_note" and (AC.ReadCounter(m.id) or 0) == 0 then
+                m.id = AC.NextEventId()
+                local ts = m.occurredAt or 0
+                if ts > 0 and missing[ts] == 1 then m.noteKey = m.noteKey or (ts .. ":0") end
+            end
+        end
+    end
     ForeverTaleCharDB = ForeverTaleCharDB or {
         activeQuests = {},
         questTitles = {},
@@ -2217,6 +2314,7 @@ AC.eventFrame = CreateFrame("Frame", "ForeverTaleEventFrame")
 AC.handlers = {}
 AC.metrics = {
     eventsDispatched = 0,
+    eventErrors = 0,
     hudRefreshes = 0,
 }
 
@@ -2233,6 +2331,11 @@ function AC.RegisterEvent(event, fn)
 end
 
 AC.eventFrame:SetScript("OnEvent", function(_, event, ...)
+    if event == "PLAYER_LOGIN" then
+        AC.storageError = StorageError()
+        if AC.storageError then AC.Print(AC.storageError) end
+    end
+    if AC.storageError then return end
     local list = AC.handlers[event]
     if not list then
         return
@@ -2240,8 +2343,12 @@ AC.eventFrame:SetScript("OnEvent", function(_, event, ...)
     AC.metrics.eventsDispatched = AC.metrics.eventsDispatched + 1
     for i = 1, #list do
         local ok, err = pcall(list[i], ...)
-        if not ok and AC.DEBUG then
-            AC.Print("Event error [" .. tostring(event) .. "]: " .. tostring(err))
+        if not ok then
+            -- Bounded diagnostics. Never persist the event arguments or error text.
+            AC.metrics.eventErrors = AC.metrics.eventErrors + 1
+            AC.metrics.lastFailedEvent = event
+            AC.metrics.lastFailureAt = AC.Now()
+            if AC.DEBUG then AC.Print("Event error [" .. event .. "]: " .. AC.SafeString(err, "?")) end
         end
     end
 end)

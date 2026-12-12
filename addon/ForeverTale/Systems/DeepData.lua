@@ -1046,6 +1046,7 @@ function DeepData.GetLevelSlice(charKey, targetLevel)
         if (m.level or 1) == targetLevel then milestones[#milestones + 1] = m end
     end
 
+    local untrackedSec = math.max(0, (durationSec or 0) - (totalZoneSec or 0))
     return {
         level = targetLevel,
         isCurrent = (targetLevel == curLv),
@@ -1055,6 +1056,7 @@ function DeepData.GetLevelSlice(charKey, targetLevel)
         triggerSource = triggerSource,
         zones = zones,
         totalZoneSec = totalZoneSec,
+        untrackedSec = untrackedSec,
         quests = quests,
         gear = gear,
         goldIn = goldIn,
@@ -1739,13 +1741,262 @@ function DeepData.GetChronicleArchive(charKey, catFilter, searchText)
     }
 end
 
-function AC.EditCustomNote(noteId, newText)
-    if not AC.db or not AC.db.milestones then return false end
+-- ============================================================================
+-- 8. Dungeon World Atlas Aggregator (All 34 Dungeons/Raids + Run Counts + Warband Mode)
+-- ============================================================================
+local function MatchDungeonNameLoose(candidate, dg)
+    if type(candidate) ~= "string" or candidate == "" or not dg then return false end
+    local cLow = candidate:lower()
+    if candidate == dg.name or (dg.en and cLow == dg.en:lower()) then return true end
+    if dg.aliases then
+        for _, al in ipairs(dg.aliases) do
+            if candidate == al or cLow:find(al:lower(), 1, true) then return true end
+        end
+    end
+    if dg.name and cLow:find(dg.name:lower(), 1, true) then return true end
+    if dg.en and cLow:find(dg.en:lower(), 1, true) then return true end
+    return false
+end
+
+local function ComputeCharDungeonMetrics(charKey, dg, bossByDungeon, bossByName)
+    local db = (AC.Analytics and AC.Analytics.GetCharacterDB) and select(1, AC.Analytics.GetCharacterDB(charKey)) or nil
+    if not db then
+        return { count = 0, officialKills = 0, localEntries = 0, localClears = 0, compRuns = 0, totalSec = 0, lastAt = 0, clearedByLegacy = false, companions = {} }
+    end
+
+    -- 1. Official final-boss kill count + local boss kills + Delver legacy guarantee
+    local bEntry = (bossByDungeon and bossByDungeon[dg.name]) or (bossByName and bossByName[dg.boss]) or nil
+    local officialKills = (bEntry and tonumber(bEntry.kills)) or 0
+    local clearedByLegacy = (bEntry and bEntry.clearedByLegacy == true) or false
+
+    -- 2. Persistent LiveScene dungeonStats (entries, clears, totalSec, lastAt)
+    local dsMap = type(db.dungeonStats) == "table" and db.dungeonStats or nil
+    local ds = dsMap and (dsMap[dg.key] or dsMap[dg.name]) or nil
+    local localEntries = (ds and tonumber(ds.entries)) or 0
+    local localClears = (ds and tonumber(ds.clears)) or 0
+    local totalSec = (ds and tonumber(ds.totalSec)) or 0
+    local lastAt = (ds and tonumber(ds.lastAt)) or 0
+
+    -- 3. Companions historical run fallback & top teammates for this dungeon
+    local compRuns = 0
+    local compList = {}
+    local pt = type(db.partyTime) == "table" and db.partyTime or nil
+    if pt then
+        for allyName, rec in pairs(pt) do
+            if type(rec) == "table" then
+                local runs = rec.runs or rec.r
+                if type(runs) == "table" then
+                    local matchedRuns, matchedSec, matchedLast = 0, 0, 0
+                    for dName, rInfo in pairs(runs) do
+                        if MatchDungeonNameLoose(dName, dg) and type(rInfo) == "table" then
+                            local cnt = tonumber(rInfo.count or rInfo.c) or 0
+                            matchedRuns = matchedRuns + cnt
+                            matchedSec = matchedSec + (tonumber(rInfo.seconds or rInfo.s) or 0)
+                            matchedLast = math.max(matchedLast, tonumber(rInfo.lastAt or rInfo.l) or 0)
+                        end
+                    end
+                    if matchedRuns > 0 then
+                        if matchedRuns > compRuns then compRuns = matchedRuns end
+                        if matchedLast > lastAt then lastAt = matchedLast end
+                        if totalSec == 0 and matchedSec > 0 then totalSec = math.max(totalSec, matchedSec) end
+                        table.insert(compList, {
+                            name = allyName,
+                            classToken = rec.classToken or rec.ct or "",
+                            runs = matchedRuns,
+                            seconds = matchedSec,
+                        })
+                    end
+                end
+            end
+        end
+        table.sort(compList, function(a, b)
+            if a.runs ~= b.runs then return a.runs > b.runs end
+            return (a.seconds or 0) > (b.seconds or 0)
+        end)
+    end
+
+    local count = math.max(officialKills, localEntries, localClears, compRuns, clearedByLegacy and 1 or 0)
+    return {
+        count = count,
+        officialKills = officialKills,
+        localEntries = localEntries,
+        localClears = localClears,
+        compRuns = compRuns,
+        totalSec = totalSec,
+        lastAt = lastAt,
+        clearedByLegacy = clearedByLegacy,
+        companions = compList,
+    }
+end
+
+function DeepData.GetDungeonAtlasData(charKey, warbandMode)
+    charKey = charKey or (AC.GetSelectedCharKey and AC.GetSelectedCharKey()) or AC.charKey
+    local db, isLive = AC.Analytics.GetCharacterDB(charKey)
+    local playerLv = (db and db.summary and db.summary.currentLevel) or 1
+    if isLive and type(UnitLevel) == "function" then
+        playerLv = AC.SafeNumber(AC.SafeCall(UnitLevel, "player"), playerLv)
+    end
+    playerLv = math.max(1, playerLv or 1)
+
+    local guides = (AC.Guide and AC.Guide.DUNGEON_GUIDES) or {}
+    local Atlas = AC.AtlasData
+
+    -- Pre-build character boss lookup maps (current char always; all chars when warbandMode = true)
+    local charKeys = {}
+    if warbandMode and ForeverTaleDB and type(ForeverTaleDB.characters) == "table" then
+        for ck in pairs(ForeverTaleDB.characters) do
+            table.insert(charKeys, ck)
+        end
+    else
+        charKeys[1] = charKey
+    end
+
+    local charBossMaps = {}
+    for _, ck in ipairs(charKeys) do
+        local ins = (AC.Profile and AC.Profile.GetCareerInsights) and AC.Profile.GetCareerInsights(ck, "daily") or nil
+        local byD, byB = {}, {}
+        for _, b in ipairs((ins and ins.bosses) or {}) do
+            if b.dungeon and b.dungeon ~= "" then byD[b.dungeon] = b end
+            if b.boss and b.boss ~= "" then byB[b.boss] = b end
+        end
+        charBossMaps[ck] = { byD = byD, byB = byB }
+    end
+
+    -- Active weekly raid lockouts for current selected character
+    local lockoutByName = {}
+    local sheet = db and db.charSheet
+    local now = AC.Now()
+    if type(sheet) == "table" and type(sheet.raidLockouts) == "table" then
+        for _, lo in ipairs(sheet.raidLockouts) do
+            if type(lo) == "table" and (tonumber(lo.expiresAt) or 0) > now then
+                lockoutByName[lo.name or ""] = lo
+            end
+        end
+    end
+
+    local items = {}
+    local totals = {
+        all = 0, cleared = 0, runs = 0,
+        ekTotal = 0, ekCleared = 0, ekRuns = 0,
+        kalTotal = 0, kalCleared = 0, kalRuns = 0,
+        fitTodo = 0,
+    }
+
+    for idx, dg in ipairs(guides) do
+        local cont = (Atlas and Atlas.GetZoneContinent) and Atlas.GetZoneContinent(dg.zone) or "EK"
+        local fitKey = (AC.Guide and AC.Guide.EvaluateDungeonFit)
+            and AC.Guide.EvaluateDungeonFit(dg.minLv, dg.maxLv, dg.isRaid == true, playerLv) or "high"
+        local lvRangeText = (dg.isRaid == true) and L["Lv.60 团本"]
+            or string.format("Lv.%d-%d", dg.minLv or 1, dg.maxLv or 60)
+
+        local sumCount, sumOfficial, sumEntries, sumClears, sumSec, maxLastAt = 0, 0, 0, 0, 0, 0
+        local anyLegacy = false
+        local primaryComps = {}
+        local charBreakdown = {}
+
+        for _, ck in ipairs(charKeys) do
+            local bm = charBossMaps[ck]
+            local m = ComputeCharDungeonMetrics(ck, dg, bm.byD, bm.byB)
+            sumCount = sumCount + m.count
+            sumOfficial = sumOfficial + m.officialKills
+            sumEntries = sumEntries + m.localEntries
+            sumClears = sumClears + m.localClears
+            sumSec = sumSec + m.totalSec
+            if m.lastAt > maxLastAt then maxLastAt = m.lastAt end
+            if m.clearedByLegacy then anyLegacy = true end
+            if ck == charKey then
+                primaryComps = m.companions
+            end
+            if m.count > 0 then
+                local cdb = ForeverTaleDB and ForeverTaleDB.characters and ForeverTaleDB.characters[ck]
+                local cmeta = cdb and cdb.meta or {}
+                table.insert(charBreakdown, {
+                    charKey = ck,
+                    name = cmeta.name or ck,
+                    classToken = cmeta.classToken or "",
+                    level = (cdb and cdb.summary and cdb.summary.currentLevel) or 1,
+                    count = m.count,
+                })
+            end
+        end
+        table.sort(charBreakdown, function(a, b) return a.count > b.count end)
+
+        -- Match active raid lockout if raid
+        local lockout = nil
+        if dg.isRaid then
+            for loName, lo in pairs(lockoutByName) do
+                if MatchDungeonNameLoose(loName, dg) then
+                    lockout = lo
+                    break
+                end
+            end
+        end
+
+        local item = {
+            idx = idx,
+            key = dg.key,
+            name = dg.name,
+            en = dg.en,
+            boss = dg.boss,
+            zone = dg.zone,
+            cont = cont,
+            mapId = dg.mapId,
+            x = dg.x,
+            y = dg.y,
+            minLv = dg.minLv or 1,
+            maxLv = dg.maxLv or 60,
+            lvRangeText = lvRangeText,
+            isRaid = dg.isRaid == true,
+            isForever = dg.isForever == true,
+            tip = dg.tip or "",
+            fitKey = fitKey,
+            count = sumCount,
+            officialKills = sumOfficial,
+            localEntries = sumEntries,
+            localClears = sumClears,
+            totalSec = sumSec,
+            lastAt = maxLastAt,
+            clearedByLegacy = anyLegacy,
+            companions = primaryComps,
+            charBreakdown = charBreakdown,
+            lockout = lockout,
+        }
+        items[#items + 1] = item
+
+        totals.all = totals.all + 1
+        totals.runs = totals.runs + sumCount
+        if sumCount > 0 then totals.cleared = totals.cleared + 1 end
+        if fitKey == "fit" and sumCount == 0 then totals.fitTodo = totals.fitTodo + 1 end
+        if cont == "KAL" then
+            totals.kalTotal = totals.kalTotal + 1
+            totals.kalRuns = totals.kalRuns + sumCount
+            if sumCount > 0 then totals.kalCleared = totals.kalCleared + 1 end
+        else
+            totals.ekTotal = totals.ekTotal + 1
+            totals.ekRuns = totals.ekRuns + sumCount
+            if sumCount > 0 then totals.ekCleared = totals.ekCleared + 1 end
+        end
+    end
+
+    return {
+        items = items,
+        totals = totals,
+        playerLv = playerLv,
+        warbandMode = warbandMode == true,
+        charCount = #charKeys,
+    }
+end
+
+function AC.EditCustomNote(noteId, newText, previousTitle)
+    if not noteId or not AC.db or not AC.db.milestones then return false end
     newText = (newText or ""):match("^%s*(.-)%s*$")
     if newText == "" then return false end
     for _, m in ipairs(AC.db.milestones) do
         if m.type == "custom_note" and m.id == noteId then
-            m.title = newText
+            if previousTitle and previousTitle ~= m.title then return false end
+            m.title, m.editedAt = newText, AC.Now()
+            if AC.MarkDirty then AC.MarkDirty("meta") end
+            if AC.RefreshOpenPoster then AC.RefreshOpenPoster() end
             if AC.RefreshUI then AC.RefreshUI() end
             return true
         end
@@ -1755,11 +2006,18 @@ end
 
 function AC.SetFeaturedQuote(noteId)
     if not AC.db or not AC.db.summary then return false end
+    local found = false
+    for _, m in ipairs(AC.db.milestones or {}) do
+        if m.type == "custom_note" and noteId and m.id == noteId then found = true; break end
+    end
+    if not found then return false end
     if AC.db.summary.featuredQuoteId == noteId then
         AC.db.summary.featuredQuoteId = nil
     else
         AC.db.summary.featuredQuoteId = noteId
     end
+    if AC.MarkDirty then AC.MarkDirty("meta") end
+    if AC.RefreshOpenPoster then AC.RefreshOpenPoster() end
     if AC.RefreshUI then AC.RefreshUI() end
     return true
 end

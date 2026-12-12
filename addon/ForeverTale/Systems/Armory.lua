@@ -18,6 +18,8 @@ local TRACKED_SLOTS = {
     { id = 3,  name = "肩部", isWeapon = false },
     { id = 15, name = "背部", isWeapon = false },
     { id = 5,  name = "胸部", isWeapon = false },
+    { id = 4,  name = "衬衣", isWeapon = false },
+    { id = 19, name = "战袍", isWeapon = false },
     { id = 9,  name = "手腕", isWeapon = false },
     { id = 10, name = "手部", isWeapon = false },
     { id = 6,  name = "腰部", isWeapon = false },
@@ -75,6 +77,7 @@ local tmogCache = {
 -- Active equipped itemIDs per slot for lifetime/evolution tracking
 local activeSlots = {} -- [slotId] = itemId
 local activeItemSet = {} -- [itemId] = true (O(1) equipped lookup for UI)
+local activeDB, pending = nil, {}
 local tmogRefreshTimer = nil
 local SELF_LOOT_PREFIXES = {}
 local SELF_CRAFT_PREFIXES = {}
@@ -143,6 +146,23 @@ local function IsCraftLootMessage(msg)
     return false
 end
 
+local function SafeGetItemInfo(itemOrLink)
+    local fn = (C_Item and C_Item.GetItemInfo) or GetItemInfo
+    if type(fn) ~= "function" or not itemOrLink then return nil end
+    local name, link, quality, iLevel, _, itemType, itemSubType, _, _, icon = AC.SafeCall(fn, itemOrLink)
+    name = AC.SafeString(name, "")
+    if name == "" then return nil end
+    return {
+        name = name,
+        link = AC.SafeString(link, ""),
+        quality = AC.ReadCounter(quality),
+        itemLevel = AC.SafeNumber(iLevel, 0),
+        itemType = AC.SafeString(itemType, ""),
+        itemSubType = AC.SafeString(itemSubType, ""),
+        icon = AC.Readable(icon),
+    }
+end
+
 local function IsEquippableGearItem(itemId)
     if not itemId or itemId <= 0 then return false end
     local fn = (C_Item and type(C_Item.GetItemInfoInstant) == "function" and C_Item.GetItemInfoInstant)
@@ -153,6 +173,7 @@ local function IsEquippableGearItem(itemId)
             if type(equipLoc) == "string" and equipLoc ~= "" and equipLoc ~= "INVTYPE_BAG" and equipLoc ~= "INVTYPE_QUIVER" then
                 return true
             end
+            classID = AC.ReadCounter(classID)
             if classID == 2 or classID == 4 then
                 return true
             end
@@ -179,36 +200,16 @@ local function IsSelfLootMessage(msg)
     return false
 end
 
-local function SafeGetItemInfo(itemOrLink)
-    local fn = (C_Item and C_Item.GetItemInfo) or GetItemInfo
-    if type(fn) ~= "function" or not itemOrLink then
-        return nil
-    end
-    local ok, name, link, quality, iLevel, _, itemType, itemSubType, _, _, icon = pcall(fn, itemOrLink)
-    if not ok or not name or not AC.IsSafeValue(name) then
-        return nil
-    end
-    return {
-        name = AC.SafeString(name, ""),
-        link = AC.SafeString(link, ""),
-        quality = AC.SafeNumber(quality, 1),
-        itemLevel = AC.SafeNumber(iLevel, 0),
-        itemType = AC.SafeString(itemType, ""),
-        itemSubType = AC.SafeString(itemSubType, ""),
-        icon = AC.IsSafeValue(icon) and icon or "Interface\\Icons\\INV_Sword_04",
-    }
-end
-
 local function SafeGetItemIcon(itemId)
     if C_Item and type(C_Item.GetItemIconByID) == "function" then
         local ok, ic = pcall(C_Item.GetItemIconByID, itemId)
-        if ok and ic and AC.IsSafeValue(ic) then
+        if ok and AC.IsSafeValue(ic) and ic then
             return ic
         end
     end
     if type(GetItemIcon) == "function" then
         local ok, ic = pcall(GetItemIcon, itemId)
-        if ok and ic and AC.IsSafeValue(ic) then
+        if ok and AC.IsSafeValue(ic) and ic then
             return ic
         end
     end
@@ -220,12 +221,44 @@ local function ParseItemIdFromLink(link)
         return 0
     end
     local id = link:match("item:(%d+)")
-    return tonumber(id) or 0
+    return AC.ReadCounter(id) or 0
+end
+
+local function ReadSlotValue(fn, slotId)
+    if type(fn) ~= "function" then return nil, nil end
+    local ok, value = pcall(fn, "player", slotId)
+    if not ok or not AC.IsSafeValue(value) then return nil, false end
+    return value, true
+end
+
+-- Return a positive item ID, zero for an observed empty slot, or nil for an
+-- inconclusive read. A missing link alone does not mean the item was removed.
+function Armory.ReadInventorySlot(slotId)
+    slotId = AC.ReadCounter(slotId)
+    if not SLOT_BY_ID[slotId] then return nil end
+    local rawId, idOK = ReadSlotValue(GetInventoryItemID, slotId)
+    local link, linkOK = ReadSlotValue(GetInventoryItemLink, slotId)
+    local tex, texOK = ReadSlotValue(GetInventoryItemTexture, slotId)
+    if tex == 0 or tex == "" then tex = nil end
+    if tex ~= nil and type(tex) ~= "number" and type(tex) ~= "string" then tex, texOK = nil, false end
+    local id, linked = AC.ReadCounter(rawId), ParseItemIdFromLink(link)
+    if linked > 0 then
+        if id and id > 0 and id ~= linked then return nil, nil, tex end
+        return linked, link, tex
+    end
+    if id and id > 0 then return id, nil, tex end
+    if tex ~= nil or idOK == false or linkOK == false or texOK == false
+        or (not idOK and not linkOK) or (rawId ~= nil and id ~= 0)
+        or (link ~= nil and link ~= "") then return nil, nil, tex end
+    return 0
 end
 
 local function EnsureGearDB()
     if not AC.db then
         return nil
+    end
+    if AC.db ~= activeDB then
+        activeDB, activeSlots, activeItemSet, pending = AC.db, {}, {}, {}
     end
     AC.db.gearCatalog = AC.db.gearCatalog or {}
     AC.db.gearHistory = AC.db.gearHistory or {}
@@ -558,26 +591,20 @@ end
 -- 2. Personal Equipment Lifetime & Evolution Tracking (Passive, Zero CLEU)
 -- ============================================================================
 
-local function RecordGearItem(slotId, itemLink, isSwap)
-    local db = EnsureGearDB()
-    if not db or not itemLink or itemLink == "" then
-        return nil
-    end
-    local itemId = ParseItemIdFromLink(itemLink)
-    if itemId <= 0 then
-        return nil
-    end
-
-    local slotDef = SLOT_BY_ID[slotId]
-    local slotName = slotDef and slotDef.name or (L["栏位"] .. tostring(slotId))
-    local isWeapon = slotDef and slotDef.isWeapon or false
-    local info = SafeGetItemInfo(itemLink)
-    local lv = AC.SafeNumber(AC.SafeCall(UnitLevel, "player"), (db.summary and db.summary.currentLevel) or 1)
+local function Observation(db)
     local _, zone = AC.GetPlayerMapInfo()
-    local now = AC.Now()
+    local level = AC.ReadCounter(AC.SafeCall(UnitLevel, "player"))
+    if not level or level == 0 then level = (db.summary and db.summary.currentLevel) or 1 end
+    return { level = level, zone = zone or L["艾泽拉斯"], at = AC.Now() }
+end
 
+local function RecordGearItem(db, slotId, itemId, link, tex, isSwap, observation)
+    local slotDef = SLOT_BY_ID[slotId]
+    local slotName, isWeapon = slotDef.name, slotDef.isWeapon
+    local info = SafeGetItemInfo(link or itemId)
+    local lv, zone, now = observation.level, observation.zone, observation.at
     local rec = db.gearCatalog[itemId]
-    local isNewToCatalog = (rec == nil)
+    local quality = AC.ReadCounter(AC.SafeCall(GetInventoryItemQuality, "player", slotId)) or (info and info.quality)
     if not rec then
         local originType = isSwap and "equip" or "baseline"
         local originZone = zone or L["艾泽拉斯"]
@@ -587,7 +614,7 @@ local function RecordGearItem(slotId, itemLink, isSwap)
         if isSwap and db.recentLootOrigins and db.recentLootOrigins[itemId] then
             local loot = db.recentLootOrigins[itemId]
             -- Match looted/crafted/quested gear (up to 90 days in bags/bank) so real acquisition time & zone are preserved!
-            if (now - (loot.at or 0)) <= 90 * 86400 then
+            if loot.at and loot.at > 0 and now >= loot.at and now - loot.at <= 90 * 86400 then
                 originType = loot.source or "loot"
                 originZone = loot.zone or originZone
                 originLevel = loot.level or originLevel
@@ -597,10 +624,10 @@ local function RecordGearItem(slotId, itemLink, isSwap)
         end
         rec = {
             itemId = itemId,
-            name = (info and info.name ~= "" and info.name) or itemLink:match("%[(.-)%]") or (L["物品 #"] .. tostring(itemId)),
-            link = itemLink,
-            icon = (info and info.icon) or SafeGetItemIcon(itemId),
-            quality = (info and info.quality) or 1,
+            name = (info and info.name) or (link and link:match("%[(.-)%]")) or (L["物品 #"] .. tostring(itemId)),
+            link = link or ("item:" .. tostring(itemId)),
+            icon = tex or (info and info.icon) or SafeGetItemIcon(itemId),
+            quality = quality or 1,
             itemLevel = (info and info.itemLevel) or 0,
             slotId = slotId,
             slotName = slotName,
@@ -619,12 +646,19 @@ local function RecordGearItem(slotId, itemLink, isSwap)
         }
         db.gearCatalog[itemId] = rec
     else
-        rec.lastSeenAt = now
-        rec.link = itemLink
+        rec.lastSeenAt = math.max(now, rec.lastSeenAt or 0)
+        rec.itemId = itemId
+        if link then
+            rec.link = link
+            if not rec.name or rec.name == L["物品 #"] .. tostring(itemId) then
+                rec.name = link:match("%[(.-)%]") or rec.name
+            end
+        end
+        if quality then rec.quality = quality end
+        if tex then rec.icon = tex end
         if info then
-            if info.name ~= "" then rec.name = info.name end
-            if info.icon then rec.icon = info.icon end
-            if info.quality then rec.quality = info.quality end
+            rec.name = info.name
+            if not tex and info.icon then rec.icon = info.icon end
             if info.itemLevel and info.itemLevel > 0 then rec.itemLevel = info.itemLevel end
             if info.itemSubType ~= "" then rec.equipType = info.itemSubType end
         end
@@ -632,58 +666,124 @@ local function RecordGearItem(slotId, itemLink, isSwap)
         if lv > (rec.maxLevel or 0) then rec.maxLevel = lv end
     end
 
-    local prevId = activeSlots[slotId]
-    activeSlots[slotId] = itemId
-    RebuildActiveItemSet()
+    return rec, info
+end
 
-    if isSwap and prevId and prevId ~= itemId then
-        local prevRec = db.gearCatalog[prevId]
-        local shouldLog = isWeapon or (rec.quality or 1) >= 2 or isNewToCatalog
-        if shouldLog then
-            table.insert(db.gearHistory, {
-                id = AC.NextEventId(),
-                occurredAt = now,
-                level = lv,
-                zone = zone or L["艾泽拉斯"],
-                slotId = slotId,
-                slotName = slotName,
-                isWeapon = isWeapon,
-                itemId = itemId,
-                name = rec.name,
-                link = rec.link,
-                icon = rec.icon,
-                quality = rec.quality,
-                equipType = rec.equipType,
-                prevItemId = prevId,
-                prevName = prevRec and prevRec.name or "",
-                prevSec = prevRec and (prevRec.equippedSec or 0) or 0,
-            })
-            if #db.gearHistory > 150 then
-                table.remove(db.gearHistory, 1)
-            end
+local function FillHistoryItem(row, rec)
+    row.name, row.link, row.icon = rec.name, rec.link, rec.icon
+    row.quality, row.itemLevel, row.equipType = rec.quality, rec.itemLevel, rec.equipType
+end
+
+local function RecordChange(db, slotId, prevId, rec, observation)
+    local slot = SLOT_BY_ID[slotId]
+    local prev = db.gearCatalog[prevId]
+    local row = {
+        id = AC.NextEventId(), occurredAt = observation.at, level = observation.level, zone = observation.zone,
+        slotId = slotId, slotName = slot.name, isWeapon = slot.isWeapon,
+        prevItemId = prevId or 0, prevName = prev and prev.name or "", prevSec = prev and prev.equippedSec or 0,
+        itemId = rec and rec.itemId or 0,
+    }
+    if rec then
+        FillHistoryItem(row, rec)
+    else
+        row.unequipped, row.name = true, L["空槽位"]
+        row.icon = prev and prev.icon
+    end
+    local history = db.gearHistory
+    -- A delayed read in one slot can finish after a newer event in another.
+    local index = #history + 1
+    while index > 1 and (history[index - 1].occurredAt or 0) > row.occurredAt do index = index - 1 end
+    table.insert(history, index, row)
+    if #history > 150 then table.remove(history, 1) end
+    return row
+end
+
+-- Some clients invert the second PLAYER_EQUIPMENT_CHANGED argument. Confirm
+-- removals from repeated reads and reject a whole inventory going unavailable.
+local function OtherSlotsReadable(slotId)
+    local others = false
+    for id in pairs(activeSlots) do
+        if id ~= slotId then
+            others = true
+            if (Armory.ReadInventorySlot(id) or 0) > 0 then return true end
         end
     end
+    return not others
+end
 
-    return rec
+local RETRIES = { 0.25, 0.75, 1.5 }
+local function ObserveSlot(db, slotId, observation, isSwap, attempt, wasEmpty, historyRow)
+    local itemId, link, tex = Armory.ReadInventorySlot(slotId)
+    -- Once a change is recorded, a retry may only supply missing details.
+    if historyRow and itemId ~= historyRow.itemId then
+        pending[slotId] = nil
+        return false
+    end
+    local prevId = activeSlots[slotId]
+    local changed, retry = false, false
+    if itemId and itemId > 0 then
+        local rec, info = RecordGearItem(db, slotId, itemId, link, tex, isSwap, observation)
+        changed = itemId ~= prevId
+        if changed then
+            activeSlots[slotId] = itemId
+            if isSwap or prevId then
+                historyRow = RecordChange(db, slotId, prevId, rec, observation)
+            end
+        elseif historyRow and historyRow.itemId == itemId then
+            FillHistoryItem(historyRow, rec)
+        end
+        if not info and attempt == 0 and C_Item and C_Item.RequestLoadItemDataByID then
+            AC.SafeCall(C_Item.RequestLoadItemDataByID, itemId)
+        end
+        -- On the event frame even the old ID may still be visible.
+        retry = (isSwap and not changed and not historyRow)
+            or (not link and type(GetInventoryItemLink) == "function")
+            or (not info and ((C_Item and C_Item.GetItemInfo) or GetItemInfo))
+    elseif isSwap then
+        if itemId == 0 and prevId and wasEmpty and OtherSlotsReadable(slotId) then
+            activeSlots[slotId] = nil
+            RecordChange(db, slotId, prevId, nil, observation)
+            changed = true
+        else
+            retry = true
+        end
+    elseif itemId == nil then
+        retry = true
+    end
+    if retry and RETRIES[attempt + 1] and C_Timer and C_Timer.After then
+        pending[slotId] = observation
+        C_Timer.After(RETRIES[attempt + 1], function()
+            if AC.db == db and pending[slotId] == observation then
+                ObserveSlot(db, slotId, observation, isSwap, attempt + 1, itemId == 0, historyRow)
+            end
+        end)
+    else
+        pending[slotId] = nil
+    end
+    if changed and (isSwap or attempt > 0) then
+        RebuildActiveItemSet()
+        AC.MarkDirty("gear", "stamps")
+        if isSwap and AC.RefreshUI then AC.RefreshUI() end
+    end
+    return changed
 end
 
 function Armory.ScanEquippedSlots(isSwap)
-    if type(GetInventoryItemLink) ~= "function" then
-        return
-    end
+    if type(GetInventoryItemLink) ~= "function" and type(GetInventoryItemID) ~= "function" then return end
     local db = EnsureGearDB()
-    if db then
-        Armory.HealLegacyOrigins(db)
-    end
+    if not db then return end
+    Armory.HealLegacyOrigins(db)
+    local observation, changed = Observation(db), false
     for _, slot in ipairs(TRACKED_SLOTS) do
-        local link = AC.SafeString(AC.SafeCall(GetInventoryItemLink, "player", slot.id), "")
-        if link ~= "" then
-            RecordGearItem(slot.id, link, isSwap)
-        else
-            activeSlots[slot.id] = nil
+        -- Passive scans cannot turn transiently missing links into removals.
+        if isSwap or not pending[slot.id] then
+            if ObserveSlot(db, slot.id, observation, isSwap, 0) then changed = true end
         end
     end
-    RebuildActiveItemSet()
+    if changed and not isSwap then
+        RebuildActiveItemSet()
+        AC.MarkDirty("gear", "stamps")
+    end
 end
 
 function Armory.TickEquipped(dt)
@@ -828,22 +928,15 @@ AC.RegisterEvent("PLAYER_LOGIN", function()
     end
 end)
 
-AC.RegisterEvent("PLAYER_EQUIPMENT_CHANGED", function(slotId, hasCurrent)
-    if not SLOT_BY_ID[slotId] then
-        return
-    end
-    if hasCurrent == false then
-        activeSlots[slotId] = nil
-        RebuildActiveItemSet()
-        return
-    end
-    if type(GetInventoryItemLink) == "function" then
-        local link = AC.SafeString(AC.SafeCall(GetInventoryItemLink, "player", slotId), "")
-        if link ~= "" then
-            RecordGearItem(slotId, link, true)
-            if AC.RefreshUI then AC.RefreshUI() end
-        end
-    end
+AC.RegisterEvent("PLAYER_ENTERING_WORLD", function()
+    if AC.db and not next(activeSlots) then Armory.ScanEquippedSlots(false) end
+end)
+
+AC.RegisterEvent("PLAYER_EQUIPMENT_CHANGED", function(slotId)
+    slotId = AC.ReadCounter(slotId)
+    if not SLOT_BY_ID[slotId] then return end
+    local db = EnsureGearDB()
+    if db then ObserveSlot(db, slotId, Observation(db), true, 0) end
 end)
 
 AC.RegisterEvent("CHAT_MSG_LOOT", function(msg)

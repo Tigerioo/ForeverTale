@@ -953,3 +953,204 @@ def test_schema_v8_compact_perf_core_layout_merge_and_cat_remap(tmp_path: Path) 
         proc = subprocess.run(["luajit", "-bl", str(out_lua)], capture_output=True, text=True)
         assert proc.returncode == 0, proc.stderr
 
+
+def test_v17_pvp_hunter_pets_and_root_telemetry_crdt_merge(tmp_path: Path) -> None:
+    """Verify lossless CRDT merge for v1.6/v1.7 pvpData, hunterPets, flightDurations, discoveries & instanceEntries."""
+    pc_a = {
+        "schemaVersion": 8,
+        "addonVersion": "1.6.2",
+        "flightDurations": {"暴风城|湖畔镇": 112, "暴风城|铁炉堡": 210},
+        "hunterPetDiscoveries": {
+            99001: {
+                "npcId": 99001,
+                "name": "河林霜狼",
+                "family": "wolf",
+                "level": 35,
+                "zone": "河林",
+                "discoveredAt": 1796000000,
+                "lastSeenAt": 1796000100,
+            }
+        },
+        "instanceEntries": [
+            {"t": 1796200000, "name": "血色修道院", "char": "风行者"},
+        ],
+        "characters": {
+            "Player-V17-1": {
+                "meta": {"charGuid": "Player-V17-1", "name": "风行者", "realm": "无限服", "createdAt": 1795000000},
+                "summary": {"currentLevel": 45, "totalPlayedSec": 90000, "lastMoney": 500000},
+                "pvpData": {
+                    "kills": [
+                        {
+                            "id": 1,
+                            "ts": 1796100000,
+                            "level": 44,
+                            "isBg": False,
+                            "zone": "荆棘谷",
+                            "victimName": "暗影刺客",
+                            "classToken": "ROGUE",
+                            "className": "潜行者",
+                            "victimLevel": 45,
+                            "honor": 188,
+                            "source": "chat",
+                        },
+                    ],
+                    "matches": [
+                        {"id": 1, "ts": 1796110000, "bgKey": "wsg", "name": "战歌峡谷", "won": True, "elapsedSec": 900, "kb": 8, "hk": 22, "deaths": 2, "honor": 1650},
+                    ],
+                    "duels": [
+                        {"id": 1, "ts": 1796120000, "opponent": "铁锤战士", "classToken": "WARRIOR", "className": "战士", "level": 45, "won": True, "zone": "铁炉堡"},
+                    ],
+                    "duelStreak": 2,
+                    "duelBestStreak": 4,
+                    "lastLifetimeHK": 120,
+                },
+                "hunterPets": {
+                    "roster": {
+                        "断牙|cat": {
+                            "key": "断牙|cat",
+                            "petUid": "pet-uid-01",
+                            "name": "断牙",
+                            "family": "豹",
+                            "familyKey": "cat",
+                            "npcId": 2850,
+                            "level": 44,
+                            "minLevel": 37,
+                            "maxLevel": 44,
+                            "activeSec": 14400,
+                            "killsTogether": 310,
+                            "bossKillsTogether": 5,
+                            "deaths": 2,
+                            "status": "active",
+                            "firstSeenAt": 1795500000,
+                            "lastSeenAt": 1796100000,
+                            "note": "荒芜之地蹲守6小时",
+                        }
+                    },
+                    "learnedSkills": {"bite": 6, "dash": 2},
+                    "tamedNotable": {2850: {"at": 1795500000, "zone": "荒芜之地", "level": 37, "petName": "断牙"}},
+                    "wishlist": {8211: True},
+                },
+                "dungeonStats": {
+                    "sm": {"entries": 5, "clears": 4, "totalSec": 7200, "lastAt": 1796100000, "name": "血色修道院"},
+                    "zf": {"entries": 2, "clears": 2, "totalSec": 3600, "lastAt": 1796150000, "name": "祖尔法拉克"},
+                },
+            }
+        },
+    }
+
+    pc_b = {
+        "schemaVersion": 8,
+        "addonVersion": "1.7.0",
+        "flightDurations": {"暴风城|湖畔镇": 115, "铁炉堡|湿地": 134},
+        "hunterPetDiscoveries": {
+            99001: {
+                "npcId": 99001,
+                "name": "河林霜狼",
+                "family": "wolf",
+                "level": 35,
+                "zone": "河林",
+                "discoveredAt": 1796050000,
+                "lastSeenAt": 1796200000,
+            },
+            99002: {
+                "npcId": 99002,
+                "name": "海加尔银熊",
+                "family": "bear",
+                "level": 58,
+                "zone": "海加尔山",
+                "discoveredAt": 1796210000,
+                "lastSeenAt": 1796210000,
+            },
+        },
+        "instanceEntries": [
+            {"t": 1796200000, "name": "血色修道院", "char": "风行者"},
+            {"t": 1796203600, "name": "奥达曼", "char": "风行者"},
+        ],
+        "characters": {
+            "Player-V17-1": {
+                "meta": {"charGuid": "Player-V17-1", "name": "风行者", "realm": "无限服", "createdAt": 1795000000},
+                "summary": {"currentLevel": 46, "totalPlayedSec": 98000, "lastMoney": 520000},
+                "pvpData": {
+                    "kills": [
+                        {"id": 1, "ts": 1796100000, "level": 44, "isBg": False, "zone": "荆棘谷", "victimName": "暗影刺客", "honor": 0, "source": "api_delta"},
+                        {"id": 2, "ts": 1796205000, "level": 46, "isBg": False, "zone": "塔纳利斯", "victimName": "寒冰法师", "classToken": "MAGE", "className": "法师", "victimLevel": 46, "honor": 210, "source": "chat"},
+                    ],
+                    "matches": [
+                        {"id": 2, "ts": 1796215000, "bgKey": "ab", "name": "阿拉希盆地", "won": False, "elapsedSec": 1100, "kb": 4, "hk": 19, "deaths": 5, "honor": 980},
+                    ],
+                    "duels": [
+                        {"id": 2, "ts": 1796220000, "opponent": "圣光骑士", "classToken": "PALADIN", "className": "圣骑士", "level": 46, "won": False, "zone": "铁炉堡"},
+                    ],
+                    "duelStreak": 0,
+                    "duelBestStreak": 3,
+                    "lastLifetimeHK": 145,
+                    "_dedupedV162": True,
+                },
+                "hunterPets": {
+                    "roster": {
+                        "断牙|cat": {
+                            "key": "断牙|cat",
+                            "petUid": "pet-uid-01",
+                            "name": "断牙",
+                            "family": "豹",
+                            "familyKey": "cat",
+                            "npcId": 2850,
+                            "level": 46,
+                            "minLevel": 44,
+                            "maxLevel": 46,
+                            "activeSec": 19200,
+                            "killsTogether": 420,
+                            "bossKillsTogether": 7,
+                            "deaths": 3,
+                            "status": "stabled",
+                            "firstSeenAt": 1796000000,
+                            "lastSeenAt": 1796220000,
+                        }
+                    },
+                    "learnedSkills": {"bite": 7, "prowl": 2},
+                    "tamedNotable": {2850: {"at": 1795600000, "zone": "荒芜之地", "level": 37, "petName": "断牙"}},
+                    "wishlist": {8211: True, 11361: True},
+                },
+                "dungeonStats": {
+                    "sm": {"entries": 8, "clears": 7, "totalSec": 11400, "lastAt": 1796210000, "name": "血色修道院"},
+                    "mara": {"entries": 1, "clears": 1, "totalSec": 2900, "lastAt": 1796220000, "name": "玛拉顿"},
+                },
+            }
+        },
+    }
+
+    merged = merge_saved_variables_dicts([pc_a, pc_b])
+    assert merged["flightDurations"]["暴风城|湖畔镇"] == 115
+    assert merged["flightDurations"]["暴风城|铁炉堡"] == 210
+    assert merged["flightDurations"]["铁炉堡|湿地"] == 134
+    assert len(merged["hunterPetDiscoveries"]) == 2
+    assert merged["hunterPetDiscoveries"][99001]["discoveredAt"] == 1796000000
+    assert merged["hunterPetDiscoveries"][99001]["lastSeenAt"] == 1796200000
+    assert len(merged["instanceEntries"]) == 2
+
+    ch = merged["characters"]["Player-V17-1"]
+    pvp = ch["pvpData"]
+    assert len(pvp["kills"]) == 2
+    assert pvp["kills"][0]["classToken"] == "ROGUE" and pvp["kills"][0]["honor"] == 188
+    assert len(pvp["matches"]) == 2
+    assert len(pvp["duels"]) == 2
+    assert pvp["duelBestStreak"] == 4
+    assert pvp["duelStreak"] == 0
+    assert pvp["lastLifetimeHK"] == 145
+    assert pvp["_dedupedV162"] is True
+
+    hp = ch["hunterPets"]
+    bt = hp["roster"]["断牙|cat"]
+    assert bt["minLevel"] == 37 and bt["maxLevel"] == 46
+    assert bt["activeSec"] == 19200 and bt["killsTogether"] == 420
+    assert bt["firstSeenAt"] == 1795500000 and bt["note"] == "荒芜之地蹲守6小时"
+    assert hp["learnedSkills"]["bite"] == 7 and hp["learnedSkills"]["dash"] == 2 and hp["learnedSkills"]["prowl"] == 2
+    assert hp["tamedNotable"][2850]["at"] == 1795500000
+
+    ds = ch["dungeonStats"]
+    assert ds["sm"]["entries"] == 8 and ds["sm"]["clears"] == 7 and ds["sm"]["totalSec"] == 11400
+    assert ds["zf"]["entries"] == 2 and ds["mara"]["entries"] == 1
+
+    lua_text = dump_saved_variables(merged, "ForeverTaleDB")
+    reparsed = parse_saved_variables(lua_text)["ForeverTaleDB"]
+    assert merge_saved_variables_dicts([reparsed, pc_a, pc_b]) == merged

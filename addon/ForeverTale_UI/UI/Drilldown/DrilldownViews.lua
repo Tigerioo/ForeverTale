@@ -93,28 +93,33 @@ Drill.RegisterView("level_slice", function(parent, H)
     local v = CreateFrame("Frame", nil, parent)
     v:SetAllPoints(parent)
 
+    local bodyH = H.BODY_H or 556
+    local kpiW = 206
     v.kpis = {
-        dur   = C.CreateKPICard(v, 164, 64, L["本级耗时"], C.COLORS.textGold, C.COLORS.borderGold),
-        quest = C.CreateKPICard(v, 164, 64, L["本级任务与阵亡"], C.COLORS.textTeal),
-        gold  = C.CreateKPICard(v, 164, 64, L["本级金币净收支"], C.COLORS.textGreen),
-        gear  = C.CreateKPICard(v, 164, 64, L["本级换装与航次"], C.COLORS.textWarm),
+        dur   = C.CreateKPICard(v, kpiW, 64, L["本级耗时"], C.COLORS.textGold, C.COLORS.borderGold),
+        quest = C.CreateKPICard(v, kpiW, 64, L["本级任务与阵亡"], C.COLORS.textTeal),
+        gold  = C.CreateKPICard(v, kpiW, 64, L["本级金币净收支"], C.COLORS.textGreen),
+        gear  = C.CreateKPICard(v, kpiW, 64, L["本级换装与航次"], C.COLORS.textWarm),
     }
     v.kpis.dur:SetPoint("TOPLEFT", 0, 0)
-    v.kpis.quest:SetPoint("TOPLEFT", 172, 0)
-    v.kpis.gold:SetPoint("TOPLEFT", 344, 0)
-    v.kpis.gear:SetPoint("TOPLEFT", 516, 0)
+    v.kpis.quest:SetPoint("TOPLEFT", 216, 0)
+    v.kpis.gold:SetPoint("TOPLEFT", 432, 0)
+    v.kpis.gear:SetPoint("TOPLEFT", 648, 0)
 
-    local zCard = C.CreateCard(v, 286, 380)
+    local zCardW = 356
+    local evCardW = CONTENT_W - zCardW - 10
+    local colH = bodyH - 72
+    local zCard = C.CreateCard(v, zCardW, colH)
     zCard:SetPoint("TOPLEFT", 0, -72)
     _, v.zHint = H.AddSectionHeader(zCard, L["本级地图停留分布"], "", C.COLORS.textGold)
-    v.zScroll = C.CreateScrollArea(zCard, 266, 336)
+    v.zScroll = C.CreateScrollArea(zCard, zCardW - 20, colH - 44)
     v.zScroll:SetPoint("TOPLEFT", 10, -34)
     v.zPool = {}
 
-    local evCard = C.CreateCard(v, 388, 380, C.COLORS.borderGold)
-    evCard:SetPoint("TOPLEFT", 294, -72)
+    local evCard = C.CreateCard(v, evCardW, colH, C.COLORS.borderGold)
+    evCard:SetPoint("TOPLEFT", zCardW + 10, -72)
     _, v.evHint = H.AddSectionHeader(evCard, L["本级任务 / 换装 / 里程碑流水"], "", C.COLORS.textTeal)
-    v.evScroll = C.CreateScrollArea(evCard, 368, 336)
+    v.evScroll = C.CreateScrollArea(evCard, evCardW - 20, colH - 44)
     v.evScroll:SetPoint("TOPLEFT", 10, -34)
     v.evPool = {}
 
@@ -137,26 +142,62 @@ Drill.RegisterView("level_slice", function(parent, H)
         self.kpis.gear:SetData(string.format(L["%d 次换装"], #d.gear),
             string.format(L["坐鸟 %d 次"], #d.flights))
 
-        -- Left: Zones in this level
-        self.zHint:SetText(string.format(L["共 %d 处"], #d.zones))
+        -- Left: Zones in this level (percentage denominator uses true total duration so rows always reconcile!)
+        local untracked = (d.untrackedSec or 0)
+        local hasGap = (untracked >= 120 and (d.durationSec or 0) > 0)
+        local denom = math.max(d.durationSec or 0, d.totalZoneSec or 0, 1)
+        if hasGap then
+            self.zHint:SetText(string.format(L["%d 处 · 已记 %s"], #d.zones, AC.FormatShortDuration(d.totalZoneSec or 0)))
+        else
+            self.zHint:SetText(string.format(L["共 %d 处"], #d.zones))
+        end
         H.ClearPool(self.zPool)
         local zy = 0
-        local maxZ = (d.zones[1] and d.zones[1].seconds) or 1
+        local maxZ = math.max((d.zones[1] and d.zones[1].seconds) or 1, hasGap and untracked or 1)
+        local rowCount = 0
         for idx, zr in ipairs(d.zones) do
-            local bar = self.zPool[idx]
+            rowCount = rowCount + 1
+            local bar = self.zPool[rowCount]
             if not bar then
-                bar = C.CreateHorizontalBarRow(self.zScroll.content, 252, false)
-                self.zPool[idx] = bar
+                bar = C.CreateHorizontalBarRow(self.zScroll.content, 322, false)
+                self.zPool[rowCount] = bar
             end
             bar:ClearAllPoints()
             bar:SetPoint("TOPLEFT", 0, -zy)
-            local pct = d.totalZoneSec > 0 and math.floor((zr.seconds / d.totalZoneSec) * 100 + 0.5) or 0
+            local pct = math.floor((zr.seconds / denom) * 100 + 0.5)
             bar:SetRow(zr.zone, string.format("%s (%d%%)", AC.FormatShortDuration(zr.seconds), pct),
                 zr.seconds / math.max(1, maxZ), idx == 1 and "gold" or "teal")
             local targetZone = zr.zone
             bar:SetScript("OnClick", function()
                 Drill.Push("zone_dossier", { zone = targetZone }, targetZone)
             end)
+            bar:Show()
+            zy = zy + 32
+        end
+        if hasGap then
+            rowCount = rowCount + 1
+            local bar = self.zPool[rowCount]
+            if not bar then
+                bar = C.CreateHorizontalBarRow(self.zScroll.content, 322, false)
+                self.zPool[rowCount] = bar
+            end
+            bar:ClearAllPoints()
+            bar:SetPoint("TOPLEFT", 0, -zy)
+            local gapPct = math.floor((untracked / denom) * 100 + 0.5)
+            bar:SetRow(
+                L["其他 / 未归档时段"],
+                string.format("%s (%d%%)", AC.FormatShortDuration(untracked), gapPct),
+                untracked / math.max(1, maxZ),
+                "muted",
+                nil,
+                L["未归档在线时长"],
+                {
+                    string.format(L["本级官方总耗时（/played）：%s"], AC.FormatDuration(d.durationSec or 0)),
+                    string.format(L["已记录地图明细合计：%s"], AC.FormatDuration(d.totalZoneSec or 0)),
+                    L["差额通常来自装插件前、跨设备未同步或版本切换期间未落盘地图明细的在线时长。"],
+                }
+            )
+            bar:SetScript("OnClick", nil)
             bar:Show()
             zy = zy + 32
         end
@@ -168,7 +209,10 @@ Drill.RegisterView("level_slice", function(parent, H)
             stream[#stream + 1] = { ts = m.occurredAt or 0, tag = L["[高光]"], color = { 0.96, 0.82, 0.44 }, text = m.title or "", right = H.FormatDate(m.occurredAt) }
         end
         for _, g in ipairs(d.gear) do
-            stream[#stream + 1] = { ts = g.equippedAt or 0, tag = L["[换装]"], color = { 0.48, 0.88, 0.96 }, text = (g.name or "?") .. " (" .. (g.slotName or "") .. ")", right = H.FormatDate(g.equippedAt) }
+            local at = g.occurredAt or g.equippedAt or 0
+            local text = g.unequipped and string.format(L["[%s] 卸下 %s"], g.slotName or "", g.prevName or "")
+                or ((g.name or "?") .. " (" .. (g.slotName or "") .. ")")
+            stream[#stream + 1] = { ts = at, tag = L["[换装]"], color = { 0.48, 0.88, 0.96 }, text = text, right = H.FormatDate(at) }
         end
         for _, q in ipairs(d.quests) do
             stream[#stream + 1] = { ts = q.turnedInAt or 0, tag = L["[任务]"], color = { 0.50, 0.90, 0.64 }, text = q.title or "", right = q.zone or "" }
@@ -183,7 +227,7 @@ Drill.RegisterView("level_slice", function(parent, H)
         local ey = 0
         for idx = 1, math.min(120, #stream) do
             local ev = stream[idx]
-            local row = MakeTextRow(self.evPool, idx, self.evScroll.content, 354, 24)
+            local row = MakeTextRow(self.evPool, idx, self.evScroll.content, 454, 24)
             row:ClearAllPoints()
             row:SetPoint("TOPLEFT", 0, -ey)
             C.ApplyBox(row, { 0.095, 0.088, 0.076, 0.82 }, { 0.24, 0.20, 0.15, 0.55 }, 1)
@@ -692,19 +736,40 @@ Drill.RegisterView("boss_dossier", function(parent, H)
     v.gNavBtn:SetPoint("RIGHT", -12, 0)
     v.gNavBtn:Hide()
 
-    local leftCard = C.CreateCard(v, 336, 318)
+    local bodyH = H.BODY_H or 556
+    local leftW = math.floor((CONTENT_W - 10) / 2)
+    local rightW = CONTENT_W - leftW - 10
+    local colH = bodyH - 134
+
+    local leftCard = C.CreateCard(v, leftW, colH)
     leftCard:SetPoint("TOPLEFT", 0, -134)
     _, v.eHint = H.AddSectionHeader(leftCard, L["副本任务链 & 讨伐流水"], "", C.COLORS.textGold)
-    v.eScroll = C.CreateScrollArea(leftCard, 316, 274)
+    v.eScroll = C.CreateScrollArea(leftCard, leftW - 20, colH - 44)
     v.eScroll:SetPoint("TOPLEFT", 10, -34)
     v.ePool = {}
+    v.eEmpty = v.eScroll.content:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+    v.eEmpty:SetPoint("TOPLEFT", 8, -10)
+    v.eEmpty:SetWidth(leftW - 44)
+    v.eEmpty:SetJustifyH("LEFT")
+    v.eEmpty:SetWordWrap(true)
+    v.eEmpty:SetSpacing(4)
+    v.eEmpty:SetTextColor(0.62, 0.58, 0.50)
+    v.eEmpty:Hide()
 
-    local rightCard = C.CreateCard(v, 338, 318, { 0.26, 0.62, 0.58, 0.88 })
-    rightCard:SetPoint("TOPLEFT", 344, -134)
-    _, v.aHint = H.AddSectionHeader(rightCard, L["曾与你并肩攻克该本的战友"], "", C.COLORS.textTeal)
-    v.aScroll = C.CreateScrollArea(rightCard, 318, 274)
+    local rightCard = C.CreateCard(v, rightW, colH, { 0.26, 0.62, 0.58, 0.88 })
+    rightCard:SetPoint("TOPLEFT", leftW + 10, -134)
+    _, v.aHint = H.AddSectionHeader(rightCard, L["并肩战友"], "", C.COLORS.textTeal)
+    v.aScroll = C.CreateScrollArea(rightCard, rightW - 20, colH - 44)
     v.aScroll:SetPoint("TOPLEFT", 10, -34)
     v.aPool = {}
+    v.aEmpty = v.aScroll.content:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+    v.aEmpty:SetPoint("TOPLEFT", 8, -10)
+    v.aEmpty:SetWidth(rightW - 44)
+    v.aEmpty:SetJustifyH("LEFT")
+    v.aEmpty:SetWordWrap(true)
+    v.aEmpty:SetSpacing(4)
+    v.aEmpty:SetTextColor(0.62, 0.58, 0.50)
+    v.aEmpty:Hide()
 
     function v:Refresh(params)
         local d = AC.DeepData and AC.DeepData.GetBossDossier(H.GetCharKey(), params and params.boss) or nil
@@ -719,7 +784,8 @@ Drill.RegisterView("boss_dossier", function(parent, H)
         -- Dungeon Entrance & Strategy Guide + 1-Click 3D Waypoint
         local dg = AC.Guide and AC.Guide.FindDungeonGuide and (AC.Guide.FindDungeonGuide(d.dungeon) or AC.Guide.FindDungeonGuide(d.boss)) or nil
         if dg then
-            self.gBadge:SetText(string.format(L["副本指引 · 推荐 %s · %s (%.1f, %.1f)"], dg.lv or "", L[dg.zone] or dg.zone or "", dg.x or 50, dg.y or 50))
+            local lvSafe = (dg.lv or ""):gsub("\226\128\147", "-")
+            self.gBadge:SetText(string.format(L["副本指引 · 推荐 %s · %s (%.1f, %.1f)"], lvSafe, L[dg.zone] or dg.zone or "", dg.x or 50, dg.y or 50))
             self.gTip:SetText(L[dg.tip] or dg.tip or "")
             local navMap = dg.mapId
             if (not navMap or navMap == 0) and AC.AtlasData and AC.AtlasData.ResolveZoneMapID then
@@ -752,10 +818,12 @@ Drill.RegisterView("boss_dossier", function(parent, H)
             and AC.Guide.GetQuestChains(H.GetCharKey(), nil, d.dungeon) or {}
         self.eHint:SetText(string.format(L["%d 项任务 · %d 次讨伐"], #chains, #d.encounters))
         H.ClearPool(self.ePool)
+        self.eEmpty:Hide()
+        local rowW = leftW - 36
         local ey, poolIdx = 0, 0
         for _, ch in ipairs(chains) do
             poolIdx = poolIdx + 1
-            local row = MakeTextRow(self.ePool, poolIdx, self.eScroll.content, 302, 30)
+            local row = MakeTextRow(self.ePool, poolIdx, self.eScroll.content, rowW, 30)
             row:ClearAllPoints()
             row:SetPoint("TOPLEFT", 0, -ey)
             local doneAll = (ch.status == "done")
@@ -785,7 +853,7 @@ Drill.RegisterView("boss_dossier", function(parent, H)
         end
         for _, m in ipairs(d.encounters) do
             poolIdx = poolIdx + 1
-            local row = MakeTextRow(self.ePool, poolIdx, self.eScroll.content, 302, 28)
+            local row = MakeTextRow(self.ePool, poolIdx, self.eScroll.content, rowW, 28)
             row:ClearAllPoints()
             row:SetPoint("TOPLEFT", 0, -ey)
             C.ApplyBox(row, { 0.10, 0.09, 0.075, 0.88 }, { 0.36, 0.28, 0.18, 0.65 }, 1)
@@ -801,22 +869,19 @@ Drill.RegisterView("boss_dossier", function(parent, H)
             ey = ey + 30
         end
         if poolIdx == 0 then
-            local row = MakeTextRow(self.ePool, 1, self.eScroll.content, 302, 42)
-            row:SetPoint("TOPLEFT", 0, 0)
-            row.left:SetText(d.kills > 0 and L["该首领击杀来自暴雪官方历史统计，装插件后再次击败将记录耗时与战友。"] or L["暂未击杀记录，通关后将自动留存战斗时长与队伍人数。"])
-            row.left:SetTextColor(0.60, 0.56, 0.48)
-            row.right:SetText("")
-            row:SetScript("OnClick", nil)
-            row:Show()
-            ey = 44
+            self.eEmpty:SetText(d.kills > 0 and L["该首领击杀来自暴雪官方历史统计，装插件后再次击败将记录耗时与战友。"] or L["暂未击杀记录，通关后将自动留存战斗时长与队伍人数。"])
+            self.eEmpty:Show()
+            ey = 64
         end
         self.eScroll:SetContentHeight(math.max(10, ey))
 
         self.aHint:SetText(string.format(L["%d 位战友 · 点击查档案"], #d.allies))
         H.ClearPool(self.aPool)
+        self.aEmpty:Hide()
+        local aRowW = rightW - 36
         local ay = 0
         for idx, al in ipairs(d.allies) do
-            local row = MakeTextRow(self.aPool, idx, self.aScroll.content, 304, 34)
+            local row = MakeTextRow(self.aPool, idx, self.aScroll.content, aRowW, 34)
             row:ClearAllPoints()
             row:SetPoint("TOPLEFT", 0, -ay)
             C.ApplyBox(row, { 0.09, 0.115, 0.108, 0.92 }, { 0.28, 0.62, 0.56, 0.80 }, 1)
@@ -833,13 +898,9 @@ Drill.RegisterView("boss_dossier", function(parent, H)
             ay = ay + 38
         end
         if #d.allies == 0 then
-            local row = MakeTextRow(self.aPool, 1, self.aScroll.content, 304, 42)
-            row:SetPoint("TOPLEFT", 0, 0)
-            row.left:SetText(L["暂无关联战友记录，下次组队打该副本后将自动双向关联。"])
-            row.left:SetTextColor(0.60, 0.56, 0.48)
-            row.right:SetText("")
-            row:Show()
-            ay = 44
+            self.aEmpty:SetText(L["暂无关联战友记录，下次组队打该副本后将自动双向关联。"])
+            self.aEmpty:Show()
+            ay = 64
         end
         self.aScroll:SetContentHeight(math.max(10, ay))
     end
@@ -865,17 +926,22 @@ Drill.RegisterView("companion_dossier", function(parent, H)
     v.cStat:SetPoint("RIGHT", -16, 0)
     v.cStat:SetTextColor(0.96, 0.84, 0.48)
 
-    local leftCard = C.CreateCard(v, 286, 378)
+    local bodyH = H.BODY_H or 556
+    local leftW = 356
+    local rightW = CONTENT_W - leftW - 10
+    local colH = bodyH - 74
+
+    local leftCard = C.CreateCard(v, leftW, colH)
     leftCard:SetPoint("TOPLEFT", 0, -74)
     _, v.dHint = H.AddSectionHeader(leftCard, L["并肩副本分布 & 跨角色记忆"], "", C.COLORS.textGold)
-    v.dScroll = C.CreateScrollArea(leftCard, 266, 334)
+    v.dScroll = C.CreateScrollArea(leftCard, leftW - 20, colH - 44)
     v.dScroll:SetPoint("TOPLEFT", 10, -34)
     v.dPool = {}
 
-    local rightCard = C.CreateCard(v, 388, 378, C.COLORS.borderGold)
-    rightCard:SetPoint("TOPLEFT", 294, -74)
+    local rightCard = C.CreateCard(v, rightW, colH, C.COLORS.borderGold)
+    rightCard:SetPoint("TOPLEFT", leftW + 10, -74)
     _, v.rHint = H.AddSectionHeader(rightCard, L["历次同打副本完整流水"], "", C.COLORS.textTeal)
-    v.rScroll = C.CreateScrollArea(rightCard, 368, 334)
+    v.rScroll = C.CreateScrollArea(rightCard, rightW - 20, colH - 44)
     v.rScroll:SetPoint("TOPLEFT", 10, -34)
     v.rPool = {}
 
@@ -908,7 +974,7 @@ Drill.RegisterView("companion_dossier", function(parent, H)
         for idx, dm in ipairs(d.byDungeon) do
             local bar = self.dPool[idx]
             if not bar then
-                bar = C.CreateHorizontalBarRow(self.dScroll.content, 252, false)
+                bar = C.CreateHorizontalBarRow(self.dScroll.content, 322, false)
                 self.dPool[idx] = bar
             end
             bar:ClearAllPoints()
@@ -919,7 +985,7 @@ Drill.RegisterView("companion_dossier", function(parent, H)
             dy = dy + 32
         end
         for idx, alt in ipairs(d.altShared or {}) do
-            local row = MakeTextRow(self.dPool, #d.byDungeon + idx, self.dScroll.content, 252, 24)
+            local row = MakeTextRow(self.dPool, #d.byDungeon + idx, self.dScroll.content, 322, 24)
             row:ClearAllPoints()
             row:SetPoint("TOPLEFT", 0, -dy - 6)
             C.ApplyBox(row, { 0.10, 0.09, 0.075, 0.88 }, { 0.56, 0.44, 0.22, 0.72 }, 1)
@@ -936,7 +1002,7 @@ Drill.RegisterView("companion_dossier", function(parent, H)
         H.ClearPool(self.rPool)
         local ry = 0
         for idx, r in ipairs(d.runs) do
-            local row = MakeTextRow(self.rPool, idx, self.rScroll.content, 354, 30)
+            local row = MakeTextRow(self.rPool, idx, self.rScroll.content, 454, 30)
             row:ClearAllPoints()
             row:SetPoint("TOPLEFT", 0, -ry)
             C.ApplyBox(row, { 0.095, 0.105, 0.10, 0.88 }, { 0.26, 0.54, 0.50, 0.65 }, 1)
@@ -1556,26 +1622,46 @@ Drill.RegisterView("chronicle_archive", function(parent, H)
 
     local catFilter = "all"
     local searchText = ""
+    local page, perPage = 1, 9
+    local function changePage(target)
+        page = target
+        v.scroll:ResetScroll()
+        v:Refresh()
+    end
+
+    if StaticPopupDialogs then
+        StaticPopupDialogs.FOREVERTALE_DELETE_NOTE = {
+            text = L["确定删除这条随笔？此操作无法撤销。"] .. "\n\n%s",
+            button1 = L["删除"], button2 = CANCEL or L["取消"],
+            OnAccept = function(_, d)
+                if d and d.charKey == AC.charKey and H.GetCharKey() == d.charKey then
+                    AC.DeleteCustomNote(d.id, d.occurredAt, d.title)
+                end
+            end,
+            timeout = 60, whileDead = true, hideOnEscape = true,
+        }
+    end
 
     local topBar = C.CreateCard(v, CONTENT_W, 34)
     topBar:SetPoint("TOPLEFT", 0, 0)
 
     local cDefs = {
-        { key = "all",      label = L["全部"],   w = 46 },
-        { key = "note",     label = L["随笔"],   w = 46 },
-        { key = "level",    label = L["升级"],   w = 46 },
-        { key = "boss",     label = L["首领"],   w = 46 },
-        { key = "heritage", label = L["传承"],   w = 46 },
-        { key = "wealth",   label = L["财富"],   w = 46 },
-        { key = "pvp",      label = L["雪耻"],   w = 46 },
+        { key = "all",      label = L["全部"],   w = 78 },
+        { key = "note",     label = L["随笔"],   w = 78 },
+        { key = "level",    label = L["升级"],   w = 78 },
+        { key = "boss",     label = L["首领"],   w = 78 },
+        { key = "heritage", label = L["传承"],   w = 78 },
+        { key = "wealth",   label = L["财富"],   w = 78 },
+        { key = "pvp",      label = L["雪耻"],   w = 78 },
     }
     v.cBtns = {}
     local cx = 8
     for _, cd in ipairs(cDefs) do
         local b = C.CreatePillButton(topBar, cd.label, cd.w, 22, function()
             catFilter = cd.key
-            v:Refresh()
+            changePage(1)
         end)
+        b:SetWidth(cd.w)
         b:SetPoint("LEFT", cx, 0)
         v.cBtns[cd.key] = b
         cx = cx + cd.w + 4
@@ -1597,20 +1683,41 @@ Drill.RegisterView("chronicle_archive", function(parent, H)
         ph:SetShown(txt == "")
         if txt ~= searchText then
             searchText = txt
-            v:Refresh()
+            changePage(1)
         end
     end)
     sb:SetScript("OnEscapePressed", function(self) self:ClearFocus() end)
     sb:SetScript("OnEnterPressed", function(self) self:ClearFocus() end)
 
-    local listCard = C.CreateCard(v, CONTENT_W, 410, C.COLORS.borderGold)
+    local listCard = C.CreateCard(v, CONTENT_W, H.BODY_H - 42, C.COLORS.borderGold)
     listCard:SetPoint("TOPLEFT", 0, -42)
     _, v.hint = H.AddSectionHeader(listCard, L["完整旅途编年史档案馆"], "", C.COLORS.textGold)
-    v.scroll = C.CreateScrollArea(listCard, CONTENT_W - 20, 366)
+    v.scroll = C.CreateScrollArea(listCard, CONTENT_W - 20, 426)
     v.scroll:SetPoint("TOPLEFT", 10, -34)
     v.pool = {}
 
-    function v:Refresh()
+    v.prev = C.CreatePillButton(listCard, L["< 上一页"], 92, 26, function() changePage(page - 1) end)
+    v.prev:SetPoint("BOTTOMLEFT", 12, 12)
+    v.next = C.CreatePillButton(listCard, L["下一页 >"], 92, 26, function() changePage(page + 1) end)
+    v.next:SetPoint("BOTTOMRIGHT", -12, 12)
+    v.position = listCard:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
+    v.position:SetPoint("BOTTOM", 0, 18)
+    v.empty = listCard:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
+    v.empty:SetPoint("CENTER")
+    v.empty:SetText(L["暂无匹配记录，可更换分类或清空搜索。"])
+
+    function v:Refresh(params)
+        if params and self.params ~= params then
+            self.params = params
+            catFilter = self.cBtns[params.filter] and params.filter or "all"
+            page, searchText = 1, ""
+            sb:SetText("")
+            self.scroll:ResetScroll()
+        elseif self.charKey ~= H.GetCharKey() then
+            page = 1
+            self.scroll:ResetScroll()
+        end
+        self.charKey = H.GetCharKey()
         local isSelf = (H.GetCharKey() == AC.charKey)
         if isSelf then
             Drill.SetRightAction(L["+ 记随笔"], function()
@@ -1620,30 +1727,46 @@ Drill.RegisterView("chronicle_archive", function(parent, H)
         for k, b in pairs(self.cBtns) do b:SetActive(k == catFilter) end
 
         local d = AC.DeepData and AC.DeepData.GetChronicleArchive(H.GetCharKey(), catFilter, searchText) or { rows = {}, featuredQuoteId = nil }
-        self.hint:SetText(string.format(L["共 %d 条记录 · 随笔可编辑并一键设为手账卡片金句"], #d.rows))
+        self.hint:SetText(isSelf and string.format(L["共 %d 条记录 · 随笔可编辑并一键设为手账卡片金句"], #d.rows)
+            or L["离线角色 · 仅供阅读"])
+        local pages = math.max(1, math.ceil(#d.rows / perPage))
+        page = math.max(1, math.min(page, pages))
+        local offset = (page - 1) * perPage
+        self.prev:SetShown(page > 1)
+        self.next:SetShown(page < pages)
+        self.empty:SetShown(#d.rows == 0)
+        self.position:SetText(#d.rows > 0 and string.format("%d – %d  /  %d", offset + 1, math.min(#d.rows, offset + perPage), #d.rows) or "")
 
         H.ClearPool(self.pool)
         local y = 0
-        for idx = 1, math.min(200, #d.rows) do
-            local m = d.rows[idx]
+        for idx = 1, math.min(perPage, #d.rows - offset) do
+            local m = d.rows[offset + idx]
             local row = self.pool[idx]
             if not row then
                 row = CreateFrame("Frame", nil, self.scroll.content)
                 row:SetSize(CONTENT_W - 36, 42)
                 row.title = row:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
                 row.title:SetPoint("TOPLEFT", 10, -6)
-                row.title:SetWidth(450)
+                row:EnableMouse(true)
+                row:SetScript("OnEnter", function(r)
+                    if not GameTooltip then return end
+                    GameTooltip:SetOwner(r, "ANCHOR_TOP")
+                    GameTooltip:SetText(r.title:GetText(), 1, 0.91, 0.74, 1, true)
+                    GameTooltip:AddLine(r.meta:GetText(), 0.76, 0.8, 0.84, true)
+                    GameTooltip:Show()
+                end)
+                row:SetScript("OnLeave", function() if GameTooltip then GameTooltip:Hide() end end)
                 row.title:SetJustifyH("LEFT")
                 row.title:SetWordWrap(false)
                 row.meta = row:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
                 row.meta:SetPoint("BOTTOMLEFT", 10, 6)
                 row.meta:SetTextColor(0.58, 0.54, 0.46)
-                row.pinBtn = C.CreatePillButton(row, L["设为金句"], 62, 20, function() end)
-                row.pinBtn:SetPoint("RIGHT", -68, 0)
-                row.editBtn = C.CreatePillButton(row, L["编辑"], 38, 20, function() end)
-                row.editBtn:SetPoint("RIGHT", -26, 0)
-                row.delBtn = C.CreatePillButton(row, "×", 20, 20, function() end)
-                row.delBtn:SetPoint("RIGHT", -4, 0)
+                row.pinBtn = C.CreatePillButton(row, L["设为金句"], 106, 24, function() end)
+                row.pinBtn:SetPoint("RIGHT", -142, 0)
+                row.editBtn = C.CreatePillButton(row, L["编辑"], 62, 24, function() end)
+                row.editBtn:SetPoint("RIGHT", -76, 0)
+                row.delBtn = C.CreatePillButton(row, L["删除"], 62, 24, function() end)
+                row.delBtn:SetPoint("RIGHT", -10, 0)
                 self.pool[idx] = row
             end
             row:ClearAllPoints()
@@ -1652,11 +1775,12 @@ Drill.RegisterView("chronicle_archive", function(parent, H)
             local isFeatured = isNote and d.featuredQuoteId and (d.featuredQuoteId == m.id)
             C.ApplyBox(row, isFeatured and { 0.14, 0.115, 0.068, 0.95 } or { 0.095, 0.088, 0.076, 0.88 },
                 isFeatured and C.COLORS.borderGold or { 0.26, 0.22, 0.16, 0.62 }, 1)
-            row.title:SetText((isFeatured and "|cFFFFD100[手账金句]|r " or "") .. (m.title or ""))
+            row.title:SetText((isFeatured and "|cFFFFD100★|r " or "") .. (m.title or ""))
             row.title:SetTextColor(isNote and 0.98 or 0.92, isNote and 0.88 or 0.88, isNote and 0.56 or 0.78)
-            row.meta:SetText(string.format("Lv.%d · %s · %s", m.level or 1, m.zone or L["艾泽拉斯"], H.FormatDate(m.occurredAt)))
+            row.meta:SetText(string.format("Lv.%d · %s · %s", m.level or 1, m.zone or L["艾泽拉斯"], m.occurredAt and date("%Y-%m-%d %H:%M", m.occurredAt) or "—"))
 
             local showActions = isSelf and isNote
+            row.title:SetWidth(showActions and 544 or 794)
             row.pinBtn:SetShown(showActions)
             row.editBtn:SetShown(showActions)
             row.delBtn:SetShown(showActions)
@@ -1665,18 +1789,19 @@ Drill.RegisterView("chronicle_archive", function(parent, H)
                 row.pinBtn.label:SetText(isFeatured and L["★ 已置顶"] or L["设为金句"])
                 row.pinBtn:SetActive(isFeatured)
                 row.pinBtn:SetScript("OnClick", function()
-                    if AC.SetFeaturedQuote then AC.SetFeaturedQuote(mId) end
-                    v:Refresh()
+                    AC.SetFeaturedQuote(mId)
                 end)
                 row.editBtn:SetScript("OnClick", function()
                     ShowInlineEditDialog(L["编辑旅途随笔"], L["修改随笔正文（回车保存）："], mTitle, function(txt)
-                        if AC.EditCustomNote then AC.EditCustomNote(mId, txt) end
-                        v:Refresh()
+                        if H.GetCharKey() == AC.charKey then AC.EditCustomNote(mId, txt, mTitle) end
                     end)
                 end)
                 row.delBtn:SetScript("OnClick", function()
-                    if AC.DeleteCustomNote then AC.DeleteCustomNote(mId, mAt, mTitle) end
-                    v:Refresh()
+                    if StaticPopupDialogs and StaticPopup_Show then
+                        StaticPopup_Show("FOREVERTALE_DELETE_NOTE", mTitle, nil, {
+                            charKey = AC.charKey, id = mId, occurredAt = mAt, title = mTitle,
+                        })
+                    end
                 end)
             end
             row:Show()
@@ -1938,3 +2063,167 @@ Drill.RegisterView("adventure_guide", function(parent, H)
     end
     return v
 end)
+
+-- ============================================================================
+-- 13. Data sources. Keep this in the original 1.7.0 load list for live reloads.
+-- ============================================================================
+do
+    -- The report is built from the same per-character values as the journal.
+    -- Opening it does not run a scan or invent timestamps for an old save.
+    local statusKeys = {
+        ready = "读取完成", partial = "部分可用", unsupported = "客户端不支持",
+        failed = "本次读取失败", unscanned = "尚未读取",
+    }
+    local sourceKeys = { official = "官方读数", cached = "上次有效值", tracked = "本地记录" }
+    local metrics = {
+        { "quests", "完成任务" }, { "kills", "击杀" }, { "deaths", "阵亡" },
+    }
+
+    function AC.SourceStatus(report)
+        if not report.isLive then return L["离线快照"], "textSub" end
+        if report.pending then return L["等待刷新"], "textBlue" end
+        local key = statusKeys[report.status] or statusKeys.unscanned
+        return L[key], report.status == "ready" and "textTeal" or "textGold"
+    end
+
+    function AC.ShowSources()
+        if not AC.uiFrame or not AC.uiFrame:IsShown() then AC.OpenTab("overview") end
+        return Drill.Push("sources", {}, L["数据来源"])
+    end
+
+    local function label(parent, x, y, w, role, color, align)
+        local fs = parent:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
+        AC.Theme.ApplyFont(fs, role, color)
+        fs:SetPoint("TOPLEFT", x, -y)
+        fs:SetWidth(w)
+        fs:SetJustifyH(align or "LEFT")
+        fs:SetWordWrap(false)
+        return fs
+    end
+
+    local function stamp(ts)
+        return (ts and ts > 0) and date("%Y-%m-%d %H:%M", ts) or L["无时间记录"]
+    end
+
+    Drill.RegisterView("sources", function(parent, H)
+        local C, W = H.GetC(), H.CONTENT_W
+        local v = CreateFrame("Frame", nil, parent)
+        v:SetAllPoints(parent)
+        local header = C.CreateCard(v, W, 96)
+        header:SetPoint("TOPLEFT", 0, 0)
+        local title = label(header, 20, 15, 520, "Display", "textPrimary")
+        local status = label(header, 550, 17, 282, "Title", "textTeal", "RIGHT")
+        local timeLine = label(header, 20, 44, 812, "Body", "textSub")
+        local counts = label(header, 20, 66, 812, "Body", "textSub")
+
+        local tableCard = C.CreateCard(v, W, 232)
+        tableCard:SetPoint("TOPLEFT", 0, -106)
+        local fields = {
+            { 20, 118, "生涯统计" }, { 142, 93, "手账显示", "RIGHT" }, { 250, 100, "官方数值", "RIGHT" },
+            { 366, 98, "本地累计", "RIGHT" }, { 506, 136, "采用来源" }, { 650, 180, "官方读取时间", "RIGHT" },
+        }
+        local headers, rows = {}, {}
+        for i, field in ipairs(fields) do
+            headers[i] = label(tableCard, field[1], 16, field[2], "Caption", "textSub", field[4])
+        end
+        for index = 1, #metrics do
+            local y = 39 + (index - 1) * 62
+            local rule = tableCard:CreateTexture(nil, "ARTWORK")
+            rule:SetPoint("TOPLEFT", 18, -y)
+            rule:SetSize(W - 36, 1)
+            rule:SetColorTexture(0.64, 0.65, 0.64, 0.20)
+            local row = {}
+            for i, field in ipairs(fields) do
+                row[i] = label(tableCard, field[1], y + (i == 2 and 20 or 23), field[2],
+                    i == 2 and "KPI" or "Section", i == 2 and "textGold" or "textPrimary", field[4])
+            end
+            rows[index] = row
+        end
+
+        local extra = C.CreateCard(v, W, 108)
+        extra:SetPoint("TOPLEFT", 0, -348)
+        local clocks = {}
+        for i = 1, 2 do
+            local x = 20 + (i - 1) * 416
+            clocks[i] = {
+                head = label(extra, x, 14, 388, "Caption", "textSub"),
+                value = label(extra, x, 36, 388, "KPI", "textPrimary"),
+                detail = label(extra, x, 70, 388, "Body", "textSub"),
+            }
+        end
+        local help = label(v, 14, 473, 646, "Body", "textSub")
+        help:SetWordWrap(true)
+        help:SetSpacing(5)
+        local audit = C.CreatePillButton(v, "", 152, 30, function() AC.ShowAuditDialog() end)
+        audit:SetPoint("TOPRIGHT", -12, -478)
+
+        local function refresh()
+            local key = H.GetCharKey()
+            local report = AC.Profile.GetSourceReport(key)
+            if not report.isLive or report.pending then return end
+            local function redraw()
+                if v:IsVisible() and H.GetCharKey() == key then
+                    AC.InvalidateShellCache()
+                    AC.RefreshUI()
+                end
+            end
+            AC.Profile.SyncNativeStatsIfDirty(true, redraw)
+            redraw()
+        end
+
+        function v:Refresh()
+            local key = H.GetCharKey()
+            local db, live = AC.Analytics.GetCharacterDB(key)
+            if not db then return end
+            local report = AC.Profile.GetSourceReport(key)
+            local summary = db.summary or {}
+            local state, color = AC.SourceStatus(report)
+            title:SetText((db.meta.name or "") .. "   /   " .. L["数据来源"])
+            AC.Theme.ApplyFont(status, "Title", color)
+            status:SetText(state)
+            timeLine:SetText(string.format(L["上次尝试  %s     ·     最近成功读取  %s"], stamp(report.attemptedAt), stamp(report.updatedAt)))
+            counts:SetText(live and string.format(L["最近一次扫描读取 %d 项，保留历史值 %d 项。"], report.received, report.retained)
+                or L["此角色当前离线。请登录该角色更新数据。"])
+            if live and not report.pending then
+                Drill.SetRightAction(L["刷新官方统计"], refresh, true)
+            elseif live then
+                counts:SetText(L["刷新已排队，战斗结束后会继续。"])
+            else
+                Drill.SetRightAction(L["切回当前角色"], function()
+                    H.SetCharKey(AC.charKey)
+                    AC.RefreshUI()
+                end)
+            end
+
+            for i, field in ipairs(fields) do headers[i]:SetText(L[field[3]]) end
+            for i, def in ipairs(metrics) do
+                local metric, row = report.metrics[def[1]], rows[i]
+                row[1]:SetText(L[def[2]] .. "  #" .. metric.id)
+                local known = metric.official ~= nil or metric.trackedKnown
+                row[2]:SetText(known and tostring(metric.value) or "—")
+                row[3]:SetText(metric.official ~= nil and tostring(metric.official) or "—")
+                row[4]:SetText(metric.trackedKnown and tostring(metric.tracked) or "—")
+                row[5]:SetText(known and L[sourceKeys[metric.source]] or "—")
+                AC.Theme.ApplyFont(row[5], "Section", metric.source == "official" and "textTeal" or "textGold")
+                row[6]:SetText(metric.official ~= nil and stamp(metric.updatedAt) or "—")
+            end
+            local verified = live and AC.state.playedAnchor and AC.state.playedAnchor.official
+            clocks[1].head:SetText(verified and L["累计时长 · /played 校准"] or (live and L["累计时长 · 本地推算"] or L["累计时长 · 离线快照"]))
+            local played = live and AC.GetLivePlayedSeconds() or summary.totalPlayedSec
+            clocks[1].value:SetText(played and AC.FormatDuration(played) or "—")
+            clocks[1].detail:SetText(L["上次校准  "] .. stamp(summary.playedVerifiedAt))
+            local current = live and AC.state.lastMoney ~= nil and not AC.state.moneyReadFailed
+            clocks[2].head:SetText(current and L["随身金币 · 客户端余额"] or L["随身金币 · 上次记录"])
+            local moneyKnown = current or (summary.moneyVerifiedAt or 0) > 0 or (summary.lastMoney or 0) > 0
+            clocks[2].value:SetText(moneyKnown and AC.FormatMoney(summary.lastMoney or 0) or "—")
+            clocks[2].detail:SetText(L["上次读取  "] .. stamp(summary.moneyVerifiedAt))
+            help:SetText(L["官方统计包含安装前的生涯记录。缺读时沿用上次有效值，无历史值才用本地记录。\n本地击杀主要来自经验消息，范围可能不同。横线表示暂无数据，0 表示读到了零。"])
+            if live and AC.metrics.eventErrors > 0 then
+                help:SetText(string.format(L["本次登录有 %d 次事件处理异常，最近一次为 %s。部分记录可能缺失，可查看客户端审计。"],
+                    AC.metrics.eventErrors, AC.metrics.lastFailedEvent))
+            end
+            audit.label:SetText(L["审计当前客户端"])
+        end
+        return v
+    end)
+end

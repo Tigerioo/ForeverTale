@@ -9,6 +9,7 @@ from datetime import datetime
 from pathlib import Path
 from typing import Any
 
+from . import career_stats
 from .db import DEFAULT_DB_PATH, get_connection, init_db
 
 _FORBIDDEN_SQL_RE = re.compile(
@@ -87,7 +88,7 @@ def _aggregate_wilderness_zones(conn: sqlite3.Connection, char_guid: str) -> lis
         if mid == 0 and raw_zone and raw_zone in map_by_canonical_name:
             mid = map_by_canonical_name[raw_zone]
         zname = (canonical_by_map.get(mid) if mid > 0 else None) or (raw_zone or "") or "未知区域"
-        if _is_capital_city(mid, zname):
+        if _is_capital_city(mid, zname) or (mid <= 0 and zname == "未知区域"):
             return None
         key = f"map:{mid}" if mid > 0 else f"name:{zname}"
         if key not in buckets:
@@ -154,11 +155,37 @@ def _aggregate_wilderness_zones(conn: sqlite3.Connection, char_guid: str) -> lis
 
 
 def _copper_to_gold(copper: int) -> float:
-    return round(copper / 10000.0, 2)
+    return round(copper / 10000.0, 4)
 
 
 def _sec_to_hours(sec: int) -> float:
     return round(sec / 3600.0, 2)
+
+
+def _nemesis_rows(conn: sqlite3.Connection, guid: str, limit: int) -> list[sqlite3.Row]:
+    """Keep legacy NPC history separate from confirmed open-world players."""
+    return conn.execute(
+        """
+        SELECT killer_name, COUNT(*) AS deaths_caused,
+               GROUP_CONCAT(DISTINCT zone_name) AS zones,
+               MIN(level) AS first_level, MAX(level) AS last_level,
+               CASE WHEN rival_key != '' THEN
+                   (SELECT COUNT(*) FROM pvp_kills p WHERE p.char_guid = :guid
+                    AND p.is_bg = 0 AND p.victim_name = d.rival_key COLLATE NOCASE)
+               ELSE
+                   (SELECT COALESCE(SUM(kill_count), 0) FROM combat_stats c
+                    WHERE c.char_guid = :guid AND c.npc_name = d.killer_name)
+               END AS revenge_kills
+        FROM death_records d
+        WHERE char_guid = :guid AND killer_name != '' AND rival_removed = 0
+          AND (rival_key != '' OR rival_source = 'other'
+               OR (rival_source = '' AND rival_updated_at = 0))
+        GROUP BY rival_key, killer_name
+        ORDER BY deaths_caused DESC, killer_name
+        LIMIT :limit
+        """,
+        {"guid": guid, "limit": limit},
+    ).fetchall()
 
 
 class ChronicleAnalytics:
@@ -176,9 +203,10 @@ class ChronicleAnalytics:
             rows = conn.execute(
                 """
                 SELECT char_guid, name, realm, faction, race, class_token, class_name,
-                       game_flavor, current_level, total_played_sec, last_money_copper, updated_at
-                FROM characters
-                ORDER BY updated_at DESC
+                       game_flavor, current_level, total_played_sec, last_money_copper, updated_at,
+                       source_kind, schema_version, addon_version, source_sha256, observed_at, imported_at
+                FROM characters LEFT JOIN character_sources USING (char_guid)
+                ORDER BY COALESCE(source_kind = 'demo', 0), observed_at DESC, updated_at DESC, char_guid
                 """
             ).fetchall()
         return [
@@ -196,14 +224,23 @@ class ChronicleAnalytics:
             return None
         if not character:
             return chars[0]["char_guid"]
-        q = character.strip().lower()
+        q = character.strip().casefold()
+        if not q:
+            return None
+        # Exact GUID is authoritative. Never silently select a different
+        # character merely because their name/realm is first in the list.
         for c in chars:
-            if c["char_guid"].lower() == q or c["name"].lower() == q:
+            if c["char_guid"] == character:
                 return c["char_guid"]
-        for c in chars:
-            if q in c["name"].lower() or q in c["realm"].lower():
-                return c["char_guid"]
-        return None
+        for field in ("char_guid", "name"):
+            matches = [c["char_guid"] for c in chars if c[field].casefold() == q]
+            if matches:
+                return matches[0] if len(matches) == 1 else None
+        matches = [
+            c["char_guid"] for c in chars
+            if q in c["name"].casefold() or q in c["realm"].casefold()
+        ]
+        return matches[0] if len(matches) == 1 else None
 
     def get_character_overview(self, char_guid: str) -> dict[str, Any]:
         with self._conn() as conn:
@@ -211,15 +248,10 @@ class ChronicleAnalytics:
             if not ch:
                 return {"error": f"Character not found: {char_guid}"}
 
-            quest_count = conn.execute(
-                "SELECT COUNT(*) FROM quest_events WHERE char_guid = ?", (char_guid,)
-            ).fetchone()[0]
-            total_kills = conn.execute(
-                "SELECT COALESCE(SUM(kill_count), 0) FROM combat_stats WHERE char_guid = ?", (char_guid,)
-            ).fetchone()[0]
-            total_deaths = conn.execute(
-                "SELECT COUNT(*) FROM death_records WHERE char_guid = ?", (char_guid,)
-            ).fetchone()[0]
+            totals, kpi_sources = career_stats.overview(conn, char_guid)
+            quest_count = totals["quest_count"]
+            total_kills = totals["total_kills"]
+            total_deaths = totals["total_deaths"]
             wilderness_zones = _aggregate_wilderness_zones(conn, char_guid)
             unique_zones = len(wilderness_zones)
 
@@ -235,32 +267,11 @@ class ChronicleAnalytics:
 
             top_zones = wilderness_zones[:8]
 
-            top_nemesis = conn.execute(
-                """
-                SELECT killer_name, COUNT(*) AS deaths_caused
-                FROM death_records
-                WHERE char_guid = ? AND killer_name != ''
-                GROUP BY killer_name
-                ORDER BY deaths_caused DESC
-                LIMIT 1
-                """,
-                (char_guid,),
-            ).fetchone()
-
+            top_nemesis = _nemesis_rows(conn, char_guid, 1)
             nemesis_info = None
             if top_nemesis:
-                revenge = conn.execute(
-                    """
-                    SELECT COALESCE(SUM(kill_count), 0)
-                    FROM combat_stats
-                    WHERE char_guid = ? AND npc_name = ?
-                    """,
-                    (char_guid, top_nemesis["killer_name"]),
-                ).fetchone()[0]
                 nemesis_info = {
-                    "killer_name": top_nemesis["killer_name"],
-                    "deaths_caused": top_nemesis["deaths_caused"],
-                    "revenge_kills": revenge,
+                    k: top_nemesis[0][k] for k in ("killer_name", "deaths_caused", "revenge_kills")
                 }
 
             top_companion = conn.execute(
@@ -331,31 +342,18 @@ class ChronicleAnalytics:
                 (char_guid,),
             ).fetchone()
 
-            legacy_unlock_cnt = conn.execute(
-                """
-                SELECT COUNT(*) FROM (
-                    SELECT achievement_id FROM legacy_unlocks WHERE char_guid = ?
-                    UNION
-                    SELECT source_id FROM milestones
-                    WHERE char_guid = ? AND milestone_type IN ('achievement', 'heritage_explore', 'heritage_challenge')
-                )
-                """,
-                (char_guid, char_guid),
-            ).fetchone()[0]
-
         cat_map = {r["category"]: (r["inc"], r["exp"]) for r in gold_cats}
         traits: list[dict[str, str]] = []
         if quest_count >= 20 and quest_count * 8 >= total_kills:
             traits.append({"tag": "细品剧情派", "desc": f"累计完成 {quest_count} 个艾泽拉斯任务"})
         elif total_kills >= 100:
-            traits.append({"tag": "野外猎手", "desc": f"累计经验击杀 {total_kills} 只怪物"})
+            traits.append({"tag": "野外猎手", "desc": f"累计击败 {total_kills} 名敌手"})
         else:
-            traits.append({"tag": "启程冒险者", "desc": f"已留下 {max(1, unique_zones)} 张地图足迹"})
+            desc = f"已留下 {unique_zones} 张地图足迹" if unique_zones else "还没有野外足迹记录"
+            traits.append({"tag": "启程冒险者", "desc": desc})
 
-        if total_deaths == 0 and ch["total_played_sec"] >= 3600:
-            traits.append({"tag": "铁血不灭", "desc": "记录期内保持零阵亡"})
-        elif nemesis_info and nemesis_info["revenge_kills"] > 0:
-            traits.append({"tag": "恩怨必报", "desc": f"已反杀最大宿敌 {nemesis_info['killer_name']} {nemesis_info['revenge_kills']} 次"})
+        if nemesis_info and nemesis_info["revenge_kills"] > 0:
+            traits.append({"tag": "恩怨必报", "desc": f"记录到 {nemesis_info['revenge_kills']} 次击败与宿敌 {nemesis_info['killer_name']} 同名的目标"})
         elif total_deaths > 0:
             traits.append({"tag": "越挫越勇", "desc": f"历经 {total_deaths} 次阵亡仍在前行"})
 
@@ -381,6 +379,7 @@ class ChronicleAnalytics:
                 "title": archetype_title,
                 "traits": traits,
             },
+            "kpi_sources": kpi_sources,
             "kpis": {
                 "total_played_hours": _sec_to_hours(ch["total_played_sec"]),
                 "quest_count": quest_count,
@@ -432,7 +431,7 @@ class ChronicleAnalytics:
             },
             "legacy_summary": {
                 "total": legacy_agg["total"],
-                "completed": max(legacy_agg["done"], legacy_unlock_cnt),
+                "completed": legacy_agg["done"],
                 "explore_completed": legacy_agg["explore_done"],
             },
             "recent_milestones": [dict(r) for r in recent_milestones],
@@ -527,11 +526,11 @@ class ChronicleAnalytics:
         total_sec = sum(r["level_played_sec"] for r in levels)
         total_zone_sec = sum(r["sec"] for r in zones) or 1
         span_days = 0
-        if len(levels) >= 2:
+        if len(levels) >= 2 and levels[0]["reached_at"] and levels[-1]["reached_at"]:
             t0 = datetime.fromisoformat(levels[0]["reached_at"])
             t1 = datetime.fromisoformat(levels[-1]["reached_at"])
             span_days = max(1, (t1 - t0).days + 1)
-        elif len(levels) == 1:
+        elif len(levels) == 1 and levels[0]["reached_at"]:
             span_days = 1
 
         return {
@@ -631,30 +630,9 @@ class ChronicleAnalytics:
 
     def get_nemesis_and_kills(self, char_guid: str, top_n: int = 10) -> dict[str, Any]:
         with self._conn() as conn:
-            nemesis_rows = conn.execute(
-                """
-                SELECT killer_name, COUNT(*) AS deaths_caused,
-                       GROUP_CONCAT(DISTINCT zone_name) AS zones,
-                       MIN(level) AS first_level, MAX(level) AS last_level
-                FROM death_records
-                WHERE char_guid = ? AND killer_name != ''
-                GROUP BY killer_name
-                ORDER BY deaths_caused DESC
-                LIMIT ?
-                """,
-                (char_guid, top_n),
-            ).fetchall()
-
             nemesis_list = []
-            for r in nemesis_rows:
-                revenge = conn.execute(
-                    """
-                    SELECT COALESCE(SUM(kill_count), 0)
-                    FROM combat_stats
-                    WHERE char_guid = ? AND npc_name = ?
-                    """,
-                    (char_guid, r["killer_name"]),
-                ).fetchone()[0]
+            for r in _nemesis_rows(conn, char_guid, top_n):
+                revenge = r["revenge_kills"]
                 nemesis_list.append(
                     {
                         "killer_name": r["killer_name"],
@@ -710,8 +688,9 @@ class ChronicleAnalytics:
                 SELECT category,
                        SUM(CASE WHEN delta_copper > 0 THEN delta_copper ELSE 0 END) AS income_c,
                        SUM(CASE WHEN delta_copper < 0 THEN ABS(delta_copper) ELSE 0 END) AS expense_c,
-                       COUNT(*) AS tx_count
-                FROM gold_ledger
+                       CASE WHEN MIN(source_id) < 0 AND MAX(entry_count) IS NULL THEN NULL
+                            ELSE SUM(source_id > 0) + COALESCE(MAX(entry_count), 0) END AS tx_count
+                FROM gold_ledger LEFT JOIN gold_rollup_counts USING (char_guid, category)
                 WHERE char_guid = ? AND source_id > -20000000
                 GROUP BY category
                 ORDER BY (income_c + expense_c) DESC
@@ -747,8 +726,9 @@ class ChronicleAnalytics:
                 """
                 SELECT substr(recorded_at, 1, 10) AS day, SUM(delta_copper) AS net_c
                 FROM gold_ledger
-                WHERE char_guid = ? AND source_id > 0
+                WHERE char_guid = ? AND source_id > 0 AND recorded_at <> ''
                 GROUP BY day
+                HAVING net_c > 0
                 ORDER BY net_c DESC
                 LIMIT 1
                 """,
@@ -927,19 +907,22 @@ class ChronicleAnalytics:
     ) -> dict[str, Any]:
         """Account-wide Legacy Family Tree + per-character near-complete sprint list."""
         with self._conn() as conn:
-            # 1. Pick snapshot source (requested char or latest char with snapshot)
-            snap_guid = char_guid
-            if snap_guid:
-                has_snap = conn.execute(
-                    "SELECT COUNT(*) FROM legacy_challenges WHERE char_guid = ?", (snap_guid,)
-                ).fetchone()[0]
-                if not has_snap:
-                    snap_guid = None
-            if not snap_guid:
-                row = conn.execute(
-                    "SELECT char_guid FROM legacy_challenges GROUP BY char_guid ORDER BY COUNT(*) DESC LIMIT 1"
-                ).fetchone()
-                snap_guid = row["char_guid"] if row else None
+            # Exploration status belongs to this character. Don't borrow a more
+            # complete snapshot from another account, an alt, or the demo.
+            selected = char_guid or self.resolve_char_guid()
+            snap_guid = selected if conn.execute(
+                "SELECT 1 FROM legacy_challenges WHERE char_guid = ? LIMIT 1", (selected,)
+            ).fetchone() else None
+            # Only an identical file fingerprint confirms a common source.
+            # Unattributed older imports remain isolated until the next sync.
+            family = {
+                r[0] for r in conn.execute(
+                    """SELECT char_guid FROM characters LEFT JOIN character_sources USING (char_guid)
+                       WHERE char_guid = ? OR (source_sha256 <> '' AND source_sha256 =
+                           (SELECT source_sha256 FROM character_sources WHERE char_guid = ?))""",
+                    (selected, selected),
+                )
+            }
 
             challenges: list[dict[str, Any]] = []
             if snap_guid:
@@ -1033,6 +1016,8 @@ class ChronicleAnalytics:
                 fam["items"].append(clean_title)
 
             for r in unlock_rows:
+                if r["char_guid"] not in family:
+                    continue
                 add_unlock(
                     r["char_guid"], r["char_name"], r["class_name"], r["current_level"],
                     r["name"], r["cat_name"], bool(r["is_explore"]),
@@ -1051,14 +1036,14 @@ class ChronicleAnalytics:
                 """
             ).fetchall()
             for r in ms_rows:
+                if r["char_guid"] not in family:
+                    continue
                 is_exp = r["milestone_type"] == "heritage_explore" or ("探索" in r["title"])
                 add_unlock(
                     r["char_guid"], r["char_name"], r["class_name"], r["current_level"],
                     r["title"], "探索" if is_exp else "传承挑战", is_exp,
                     r["level"], r["zone_name"], r["subzone_name"], r["occurred_at"],
                 )
-
-            total_chars = conn.execute("SELECT COUNT(*) FROM characters").fetchone()[0]
 
         total_c = len(challenges)
         done_c = sum(1 for c in challenges if c["completed"])
@@ -1068,12 +1053,13 @@ class ChronicleAnalytics:
         family_list = sorted(family_map.values(), key=lambda x: x["unlocked_count"], reverse=True)
 
         return {
+            "snapshot_guid": snap_guid,
             "summary": {
                 "total_challenges": total_c,
-                "completed_challenges": max(done_c, len(unlock_history)),
+                "completed_challenges": done_c,
                 "explore_total": exp_total,
-                "explore_completed": max(exp_done, sum(1 for u in unlock_history if u["is_explore"])),
-                "family_characters": total_chars,
+                "explore_completed": exp_done,
+                "family_characters": len(family),
                 "recorded_unlocks": len(unlock_history),
             },
             "family_contributions": family_list,
@@ -1122,6 +1108,10 @@ class ChronicleAnalytics:
         prof = ov.get("adventurer_profile") or {"title": "艾泽拉斯旅人", "traits": []}
         fl_sum = flights.get("summary") or {}
         leg_sum = legacy.get("summary") or {}
+        sources = " · ".join(
+            f"{label}取自{career_stats.SOURCE_LABELS[ov['kpi_sources'][key]['source']]}"
+            for key, (_, _, label) in career_stats.METRICS.items()
+        )
 
         lines = [
             f"# ForeverTale · 艾泽拉斯旅行手账 — {c['name']}（{c['realm']}）",
@@ -1132,6 +1122,7 @@ class ChronicleAnalytics:
             f"- **累计游玩时长**：{k['total_played_hours']} 小时",
             f"- **足迹与航旅**：踏足 **{k['unique_zones']}** 张地图，乘坐狮鹫/飞龙 **{fl_sum.get('total_flights', 0)}** 次（空中 {fl_sum.get('total_flight_minutes', 0)} 分钟）",
             f"- **任务与征战**：完成 **{k['quest_count']}** 个任务，击败 **{k['total_kills']}** 名敌手，阵亡 **{k['total_deaths']}** 次",
+            f"- **统计来源**　{sources}",
             f"- **当前金币资产**：**{k['gold_balance']}g**",
             f"- **传承印记进度**：已点亮 **{leg_sum.get('completed_challenges', 0)}** 项"
             + (f" / {leg_sum['total_challenges']}" if leg_sum.get("total_challenges") else ""),
@@ -1181,9 +1172,10 @@ class ChronicleAnalytics:
             lines.append("## 五、财富账本摘要")
             if gold.get("richest_day"):
                 rd = gold["richest_day"]
-                lines.append(f"- **最丰收的一天**：{rd['day']}（净入 +{rd['net_gold']}g）")
+                lines.append(f"- **保留明细中净收入最高的一天（UTC）**：{rd['day']}（净入 +{rd['net_gold']}g）")
             for row in by_cat[:5]:
-                lines.append(f"- {row['category']}：收入 +{row['income_gold']}g / 支出 -{row['expense_gold']}g（{row['tx_count']} 笔）")
+                count = f"{row['tx_count']} 条记录" if row["tx_count"] is not None else "历史条数未知"
+                lines.append(f"- {row['category']} 收入 +{row['income_gold']}g / 支出 -{row['expense_gold']}g（{count}）")
 
         notes = [m for m in milestones if m.get("milestone_type") == "custom_note"]
         highlights = [m for m in milestones if m.get("milestone_type") != "custom_note"]
@@ -1210,4 +1202,158 @@ class ChronicleAnalytics:
             "character": c,
             "filename": f"ForeverTale-{c['name']}-Lv{c['current_level']}.md",
             "markdown": markdown,
+        }
+
+    def get_pvp_analytics(self, char_guid: str) -> dict[str, Any]:
+        """Return 3-pillar PvP analytics (World PvP + class breakdown, Battlegrounds, 1v1 Duels)."""
+        with self._conn() as conn:
+            sp_row = conn.execute(
+                "SELECT lifetime_hk, pvp_rank_number, pvp_rank_name, profile_json FROM server_profile WHERE char_guid = ?",
+                (char_guid,),
+            ).fetchone()
+            lifetime_hk = int(sp_row["lifetime_hk"] or 0) if sp_row else 0
+            rank_number = int(sp_row["pvp_rank_number"] or 0) if sp_row else 0
+            rank_name = str(sp_row["pvp_rank_name"] or "") if sp_row else ""
+
+            kill_rows = conn.execute(
+                """
+                SELECT occurred_at, level, is_bg, bg_key, zone_name, victim_name,
+                       class_token, class_name, victim_level, victim_guild, honor, source
+                FROM pvp_kills
+                WHERE char_guid = ?
+                ORDER BY occurred_at DESC
+                """,
+                (char_guid,),
+            ).fetchall()
+
+            world_kills = [dict(r) for r in kill_rows if not r["is_bg"]]
+            bg_kills = [dict(r) for r in kill_rows if r["is_bg"]]
+
+            class_counts: dict[str, dict[str, Any]] = {}
+            zone_counts: dict[str, int] = {}
+            for k in world_kills:
+                tok = (k.get("class_token") or "UNKNOWN").upper()
+                cname = k.get("class_name") or (tok if tok != "UNKNOWN" else "未知职业")
+                entry = class_counts.setdefault(tok, {"class_token": tok, "class_name": cname, "kills": 0, "honor": 0})
+                entry["kills"] += 1
+                entry["honor"] += int(k.get("honor") or 0)
+                if k.get("class_name"):
+                    entry["class_name"] = k["class_name"]
+                z = k.get("zone_name") or "未知区域"
+                zone_counts[z] = zone_counts.get(z, 0) + 1
+
+            total_world_kills = len(world_kills)
+            class_breakdown = sorted(class_counts.values(), key=lambda x: (-x["kills"], x["class_token"]))
+            for item in class_breakdown:
+                item["pct"] = round(item["kills"] * 100.0 / total_world_kills, 1) if total_world_kills else 0.0
+
+            hot_zones = [
+                {"zone_name": z, "kills": cnt}
+                for z, cnt in sorted(zone_counts.items(), key=lambda kv: (-kv[1], kv[0]))[:10]
+            ]
+
+            match_rows = [
+                dict(r)
+                for r in conn.execute(
+                    """
+                    SELECT occurred_at, bg_key, name, is_arena, won, elapsed_sec,
+                           killing_blows, honorable_kills, deaths, honor, damage, healing
+                    FROM pvp_matches
+                    WHERE char_guid = ?
+                    ORDER BY occurred_at DESC
+                    """,
+                    (char_guid,),
+                ).fetchall()
+            ]
+            bg_wins = sum(1 for m in match_rows if m["won"] == 1)
+            bg_losses = sum(1 for m in match_rows if m["won"] == 0)
+            bg_decided = bg_wins + bg_losses
+            bg_win_rate = round(bg_wins * 100.0 / bg_decided, 1) if bg_decided else 0.0
+
+            duel_rows = [
+                dict(r)
+                for r in conn.execute(
+                    """
+                    SELECT occurred_at, opponent, class_token, class_name, opponent_level, won, zone_name
+                    FROM pvp_duels
+                    WHERE char_guid = ?
+                    ORDER BY occurred_at DESC
+                    """,
+                    (char_guid,),
+                ).fetchall()
+            ]
+            duel_wins = sum(1 for d in duel_rows if d["won"] == 1)
+            duel_losses = len(duel_rows) - duel_wins
+            duel_win_rate = round(duel_wins * 100.0 / len(duel_rows), 1) if duel_rows else 0.0
+
+        return {
+            "summary": {
+                "lifetime_hk": lifetime_hk,
+                "rank_number": rank_number,
+                "rank_name": rank_name,
+                "world_kills": total_world_kills,
+                "bg_kills": len(bg_kills),
+                "bg_matches": len(match_rows),
+                "bg_wins": bg_wins,
+                "bg_losses": bg_losses,
+                "bg_win_rate": bg_win_rate,
+                "duels_total": len(duel_rows),
+                "duel_wins": duel_wins,
+                "duel_losses": duel_losses,
+                "duel_win_rate": duel_win_rate,
+            },
+            "world_class_breakdown": class_breakdown,
+            "world_hot_zones": hot_zones,
+            "recent_world_kills": world_kills[:30],
+            "recent_matches": match_rows[:25],
+            "recent_duels": duel_rows[:25],
+        }
+
+    def get_pets_and_stamps(self, char_guid: str) -> dict[str, Any]:
+        """Return Hunter Pets roster & Wax-Seal Stamp progress for the character."""
+        with self._conn() as conn:
+            pets = [
+                dict(r)
+                for r in conn.execute(
+                    """
+                    SELECT pet_key, name, family, family_key, npc_id, level, min_level, max_level,
+                           active_sec, kills_together, boss_kills_together, deaths, status,
+                           tamed_zone, note, first_seen_at, last_seen_at
+                    FROM hunter_pets
+                    WHERE char_guid = ?
+                    ORDER BY active_sec DESC, kills_together DESC
+                    """,
+                    (char_guid,),
+                ).fetchall()
+            ]
+            for p in pets:
+                p["active_hours"] = round((p.get("active_sec") or 0) / 3600.0, 2)
+
+            stamps = [
+                dict(r)
+                for r in conn.execute(
+                    """
+                    SELECT stamp_id, tier, equipped
+                    FROM stamp_progress
+                    WHERE char_guid = ?
+                    ORDER BY tier DESC, stamp_id ASC
+                    """,
+                    (char_guid,),
+                ).fetchall()
+            ]
+        return {
+            "pets": {
+                "total": len(pets),
+                "active_or_stabled": sum(1 for p in pets if p.get("status") != "retired"),
+                "retired": sum(1 for p in pets if p.get("status") == "retired"),
+                "total_hours": round(sum((p.get("active_sec") or 0) for p in pets) / 3600.0, 2),
+                "roster": pets,
+            },
+            "stamps": {
+                "unlocked_count": sum(1 for s in stamps if (s.get("tier") or 0) > 0),
+                "total_stars": sum(int(s.get("tier") or 0) for s in stamps),
+                "max_tier_count": sum(1 for s in stamps if (s.get("tier") or 0) >= 5),
+                "equipped": [s["stamp_id"] for s in stamps if s.get("equipped")],
+                "items": stamps,
+            },
         }

@@ -1,6 +1,6 @@
 -- ForeverTale: Unified Design Token System & Semantic Typography
 -- Zero extra disk/VRAM assets: leverages Blizzard native client textures/atlases + GPU gradients.
--- Single unified Obsidian Gold Codex style.
+-- The original warm palette, cool slate and low-glare high contrast.
 
 local _, AC = ...
 if not AC then return end
@@ -39,7 +39,7 @@ Theme.SKINS = {
         borderBright  = { 0.98, 0.82, 0.42, 1.00 },
         borderSubtle  = { 0.36, 0.29, 0.20, 0.82 },
         borderDark    = { 0.20, 0.16, 0.11, 0.92 },
-        specular      = { 1.00, 0.94, 0.76, 0.20 },
+        specular      = { 1.00, 0.94, 0.76, 0.10 },
         specularGold  = { 1.00, 0.92, 0.64, 0.34 },
         divider       = { 0.84, 0.66, 0.32, 0.58 },
         -- Grain Texture Overlay (Blizzard native, 0 KB!)
@@ -50,7 +50,7 @@ Theme.SKINS = {
         textPrimary   = { 0.96, 0.92, 0.82 },
         textGold      = { 0.97, 0.82, 0.45 },
         textSub       = { 0.72, 0.65, 0.54 },
-        textMuted     = { 0.56, 0.50, 0.42 },
+        textMuted     = { 0.71, 0.66, 0.57 },
         textTeal      = { 0.40, 0.90, 0.86 },
         textBlue      = { 0.50, 0.73, 0.98 },
         textGreen     = { 0.42, 0.91, 0.59 },
@@ -84,19 +84,54 @@ Theme.SKINS = {
 -- ============================================================================
 -- 2. Unified Theme Accessors (Obsidian Gold Codex)
 -- ============================================================================
-local activeKey = "obsidian"
+-- Inherit semantic colors (class, quality, gains/losses) without recoloring them.
+local function AddSkin(key, tokens)
+    tokens.key = key
+    Theme.SKINS[key] = setmetatable(tokens, { __index = Theme.SKINS.obsidian })
+end
+
+AddSkin("harbor", {
+    textPrimary = { 0.92, 0.95, 0.97 }, textSub = { 0.72, 0.81, 0.85 },
+    textMuted = { 0.65, 0.74, 0.80 }, textGold = { 0.98, 0.84, 0.59 },
+    textTeal = { 0.51, 0.89, 0.84 }, textOnPill = { 0.87, 0.92, 0.95 },
+    textOnAccent = { 0.95, 1.00, 0.98 },
+    pillTop = { 0.105, 0.175, 0.215, 1 }, pillHoverTop = { 0.14, 0.26, 0.30, 1 },
+    pillActTop = { 0.095, 0.29, 0.30, 1 },
+    borderBright = { 0.48, 0.84, 0.80, 1 }, borderSubtle = { 0.28, 0.40, 0.46, 0.85 },
+    scrollFadeRGB = { 0.06, 0.095, 0.13 }, specular = { 0.75, 0.94, 1, 0.08 },
+    grainAlpha = 0.035, grainTint = { 0.65, 0.82, 0.90 },
+})
+AddSkin("contrast", {
+    textPrimary = { 1, 1, 1 }, textSub = { 0.93, 0.93, 0.94 },
+    textMuted = { 0.84, 0.85, 0.87 }, textGold = { 1, 0.88, 0.48 },
+    textOnPill = { 1, 1, 1 }, textOnAccent = { 1, 1, 1 },
+    pillTop = { 0.045, 0.05, 0.065, 1 }, pillHoverTop = { 0.17, 0.19, 0.24, 1 },
+    pillActTop = { 0.24, 0.19, 0.075, 1 },
+    borderBright = { 1, 0.90, 0.55, 1 }, borderSubtle = { 0.54, 0.56, 0.60, 1 },
+    scrollFadeRGB = { 0.025, 0.026, 0.03 }, specular = { 1, 1, 1, 0 }, grainAlpha = 0,
+})
+
 local listeners = {}
 
 function Theme.GetKey()
-    return "obsidian"
+    local key = AC.GetSetting("uiTheme")
+    return Theme.SKINS[key] and key or "obsidian"
 end
 
 function Theme.Get()
-    return Theme.SKINS.obsidian
+    return Theme.SKINS[Theme.GetKey()]
 end
 
 function Theme.IsParchment()
     return false
+end
+
+-- UIParent dimensions already include the player's global UI scale.
+function Theme.JournalScale(width, height)
+    local requested = AC.SafeNumber(AC.GetSetting("journalScale"), 1)
+    if requested < 0.8 or requested > 1.3 then requested = 1 end
+    if width <= 32 or height <= 32 then return requested end
+    return math.min(requested, (width - 24) / 1080, (height - 32) / 680)
 end
 
 function Theme.IsReducedMotion()
@@ -114,16 +149,23 @@ function Theme.RegisterListener(fn)
     end
 end
 
--- Pass-through compatibility helpers (single Obsidian Gold style)
-function Theme.AdaptTextColor(r, g, b)
-    return r, g, b
-end
-
+-- Many legacy views pass explicit leather colors. Only remap the neutral
+-- ground and rule lines. Colored status wells and item quality rims stay intact.
 function Theme.AdaptSurfaceColor(r, g, b, a)
+    local key = Theme.GetKey()
+    if r >= g and g >= b and r - b <= 0.16 and r <= 0.30 then
+        if key == "harbor" then return g * 0.66, g + 0.018, g * 1.18 + 0.036, a end
+        if key == "contrast" then return g * 0.32, g * 0.34, g * 0.40, a end
+    end
     return r, g, b, a
 end
 
 function Theme.AdaptBorderColor(r, g, b, a)
+    if r >= g and g >= b and r < 0.75 then
+        local key = Theme.GetKey()
+        if key == "harbor" then return g * 0.78, g + 0.06, g + 0.13, a * 0.88 end
+        if key == "contrast" then return 0.57, 0.59, 0.63, a end
+    end
     return r, g, b, a
 end
 
@@ -158,17 +200,22 @@ function Theme.SyncChartsPalette()
     end
 end
 
-function Theme.SetTheme(_, _)
-    activeKey = "obsidian"
-    if AC.SetSetting then
-        AC.SetSetting("uiTheme", "obsidian")
-    end
+function Theme.SetTheme(key)
+    if not Theme.SKINS[key] then return false end
+    AC.SetSetting("uiTheme", key)
     Theme.SyncChartsPalette()
     Theme.RefreshFonts()
+    if AC.Surface then AC.Surface.ApplyThemeToAll() end
+    for _, fn in ipairs(listeners) do fn() end
+    AC.MarkDirty("meta")
+    if AC.RefreshUI then AC.RefreshUI() end
+    return true
 end
 
 function Theme.ToggleTheme()
-    return "obsidian"
+    local nextKey = ({ obsidian = "harbor", harbor = "contrast", contrast = "obsidian" })[Theme.GetKey()]
+    Theme.SetTheme(nextKey)
+    return nextKey
 end
 
 -- ============================================================================

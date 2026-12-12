@@ -5,11 +5,31 @@ from __future__ import annotations
 import json
 import sqlite3
 import zlib
+from collections import defaultdict, deque
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
+from . import career_stats
+from .saved_variables import identify_legacy_notes, note_key
+
 DEFAULT_DB_PATH = Path.home() / ".azeroth-chronicle" / "chronicle.db"
+
+SESSION_SCHEMA = """
+CREATE TABLE IF NOT EXISTS sessions (
+    session_id TEXT NOT NULL,
+    char_guid TEXT NOT NULL REFERENCES characters(char_guid),
+    login_at TEXT NOT NULL,
+    logout_at TEXT NOT NULL,
+    active_seconds INTEGER DEFAULT 0,
+    afk_seconds INTEGER DEFAULT 0,
+    xp_gained INTEGER DEFAULT 0,
+    copper_delta INTEGER DEFAULT 0,
+    start_level INTEGER DEFAULT 1,
+    end_level INTEGER DEFAULT 1,
+    PRIMARY KEY (char_guid, session_id)
+)
+"""
 
 SCHEMA_SQL = """
 PRAGMA foreign_keys = ON;
@@ -31,18 +51,17 @@ CREATE TABLE IF NOT EXISTS characters (
     updated_at TEXT NOT NULL
 );
 
-CREATE TABLE IF NOT EXISTS sessions (
-    session_id TEXT PRIMARY KEY,
-    char_guid TEXT NOT NULL REFERENCES characters(char_guid),
-    login_at TEXT NOT NULL,
-    logout_at TEXT NOT NULL,
-    active_seconds INTEGER DEFAULT 0,
-    afk_seconds INTEGER DEFAULT 0,
-    xp_gained INTEGER DEFAULT 0,
-    copper_delta INTEGER DEFAULT 0,
-    start_level INTEGER DEFAULT 1,
-    end_level INTEGER DEFAULT 1
+CREATE TABLE IF NOT EXISTS character_sources (
+    char_guid TEXT PRIMARY KEY REFERENCES characters(char_guid),
+    source_kind TEXT NOT NULL,
+    schema_version INTEGER,
+    addon_version TEXT,
+    source_sha256 TEXT NOT NULL,
+    observed_at TEXT NOT NULL,
+    imported_at TEXT NOT NULL
 );
+
+""" + SESSION_SCHEMA + """;
 
 CREATE TABLE IF NOT EXISTS level_history (
     char_guid TEXT NOT NULL REFERENCES characters(char_guid),
@@ -111,7 +130,20 @@ CREATE TABLE IF NOT EXISTS death_records (
     killer_name TEXT DEFAULT '',
     killing_spell TEXT DEFAULT '',
     damage_amount INTEGER DEFAULT 0,
+    rival_source TEXT NOT NULL DEFAULT '',
+    rival_key TEXT NOT NULL DEFAULT '',
+    rival_updated_at INTEGER NOT NULL DEFAULT 0,
+    rival_removed INTEGER NOT NULL DEFAULT 0,
     PRIMARY KEY (char_guid, source_id)
+);
+
+-- One old category can generate both a positive and a negative ledger row.
+-- Its record count belongs to the whole bucket and cannot be inferred from either.
+CREATE TABLE IF NOT EXISTS gold_rollup_counts (
+    char_guid TEXT NOT NULL REFERENCES characters(char_guid) ON DELETE CASCADE,
+    category TEXT NOT NULL,
+    entry_count INTEGER NOT NULL,
+    PRIMARY KEY (char_guid, category)
 );
 
 CREATE TABLE IF NOT EXISTS gold_ledger (
@@ -140,6 +172,16 @@ CREATE TABLE IF NOT EXISTS milestones (
     detail_json TEXT DEFAULT '{}',
     screenshot_path TEXT DEFAULT '',
     PRIMARY KEY (char_guid, source_id)
+);
+
+CREATE TABLE IF NOT EXISTS note_revisions (
+    char_guid TEXT NOT NULL REFERENCES characters(char_guid),
+    note_key TEXT NOT NULL,
+    source_id INTEGER,
+    edited_at INTEGER NOT NULL DEFAULT 0,
+    deleted_at INTEGER NOT NULL DEFAULT 0,
+    PRIMARY KEY (char_guid, note_key),
+    UNIQUE (char_guid, source_id)
 );
 
 CREATE TABLE IF NOT EXISTS party_companions (
@@ -227,6 +269,8 @@ CREATE TABLE IF NOT EXISTS gear_catalog (
     equipped_sec INTEGER DEFAULT 0,
     kills_with INTEGER DEFAULT 0,
     first_seen_at TEXT NOT NULL,
+    last_seen_at TEXT NOT NULL DEFAULT '',
+    slot_id INTEGER DEFAULT 0,
     PRIMARY KEY (char_guid, item_id)
 );
 
@@ -243,6 +287,10 @@ CREATE TABLE IF NOT EXISTS gear_history (
     equip_type TEXT DEFAULT '',
     prev_name TEXT DEFAULT '',
     prev_sec INTEGER DEFAULT 0,
+    slot_id INTEGER DEFAULT 0,
+    prev_item_id INTEGER,
+    item_level INTEGER DEFAULT 0,
+    unequipped INTEGER NOT NULL DEFAULT 0,
     PRIMARY KEY (char_guid, source_id)
 );
 
@@ -256,6 +304,95 @@ CREATE TABLE IF NOT EXISTS server_profile (
     updated_at TEXT NOT NULL
 );
 
+CREATE TABLE IF NOT EXISTS career_stats (
+    char_guid TEXT NOT NULL REFERENCES characters(char_guid),
+    metric TEXT NOT NULL,
+    official INTEGER,
+    tracked INTEGER,
+    verified_at TEXT NOT NULL DEFAULT '',
+    PRIMARY KEY (char_guid, metric)
+);
+
+CREATE TABLE IF NOT EXISTS pvp_kills (
+    char_guid TEXT NOT NULL REFERENCES characters(char_guid),
+    source_id INTEGER NOT NULL,
+    occurred_at TEXT NOT NULL,
+    level INTEGER DEFAULT 1,
+    is_bg INTEGER NOT NULL DEFAULT 0,
+    bg_key TEXT DEFAULT '',
+    zone_name TEXT DEFAULT '',
+    victim_name TEXT DEFAULT '',
+    class_token TEXT DEFAULT '',
+    class_name TEXT DEFAULT '',
+    victim_level INTEGER DEFAULT 0,
+    victim_race TEXT DEFAULT '',
+    victim_guild TEXT DEFAULT '',
+    honor INTEGER DEFAULT 0,
+    source TEXT DEFAULT 'chat',
+    PRIMARY KEY (char_guid, source_id)
+);
+
+CREATE TABLE IF NOT EXISTS pvp_matches (
+    char_guid TEXT NOT NULL REFERENCES characters(char_guid),
+    source_id INTEGER NOT NULL,
+    occurred_at TEXT NOT NULL,
+    bg_key TEXT DEFAULT '',
+    name TEXT DEFAULT '',
+    is_arena INTEGER NOT NULL DEFAULT 0,
+    won INTEGER,
+    elapsed_sec INTEGER DEFAULT 0,
+    killing_blows INTEGER DEFAULT 0,
+    honorable_kills INTEGER DEFAULT 0,
+    deaths INTEGER DEFAULT 0,
+    honor INTEGER DEFAULT 0,
+    damage INTEGER DEFAULT 0,
+    healing INTEGER DEFAULT 0,
+    PRIMARY KEY (char_guid, source_id)
+);
+
+CREATE TABLE IF NOT EXISTS pvp_duels (
+    char_guid TEXT NOT NULL REFERENCES characters(char_guid),
+    source_id INTEGER NOT NULL,
+    occurred_at TEXT NOT NULL,
+    opponent TEXT DEFAULT '',
+    class_token TEXT DEFAULT '',
+    class_name TEXT DEFAULT '',
+    opponent_level INTEGER DEFAULT 0,
+    won INTEGER NOT NULL DEFAULT 0,
+    zone_name TEXT DEFAULT '',
+    PRIMARY KEY (char_guid, source_id)
+);
+
+CREATE TABLE IF NOT EXISTS hunter_pets (
+    char_guid TEXT NOT NULL REFERENCES characters(char_guid),
+    pet_key TEXT NOT NULL,
+    name TEXT NOT NULL,
+    family TEXT DEFAULT '',
+    family_key TEXT DEFAULT '',
+    npc_id INTEGER DEFAULT 0,
+    level INTEGER DEFAULT 1,
+    min_level INTEGER DEFAULT 1,
+    max_level INTEGER DEFAULT 1,
+    active_sec INTEGER DEFAULT 0,
+    kills_together INTEGER DEFAULT 0,
+    boss_kills_together INTEGER DEFAULT 0,
+    deaths INTEGER DEFAULT 0,
+    status TEXT DEFAULT 'stabled',
+    tamed_zone TEXT DEFAULT '',
+    note TEXT DEFAULT '',
+    first_seen_at TEXT NOT NULL,
+    last_seen_at TEXT NOT NULL,
+    PRIMARY KEY (char_guid, pet_key)
+);
+
+CREATE TABLE IF NOT EXISTS stamp_progress (
+    char_guid TEXT NOT NULL REFERENCES characters(char_guid),
+    stamp_id TEXT NOT NULL,
+    tier INTEGER NOT NULL DEFAULT 0,
+    equipped INTEGER NOT NULL DEFAULT 0,
+    PRIMARY KEY (char_guid, stamp_id)
+);
+
 CREATE INDEX IF NOT EXISTS idx_zone_sessions_char_level ON zone_sessions(char_guid, level);
 CREATE INDEX IF NOT EXISTS idx_quest_events_char_level ON quest_events(char_guid, level);
 CREATE INDEX IF NOT EXISTS idx_combat_stats_char_npc ON combat_stats(char_guid, npc_name);
@@ -265,13 +402,16 @@ CREATE INDEX IF NOT EXISTS idx_milestones_char_time ON milestones(char_guid, occ
 CREATE INDEX IF NOT EXISTS idx_flight_records_char_time ON flight_records(char_guid, started_at);
 CREATE INDEX IF NOT EXISTS idx_legacy_challenges_pct ON legacy_challenges(char_guid, completed, pct);
 CREATE INDEX IF NOT EXISTS idx_legacy_unlocks_time ON legacy_unlocks(char_guid, unlocked_at);
+CREATE INDEX IF NOT EXISTS idx_pvp_kills_char_bg_class ON pvp_kills(char_guid, is_bg, class_token);
+CREATE INDEX IF NOT EXISTS idx_pvp_matches_char_time ON pvp_matches(char_guid, occurred_at);
+CREATE INDEX IF NOT EXISTS idx_pvp_duels_char_time ON pvp_duels(char_guid, occurred_at);
 """
 
 
 def ts_to_iso(ts: int | float | str | None) -> str:
     """Convert Unix epoch seconds (or ISO string) to UTC ISO-8601 string."""
-    if ts is None:
-        return datetime.now(timezone.utc).isoformat()
+    if ts is None or ts == 0:
+        return ""
     if isinstance(ts, str):
         return ts
     return datetime.fromtimestamp(float(ts), tz=timezone.utc).isoformat()
@@ -281,6 +421,7 @@ def get_connection(db_path: Path | str = DEFAULT_DB_PATH) -> sqlite3.Connection:
     path = Path(db_path)
     path.parent.mkdir(parents=True, exist_ok=True)
     conn = sqlite3.connect(str(path))
+    conn.execute("PRAGMA foreign_keys = ON")
     conn.row_factory = sqlite3.Row
     return conn
 
@@ -289,6 +430,57 @@ def init_db(db_path: Path | str = DEFAULT_DB_PATH) -> Path:
     path = Path(db_path)
     with get_connection(path) as conn:
         conn.executescript(SCHEMA_SQL)
+        # Original databases used the random, character-local session ID as a
+        # global key. Migrate in a single transaction, preserving existing rows.
+        if any(r["name"] == "char_guid" and not r["pk"] for r in conn.execute("PRAGMA table_info(sessions)")):
+            conn.execute("BEGIN IMMEDIATE")
+            conn.execute("ALTER TABLE sessions RENAME TO old_sessions")
+            conn.execute(SESSION_SCHEMA)
+            conn.execute("INSERT INTO sessions SELECT * FROM old_sessions")
+            conn.execute("DROP TABLE old_sessions")
+            # Recognize the original demo only by its full signature, never its display name alone.
+            conn.execute("""
+                INSERT OR IGNORE INTO character_sources
+                  (char_guid, source_kind, source_sha256, observed_at, imported_at)
+                SELECT char_guid, 'demo', '', '', updated_at FROM characters
+                WHERE char_guid = 'Player-Forever-0001' AND name = '艾尔文之光'
+                  AND realm = '无限一区 · 铁炉堡'
+                  AND EXISTS (SELECT 1 FROM sessions WHERE sessions.char_guid = characters.char_guid
+                              AND session_id = 'demo-session-60')
+            """)
+        if not any(r["name"] == "rival_updated_at" for r in conn.execute("PRAGMA table_info(death_records)")):
+            if not conn.in_transaction:
+                conn.execute("BEGIN IMMEDIATE")
+            conn.execute("ALTER TABLE death_records ADD COLUMN rival_source TEXT NOT NULL DEFAULT ''")
+            conn.execute("ALTER TABLE death_records ADD COLUMN rival_key TEXT NOT NULL DEFAULT ''")
+            conn.execute("ALTER TABLE death_records ADD COLUMN rival_updated_at INTEGER NOT NULL DEFAULT 0")
+            conn.execute("ALTER TABLE death_records ADD COLUMN rival_removed INTEGER NOT NULL DEFAULT 0")
+            # The previous importer supplied this label for every missing name.
+            conn.execute("UPDATE death_records SET killer_name = '' WHERE killer_name = '未知敌人'")
+            # Older versions matched on name, so enriching one event could
+            # leave a second, unnamed copy. Never collapse undated legacy rows.
+            conn.execute("""
+                DELETE FROM death_records WHERE rowid IN (
+                    SELECT rowid FROM (
+                        SELECT rowid, killer_name, MAX(killer_name != '') OVER (
+                            PARTITION BY char_guid, died_at, map_id, level
+                        ) AS has_name FROM death_records WHERE died_at != ''
+                    ) WHERE killer_name = '' AND has_name = 1
+                )
+            """)
+        for table, fields in (
+            ("gear_catalog", {"last_seen_at": "TEXT NOT NULL DEFAULT ''", "slot_id": "INTEGER DEFAULT 0"}),
+            ("gear_history", {"slot_id": "INTEGER DEFAULT 0", "prev_item_id": "INTEGER",
+                              "item_level": "INTEGER DEFAULT 0", "unequipped": "INTEGER NOT NULL DEFAULT 0"}),
+        ):
+            existing = {r["name"] for r in conn.execute(f"PRAGMA table_info({table})")}
+            if not existing.issuperset(fields):
+                if not conn.in_transaction:
+                    conn.execute("BEGIN IMMEDIATE")
+                existing = {r["name"] for r in conn.execute(f"PRAGMA table_info({table})")}
+                for name, definition in fields.items():
+                    if name not in existing:
+                        conn.execute(f"ALTER TABLE {table} ADD COLUMN {name} {definition}")
     return path
 
 
@@ -376,6 +568,11 @@ def extract_death_record_row(dr: dict[str, Any]) -> dict[str, Any]:
     raw_id = _pick_field(dr, "id")
     zone = str(_pick_field(dr, "zone", "z", default="") or "")
     subzone = str(_pick_field(dr, "subzone", "sz", default=zone) or "")
+    name = str(_pick_field(dr, "killerName", "k", default="") or "").strip()
+    if name in ("未知敌人", "环境 / 未知敌人", "未知目标", "Unknown", "Unknown Enemy"):
+        name = ""
+    source = str(dr.get("rivalSource") or "")
+    key = str(dr.get("rivalKey") or name).lower() if source in ("player", "manual") and name else ""
     return {
         "id": int(raw_id) if raw_id is not None and int(raw_id) > 0 else 0,
         "level": int(_pick_field(dr, "level", "l", default=1) or 1),
@@ -383,10 +580,22 @@ def extract_death_record_row(dr: dict[str, Any]) -> dict[str, Any]:
         "zone": zone,
         "subzone": subzone,
         "diedAt": int(_pick_field(dr, "diedAt", "t", default=0) or 0),
-        "killerName": str(_pick_field(dr, "killerName", "k", default="未知敌人") or "未知敌人"),
+        "killerName": name,
+        "rivalSource": source,
+        "rivalKey": key,
+        "rivalUpdatedAt": int(dr.get("rivalUpdatedAt") or 0),
+        "rivalRemoved": dr.get("rivalRemoved") is True,
         "killingSpell": str(_pick_field(dr, "killingSpell", "sp", default="") or ""),
         "damageAmount": int(_pick_field(dr, "damageAmount", "dm", default=0) or 0),
     }
+
+
+def death_revision(row: dict[str, Any]) -> tuple:
+    """Compare normalized attributions. A same-second removal or undo wins a tie."""
+    updated = row["rivalUpdatedAt"]
+    source = row["rivalSource"]
+    undo = updated > 0 and source not in ("manual", "player")
+    return updated, row["rivalRemoved"], undo, bool(source), bool(row["killerName"])
 
 
 def extract_milestone_row(ms: dict[str, Any]) -> dict[str, Any]:
@@ -458,13 +667,14 @@ def extract_flight_record_row(fl: dict[str, Any]) -> dict[str, Any]:
 def extract_gear_catalog_entry(rec: dict[str, Any], fallback_item_id: Any = 0) -> dict[str, Any]:
     """Normalize Schema <=7 and Schema v8 compact gearCatalog entries ({id,n,q,il,sl,sn,et,ic,lk,es,kw,fl,ml,mn,fs,ls,fz,iw,ot,oz,os})."""
     iid = int(_pick_field(rec, "itemId", "id", default=fallback_item_id) or 0)
-    first_lv = int(_pick_field(rec, "firstLevel", "fl", default=1) or 1)
+    # Missing history is not proof that the character acquired an item at Lv.1.
+    first_lv = int(_pick_field(rec, "firstLevel", "fl", default=0) or 0)
     min_lv = int(_pick_field(rec, "minLevel", "mn", default=first_lv) or first_lv)
-    max_lv = int(_pick_field(rec, "maxLevel", "ml", default=first_lv) or first_lv)
+    max_lv = int(_pick_field(rec, "maxLevel", "ml", default=min_lv) or min_lv)
     return {
         "itemId": iid,
         "name": str(_pick_field(rec, "name", "n", default=f"装备 #{iid}") or f"装备 #{iid}"),
-        "quality": int(_pick_field(rec, "quality", "q", default=1) or 1),
+        "quality": int(_pick_field(rec, "quality", "q", default=1)),
         "itemLevel": int(_pick_field(rec, "itemLevel", "il", default=0) or 0),
         "slotId": int(_pick_field(rec, "slotId", "sl", default=0) or 0),
         "slotName": str(_pick_field(rec, "slotName", "sn", default="") or ""),
@@ -820,6 +1030,102 @@ def extract_zone_time_totals(raw: Any) -> list[dict[str, Any]]:
     return out
 
 
+class _EventIds:
+    """Reconcile archived events when a merge renumbers IDs or a log rotates.
+
+    Source IDs can collide across devices. Match by stable event fields first,
+    and consume each match once so legitimate same-second repeats survive.
+    The table and column names below are fixed by the caller, never Lua data.
+    """
+
+    def __init__(self, conn: sqlite3.Connection, guid: str, table: str, columns: str) -> None:
+        self._ids: dict[tuple[Any, ...], deque[int]] = defaultdict(deque)
+        self._used: set[int] = set()
+        for row in conn.execute(
+            f"SELECT source_id, {columns} FROM {table} WHERE char_guid = ? AND source_id > 0 ORDER BY source_id",
+            (guid,),
+        ):
+            self._ids[row[1:]].append(row[0])
+            self._used.add(row[0])
+
+    def claim(self, preferred: int, *key: Any) -> int:
+        matches = self._ids.get(key)
+        if matches:
+            return matches.popleft()
+        if preferred <= 0 or preferred in self._used:
+            preferred = 1_000_000_000 + _stable_hash_int(repr(key), 1_000_000_000)
+            while preferred in self._used:
+                preferred += 1
+        self._used.add(preferred)
+        return preferred
+
+    def remaining(self, *key: Any) -> tuple[int, ...]:
+        return tuple(self._ids.get(key, ()))
+
+
+def _pre_revision_note_id(conn: sqlite3.Connection, guid: str, key: str) -> int | None:
+    """Match pre-upgrade SQLite rows, including the original compact-note hash."""
+    ts, original_id = map(int, key.split(":"))
+    rows = conn.execute(
+        """SELECT source_id, title, level FROM milestones WHERE char_guid = ?
+           AND occurred_at = ? AND milestone_type = 'custom_note'
+           AND NOT EXISTS (SELECT 1 FROM note_revisions r
+               WHERE r.char_guid = milestones.char_guid AND r.source_id = milestones.source_id)""",
+        (guid, ts_to_iso(ts)),
+    )
+    matches = []
+    for row in rows:
+        expected = original_id
+        if not expected:
+            fp = ("custom_note", ts, row["title"], row["level"])
+            expected = 1_000_000_000 + _stable_hash_int(f"ms|{fp}|0", 1_000_000_000)
+        if row["source_id"] == expected:
+            matches.append(expected)
+    return matches[0] if len(matches) == 1 else None
+
+
+def _apply_note_deletions(conn: sqlite3.Connection, guid: str, deleted: dict[str, int]) -> None:
+    """Keep only a deletion marker so a later offline sync cannot resurrect the note."""
+    for key, deleted_at in deleted.items():
+        ts = int(key.split(":")[0])
+        revision = conn.execute(
+            "SELECT source_id FROM note_revisions WHERE char_guid = ? AND note_key = ?", (guid, key),
+        ).fetchone()
+        source_id = revision["source_id"] if revision else _pre_revision_note_id(conn, guid, key)
+        if source_id:
+            conn.execute(
+                """DELETE FROM milestones WHERE char_guid = ? AND source_id = ?
+                   AND occurred_at = ? AND milestone_type = 'custom_note'""",
+                (guid, source_id, ts_to_iso(ts)),
+            )
+        conn.execute(
+            """INSERT INTO note_revisions (char_guid, note_key, deleted_at) VALUES (?, ?, ?)
+               ON CONFLICT(char_guid, note_key) DO UPDATE SET
+                   source_id = NULL, deleted_at = MAX(note_revisions.deleted_at, excluded.deleted_at)""",
+            (guid, key, deleted_at),
+        )
+
+
+def _claim_note(
+    conn: sqlite3.Connection, guid: str, ids: _EventIds, key: str, display_id: int, edited_at: int,
+) -> int | None:
+    revision = conn.execute(
+        "SELECT * FROM note_revisions WHERE char_guid = ? AND note_key = ?", (guid, key),
+    ).fetchone()
+    if revision:
+        if revision["deleted_at"] or revision["edited_at"] > edited_at:
+            return None
+        source_id = revision["source_id"]
+    else:
+        source_id = _pre_revision_note_id(conn, guid, key) or ids.claim(display_id, key)
+    conn.execute(
+        """INSERT INTO note_revisions (char_guid, note_key, source_id, edited_at) VALUES (?, ?, ?, ?)
+           ON CONFLICT(char_guid, note_key) DO UPDATE SET edited_at = excluded.edited_at""",
+        (guid, key, source_id, edited_at),
+    )
+    return source_id
+
+
 def upsert_character_bundle(
     conn: sqlite3.Connection,
     char_guid: str,
@@ -841,17 +1147,18 @@ def upsert_character_bundle(
             last_money_copper, created_at, updated_at
         ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
         ON CONFLICT(char_guid) DO UPDATE SET
-            name = excluded.name,
-            realm = excluded.realm,
-            faction = excluded.faction,
-            race = excluded.race,
-            class_token = excluded.class_token,
-            class_name = excluded.class_name,
-            game_flavor = excluded.game_flavor,
+            name = COALESCE(NULLIF(excluded.name, 'Unknown'), characters.name),
+            realm = COALESCE(NULLIF(excluded.realm, 'Unknown'), characters.realm),
+            faction = COALESCE(NULLIF(excluded.faction, ''), characters.faction),
+            race = COALESCE(NULLIF(excluded.race, ''), characters.race),
+            class_token = COALESCE(NULLIF(excluded.class_token, ''), characters.class_token),
+            class_name = COALESCE(NULLIF(excluded.class_name, ''), characters.class_name),
+            game_flavor = COALESCE(NULLIF(excluded.game_flavor, ''), characters.game_flavor),
             current_level = MAX(characters.current_level, excluded.current_level),
             total_played_sec = MAX(characters.total_played_sec, excluded.total_played_sec),
-            level_played_sec = excluded.level_played_sec,
-            last_money_copper = excluded.last_money_copper,
+            level_played_sec = CASE WHEN ? THEN excluded.level_played_sec ELSE characters.level_played_sec END,
+            last_money_copper = CASE WHEN ? THEN excluded.last_money_copper ELSE characters.last_money_copper END,
+            created_at = COALESCE(NULLIF(characters.created_at, ''), excluded.created_at),
             updated_at = excluded.updated_at
         """,
         (
@@ -862,13 +1169,15 @@ def upsert_character_bundle(
             str(meta.get("race") or ""),
             str(meta.get("classToken") or ""),
             str(meta.get("className") or ""),
-            str(meta.get("flavor") or "forever"),
+            str(meta.get("flavor") or ""),
             int(summary.get("currentLevel") or 1),
             int(summary.get("totalPlayedSec") or 0),
             int(summary.get("levelPlayedSec") or 0),
             int(summary.get("lastMoney") or 0),
             ts_to_iso(meta.get("createdAt")),
             now_iso,
+            summary.get("levelPlayedSec") is not None,
+            summary.get("lastMoney") is not None,
         ),
     )
 
@@ -888,6 +1197,11 @@ def upsert_character_bundle(
         "armory_categories": 0,
         "gear_catalog": 0,
         "gear_history": 0,
+        "pvp_kills": 0,
+        "pvp_matches": 0,
+        "pvp_duels": 0,
+        "hunter_pets": 0,
+        "stamps": 0,
     }
 
     for s in _as_list(char_data.get("sessions")):
@@ -900,8 +1214,8 @@ def upsert_character_bundle(
                 session_id, char_guid, login_at, logout_at, active_seconds,
                 afk_seconds, xp_gained, copper_delta, start_level, end_level
             ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-            ON CONFLICT(session_id) DO UPDATE SET
-                logout_at = excluded.logout_at,
+            ON CONFLICT(char_guid, session_id) DO UPDATE SET
+                logout_at = MAX(sessions.logout_at, excluded.logout_at),
                 active_seconds = MAX(sessions.active_seconds, excluded.active_seconds),
                 afk_seconds = MAX(sessions.afk_seconds, excluded.afk_seconds),
                 xp_gained = MAX(sessions.xp_gained, excluded.xp_gained),
@@ -924,6 +1238,8 @@ def upsert_character_bundle(
         counts["sessions"] += 1
 
     for idx, lv in enumerate(_as_list(char_data.get("levelHistory")), start=1):
+        if int(lv.get("level") or 0) <= 0:
+            continue
         reached_raw = lv.get("reachedAt")
         shot = screenshot_matcher(reached_raw) if screenshot_matcher else ""
         conn.execute(
@@ -934,10 +1250,16 @@ def upsert_character_bundle(
                 screenshot_path
             ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             ON CONFLICT(char_guid, level) DO UPDATE SET
-                level_played_sec = excluded.level_played_sec,
-                total_played_sec = MAX(level_history.total_played_sec, excluded.total_played_sec),
+                reached_at = excluded.reached_at,
+                map_id = COALESCE(NULLIF(excluded.map_id, 0), level_history.map_id),
+                zone_name = COALESCE(NULLIF(excluded.zone_name, ''), level_history.zone_name),
+                subzone_name = COALESCE(NULLIF(excluded.subzone_name, ''), level_history.subzone_name),
+                level_played_sec = COALESCE(NULLIF(excluded.level_played_sec, 0), level_history.level_played_sec),
+                total_played_sec = COALESCE(NULLIF(excluded.total_played_sec, 0), level_history.total_played_sec),
                 trigger_source = COALESCE(NULLIF(excluded.trigger_source, ''), level_history.trigger_source),
                 screenshot_path = COALESCE(NULLIF(excluded.screenshot_path, ''), level_history.screenshot_path)
+            WHERE level_history.reached_at = '' OR
+                  (excluded.reached_at != '' AND excluded.reached_at <= level_history.reached_at)
             """,
             (
                 char_guid,
@@ -955,19 +1277,13 @@ def upsert_character_bundle(
         )
         counts["levels"] += 1
 
-    zone_seen_keys: dict[tuple[Any, ...], int] = {}
     zone_name_to_map_id: dict[str, int] = {}
-    for idx, raw_zs in enumerate(_as_list(char_data.get("zoneSessions")), start=1):
+    zone_ids = _EventIds(conn, char_guid, "zone_sessions", "session_id, map_id, entered_at, zone_name, level")
+    for raw_zs in _as_list(char_data.get("zoneSessions")):
         zs = extract_zone_session_row(raw_zs)
         if zs["mapId"] > 0 and zs["zone"]:
             zone_name_to_map_id.setdefault(zs["zone"], zs["mapId"])
-        if zs["id"] > 0:
-            src_id = zs["id"]
-        else:
-            fp = (zs["sessionId"], zs["mapId"], zs["enteredAt"], zs["zone"], zs["activeSeconds"])
-            dup = zone_seen_keys.get(fp, 0)
-            zone_seen_keys[fp] = dup + 1
-            src_id = 1_000_000_000 + _stable_hash_int(f"zs|{fp}|{dup}", 1_000_000_000)
+        src_id = zone_ids.claim(zs["id"], zs["sessionId"], zs["mapId"], ts_to_iso(zs["enteredAt"]), zs["zone"], zs["level"])
         conn.execute(
             """
             INSERT INTO zone_sessions (
@@ -1023,16 +1339,10 @@ def upsert_character_bundle(
         )
         counts["zones"] += 1
 
-    quest_seen_keys: dict[tuple[Any, ...], int] = {}
-    for idx, raw_qe in enumerate(_as_list(char_data.get("questEvents")), start=1):
+    quest_ids = _EventIds(conn, char_guid, "quest_events", "quest_id, turned_in_at, quest_title")
+    for raw_qe in _as_list(char_data.get("questEvents")):
         qe = extract_quest_event_row(raw_qe)
-        if qe["id"] > 0:
-            src_id = qe["id"]
-        else:
-            fp = (qe["questId"], qe["turnedInAt"], qe["title"], qe["level"])
-            dup = quest_seen_keys.get(fp, 0)
-            quest_seen_keys[fp] = dup + 1
-            src_id = 1_000_000_000 + _stable_hash_int(f"qe|{fp}|{dup}", 1_000_000_000)
+        src_id = quest_ids.claim(qe["id"], qe["questId"], ts_to_iso(qe["turnedInAt"]), qe["title"])
         conn.execute(
             """
             INSERT INTO quest_events (
@@ -1093,23 +1403,52 @@ def upsert_character_bundle(
             )
             counts["combat_rows"] += 1
 
-    death_seen_keys: dict[tuple[Any, ...], int] = {}
-    for idx, raw_dr in enumerate(_as_list(char_data.get("deathRecords")), start=1):
+    # A name is editable. Multiple versions of a death must reuse one storage
+    # ID even if an older client copied the row twice or renumbered the log.
+    death_ids = _EventIds(
+        conn, char_guid, "death_records",
+        "died_at, map_id, level, CASE WHEN died_at = '' THEN killer_name ELSE '' END",
+    )
+    death_rows: dict[tuple, dict[str, Any]] = {}
+    for raw_dr in _as_list(char_data.get("deathRecords")):
         dr = extract_death_record_row(raw_dr)
-        if dr["id"] > 0:
-            src_id = dr["id"]
-        else:
-            fp = (dr["diedAt"], dr["killerName"], dr["mapId"], dr["level"])
-            dup = death_seen_keys.get(fp, 0)
-            death_seen_keys[fp] = dup + 1
-            src_id = 1_000_000_000 + _stable_hash_int(f"dr|{fp}|{dup}", 1_000_000_000)
+        key = (ts_to_iso(dr["diedAt"]), dr["mapId"], dr["level"], "" if dr["diedAt"] else dr["killerName"])
+        if not dr["diedAt"]:
+            key += (len(death_rows),)  # Undated legacy entries are not identifiable.
+        if key not in death_rows or death_revision(dr) >= death_revision(death_rows[key]):
+            death_rows[key] = dr
+    for key, dr in death_rows.items():
+        src_id = death_ids.claim(dr["id"], *key[:4])
+        previous = conn.execute(
+            """SELECT killer_name AS killerName, rival_source AS rivalSource,
+                      rival_updated_at AS rivalUpdatedAt, rival_removed AS rivalRemoved
+               FROM death_records WHERE char_guid = ? AND source_id = ?""",
+            (char_guid, src_id),
+        ).fetchone()
+        if previous and death_revision(dict(previous)) > death_revision(dr):
+            continue
+        if dr["diedAt"] and dr["rivalUpdatedAt"]:
+            # An old importer could archive both spellings under separate IDs.
+            # Only an explicit revision resolves conflicting pre-upgrade names.
+            for stale_id in death_ids.remaining(*key):
+                conn.execute(
+                    """DELETE FROM death_records WHERE char_guid = ? AND source_id = ?
+                       AND rival_updated_at = 0 AND rival_source = ''""",
+                    (char_guid, stale_id),
+                )
         conn.execute(
             """
             INSERT INTO death_records (
                 char_guid, source_id, level, map_id, zone_name, subzone_name,
-                died_at, killer_name, killing_spell, damage_amount
-            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-            ON CONFLICT(char_guid, source_id) DO NOTHING
+                died_at, killer_name, killing_spell, damage_amount,
+                rival_source, rival_key, rival_updated_at, rival_removed
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            ON CONFLICT(char_guid, source_id) DO UPDATE SET
+                killer_name = excluded.killer_name, rival_source = excluded.rival_source,
+                rival_key = excluded.rival_key, rival_updated_at = excluded.rival_updated_at,
+                rival_removed = excluded.rival_removed,
+                killing_spell = COALESCE(NULLIF(excluded.killing_spell, ''), death_records.killing_spell),
+                damage_amount = COALESCE(NULLIF(excluded.damage_amount, 0), death_records.damage_amount)
             """,
             (
                 char_guid,
@@ -1122,20 +1461,18 @@ def upsert_character_bundle(
                 dr["killerName"],
                 dr["killingSpell"],
                 dr["damageAmount"],
+                dr["rivalSource"],
+                dr["rivalKey"],
+                dr["rivalUpdatedAt"],
+                dr["rivalRemoved"],
             ),
         )
         counts["deaths"] += 1
 
-    gold_seen_keys: dict[tuple[Any, ...], int] = {}
-    for idx, raw_gl in enumerate(_as_list(char_data.get("goldLedger")), start=1):
+    gold_ids = _EventIds(conn, char_guid, "gold_ledger", "recorded_at, category, delta_copper")
+    for raw_gl in _as_list(char_data.get("goldLedger")):
         gl = extract_gold_row(raw_gl)
-        if gl["id"] > 0:
-            src_id = gl["id"]
-        else:
-            fp = (gl["recordedAt"], gl["category"], gl["deltaCopper"], gl["zone"], gl["level"])
-            dup = gold_seen_keys.get(fp, 0)
-            gold_seen_keys[fp] = dup + 1
-            src_id = 1_000_000_000 + _stable_hash_int(f"gl|{fp}|{dup}", 1_000_000_000)
+        src_id = gold_ids.claim(gl["id"], ts_to_iso(gl["recordedAt"]), gl["category"], gl["deltaCopper"])
         conn.execute(
             """
             INSERT INTO gold_ledger (
@@ -1162,7 +1499,18 @@ def upsert_character_bundle(
     rolled_gold_raw = char_data.get("rolledUpGold") or summary.get("rolledUpGold")
     if isinstance(rolled_gold_raw, dict) and rolled_gold_raw:
         cutoff_ts = _pick_field(rolled_gold_raw, "cutoffTs", "beforeTs", "updatedAt", "lastRolledAt", default=0)
+        buckets = _pick_field(rolled_gold_raw, "byCat", "byCategory", "categories", "buckets", default=rolled_gold_raw)
         for cat, (inc_c, exp_c) in extract_rolled_up_gold_categories(rolled_gold_raw).items():
+            bucket = buckets.get(cat) if isinstance(buckets, dict) else None
+            entries = _pick_field(bucket, "cnt", "count") if isinstance(bucket, dict) else None
+            if type(entries) is int and entries > 0:
+                conn.execute(
+                    """INSERT INTO gold_rollup_counts (char_guid, category, entry_count) VALUES (?, ?, ?)
+                       ON CONFLICT(char_guid, category) DO UPDATE SET entry_count = excluded.entry_count""",
+                    (char_guid, cat, entries),
+                )
+            else:
+                conn.execute("DELETE FROM gold_rollup_counts WHERE char_guid = ? AND category = ?", (char_guid, cat))
             base_h = _stable_hash_int(f"rg|{cat}", 5_000_000)
             if inc_c > 0:
                 conn.execute(
@@ -1239,18 +1587,19 @@ def upsert_character_bundle(
                 ),
             )
 
-    ms_seen_keys: dict[tuple[Any, ...], int] = {}
-    for idx, raw_ms in enumerate(_as_list(char_data.get("milestones")), start=1):
+    _apply_note_deletions(conn, char_guid, char_data.get("deletedNotes") or {})
+    ms_ids = _EventIds(conn, char_guid, "milestones", "milestone_type, occurred_at, title")
+    for raw_ms in identify_legacy_notes(_as_list(char_data.get("milestones")), char_data.get("nextEventId", 1)):
         ms = extract_milestone_row(raw_ms)
         occ_raw = ms["occurredAt"]
         shot = screenshot_matcher(occ_raw) if screenshot_matcher else ""
-        if ms["id"] > 0:
-            src_id = ms["id"]
+        key = note_key(raw_ms)
+        if key:
+            src_id = _claim_note(conn, char_guid, ms_ids, key, ms["id"], int(raw_ms.get("editedAt") or 0))
+            if src_id is None:
+                continue
         else:
-            fp = (ms["type"], int(occ_raw or 0), ms["title"], ms["level"])
-            dup = ms_seen_keys.get(fp, 0)
-            ms_seen_keys[fp] = dup + 1
-            src_id = 1_000_000_000 + _stable_hash_int(f"ms|{fp}|{dup}", 1_000_000_000)
+            src_id = ms_ids.claim(ms["id"], ms["type"], ts_to_iso(occ_raw), ms["title"])
         conn.execute(
             """
             INSERT INTO milestones (
@@ -1258,6 +1607,7 @@ def upsert_character_bundle(
                 map_id, zone_name, subzone_name, detail_json, screenshot_path
             ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             ON CONFLICT(char_guid, source_id) DO UPDATE SET
+                title = excluded.title,
                 screenshot_path = COALESCE(NULLIF(excluded.screenshot_path, ''), milestones.screenshot_path)
             """,
             (
@@ -1302,16 +1652,10 @@ def upsert_character_bundle(
             )
             counts["companions"] += 1
 
-    fl_seen_keys: dict[tuple[Any, ...], int] = {}
-    for idx, raw_fl in enumerate(_as_list(char_data.get("flightRecords")), start=1):
+    fl_ids = _EventIds(conn, char_guid, "flight_records", "started_at, from_zone, to_zone")
+    for raw_fl in _as_list(char_data.get("flightRecords")):
         fl = extract_flight_record_row(raw_fl)
-        if fl["id"] > 0:
-            src_id = fl["id"]
-        else:
-            fp = (fl["startedAt"], fl["fromZone"], fl["toZone"], fl["durationSec"])
-            dup = fl_seen_keys.get(fp, 0)
-            fl_seen_keys[fp] = dup + 1
-            src_id = 1_000_000_000 + _stable_hash_int(f"fl|{fp}|{dup}", 1_000_000_000)
+        src_id = fl_ids.claim(fl["id"], ts_to_iso(fl["startedAt"]), fl["fromZone"], fl["toZone"])
         conn.execute(
             """
             INSERT INTO flight_records (
@@ -1451,7 +1795,11 @@ def upsert_character_bundle(
         )
         counts["legacy_challenges"] += 1
 
-    for idx, lu in enumerate(_as_list(char_data.get("legacyUnlocks")), start=1):
+    unlock_ids = _EventIds(conn, char_guid, "legacy_unlocks", "achievement_id, name")
+    for lu in _as_list(char_data.get("legacyUnlocks")):
+        source_id = unlock_ids.claim(
+            int(lu.get("id") or 0), int(lu.get("achievementId") or 0), str(lu.get("name") or ""),
+        )
         conn.execute(
             """
             INSERT INTO legacy_unlocks (
@@ -1462,7 +1810,7 @@ def upsert_character_bundle(
             """,
             (
                 char_guid,
-                int(lu.get("id") or idx),
+                source_id,
                 int(lu.get("achievementId") or 0),
                 str(lu.get("name") or ""),
                 str(lu.get("catName") or "传承挑战"),
@@ -1507,8 +1855,8 @@ def upsert_character_bundle(
             counts["armory_categories"] += 1
 
     gear_cat = char_data.get("gearCatalog")
-    if isinstance(gear_cat, dict):
-        for k_item, raw_rec in gear_cat.items():
+    if isinstance(gear_cat, (dict, list)):
+        for k_item, raw_rec in (gear_cat.items() if isinstance(gear_cat, dict) else enumerate(gear_cat, 1)):
             if not isinstance(raw_rec, dict):
                 continue
             rec = extract_gear_catalog_entry(raw_rec, fallback_item_id=k_item)
@@ -1520,15 +1868,30 @@ def upsert_character_bundle(
                 INSERT INTO gear_catalog (
                     char_guid, item_id, name, quality, item_level, slot_name, equip_type,
                     is_weapon, first_level, min_level, max_level, first_zone,
-                    equipped_sec, kills_with, first_seen_at
-                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    equipped_sec, kills_with, first_seen_at, last_seen_at, slot_id
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 ON CONFLICT(char_guid, item_id) DO UPDATE SET
-                    name = excluded.name,
-                    quality = excluded.quality,
+                    name = CASE WHEN excluded.name = '装备 #' || excluded.item_id THEN gear_catalog.name ELSE excluded.name END,
+                    quality = COALESCE(excluded.quality, gear_catalog.quality),
                     item_level = MAX(gear_catalog.item_level, excluded.item_level),
+                    slot_id = COALESCE(NULLIF(excluded.slot_id, 0), gear_catalog.slot_id),
+                    slot_name = COALESCE(NULLIF(excluded.slot_name, ''), gear_catalog.slot_name),
                     equip_type = COALESCE(NULLIF(excluded.equip_type, ''), gear_catalog.equip_type),
-                    min_level = MIN(gear_catalog.min_level, excluded.min_level),
+                    first_level = CASE WHEN gear_catalog.first_level = 0 THEN excluded.first_level
+                                       WHEN excluded.first_level = 0 THEN gear_catalog.first_level
+                                       ELSE MIN(gear_catalog.first_level, excluded.first_level) END,
+                    min_level = CASE WHEN gear_catalog.min_level = 0 THEN excluded.min_level
+                                     WHEN excluded.min_level = 0 THEN gear_catalog.min_level
+                                     ELSE MIN(gear_catalog.min_level, excluded.min_level) END,
                     max_level = MAX(gear_catalog.max_level, excluded.max_level),
+                    first_zone = CASE WHEN gear_catalog.first_zone = '' OR
+                                     (excluded.first_zone != '' AND excluded.first_seen_at != '' AND
+                                      (gear_catalog.first_seen_at = '' OR excluded.first_seen_at < gear_catalog.first_seen_at))
+                                     THEN excluded.first_zone ELSE gear_catalog.first_zone END,
+                    first_seen_at = CASE WHEN gear_catalog.first_seen_at = '' THEN excluded.first_seen_at
+                                         WHEN excluded.first_seen_at = '' THEN gear_catalog.first_seen_at
+                                         ELSE MIN(gear_catalog.first_seen_at, excluded.first_seen_at) END,
+                    last_seen_at = MAX(gear_catalog.last_seen_at, excluded.last_seen_at),
                     equipped_sec = MAX(gear_catalog.equipped_sec, excluded.equipped_sec),
                     kills_with = MAX(gear_catalog.kills_with, excluded.kills_with)
                 """,
@@ -1536,7 +1899,7 @@ def upsert_character_bundle(
                     char_guid,
                     iid,
                     rec["name"],
-                    rec["quality"],
+                    _pick_field(raw_rec, "quality", "q"),
                     rec["itemLevel"],
                     rec["slotName"],
                     rec["equipType"],
@@ -1548,36 +1911,63 @@ def upsert_character_bundle(
                     rec["equippedSec"],
                     rec["killsWith"],
                     ts_to_iso(rec["firstSeenAt"]),
+                    ts_to_iso(rec["lastSeenAt"]),
+                    rec["slotId"],
                 ),
             )
             counts["gear_catalog"] += 1
 
-    for idx, gh in enumerate(_as_list(char_data.get("gearHistory")), start=1):
+    gear_ids = _EventIds(
+        conn, char_guid, "gear_history",
+        "occurred_at, item_id, slot_id, CASE WHEN slot_id = 0 THEN slot_name ELSE '' END",
+    )
+    for gh in _as_list(char_data.get("gearHistory")):
+        when = ts_to_iso(gh.get("occurredAt") or gh.get("equippedAt"))
+        item_id = int(gh.get("itemId") or 0)
+        slot, slot_name = int(gh.get("slotId") or 0), str(gh.get("slotName") or "")
+        key = (when, item_id, slot, "" if slot else slot_name)
+        # Upgrade pre-slot-ID rows in place before allocating any new IDs.
+        legacy_key = (when, item_id, 0, slot_name)
+        if slot and not gear_ids.remaining(*key) and gear_ids.remaining(*legacy_key):
+            key = legacy_key
+        source_id = gear_ids.claim(int(gh.get("id") or 0), *key)
         conn.execute(
             """
             INSERT INTO gear_history (
                 char_guid, source_id, occurred_at, level, zone_name, slot_name,
-                item_id, name, quality, equip_type, prev_name, prev_sec
-            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-            ON CONFLICT(char_guid, source_id) DO NOTHING
+                item_id, name, quality, equip_type, prev_name, prev_sec,
+                slot_id, prev_item_id, item_level, unequipped
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            ON CONFLICT(char_guid, source_id) DO UPDATE SET
+                slot_id = excluded.slot_id,
+                prev_item_id = COALESCE(excluded.prev_item_id, gear_history.prev_item_id),
+                item_level = MAX(gear_history.item_level, excluded.item_level),
+                unequipped = MAX(gear_history.unequipped, excluded.unequipped),
+                quality = COALESCE(excluded.quality, gear_history.quality),
+                name = COALESCE(NULLIF(excluded.name, ''), gear_history.name)
             """,
             (
                 char_guid,
-                int(gh.get("id") or idx),
-                ts_to_iso(gh.get("occurredAt")),
+                source_id,
+                when,
                 int(gh.get("level") or 1),
                 str(gh.get("zone") or ""),
-                str(gh.get("slotName") or ""),
-                int(gh.get("itemId") or 0),
+                slot_name,
+                item_id,
                 str(gh.get("name") or ""),
-                int(gh.get("quality") or 1),
+                gh.get("quality"),
                 str(gh.get("equipType") or ""),
                 str(gh.get("prevName") or ""),
                 int(gh.get("prevSec") or 0),
+                slot,
+                gh.get("prevItemId"),
+                int(gh.get("itemLevel") or 0),
+                gh.get("unequipped") is True,
             ),
         )
         counts["gear_history"] += 1
 
+    career_stats.ingest_character(conn, char_guid, char_data)
     sp = char_data.get("serverProfile")
     if isinstance(sp, dict) and sp:
         pvp = sp.get("pvp") if isinstance(sp.get("pvp"), dict) else {}
@@ -1604,5 +1994,181 @@ def upsert_character_bundle(
                 ts_to_iso(sp.get("updatedAt")),
             ),
         )
+
+    pvp_data = char_data.get("pvpData")
+    if isinstance(pvp_data, dict):
+        kill_ids = _EventIds(conn, char_guid, "pvp_kills", "occurred_at, is_bg, victim_name, zone_name")
+        for krec in _as_list(pvp_data.get("kills")):
+            ts_val = int(krec.get("ts") or 0)
+            vname = str(krec.get("victimName") or "")
+            sid = kill_ids.claim(
+                int(krec.get("id") or 0), ts_to_iso(ts_val), int(bool(krec.get("isBg"))), vname, str(krec.get("zone") or ""),
+            )
+            conn.execute(
+                """
+                INSERT INTO pvp_kills (
+                    char_guid, source_id, occurred_at, level, is_bg, bg_key, zone_name,
+                    victim_name, class_token, class_name, victim_level, victim_race,
+                    victim_guild, honor, source
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                ON CONFLICT(char_guid, source_id) DO UPDATE SET
+                    class_token = COALESCE(NULLIF(excluded.class_token, ''), pvp_kills.class_token),
+                    class_name = COALESCE(NULLIF(excluded.class_name, ''), pvp_kills.class_name),
+                    victim_level = MAX(pvp_kills.victim_level, excluded.victim_level),
+                    honor = MAX(pvp_kills.honor, excluded.honor)
+                """,
+                (
+                    char_guid,
+                    sid,
+                    ts_to_iso(ts_val),
+                    int(krec.get("level") or 1),
+                    1 if krec.get("isBg") else 0,
+                    str(krec.get("bgKey") or ""),
+                    str(krec.get("zone") or ""),
+                    vname,
+                    str(krec.get("classToken") or ""),
+                    str(krec.get("className") or ""),
+                    int(krec.get("victimLevel") or 0),
+                    str(krec.get("victimRace") or ""),
+                    str(krec.get("victimGuild") or ""),
+                    int(krec.get("honor") or 0),
+                    str(krec.get("source") or "chat"),
+                ),
+            )
+            counts["pvp_kills"] += 1
+
+        match_ids = _EventIds(conn, char_guid, "pvp_matches", "occurred_at, bg_key, name, elapsed_sec")
+        for mrec in _as_list(pvp_data.get("matches")):
+            ts_val = int(mrec.get("ts") or 0)
+            mname = str(mrec.get("name") or "")
+            sid = match_ids.claim(
+                int(mrec.get("id") or 0), ts_to_iso(ts_val), str(mrec.get("bgKey") or ""), mname, int(mrec.get("elapsedSec") or 0),
+            )
+            raw_won = mrec.get("won")
+            won_int = None if raw_won is None else (1 if raw_won else 0)
+            conn.execute(
+                """
+                INSERT INTO pvp_matches (
+                    char_guid, source_id, occurred_at, bg_key, name, is_arena, won,
+                    elapsed_sec, killing_blows, honorable_kills, deaths, honor, damage, healing
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                ON CONFLICT(char_guid, source_id) DO UPDATE SET
+                    won = COALESCE(excluded.won, pvp_matches.won),
+                    honor = MAX(pvp_matches.honor, excluded.honor)
+                """,
+                (
+                    char_guid,
+                    sid,
+                    ts_to_iso(ts_val),
+                    str(mrec.get("bgKey") or ""),
+                    mname,
+                    1 if mrec.get("isArena") else 0,
+                    won_int,
+                    int(mrec.get("elapsedSec") or 0),
+                    int(mrec.get("kb") or 0),
+                    int(mrec.get("hk") or 0),
+                    int(mrec.get("deaths") or 0),
+                    int(mrec.get("honor") or 0),
+                    int(mrec.get("damage") or 0),
+                    int(mrec.get("healing") or 0),
+                ),
+            )
+            counts["pvp_matches"] += 1
+
+        duel_ids = _EventIds(conn, char_guid, "pvp_duels", "occurred_at, opponent, won")
+        for drec in _as_list(pvp_data.get("duels")):
+            ts_val = int(drec.get("ts") or 0)
+            opp = str(drec.get("opponent") or "")
+            sid = duel_ids.claim(
+                int(drec.get("id") or 0), ts_to_iso(ts_val), opp, int(bool(drec.get("won"))),
+            )
+            conn.execute(
+                """
+                INSERT INTO pvp_duels (
+                    char_guid, source_id, occurred_at, opponent, class_token, class_name,
+                    opponent_level, won, zone_name
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+                ON CONFLICT(char_guid, source_id) DO NOTHING
+                """,
+                (
+                    char_guid,
+                    sid,
+                    ts_to_iso(ts_val),
+                    opp,
+                    str(drec.get("classToken") or ""),
+                    str(drec.get("className") or ""),
+                    int(drec.get("level") or drec.get("opponentLevel") or 0),
+                    1 if drec.get("won") else 0,
+                    str(drec.get("zone") or ""),
+                ),
+            )
+            counts["pvp_duels"] += 1
+
+    hp = char_data.get("hunterPets")
+    if isinstance(hp, dict) and isinstance(hp.get("roster"), dict):
+        for pkey, prec in hp["roster"].items():
+            if not isinstance(prec, dict):
+                continue
+            conn.execute(
+                """
+                INSERT INTO hunter_pets (
+                    char_guid, pet_key, name, family, family_key, npc_id, level,
+                    min_level, max_level, active_sec, kills_together, boss_kills_together,
+                    deaths, status, tamed_zone, note, first_seen_at, last_seen_at
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                ON CONFLICT(char_guid, pet_key) DO UPDATE SET
+                    name = excluded.name,
+                    family = COALESCE(NULLIF(excluded.family, ''), hunter_pets.family),
+                    level = MAX(hunter_pets.level, excluded.level),
+                    min_level = MIN(hunter_pets.min_level, excluded.min_level),
+                    max_level = MAX(hunter_pets.max_level, excluded.max_level),
+                    active_sec = MAX(hunter_pets.active_sec, excluded.active_sec),
+                    kills_together = MAX(hunter_pets.kills_together, excluded.kills_together),
+                    boss_kills_together = MAX(hunter_pets.boss_kills_together, excluded.boss_kills_together),
+                    deaths = MAX(hunter_pets.deaths, excluded.deaths),
+                    status = excluded.status,
+                    note = COALESCE(NULLIF(excluded.note, ''), hunter_pets.note),
+                    last_seen_at = MAX(hunter_pets.last_seen_at, excluded.last_seen_at)
+                """,
+                (
+                    char_guid,
+                    str(pkey),
+                    str(prec.get("name") or pkey),
+                    str(prec.get("family") or ""),
+                    str(prec.get("familyKey") or ""),
+                    int(prec.get("npcId") or 0),
+                    int(prec.get("level") or 1),
+                    int(prec.get("minLevel") or prec.get("level") or 1),
+                    int(prec.get("maxLevel") or prec.get("level") or 1),
+                    int(prec.get("activeSec") or 0),
+                    int(prec.get("killsTogether") or 0),
+                    int(prec.get("bossKillsTogether") or 0),
+                    int(prec.get("deaths") or 0),
+                    str(prec.get("status") or "stabled"),
+                    str(prec.get("tamedZone") or ""),
+                    str(prec.get("note") or ""),
+                    ts_to_iso(prec.get("firstSeenAt")),
+                    ts_to_iso(prec.get("lastSeenAt")),
+                ),
+            )
+            counts["hunter_pets"] += 1
+
+    st_tiers = char_data.get("stampTiers")
+    eq_raw = char_data.get("equippedStamps")
+    eq_set = set(str(x) for x in eq_raw) if isinstance(eq_raw, list) else set()
+    if isinstance(st_tiers, dict):
+        for sid, tier in st_tiers.items():
+            s_key = str(sid)
+            conn.execute(
+                """
+                INSERT INTO stamp_progress (char_guid, stamp_id, tier, equipped)
+                VALUES (?, ?, ?, ?)
+                ON CONFLICT(char_guid, stamp_id) DO UPDATE SET
+                    tier = MAX(stamp_progress.tier, excluded.tier),
+                    equipped = excluded.equipped
+                """,
+                (char_guid, s_key, int(tier or 0), 1 if s_key in eq_set else 0),
+            )
+            counts["stamps"] += 1
 
     return counts

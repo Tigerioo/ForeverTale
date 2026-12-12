@@ -39,14 +39,9 @@ local function MeasureGoalValue(kind, subKey)
         return (h and h.completed) or (AC.db and AC.db.summary and AC.db.summary.legacyPointsCompleted) or (AC.db and AC.db.summary and AC.db.summary.legacyCompleted) or 0
     elseif kind == "camp" then
         return (ins and ins.camps) or 0
-    elseif kind == "mobs" then
-        -- Unified lifetime truth: official Blizzard statistic first, addon counter only as fallback
-        local official = (ins and ins.mobsKilled) or 0
-        return official > 0 and official or ((AC.db and AC.db.summary and AC.db.summary.totalKills) or 0)
-    elseif kind == "quests" then
-        -- Unified lifetime truth: official Blizzard statistic first (never C_QuestLog.GetAllCompletedQuestIDs hidden flags)
-        local official = (ins and ins.officialQuests) or 0
-        return official > 0 and official or ((AC.db and AC.db.summary and AC.db.summary.totalQuests) or 0)
+    elseif kind == "mobs" or kind == "quests" then
+        local metrics = AC.Profile.GetSourceReport(AC.charKey).metrics
+        return (kind == "mobs" and metrics.kills or metrics.quests).value
     elseif kind == "prof" then
         local sp = AC.db and AC.db.serverProfile
         local best = 0
@@ -145,6 +140,7 @@ function Goals.SetGoal(kind, target, customTitle, subKey)
         createdLevel = lv,
     }
     gdb.hudDisplay = true
+    AC.MarkDirty("meta")
 
     AC.Print(string.format(L["已设定目标并钉选到 HUD：|cFFFFD100%s|r"], title))
     Goals.CheckCompletion()
@@ -159,6 +155,7 @@ function Goals.ClearActive()
     if gdb.active then
         local old = gdb.active.title or L["个人小目标"]
         gdb.active = nil
+        AC.MarkDirty("meta")
         AC.Print(string.format(L["已取消当前目标：%s（HUD 已切回默认模式）"], old))
     else
         AC.Print(L["当前没有进行中的目标。"])

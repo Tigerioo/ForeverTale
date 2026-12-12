@@ -57,7 +57,8 @@ local function NormalizeRivalKey(name)
     local clean = name:match("^%s*(.-)%s*$")
     if not clean or clean == "" then return nil end
     -- Strip realm suffix if present for consistent lookup
-    local base = clean:match("^([^%-]+)") or clean
+    local base = clean:match("^([^%-]+)")
+    if not base or base == "" then return nil end
     return base:lower(), base
 end
 
@@ -117,6 +118,7 @@ local function ReadEnemyPlayerUnit(unit, allowUnflagged)
     end
     return {
         name = name,
+        guid = AC.SafeString(AC.SafeCall(UnitGUID, unit), ""),
         classToken = AC.SafeString(clsTok, ""),
         className = AC.SafeString(clsLoc, ""),
         race = AC.SafeString(raceLoc, ""),
@@ -298,66 +300,208 @@ function Rivals.OnCombatEnter()
     local targetingBest, targetSlotBest, combatBest = ScanNearbyEnemyPlayers(true)
     local picked = targetingBest or targetSlotBest or combatBest
     if picked and picked.canAttack then
+        CacheRecentEnemy(picked)
         lastEnemyAttacker = picked
     end
 end
 
-function Rivals.OnPlayerDead()
-    local rdb = EnsureRivalsDB()
-    if not rdb then return false end
-
-    -- Strict Gate 1: Open World ONLY (battlegrounds, arenas, dungeons never pollute open-world rivals)
-    if AC.IsInOpenWorld and not AC.IsInOpenWorld() then
-        return false
-    end
-    -- Strict Gate 2: Player must be PvP-flagged (unflagged PvE/fall/drown deaths can NEVER blame a passerby!)
-    if not IsPlayerPvPFlagged() then
-        return false
-    end
-
-    -- Strict Gate 3: Only attribute to an attackable enemy player actively targeting/fighting me within 15s (zero bystander fallbacks!)
-    local now = AC.Now()
-    local targetingBest, targetSlotBest = ScanNearbyEnemyPlayers(true)
-    local enemy = targetingBest
-        or (lastEnemyAttacker and lastEnemyAttacker.canAttack and (now - (lastEnemyAttacker.seenAt or 0)) <= 15 and lastEnemyAttacker or nil)
-        or targetSlotBest
-    if not enemy then return false end
-
-    local key, cleanName = NormalizeRivalKey(enemy.name)
-    if not key then return false end
-
-    local _, zone = AC.GetPlayerMapInfo()
-    local rec = rdb[key]
-    if not rec then
-        rec = {
-            name = cleanName,
-            classToken = enemy.classToken or "",
-            className = enemy.className or "",
-            race = enemy.race or "",
-            level = enemy.level or 0,
-            guild = enemy.guild or "",
-            kills = 0,
-            deaths = 0,
-            firstSeenAt = now,
-            lastSeenAt = now,
-            lastZone = zone or L["艾泽拉斯"],
-            note = "",
-            manual = false,
-        }
-        rdb[key] = rec
-    end
-    rec.deaths = (rec.deaths or 0) + 1
-    rec.lastSeenAt = now
-    rec.lastZone = zone or rec.lastZone
-    if enemy.level and enemy.level > 0 then rec.level = enemy.level end
-    if enemy.classToken and enemy.classToken ~= "" then rec.classToken = enemy.classToken end
-    if enemy.className and enemy.className ~= "" then rec.className = enemy.className end
-    if enemy.guild and enemy.guild ~= "" then rec.guild = enemy.guild end
-
-    AC.Print(string.format(L["已将敌对玩家 |cFFF87171%s|r 记入江湖恩怨录（当前 %d胜 %d负），下次狭路相逢将全屏高亮预警！"],
-        rec.name, rec.kills or 0, rec.deaths or 0))
+-- A nearby player is at most a hint. Only a killing blow in this death's
+-- recap, or an explicit correction by the player, changes the rival score.
+local function RefreshDeaths()
+    AC.MarkDirty("zone", "meta", "pvp", "profile", "stamps")
     if AC.RefreshUI then AC.RefreshUI() end
+end
+
+local function SetKiller(row, name)
+    if rawget(row, "t") then
+        row.k = name ~= "" and name or nil
+        row.killerName = nil
+    else
+        row.killerName = name
+    end
+end
+
+local function StampChange(row)
+    row.rivalUpdatedAt = math.max(AC.Now(), (row.rivalUpdatedAt or 0) + 1)
+end
+
+local function OwnsDeath(charKey, row)
+    if not charKey or charKey ~= AC.charKey or not AC.db or not row or row.inInstance then return false end
+    for _, d in ipairs(AC.db.deathRecords or {}) do
+        if row == d then return true end
+    end
+    return false
+end
+
+function Rivals.GetWorldDeaths(charKey)
+    local db = AC.Analytics.GetCharacterDB(charKey)
+    local records, result = db and db.deathRecords or {}, {}
+    for i = #records, 1, -1 do
+        local row = records[i]
+        if not row.inInstance then result[#result + 1] = row end
+    end
+    return result
+end
+
+local function SubtractDeath(row)
+    local key = row.rivalKey
+    local rdb = EnsureRivalsDB()
+    local rec = key and not row.rivalRemoved and rdb[key]
+    if not rec then return end
+    rec.deaths = math.max(0, (rec.deaths or 0) - 1)
+    if rec.deaths == 0 and (rec.kills or 0) == 0 and not rec.manual and (rec.note or "") == "" then
+        rdb[key] = nil
+    end
+end
+
+local function AssignDeath(row, name, source, enemy)
+    local key, clean = NormalizeRivalKey(name)
+    if not key or clean == UNKNOWNOBJECT or key == "unknown" or clean == "未知目标" or clean == "未知敌人"
+        or clean == L["环境 / 未知敌人"] or name:find("[|%c]") or #name > 160 then return false end
+    if source == "manual" and key == NormalizeRivalKey(AC.GetUnitFullNameSafe("player")) then return false end
+    if row.rivalKey == key and not row.rivalRemoved and row.rivalSource == source then return true end
+    local rdb = EnsureRivalsDB()
+    if source == "manual" and row.rivalSource ~= "manual" then
+        row.rivalOriginalSource = row.rivalSource
+        row.rivalOriginalKiller = row.killerName ~= "" and row.killerName or nil
+    end
+    SubtractDeath(row)
+    local ts = row.diedAt or AC.Now()
+    local rec = rdb[key] or {
+        name = clean, kills = 0, deaths = 0, manual = false, note = "",
+        classToken = "", className = "", race = "", guild = "", level = 0,
+    }
+    rdb[key] = rec
+    rec.deaths = (rec.deaths or 0) + 1
+    rec.firstSeenAt = math.min(rec.firstSeenAt or ts, ts)
+    if ts >= (rec.lastSeenAt or 0) then
+        rec.lastSeenAt, rec.lastZone = ts, row.zone
+    end
+    if enemy then
+        for _, k in ipairs({ "className", "classToken", "guild", "race" }) do
+            if enemy[k] and enemy[k] ~= "" then rec[k] = enemy[k] end
+        end
+        if (enemy.level or 0) > 0 then rec.level = enemy.level end
+    end
+    SetKiller(row, clean)
+    row.rivalKey, row.rivalSource, row.rivalRemoved = key, source, nil
+    StampChange(row)
+    if source == "player" and not AC.GetSetting("quietMode") then
+        AC.Print(string.format(L["死亡回顾确认对手为 %s，已记入恩怨录（%d 胜 %d 负）。"],
+            clean, rec.kills or 0, rec.deaths))
+    end
+    RefreshDeaths()
     return true
+end
+
+function Rivals.ConfirmDeath(charKey, row, name)
+    if not OwnsDeath(charKey, row) or row.rivalSource == "other" or row.rivalSource == "player" then return false end
+    return AssignDeath(row, name, "manual")
+end
+
+function Rivals.UndoDeath(charKey, row)
+    if not OwnsDeath(charKey, row) or row.rivalSource ~= "manual" then return false end
+    SubtractDeath(row)
+    SetKiller(row, row.rivalOriginalKiller or "")
+    row.rivalSource = row.rivalOriginalSource
+    row.rivalOriginalSource, row.rivalOriginalKiller, row.rivalKey, row.rivalRemoved = nil, nil, nil, nil
+    StampChange(row)
+    RefreshDeaths()
+    return true
+end
+
+local lastRecapKey
+local function ReadKillingBlow(stamp, playerGUID)
+    local read = C_DeathRecap and C_DeathRecap.GetRecapEvents or DeathRecap_GetEvents
+    local events = AC.Readable(AC.SafeCall(read))
+    if type(events) ~= "table" then return end
+    local latest, latestAt, duplicate = nil, nil, false
+    for _, event in ipairs(events) do
+        if AC.IsSafeValue(event) and type(event) == "table" then
+            local at = AC.SafeNumber(event.timestamp, 0)
+            local kind = AC.SafeString(event.event, "")
+            local dest = AC.SafeString(event.destGUID, "")
+            local damage = AC.ReadCounter(event.amount)
+            -- A zero overkill is an exact lethal hit. A previous recap can
+            -- remain visible briefly after a second PLAYER_DEAD notification.
+            if at > 0 and at >= stamp - 4 and at < stamp + 1 and AC.ReadCounter(event.overkill)
+                and AC.IsSafeValue(event.destGUID) and AC.IsSafeValue(event.event)
+                and (kind:match("_DAMAGE$") or (kind == "" and damage and damage > 0))
+                and (dest == "" or dest == playerGUID) and (not latestAt or at >= latestAt) then
+                duplicate = latestAt == at
+                latest, latestAt = event, at
+            end
+        end
+    end
+    if not latest or duplicate then return end
+    local guid = AC.SafeString(latest.sourceGUID, "")
+    local signature = tostring(latestAt) .. "/" .. guid .. "/" .. tostring(AC.ReadCounter(latest.amount) or "")
+    if lastRecapKey == signature then return end
+    local flags = AC.ReadCounter(latest.sourceFlags)
+    local hostile = flags and math.floor(flags / 64) % 2 == 1 -- COMBATLOG_OBJECT_REACTION_HOSTILE
+    if AC.SafeString(latest.event, "") == "ENVIRONMENTAL_DAMAGE" then
+        return "other", signature
+    end
+    if guid:match("^Creature%-") or guid:match("^Pet%-") or guid:match("^Vehicle%-") then
+        -- A controlled unit's name is never the name of its owner.
+        if hostile and math.floor(flags / 256) % 2 == 1 then return "anonymous", signature end
+        if guid:match("^Creature%-") and flags and math.floor(flags / 512) % 2 == 1 then
+            return "other", signature
+        end
+        return
+    end
+    if not guid:match("^Player%-") or guid == playerGUID or not hostile then return end
+    local name, info = AC.SafeString(latest.sourceName, ""), nil
+    for _, seen in pairs(recentEnemies) do
+        if seen.guid == guid and math.abs(AC.Now() - seen.seenAt) <= 45 then
+            info, name = seen, seen.name
+            break
+        end
+    end
+    if not info then
+        local className, token, race, _, _, given = AC.SafeCall(GetPlayerInfoByGUID, guid)
+        info = { className = AC.SafeString(className), classToken = AC.SafeString(token), race = AC.SafeString(race) }
+        if name == "" then name = AC.SafeString(given) end
+    end
+    if name == "" or name == UNKNOWNOBJECT or name == "Unknown" or name == "未知目标" then
+        return "anonymous", signature
+    end
+    return "player", signature, name, info
+end
+
+function Rivals.OnPlayerDead(row)
+    if not AC.db or not row or row.inInstance or row.rivalSource or row.rivalUpdatedAt then return end
+    local db, now = AC.db, AC.Now()
+    local stamp = AC.ReadCounter(AC.SafeCall(GetServerTime)) or now
+    local guid = AC.SafeString(AC.SafeCall(UnitGUID, "player"), AC.charKey)
+    row.rivalSource = "unknown"
+    local seen = lastEnemyAttacker
+    if seen and seen.targetingMe and seen.inCombat and seen.canAttack and now - seen.seenAt <= 12 then
+        row.rivalHint = seen.name
+    end
+    lastEnemyAttacker = nil
+    local delays, attempt = { 0.25, 0.8, 1.5 }, 0
+    local function resolve()
+        if AC.db ~= db or db.deathRecords[#db.deathRecords] ~= row or row.rivalUpdatedAt then return end
+        local ok, kind, signature, name, info = pcall(ReadKillingBlow, stamp, guid)
+        if ok and kind then
+            if kind == "player" and AssignDeath(row, name, kind, info) then
+                lastRecapKey = signature
+                return
+            end
+            row.rivalSource = kind == "other" and "other" or "anonymous"
+            if kind == "other" then row.rivalHint = nil end
+        end
+        attempt = attempt + 1
+        if row.rivalSource ~= "other" and delays[attempt] and C_Timer and C_Timer.After then
+            C_Timer.After(delays[attempt], resolve)
+        else
+            if ok and signature then lastRecapKey = signature end
+            StampChange(row)
+        end
+        if attempt == 1 or row.rivalUpdatedAt then RefreshDeaths() end
+    end
+    resolve()
 end
 
 function Rivals.RecordWorldKill(victimName, resolvedInfo)
@@ -411,6 +555,7 @@ function Rivals.RecordWorldKill(victimName, resolvedInfo)
     local priorWorldKills = (rec.kills or 0) - (rec.bgKills or 0)
 
     rec.kills = (rec.kills or 0) + 1
+    AC.MarkDirty("pvp", "profile", "meta")
     if not isOpenWorld then
         rec.bgKills = (rec.bgKills or 0) + 1
     end
@@ -493,6 +638,15 @@ function Rivals.OnHonorGain(msg)
 end
 
 function Rivals.PrintDebugStatus()
+    local deaths = Rivals.GetWorldDeaths(AC.charKey)
+    local named, anonymous, unknown = 0, 0, 0
+    for _, row in ipairs(deaths) do
+        if row.rivalSource == "anonymous" then anonymous = anonymous + 1
+        elseif row.rivalKey and not row.rivalRemoved then named = named + 1
+        elseif not row.rivalSource or row.rivalSource == "unknown" then unknown = unknown + 1 end
+    end
+    AC.Print(string.format(L["非副本阵亡 %d 次 · 已记入恩怨录 %d · 玩家姓名未知 %d · 原因未核实 %d"],
+        #deaths, named, anonymous, unknown))
     local tName = type(UnitName) == "function" and AC.SafeString(AC.SafeCall(UnitName, "target"), "--") or "--"
     local tIsPlr = type(UnitIsPlayer) == "function" and tostring(AC.SafeBool(AC.SafeCall(UnitIsPlayer, "target"))) or "nil"
     local tIsEn = type(UnitIsEnemy) == "function" and tostring(AC.SafeBool(AC.SafeCall(UnitIsEnemy, "player", "target"))) or "nil"
@@ -550,6 +704,7 @@ function Rivals.AddManual(nameArg, noteArg)
         end
     end
 
+    AC.MarkDirty("pvp", "profile", "meta")
     AC.Print(string.format(L["已将 |cFFF87171%s|r 收入江湖恩怨录，下次出现在附近将全屏高亮预警！"], rec.name))
     if AC.RefreshUI then AC.RefreshUI() end
     return true
@@ -561,6 +716,13 @@ function Rivals.Remove(nameArg)
     local key, cleanName = NormalizeRivalKey(nameArg)
     if key and rdb[key] then
         rdb[key] = nil
+        for _, row in ipairs(AC.db.deathRecords or {}) do
+            if row.rivalKey == key and not row.rivalRemoved then
+                row.rivalRemoved = true
+                StampChange(row)
+            end
+        end
+        AC.MarkDirty("pvp", "profile", "meta")
         AC.Print(string.format(L["已从江湖恩怨录移除：%s"], cleanName))
         if AC.RefreshUI then AC.RefreshUI() end
         return true
@@ -619,9 +781,6 @@ AC.RegisterEvent("UNIT_HEALTH", function(unit)
 end)
 AC.RegisterEvent("PLAYER_REGEN_DISABLED", function()
     Rivals.OnCombatEnter()
-end)
-AC.RegisterEvent("PLAYER_DEAD", function()
-    Rivals.OnPlayerDead()
 end)
 AC.RegisterEvent("CHAT_MSG_COMBAT_HONOR_GAIN", function(msg)
     Rivals.OnHonorGain(msg)

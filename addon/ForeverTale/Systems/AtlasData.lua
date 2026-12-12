@@ -750,6 +750,95 @@ function Atlas.GetPlayerPositionOnMap(targetMapID)
     }
 end
 
+local CAPITAL_PARENT_FALLBACK = {
+    ["暴风城"]   = { mapId = 1429, x = 0.29, y = 0.40 }, -- 艾尔文森林西北角
+    ["铁炉堡"]   = { mapId = 1426, x = 0.54, y = 0.35 }, -- 丹莫罗北部
+    ["奥格瑞玛"] = { mapId = 1411, x = 0.46, y = 0.11 }, -- 杜隆塔尔北部
+    ["幽暗城"]   = { mapId = 1420, x = 0.62, y = 0.69 }, -- 提瑞斯法林地
+    ["雷霆崖"]   = { mapId = 1412, x = 0.41, y = 0.25 }, -- 莫高雷北部
+    ["达纳苏斯"] = { mapId = 1438, x = 0.29, y = 0.52 }, -- 泰达希尔西侧
+}
+
+function Atlas.GetZoneContinent(zoneName)
+    local key = Atlas.ResolveCanonicalKey(zoneName or "")
+    local zc = key and Atlas.ZONE_COORDS[key]
+    return (zc and zc.c) or "EK"
+end
+
+-- Project any zone-local (xPct, yPct) [0..100] onto viewMode ("WORLD" | "EK" | "KAL") normalized [0..1] coordinates.
+-- Uses live Blizzard C_Map.GetMapRectOnMap for pixel-perfect placement, with capital-city & ZONE_COORDS fallbacks.
+function Atlas.ProjectPointToView(zoneMapId, xPct, yPct, viewMode, fallbackZoneKey)
+    viewMode = viewMode or "WORLD"
+    local targetMapID = (viewMode == "EK" and Atlas.MAP_IDS.EK)
+        or (viewMode == "KAL" and Atlas.MAP_IDS.KAL)
+        or Atlas.MAP_IDS.WORLD
+
+    local canonKey = Atlas.ResolveCanonicalKey(fallbackZoneKey or "") or fallbackZoneKey or ""
+    local cont = Atlas.GetZoneContinent(canonKey)
+    local lx = math.max(0.0, math.min(1.0, (tonumber(xPct) or 50) / 100.0))
+    local ly = math.max(0.0, math.min(1.0, (tonumber(yPct) or 50) / 100.0))
+
+    local function TryRect(mid, nx, ny)
+        if not mid or mid <= 0 or not (C_Map and type(C_Map.GetMapRectOnMap) == "function") then
+            return nil, nil
+        end
+        local minX, maxX, minY, maxY = AC.SafeCall(C_Map.GetMapRectOnMap, mid, targetMapID)
+        if type(minX) == "number" and type(maxX) == "number" and type(minY) == "number" and type(maxY) == "number"
+            and maxX > minX and maxY > minY and minX >= -0.08 and maxX <= 1.08 and minY >= -0.08 and maxY <= 1.08 then
+            local gx = math.max(0.02, math.min(0.98, minX + nx * (maxX - minX)))
+            local gy = math.max(0.03, math.min(0.97, minY + ny * (maxY - minY)))
+            return gx, gy
+        end
+        return nil, nil
+    end
+
+    -- 1. Prefer official 1.60.1 zone mapId (handles Riverglades 2548 & Mount Hyjal 2482 cleanly!)
+    local preferredId = (canonKey ~= "" and Atlas.CLASSIC_ZONE_MAP_IDS and Atlas.CLASSIC_ZONE_MAP_IDS[canonKey]) or nil
+    local px, py
+    if preferredId and preferredId > 0 then
+        px, py = TryRect(preferredId, lx, ly)
+    end
+    if (not px or not py) and zoneMapId and zoneMapId > 0 and zoneMapId ~= preferredId then
+        px, py = TryRect(zoneMapId, lx, ly)
+    end
+
+    -- 2. Capital-city parent zone projection (e.g. Stockade in Stormwind, RFC in Orgrimmar, Hall of Thanes in Ironforge)
+    if (not px or not py) and CAPITAL_PARENT_FALLBACK[canonKey] then
+        local cap = CAPITAL_PARENT_FALLBACK[canonKey]
+        px, py = TryRect(cap.mapId, cap.x, cap.y)
+    end
+
+    -- 3. Live discovered zone rects cache
+    if (not px or not py) and canonKey ~= "" then
+        local liveRects = DiscoverLiveZoneRects(targetMapID)
+        local lr = liveRects and liveRects[canonKey]
+        if lr and lr.maxX and lr.minX and lr.maxX > lr.minX and lr.maxY > lr.minY then
+            px = math.max(0.02, math.min(0.98, lr.minX + lx * (lr.maxX - lr.minX)))
+            py = math.max(0.03, math.min(0.97, lr.minY + ly * (lr.maxY - lr.minY)))
+        end
+    end
+
+    -- 4. Static ZONE_COORDS fallback (remap WORLD -> single continent cleanly if needed)
+    if not px or not py then
+        local zc = Atlas.ZONE_COORDS[canonKey]
+        if zc then
+            if viewMode == "EK" then
+                px = math.max(0.06, math.min(0.94, ((zc.x - 0.62) / 0.28) * 0.56 + 0.22))
+                py = math.max(0.06, math.min(0.94, zc.y))
+            elseif viewMode == "KAL" then
+                px = math.max(0.06, math.min(0.94, ((zc.x - 0.10) / 0.30) * 0.56 + 0.22))
+                py = math.max(0.06, math.min(0.94, zc.y))
+            else
+                px, py = zc.x, zc.y
+            end
+        else
+            px, py = 0.50, 0.50
+        end
+    end
+
+    return px, py, cont
+end
+
 -- Build complete sub-zone exploration dossier for a single zone (both missing AND explored, with exact 1.60.1 DB2 coordinates!)
 function Atlas.GetZoneSubzones(zoneKey, mapId, exploreId, charKey)
     local key = Atlas.ResolveCanonicalKey(zoneKey or "") or zoneKey or ""

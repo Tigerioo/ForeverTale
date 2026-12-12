@@ -8,11 +8,60 @@ SLASH_FOREVERTALE2 = "/forevertale"
 SLASH_FOREVERTALE3 = "/ac"
 SLASH_FOREVERTALE4 = "/chronicle"
 
+local prunePreview
+local function ConfirmPrune(plan)
+    local current = AC.GetPrunePlan(plan and plan.keep)
+    if not current or not plan or plan ~= prunePreview or plan.charKey ~= current.charKey
+        or plan.expires < AC.Now() or plan.goldLedger ~= current.goldLedger
+        or plan.zoneSessions ~= current.zoneSessions or plan.questEvents ~= current.questEvents
+        or plan.sessions ~= current.sessions then
+        AC.Print(L["请先用 /ft prune 重新预览当前角色的清理范围。"])
+        return
+    end
+    prunePreview = nil
+    local n = AC.PruneSavedVariables(plan.keep)
+    AC.Print(string.format(L["已清理 %d 条历史流水，汇总统计、里程碑与随笔完整保留。"], n))
+    if AC.RefreshUI then AC.RefreshUI() end
+end
+
+function AC.PreviewPrune(keep, useDialog)
+    local plan = AC.GetPrunePlan(keep)
+    prunePreview = nil
+    if not plan or plan.total == 0 then
+        AC.Print(L["没有需要清理的旧明细。"])
+        return
+    end
+    plan.expires = AC.Now() + 60
+    prunePreview = plan
+    local prompt = string.format(L["%s · 每类保留最近 %d 条。将汇总金币 %d 条、地图 %d 条、会话 %d 条，删除任务明细 %d 条。操作不可撤销，请先备份。"],
+        AC.db.meta.name, plan.keep, plan.goldLedger, plan.zoneSessions, plan.sessions, plan.questEvents)
+    if useDialog and StaticPopupDialogs and type(StaticPopup_Show) == "function" then
+        StaticPopupDialogs.FOREVERTALE_PRUNE = {
+            text = "%s", button1 = L["确认清理"], button2 = CANCEL or L["取消"],
+            OnAccept = function(_, data) ConfirmPrune(data) end,
+            OnCancel = function(_, data) if prunePreview == data then prunePreview = nil end end,
+            timeout = 60, whileDead = true, hideOnEscape = true,
+        }
+        if StaticPopup_Show("FOREVERTALE_PRUNE", prompt, nil, plan) then return end
+    end
+    AC.Print(prompt)
+    AC.Print(L["60 秒内输入 /ft prune confirm 确认，或 /ft prune cancel 取消。"])
+end
+
 SlashCmdList["FOREVERTALE"] = function(msg)
     msg = (msg or ""):match("^%s*(.-)%s*$")
     local cmd, rest = msg:match("^(%S+)%s*(.-)$")
     cmd = cmd and cmd:lower() or ""
 
+    if cmd == "version" or cmd == "ver" then
+        local ui = L["手账界面待打开"]
+        if AC.IsUILoaded and AC.IsUILoaded() then
+            ui = AC.SourceStatus and L["手账与来源页已加载"] or L["界面加载不完整，请重启游戏客户端。"]
+        end
+        AC.Print("v" .. AC.DISPLAY_VERSION .. "  ·  " .. (AC.storageError or ui))
+        return
+    end
+    if AC.storageError then AC.Print(AC.storageError); return end
     if cmd == "" or cmd == "show" or cmd == "ui" then
         if AC.ToggleUI then AC.ToggleUI() end
     elseif cmd == "overview" or cmd == "home" then
@@ -29,10 +78,12 @@ SlashCmdList["FOREVERTALE"] = function(msg)
         local sub = rest and rest:lower() or ""
         if sub == "now" or sub == "capture" then
             if AC.LevelSnapshots and AC.LevelSnapshots.Capture then
-                local s = AC.LevelSnapshots.Capture(nil, "slash", false)
-                if s then
-                    AC.Print(string.format(L["已定格 Lv.%d 全身装备快照（%d 件装备，均装等 %.1f）。"],
-                        s.level, s.slotCount or 0, s.avgIlvl or 0))
+                local s, captured = AC.LevelSnapshots.Capture(nil, "slash", false)
+                if captured and s then
+                    AC.Print(string.format(L["已保存 Lv.%d 装备快照（%d 件）。"], s.level, s.slotCount))
+                    if AC.uiFrame and AC.uiFrame:IsShown() and AC.RefreshUI then AC.RefreshUI() end
+                else
+                    AC.Print(L["未完整读取装备，未保存新快照。请稍后再试。"])
                 end
             end
         else
@@ -64,6 +115,8 @@ SlashCmdList["FOREVERTALE"] = function(msg)
         end
     elseif cmd == "stamps" or cmd == "stamp" or cmd == "seals" then
         if AC.OpenTab then AC.OpenTab("profile") end
+    elseif cmd == "dmap" or cmd == "dungeonmap" then
+        if AC.OpenTab then AC.OpenTab("dungeons", "dungeon_map") end
     elseif cmd == "bosses" or cmd == "boss" then
         if AC.OpenTab then AC.OpenTab("bosses") end
     elseif cmd == "guide" or cmd == "guides" or cmd == "quests" then
@@ -220,6 +273,22 @@ SlashCmdList["FOREVERTALE"] = function(msg)
         if AC.ShowChangelog then
             AC.ShowChangelog(rest:lower() == "popup")
         end
+    elseif cmd == "archive" then
+        if AC.OpenTab then AC.OpenTab("overview") end
+        if AC.Drill then AC.Drill.Push("chronicle_archive", {}, L["完整编年史档案"]) end
+    elseif cmd == "sources" or cmd == "source" then
+        AC.ShowSources()
+    elseif cmd == "quiet" then
+        local sub = rest:lower()
+        if sub == "on" or sub == "off" or sub == "" then
+            local enabled = sub == "on" or (sub == "" and not AC.GetSetting("quietMode"))
+            AC.Alerts.SetQuietMode(enabled)
+        elseif sub ~= "status" then
+            AC.Print("/ft quiet [on|off|status]")
+            return
+        end
+        AC.Print(AC.GetSetting("quietMode") and L["勿扰模式已开启，继续记录，暂停提醒、音效、自动留影和公会播报。"]
+            or L["勿扰模式已关闭，已恢复原有偏好。"])
     elseif cmd == "audit" or cmd == "diag" or cmd == "inspect" then
         if AC.ShowAuditDialog then
             AC.ShowAuditDialog()
@@ -372,8 +441,17 @@ SlashCmdList["FOREVERTALE"] = function(msg)
             st.memKB, st.storedRows, st.hudRefreshes
         ))
     elseif cmd == "prune" then
-        local n = AC.PruneSavedVariables(120)
-        AC.Print(string.format(L["日志瘦身完成：清理了 %d 条旧流水（汇总统计、升级史、里程碑与随笔均完整保留）。"], n))
+        local arg = rest:lower()
+        if arg == "confirm" then
+            ConfirmPrune(prunePreview)
+        elseif arg == "cancel" then
+            prunePreview = nil
+            AC.Print(L["已取消清理。"])
+        elseif arg == "" or (arg:match("^%d+$") and tonumber(arg) >= 1 and tonumber(arg) <= 100000) then
+            AC.PreviewPrune(tonumber(arg) or 120)
+        else
+            AC.Print("/ft prune [1-100000|confirm|cancel]")
+        end
     elseif cmd == "stats" then
         local ov = AC.Analytics and AC.Analytics.GetOverview and AC.Analytics.GetOverview(AC.charKey) or nil
         if not ov then
@@ -391,7 +469,11 @@ SlashCmdList["FOREVERTALE"] = function(msg)
             AC.FormatSignedMoney(AC.state.sessionGoldDelta)
         ))
     elseif cmd == "share" then
-        local ch = (rest ~= "" and rest:lower() == "party") and "PARTY" or "GUILD"
+        if rest ~= "" and rest:lower() ~= "guild" and rest:lower() ~= "party" then
+            AC.Print("/ft share [guild|party]")
+            return
+        end
+        local ch = rest:lower() == "party" and "PARTY" or "GUILD"
         if AC.Alerts and AC.Alerts.ShareSummaryToChat then
             AC.Alerts.ShareSummaryToChat(ch)
         end
@@ -400,9 +482,11 @@ SlashCmdList["FOREVERTALE"] = function(msg)
         local nextVal
         if sub == "on" then nextVal = true
         elseif sub == "off" then nextVal = false
-        else nextVal = not AC.GetSetting("guildAnnounce")
+        elseif sub == "" then nextVal = not AC.GetSetting("guildAnnounce")
+        elseif sub == "status" then nextVal = AC.GetSetting("guildAnnounce")
+        else AC.Print("/ft announce [on|off|status]"); return
         end
-        AC.SetSetting("guildAnnounce", nextVal)
+        if sub ~= "status" then AC.SetSetting("guildAnnounce", nextVal) end
         AC.Print(L["公会高光自动播报已"] .. (nextVal and L["|cFF4ADE80开启|r"] or L["|cFFF87171关闭|r"]))
     elseif cmd == "screenshot" then
         local sub = rest:lower()
@@ -466,7 +550,10 @@ SlashCmdList["FOREVERTALE"] = function(msg)
             AC.Print(string.format(L["用法：|cFFFFD100/ft lang [auto|zh|en]|r（当前：%s）"], modeLabels[curMode] or curMode))
         end
     elseif cmd == "help" then
-        AC.Print(L["ForeverTale可用命令（v"] .. AC.VERSION .. L["，兼容 /ac）："])
+        AC.Print(L["  |cFFFFD100/ft version|r 查看实际运行版本与界面加载状态"])
+        AC.Print(L["  |cFFFFD100/ft archive|r 检索编年史、编辑随笔与置顶金句"])
+        AC.Print(L["  |cFFFFD100/ft sources|r 查看数据来源与刷新时间  ·  |cFFFFD100/ft quiet [on|off]|r 勿扰模式"])
+        AC.Print(L["ForeverTale可用命令（v"] .. AC.DISPLAY_VERSION .. L["，兼容 /ac）："])
         AC.Print(L["  |cFFFFD100/ft|r — 打开 / 关闭旅行手账主面板"])
         AC.Print(L["  |cFFFFD100/ft poster|r / |cFFFFD100/ft export|r — 生成旅行手账卡片 / 导出文字日志"])
         AC.Print(L["  |cFFFFD100/ft share [guild|party]|r / |cFFFFD100/ft announce|r — 一键晒数据到公会 / 开关自动播报"])

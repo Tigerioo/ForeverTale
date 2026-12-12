@@ -263,7 +263,7 @@ end
 local function ApplyGradientToBody(surf, r, g, b, a)
     local isLight = AC.Theme and AC.Theme.IsParchment() and not surf.keepDark
     local ar, ag, ab, aa = r, g, b, a or 0.96
-    if isLight and not surf.skipThemeAdapt then
+    if AC.Theme and not surf.skipThemeAdapt then
         ar, ag, ab, aa = AC.Theme.AdaptSurfaceColor(r, g, b, a or 0.96)
     end
     if aa <= 0.01 then
@@ -282,7 +282,9 @@ local function ApplyGradientToBody(surf, r, g, b, a)
     end
 
     local tr, tg, tb, br, bg, bb
-    if surf.role == "well" then
+    if AC.Theme and AC.Theme.GetKey() == "contrast" then
+        tr, tg, tb, br, bg, bb = ar, ag, ab, ar, ag, ab
+    elseif surf.role == "well" then
         -- Recessed well: darker top -> subtly lighter bottom
         tr, tg, tb = Clamp01(ar * 0.84), Clamp01(ag * 0.84), Clamp01(ab * 0.84)
         br, bg, bb = Clamp01(ar * 1.12), Clamp01(ag * 1.12), Clamp01(ab * 1.10)
@@ -309,9 +311,8 @@ local function ApplyGradientToBody(surf, r, g, b, a)
 end
 
 local function ApplyBevelBorder(surf, r, g, b, a)
-    local isLight = AC.Theme and AC.Theme.IsParchment() and not surf.keepDark
     local ar, ag, ab, aa = r, g, b, a or 0.85
-    if isLight and not surf.skipThemeAdapt then
+    if AC.Theme and not surf.skipThemeAdapt then
         ar, ag, ab, aa = AC.Theme.AdaptBorderColor(r, g, b, a or 0.85)
     end
     if aa <= 0.01 then
@@ -453,9 +454,9 @@ function Surface.Skin(frame, bg, border, edgeSize, opts)
             gr:SetPoint("TOPLEFT", frame, "TOPLEFT", es, -es)
             gr:SetPoint("BOTTOMRIGHT", frame, "BOTTOMRIGHT", -es, es)
             local sk = AC.Theme and AC.Theme.Get() or nil
-            local gTex = (sk and not keepDark and sk.grainTexture) or "Interface\\FrameGeneral\\UI-Background-Rock"
-            local gAlp = (sk and not keepDark and sk.grainAlpha) or 0.08
-            local gCol = (sk and not keepDark and sk.grainTint) or { 0.95, 0.86, 0.70 }
+            local gTex = (sk and sk.grainTexture) or "Interface\\FrameGeneral\\UI-Background-Rock"
+            local gAlp = (sk and sk.grainAlpha) or 0.08
+            local gCol = (sk and sk.grainTint) or { 0.95, 0.86, 0.70 }
             pcall(gr.SetTexture, gr, gTex, "REPEAT", "REPEAT")
             if type(gr.SetHorizTile) == "function" then pcall(gr.SetHorizTile, gr, true) end
             if type(gr.SetVertTile) == "function" then pcall(gr.SetVertTile, gr, true) end
@@ -603,45 +604,17 @@ end
 -- 9. Live Dual-Theme Hot-Retheming Engine (0 Cost on Default Obsidian!)
 -- ============================================================================
 function Surface.RethemeFontStrings(rootFrame)
-    if type(rootFrame) ~= "table" or rootFrame._keepDarkStage then return end
-    local isLight = AC.Theme and AC.Theme.IsParchment()
-    if type(rootFrame.GetRegions) == "function" then
-        local regs = { rootFrame:GetRegions() }
-        for i = 1, #regs do
-            local reg = regs[i]
-            if type(reg) == "table" and type(reg.GetObjectType) == "function" and reg:GetObjectType() == "FontString" then
-                if not reg._ftKeepColor then
-                    if reg._ftColorToken and AC.Theme then
-                        local c = AC.Theme.Color(reg._ftColorToken)
-                        if c then reg:SetTextColor(c[1], c[2], c[3]) end
-                    elseif type(reg.GetTextColor) == "function" then
-                        if not reg._ftOrigRGB then
-                            local r, g, b = reg:GetTextColor()
-                            if type(r) == "number" and type(g) == "number" and type(b) == "number" then
-                                reg._ftOrigRGB = { r, g, b }
-                            end
-                        end
-                        local orig = reg._ftOrigRGB
-                        if orig then
-                            if isLight then
-                                local ar, ag, ab = AC.Theme.AdaptTextColor(orig[1], orig[2], orig[3])
-                                reg:SetTextColor(ar, ag, ab)
-                            else
-                                reg:SetTextColor(orig[1], orig[2], orig[3])
-                            end
-                        end
-                    end
-                end
-            end
+    if not rootFrame then return end
+    -- Dynamic labels (class, money, item rarity) belong to their renderer.
+    -- Reapplying an old captured color would corrupt them on the next switch.
+    for _, reg in ipairs({ rootFrame:GetRegions() }) do
+        if reg._ftColorToken and not reg._ftKeepColor then
+            local c = AC.Theme.Color(reg._ftColorToken)
+            reg:SetTextColor(c[1], c[2], c[3])
         end
     end
-    if type(rootFrame.GetChildren) == "function" then
-        local kids = { rootFrame:GetChildren() }
-        for i = 1, #kids do
-            if type(kids[i]) == "table" and not kids[i]._keepDarkStage then
-                Surface.RethemeFontStrings(kids[i])
-            end
-        end
+    for _, child in ipairs({ rootFrame:GetChildren() }) do
+        Surface.RethemeFontStrings(child)
     end
 end
 
@@ -650,13 +623,15 @@ function Surface.ApplyThemeToAll()
     if not sk then return end
     for frame, surf in pairs(skinnedRegistry) do
         if surf.grain then
-            local gTex = (not surf.keepDark and sk.grainTexture) or "Interface\\FrameGeneral\\UI-Background-Rock"
-            local gAlp = (not surf.keepDark and sk.grainAlpha) or 0.08
-            local gCol = (not surf.keepDark and sk.grainTint) or { 0.95, 0.86, 0.70 }
+            local gTex = (sk.grainTexture) or "Interface\\FrameGeneral\\UI-Background-Rock"
+            local gAlp = (sk.grainAlpha) or 0.08
+            local gCol = (sk.grainTint) or { 0.95, 0.86, 0.70 }
             pcall(surf.grain.SetTexture, surf.grain, gTex, "REPEAT", "REPEAT")
             surf.grain:SetVertexColor(gCol[1], gCol[2], gCol[3], gAlp)
         end
-        if surf.themeRole == "shell" and not surf.keepDark then
+        if surf.role == "row" then
+            -- Hover and selection own the horizontal row gradient.
+        elseif surf.themeRole == "shell" and not surf.keepDark then
             surf.rawBg = { sk.shellTop[1], sk.shellTop[2], sk.shellTop[3], sk.shellTop[4] }
             surf.rawBd = { sk.borderGold[1], sk.borderGold[2], sk.borderGold[3], sk.borderGold[4] }
             ApplyGradientToBody(surf, surf.rawBg[1], surf.rawBg[2], surf.rawBg[3], surf.rawBg[4])
@@ -670,6 +645,7 @@ function Surface.ApplyThemeToAll()
             end
         end
     end
+    if AC.settingsPanel then Surface.RethemeFontStrings(AC.settingsPanel) end
     if AC.uiFrame then Surface.RethemeFontStrings(AC.uiFrame) end
     if AC.quickSearchFrame then Surface.RethemeFontStrings(AC.quickSearchFrame) end
     if _G.ForeverTalePosterFrame then Surface.RethemeFontStrings(_G.ForeverTalePosterFrame) end

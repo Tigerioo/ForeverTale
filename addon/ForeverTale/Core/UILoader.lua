@@ -44,13 +44,16 @@ end
 local function InstallUIProxy(fnName)
     local stub
     stub = function(...)
+        local interactive = fnName == "ToggleUI" or fnName == "OpenTab" or fnName == "ShowSources"
         if not AC.EnsureUILoaded() then
+            if interactive then AC.Print(AC.L["无法加载 ForeverTale_UI，请检查插件是否启用并重启游戏客户端。"]) end
             return nil
         end
         local realFn = AC[fnName]
         if type(realFn) == "function" and realFn ~= stub then
             return realFn(...)
         end
+        if interactive then AC.Print(AC.L["界面加载不完整，请重启游戏客户端。"]) end
         return nil
     end
     AC[fnName] = stub
@@ -69,6 +72,7 @@ local UI_ENTRY_POINTS = {
     "ShowQuickSearch",
     "ToggleQuickSearch",
     "ShowAuditDialog",
+    "ShowSources",
     "RunClientAudit",
     "OpenDeathHeatmap",
     "OpenLevelSnapshotView",
@@ -113,7 +117,7 @@ AC.QuickSearch = qsProxy
 local pendingUpdatePopupAfterCombat = false
 
 local function CheckAndShowUpdatePopupProxy()
-    if not AC.GetSetting or not AC.GetSetting("showUpdatePopup") then
+    if not AC.GetSetting or AC.GetSetting("quietMode") or not AC.GetSetting("showUpdatePopup") then
         return false, "disabled"
     end
     local seen = AC.GetSetting("lastSeenChangelogVersion")

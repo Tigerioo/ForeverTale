@@ -129,7 +129,7 @@ local function AnchorPillTopCenter(p)
 end
 
 function Alerts.NotifyPill(key, iconPath, text, cooldownSec)
-    if not AC.GetSetting("alertPill") then
+    if AC.GetSetting("quietMode") or not AC.GetSetting("alertPill") then
         return
     end
     if not text or text == "" then
@@ -268,6 +268,10 @@ local BANNER_PALETTES = {
 }
 
 local function DrainBannerQueue()
+    if AC.GetSetting("quietMode") or not AC.GetSetting("alertBanner") then
+        bannerQueue = {}
+        return
+    end
     if activeBanner or #bannerQueue == 0 then
         return
     end
@@ -584,7 +588,7 @@ function Alerts.HideBanner()
 end
 
 function Alerts.NotifyBanner(payload)
-    if not AC.GetSetting("alertBanner") then
+    if AC.GetSetting("quietMode") or not AC.GetSetting("alertBanner") then
         return
     end
     table.insert(bannerQueue, payload)
@@ -761,7 +765,23 @@ local function BuildCeremonyModal()
     return f
 end
 
+function Alerts.SetQuietMode(enabled)
+    AC.SetSetting("quietMode", enabled == true)
+    if enabled then
+        bannerQueue, ceremonyQueue = {}, {}
+        Alerts.HideBanner()
+        if Alerts.pillFrame then Alerts.pillFrame:Hide() end
+        -- Do not close an open ceremony: it might contain an unsaved note.
+    end
+    if AC.MarkDirty then AC.MarkDirty("meta") end
+    if AC.RefreshUI then AC.RefreshUI() end
+end
+
 function Alerts.TryShowNextCeremony()
+    if AC.GetSetting("quietMode") or not AC.GetSetting("alertCeremony") then
+        ceremonyQueue = {}
+        return
+    end
     if activeCeremony or #ceremonyQueue == 0 then
         return
     end
@@ -818,7 +838,7 @@ function Alerts.TryShowNextCeremony()
 end
 
 function Alerts.NotifyCeremony(payload)
-    if not AC.GetSetting("alertCeremony") then
+    if AC.GetSetting("quietMode") or not AC.GetSetting("alertCeremony") then
         return
     end
     table.insert(ceremonyQueue, payload)
@@ -1064,7 +1084,7 @@ end
 
 function Alerts.TriggerRivalAlert(rival, isTest)
     if not rival or not rival.name or rival.name == "" then return false end
-    if not isTest and not AC.GetSetting("alertRivalRadar") then
+    if not isTest and (AC.GetSetting("quietMode") or not AC.GetSetting("alertRivalRadar")) then
         return false
     end
 
@@ -1142,7 +1162,7 @@ function Alerts.BroadcastToGuild(msg, isManual, preferredChannel)
     local inParty = (type(IsInGroup) == "function") and (AC.SafeBool(AC.SafeCall(IsInGroup)) == true)
 
     if not isManual then
-        if not AC.GetSetting("guildAnnounce") or not inGuild then
+        if AC.GetSetting("quietMode") or AC.GetSetting("guildAnnounce") ~= true or not inGuild then
             return false
         end
         local now = AC.Now()
@@ -1159,6 +1179,7 @@ function Alerts.BroadcastToGuild(msg, isManual, preferredChannel)
     end
 
     local ch = (preferredChannel or ""):upper()
+    if ch ~= "PARTY" and ch ~= "GUILD" and ch ~= "" then return false end
     if ch == "PARTY" then
         if inParty then
             return SendChatSafe(msg, "PARTY")
@@ -1171,12 +1192,6 @@ function Alerts.BroadcastToGuild(msg, isManual, preferredChannel)
         local sent = SendChatSafe(msg, "GUILD")
         if sent then
             AC.Print(L["已发送至公会频道！"])
-        end
-        return sent
-    elseif inParty then
-        local sent = SendChatSafe(msg, "PARTY")
-        if sent then
-            AC.Print(L["当前未加入公会，已改为发送至小队频道！"])
         end
         return sent
     else
@@ -1194,7 +1209,7 @@ function Alerts.BuildShareSummary(charKey)
     local name = (ov.meta and ov.meta.name) or L["艾泽拉斯旅人"]
     local cls = (ov.meta and ov.meta.className) or ""
     local playedStr = AC.FormatPlayTime(ov.totalPlayedSec or 0)
-    local mobs = (ins and (ins.mobsKilled or 0) > 0) and ins.mobsKilled or (ov.totalKills or 0)
+    local mobs = ov.totalKills or 0
     local camps = (ins and ins.camps) or 0
     local bClr = (ins and ins.bossCleared) or 0
     local bTot = (ins and ins.bossTotal) or 0
@@ -1215,6 +1230,27 @@ function Alerts.BuildShareSummary(charKey)
     end
     return string.format(L["[ForeverTale] %s Lv.%d %s · 冒险 %s | %s"],
         name, ov.level or 1, cls, playedStr, table.concat(parts, " · "))
+end
+
+-- Buttons preview the exact public message. The explicit slash command can
+-- still send directly to the requested channel.
+function Alerts.PreviewGuildShare(charKey)
+    local message = Alerts.BuildShareSummary(charKey)
+    if not message then AC.Print(L["旅途数据尚未初始化。"]); return end
+    if not AC.SafeBool(AC.SafeCall(IsInGuild)) then
+        AC.Print(L["当前未加入公会，预览播报内容："] .. message)
+        return
+    end
+    if StaticPopupDialogs and StaticPopup_Show then
+        StaticPopupDialogs.FOREVERTALE_GUILD_SHARE = {
+            text = L["向公会发送以下文字？"] .. "\n\n%s",
+            button1 = L["发到公会"], button2 = CANCEL or L["取消"],
+            OnAccept = function(_, original) Alerts.BroadcastToGuild(original, true, "GUILD") end,
+            timeout = 60, whileDead = true, hideOnEscape = true,
+        }
+        if StaticPopup_Show("FOREVERTALE_GUILD_SHARE", message, nil, message) then return end
+    end
+    AC.Print(message)
 end
 
 function Alerts.ShareSummaryToChat(channel, charKey)

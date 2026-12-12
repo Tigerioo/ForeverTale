@@ -8,6 +8,44 @@ local L = AC.L
 
 AC.CHANGELOG = {
     {
+        version = "1.7.1",
+        date = "2026-12-12",
+        titleZh = "等级装备快照、野外阵亡记录与数据来源",
+        titleEn = "Level outfits, world deaths and data sources",
+        itemsZh = {
+            "【等级快照】每级保留最后一次可靠的全身装备记录。旧等级按穿戴范围和换装时间逐槽推算，问号代表缺少记录。输入 /ft snap 查看。",
+            "【野外 PvP】在 /ft pvp 中切换击杀与阵亡。死亡回顾能确认对手时自动记入恩怨录，未确认的记录可以手动补记、修改和撤销。",
+            "【数据来源】输入 /ft sources 核对官方统计、本地累计和读取时间。修复短途停留、升级、任务和收支统计中的漏记与重复计数。",
+            "【手账设置】新增配色、缩放、减少动效和勿扰模式。可以选择冒险建议、预览公会分享内容，并管理卡片隐私。",
+        },
+        itemsEn = {
+            "Time Mirror keeps the last reliable outfit at each level. Older sets use wear ranges and recorded swaps. A question mark indicates a missing record. Open /ft snap to browse.",
+            "Switch between kills and deaths in /ft pvp. Death recaps can identify rivals. You can confirm, edit or undo an attribution when the opponent was unknown.",
+            "Open /ft sources to compare server and local counts and check when they were read. Fixed counting errors for short visits, level transitions, quests and money.",
+            "Choose a palette, scale, reduced motion, quiet mode and adventure suggestions. Preview guild messages and control postcard privacy.",
+        },
+    },
+    {
+        version = "1.7.0",
+        date = "2026-12-09",
+        titleZh = "四模块按需微内核、零黑框暗金引擎、Atlas 2.0、全局速搜 & PvP 交互甜甜圈饼图",
+        titleEn = "4-Module LoD Micro-Kernel, Zero-Backdrop Obsidian Gold Engine, Atlas 2.0, Quick-Search & Interactive PvP Donut Charts",
+        itemsZh = {
+            "【微内核 + 四模块按需加载 & Schema v8 极致性能】主窗口全视图拆分为按需子插件 ForeverTale_UI（未开 /ft 时 0 KB 主界面内存），英文词库拆分为按需 ForeverTale_LocaleEN；上线 Schema v8 紧凑存档、脏纪元缓存（<1 KB 切页）、协程登录流水线、增量印章结算与 TGA 媒体深度压缩！",
+            "【零黑框 GPU 材质引擎 & 统一暗金美学】全面升级零 Backdrop 渲染与圆形遮罩、3D 影棚光照并统一锁定 Obsidian Gold 暗金风格；修复悬停发光发白、装备槽边框污渍与试衣间悬停报错。",
+            "【全局速搜（/ft find / Ctrl+K）、NextAction 智能大脑 & 大地图迷雾图钉】支持 1ms 内检索全图探索点、34 副本、65 传承、66 印章、任务链、猎宠、战友与宿敌；NextAction 自动推荐顺路开雾、适级未通本、冲刺印章及战团离线小号双倍满溢提醒（≥140%）；大地图直显未探索迷雾图钉。",
+            "【Atlas 2.0 三区清爽版 + 副本世界分布图（/ft dmap）+ 5 标签设置台 + 总览战团快切条】地图重构为清爽 3 区交互下钻并修复标签重叠与缺字；「副本」新增「副本分布图」子菜单，默认艾泽拉斯全景展示全部 34 座经典与无限新本入口位置与打本次数角标（支持切东部王国/卡利姆多、滚轮缩放自动展开黑石山/血色/艾萨拉副本群、一键切换战网全角色合计、看本周团本 CD 与一键 3D 道路导航）；设置面板重做为 5 分类卡片控制台；总览新增战团快捷切换条。",
+            "【野外 PvP & 1v1 插旗交互式职业配色甜甜圈饼图】修复野外击杀受害者职业/姓名解析与荣誉击杀去重，在野外 PvP 与 1v1 插旗均上线职业配色环形分布图（悬停高亮职业占比与胜率）；本地伴侣后端同步对齐 PvP/猎宠 CRDT 合并、Web 看板、Excel 与 MCP 史官！",
+        },
+        itemsEn = {
+            "[4-Module LoD Micro-Kernel & Schema v8 Performance] Split the main journal UI into on-demand ForeverTale_UI (0 KB main-window RAM while closed) and English strings into ForeverTale_LocaleEN; added compact Schema v8 rollups, dirty-epoch caching (<1 KB tab switch), coroutine login pipeline, incremental Wax-Seal updates, and compressed TGA media.",
+            "[Zero-Backdrop GPU Material Engine & Unified Obsidian Gold Style] Upgraded to zero-backdrop surfaces with circular masks, 3D studio lighting, and unified Obsidian Gold styling; fixed hover-glow whiteout, paperdoll icon smudges, and Outfit Studio tooltip crashes.",
+            "[Global Quick-Search (/ft find / Ctrl+K), NextAction Brain & WorldMap Fog Pins] Added sub-millisecond search across zones, 549 DB2 fog spots, 34 dungeons, 65+ Heritage achievements, 66 seals, quests, Hunter pets, allies & rivals; NextAction now recommends near-complete zones, fit dungeons, sprints, and Warband alt rested-XP cap alerts (>=140%).",
+            "[Atlas 2.0 3-Zone Layout, Dungeon World Atlas (/ft dmap), 5-Tab Settings & Warband Strip] Streamlined Atlas into a clean 3-zone drill-down; added 'Dungeon Map' under Dungeons plotting all 34 dungeons/raids on Azeroth World / EK / Kalimdor maps with run-count badges, zoom-expanding cluster hubs, Warband Total toggle, raid lockouts & 1-click 3D navigation; redesigned Settings into 5 categorized tabs and added the Overview Warband quick-switch strip.",
+            "[Interactive Class-Color Donut Charts for World PvP & 1v1 Duels] Improved World PvP victim class/name attribution & HK deduplication, added interactive class-colored Donut Pie Charts to both World PvP and 1v1 Duels, and synced the Python companion (CRDT merger, SQLite, Web PvP dashboard, Excel sheets & MCP tools).",
+        },
+    },
+    {
         version = "1.6.2",
         date = "2026-12-08",
         titleZh = "双引擎道路折线导航（大地图/小地图）、Polestar 联动 & 暴雪 1.60.1 官方全图探索坐标大修复",
@@ -590,7 +628,7 @@ function AC.ShowChangelog(popupMode)
 end
 
 function AC.CheckAndShowUpdatePopup()
-    if not AC.GetSetting or not AC.GetSetting("showUpdatePopup") then
+    if not AC.GetSetting or AC.GetSetting("quietMode") or not AC.GetSetting("showUpdatePopup") then
         return false, "disabled"
     end
     local seen = AC.GetSetting("lastSeenChangelogVersion")

@@ -2,6 +2,52 @@
 
 All notable changes to **ForeverTale** will be documented in this file.
 
+## [1.7.1] - 2026-12-12
+
+### 更新亮点
+
+- **等级装备快照**。输入 `/ft snap` 查看各等级的装备。登录、升级和换装时检查 19 个栏位，保留该级最后一次可靠的整套记录。历史推算会标明来源，未知部位显示问号。
+- **野外 PvP**。输入 `/ft pvp` 在击杀和阵亡记录之间切换。可从死亡回顾识别对手，手动确认、修改或撤销未识别的阵亡关联。总次数无法还原旧对手的姓名。
+- **数据来源**。输入 `/ft sources` 查看官方统计、本地累计及读取时间。修复短途停留、升级、任务与收支统计的漏记和重复计数。
+- **显示与隐私**。新增三套配色、缩放、减少动效、勿扰模式、冒险建议选项、公会分享预览和手账卡片隐私控制。
+- **本地伴侣**。改进阅读器、导出、存档校验和多设备同步，保留装备栏位、阵亡修订与随笔编辑记录。
+
+### Release notes
+
+- Fixed the equipment mirror to show the last known outfit per level, including levels without a swap. Rebuilt older outfits from observed wear ranges and change events. Estimates, known empty slots and gaps are now distinct. Incomplete reads no longer replace a reliable outfit.
+- World PvP now shows deaths outside instances alongside a separate kill log. Death recap evidence links hostile players to losses. Unidentified entries can be confirmed, corrected or undone without double counting.
+- Added a per-character data source panel and aligned lifetime counters in the journal, web reader and exports. A valid server zero remains visible. Failed reads preserve prior observations and their original dates.
+- Fixed missing time on short visits and level transitions, delayed played-time replies, duplicate quest events, false expenses after failed balance reads, and lost income when purchases follow sales.
+- Added three journal palettes, automatic screen fitting, adjustable scale, reduced motion, quiet mode and a choice of adventure suggestions. Guild announcements default to off on new installs.
+- Restored the timeline link, added pagination, and retained note edits, pins and deletions across compaction and device merges. Added postcard privacy, guild share previews and a confirmation step for manual pruning.
+- Added source checks, rollback on invalid imports, safer multi-device writes and a local reader with selectable files, isolated demo data, reading preferences and export controls.
+- Added Lua 5.1 event and journal tests, strict link and translation checks, SQLite regression tests and a Chromium reader test.
+
+## [1.7.0] - 2026-12-09
+
+### Added
+- **Micro-Kernel & 4-Module On-Demand Architecture (`ForeverTale_UI`, `ForeverTale_LocaleEN`, `Core/UILoader.lua`)**:
+  - Split the main UI shell & all domain views into a true `LoadOnDemand` sub-addon (`ForeverTale_UI`, `0 KB` main-window RAM until first `/ft` open) and moved all 4,200+ English locale keys into an on-demand `ForeverTale_LocaleEN` pack (`0 KB` on Chinese clients), forming a lean 4-module release bundle.
+  - Added dirty-epoch caching (`<1 KB` tab switching), compact **Schema v8** SavedVariables rollups, a coroutine login pipeline, incremental domain-owned Wax-Seal evaluation, and `-90.6%` TGA media compression.
+- **Zero-Backdrop GPU Material Engine & Unified Obsidian Gold Aesthetic (`Core/Surface.lua`, `Core/Motion.lua`, `Core/Theme.lua`)**:
+  - Replaced legacy backdrops with a lightweight GPU material & gradient surface layer featuring circular masks, 3D studio lighting, and unified Obsidian Gold styling across all 10 chapters.
+- **Companion UX Suite — Global Quick-Search, NextAction Brain & WorldMap Fog Pins (`UI/QuickSearch.lua`, `Systems/NextAction.lua`, `Systems/Navigator.lua`)**:
+  - Added Spotlight-style **Global Quick-Search (`/ft find` / `Ctrl+K`)** indexing zones, 549 DB2 exploration sub-zones, 34 dungeons/raids, 65+ Heritage achievements, 66 Wax Seals, quest chains, Hunter Pets, companions, and PvP rivals in `<1ms`.
+  - Added context-aware **NextAction** recommendations (near-complete zone exploration, level-fit un-cleared dungeons, ≥85% Heritage/Wax-Seal sprints, mount gold readiness, and **Warband Alt Rested XP Cap alerts** when an alt reaches `>= 140%` offline rested XP), plus combat-safe ESC stacking and WorldMap unexplored fog pins.
+- **Atlas 2.0 3-Zone Interactive Layout, Dungeon World Atlas (`/ft dmap`), 5-Tab Settings Console & Warband Quick-Switch Strip (`UI/Views/AtlasView.lua`, `UI/Views/DungeonAtlasView.lua`, `UI/Settings.lua`, `UI/Views/HeroCodexView.lua`)**:
+  - Streamlined Atlas 2.0 into a clean 3-zone drill-down layout with zero-black-box rendering, fixed overlapping labels, blank zone dossiers, and missing `zhCN` glyphs.
+  - Added a dedicated **Dungeon World Atlas (`副本 -> 副本分布图` / `/ft dmap`)** plotting all 34 Classic & WoW Forever dungeons/raids on Blizzard's native Azeroth World / Eastern Kingdoms / Kalimdor map tiles with zoom/pan, smart Cluster Hubs (Blackrock Mountain 5x, Scarlet Monastery 2x, Azshara Timbermaw 2x) that fan out on zoom, run-count badges (hidden for 0-run dungeons; gold level-fit highlight), per-character default with 1-click Warband Total toggle, persistent `dungeonStats` run/time tracking, weekly Raid Lockout status, Top Companions, and 1-click 3D Road Navigation.
+  - Redesigned AddOn Settings into a categorized **5-Tab Card Console**, and added a full-width **Warband Character Quick-Switch Card Strip** with offline alt pedestal on the Overview cover.
+- **Interactive Class-Color Donut Pie Charts for World PvP & 1v1 Duels (`UI/Widgets/Charts.lua`, `UI/Views/PvPView.lua`, `Systems/PvP.lua`)**:
+  - Added an anti-aliased multi-slice Donut Pie Chart widget (`Charts.CreateDonutChart`) powering **World PvP Slain Class Distribution** (with victim class/name resolution & HK feed deduplication) and **1v1 Duel Opponent Class Mix** (toggleable `Win Rates / Class Pie` switcher).
+- **Backend Companion v1.7 Alignment, CI & Modular AddOn Refactors (`backend/`, `.github/workflows/ci.yml`, `scripts/lint_addon.py`)**:
+  - Fixed `backend/pyproject.toml` packaging (`backend/README.md`), extended lossless multi-PC CRDT merging to cover `pvpData`, `hunterPets`, `flightDurations`, `hunterPetDiscoveries`, and `instanceEntries`, synced 5 new SQLite tables (`pvp_kills`, `pvp_matches`, `pvp_duels`, `hunter_pets`, `stamp_progress`), added `/api/pvp` & `/api/stamps-pets`, Web Dashboard PvP Donut view, Excel `PvP战绩` / `猎人宠物` sheets, and new MCP tools (`get_pvp_analytics`, `get_pets_and_stamps`).
+  - Split oversized Lua modules cleanly into `Systems/StampsCatalog.lua` and `UI/Views/ClassicProfileView.lua`, and added automated GitHub Actions CI (`lua5.1` bytecode + TOC/locale validator + `pytest`).
+
+### Fixed
+- Prevented hover glow alpha animation from washing out hovered equipment slots to solid white (`Core/Motion.lua`).
+- Removed `UI-ActionButton-Border` icon smudge on paperdoll slots and fixed `OutfitStudioView` hover tooltip crash.
+
 ## [1.6.2] - 2026-12-08
 
 ### Added

@@ -1,6 +1,6 @@
--- ForeverTale: Battle.net Server-Side Career Profile Scanner (v0.10.0)
--- Passively reads 6 server-persisted data treasures (zero loss across PCs, zero CLEU, zero OnUpdate):
---   1. Lifetime completed quests (C_QuestLog.GetAllCompletedQuestIDs)
+-- ForeverTale: character profile and native statistic observations.
+-- All reads are event-driven. Individual APIs may be unavailable on a client.
+--   1. Completed quest flags, including hidden quests (C_QuestLog.GetAllCompletedQuestIDs)
 --   2. Mounts / Battle Pets / Toys collections (C_MountJournal / C_PetJournal / C_ToyBox)
 --   3. Full Azeroth reputations (C_Reputation / GetFactionInfo dual compatibility)
 --   4. Professions & learned recipe counts (GetProfessions / GetSkillLineInfo / C_TradeSkillUI)
@@ -20,8 +20,11 @@ end
 
 local EMPTY_TBL = {}
 local NATIVE_STAT_SYNC_THROTTLE_SEC = 60
-local lastNativeStatSyncMono = 0
+local lastNativeStatSyncMono = -NATIVE_STAT_SYNC_THROTTLE_SEC
 local nativeStatSyncDirty = false
+local latestSync, activeScan
+local syncRunning, forceAfterCombat, syncTimerSet = false, false, false
+local syncCallbacks = {}
 
 local function GetMonoSec()
     if type(GetTime) == "function" then
@@ -119,7 +122,7 @@ local function EnsureProfileDB()
     return sp
 end
 
--- 1. Lifetime Completed Quests
+-- 1. Quest completion flags (separate from lifetime statistic #98).
 function Profile.ScanCompletedQuests()
     local sp = EnsureProfileDB()
     if not sp then return 0 end
@@ -129,10 +132,15 @@ function Profile.ScanCompletedQuests()
         if ok and type(list) == "table" then
             count = #list
         end
-    elseif type(GetQuestsCompleted) == "function" then
-        local ok, tbl = pcall(GetQuestsCompleted)
-        if ok and type(tbl) == "table" then
-            for _ in pairs(tbl) do count = count + 1 end
+    end
+    if count == 0 and type(GetQuestsCompleted) == "function" then
+        -- Some clients fill a caller-provided table instead of returning one.
+        local output = {}
+        local ok, tbl = pcall(GetQuestsCompleted, output)
+        if ok then
+            for _, done in pairs(type(tbl) == "table" and tbl or output) do
+                if AC.IsSafeValue(done) and done then count = count + 1 end
+            end
         end
     end
     if count > (sp.completedQuestsTotal or 0) then
@@ -141,6 +149,16 @@ function Profile.ScanCompletedQuests()
         if AC.MarkDirty then AC.MarkDirty("profile", "stamps") end
     end
     return sp.completedQuestsTotal or 0
+end
+
+-- A missing API or an unpopulated journal must not erase previously observed items.
+local function SaveCollection(sp, key, rec)
+    if rec.available then
+        rec.updatedAt = AC.Now()
+        sp.collections[key] = rec
+    elseif not sp.collections[key] then
+        sp.collections[key] = { available = false, collected = 0, total = 0, items = {} }
+    end
 end
 
 -- 2. Collections: Mounts, Battle Pets, Toys
@@ -161,7 +179,9 @@ function Profile.ScanCollections(yieldInCoro)
                 local okI, name, spellId, icon, _, _, _, _, isFactionSpecific, factionNum, hideOnChar, isCollected = pcall(C_MountJournal.GetMountInfoByID, mid)
                 local wrongFaction = (okI and AC.IsSafeValue(isFactionSpecific) and isFactionSpecific == true
                     and myFactionNum ~= nil and AC.IsSafeValue(factionNum) and factionNum ~= myFactionNum)
-                if okI and AC.IsSafeValue(isCollected) and isCollected == true then
+                if not okI or not AC.IsSafeValue(isCollected) or type(isCollected) ~= "boolean" then
+                    mRec.available = false
+                elseif isCollected then
                     mRec.collected = mRec.collected + 1
                     if #mRec.items < 60 and AC.IsSafeValue(name) and type(name) == "string" and name ~= "" then
                         table.insert(mRec.items, {
@@ -198,13 +218,13 @@ function Profile.ScanCollections(yieldInCoro)
             end
         end
     end
-    sp.collections.mounts = mRec
+    SaveCollection(sp, "mounts", mRec)
 
     -- Pets
     local pRec = { available = false, collected = 0, total = 0, items = {} }
     if C_PetJournal and type(C_PetJournal.GetNumPets) == "function" then
         local ok, totalPets, ownedPets = pcall(C_PetJournal.GetNumPets)
-        if ok and AC.SafeNumber(totalPets, 0) > 0 then
+        if ok and AC.SafeNumber(totalPets, 0) > 0 and AC.SafeNumber(ownedPets, -1) >= 0 then
             pRec.available = true
             pRec.total = AC.SafeNumber(totalPets, 0)
             pRec.collected = AC.SafeNumber(ownedPets, 0)
@@ -249,24 +269,26 @@ function Profile.ScanCollections(yieldInCoro)
             end
         end
     end
-    sp.collections.pets = pRec
+    SaveCollection(sp, "pets", pRec)
 
     -- Toys
     local tRec = { available = false, collected = 0, total = 0, items = {} }
     if C_ToyBox and type(C_ToyBox.GetNumToys) == "function" then
         local okT, numToys = pcall(C_ToyBox.GetNumToys)
-        local okL, learned = pcall(C_ToyBox.GetNumLearnedDisplayedToys or C_ToyBox.GetNumTotalDisplayedToys)
         local totalT = AC.SafeNumber(okT and numToys or 0, 0)
         if totalT > 0 then
-            tRec.available = true
             tRec.total = totalT
             if type(C_ToyBox.GetToyFromIndex) == "function" and type(PlayerHasToy) == "function" then
+                tRec.available = true
                 local col = 0
-                for i = 1, math.min(totalT, 500) do
+                for i = 1, totalT do
                     local okIdx, itemId = pcall(C_ToyBox.GetToyFromIndex, i)
                     if okIdx and AC.SafeNumber(itemId, 0) > 0 then
                         local okHas, has = pcall(PlayerHasToy, itemId)
-                        if okHas and has == true then
+                        if not okHas or not AC.IsSafeValue(has) or type(has) ~= "boolean" then
+                            tRec.available = false
+                            break
+                        elseif has then
                             col = col + 1
                             if #tRec.items < 60 and type(C_ToyBox.GetToyInfo) == "function" then
                                 local okInfo, _, toyName, toyIcon = pcall(C_ToyBox.GetToyInfo, itemId)
@@ -279,18 +301,29 @@ function Profile.ScanCollections(yieldInCoro)
                                 end
                             end
                         end
+                    else
+                        tRec.available = false
+                        break
                     end
                     if yieldInCoro and (i % 40 == 0) and AC.YieldIfOverBudget then
                         AC.YieldIfOverBudget()
                     end
                 end
                 tRec.collected = col
-            elseif okL then
-                tRec.collected = AC.SafeNumber(learned, 0)
+            end
+            if not tRec.available then
+                -- Displayed totals include unowned toys. Use a learned count only
+                -- when the displayed list covers the entire journal.
+                local displayed = AC.SafeNumber(AC.SafeCall(C_ToyBox.GetNumTotalDisplayedToys), -1)
+                local learned = AC.SafeNumber(AC.SafeCall(C_ToyBox.GetNumLearnedDisplayedToys), -1)
+                if displayed == totalT and learned >= 0 and learned <= totalT then
+                    tRec.available = true
+                    tRec.collected = learned
+                end
             end
         end
     end
-    sp.collections.toys = tRec
+    SaveCollection(sp, "toys", tRec)
     BumpProfileDataVersion()
     if AC.MarkDirty then AC.MarkDirty("profile", "stamps") end
 end
@@ -619,40 +652,122 @@ local PROF_RECIPE_STAT_IDS = {
     ["采矿"] = 3216, ["Mining"] = 3216,
 }
 
-function Profile.ParseMoneyCopper(vStr)
-    if type(vStr) == "number" then
-        return math.max(0, math.floor(vStr))
+-- Never infer the presence of a statistic from "value > 0". The client
+-- distinguishes a recorded zero from an unreadable value or a "--" placeholder.
+local LIFETIME_IDS = { [98] = true, [107] = true, [60] = true }
+local PVP_COUNTERS = { [1501] = true, [318] = true, [381] = true, [588] = true }
+local MONEY_IDS = {
+    [328] = true, [753] = true, [326] = true, [333] = true, [921] = true,
+    [919] = true, [334] = true, [1146] = true, [1148] = true,
+}
+
+local function CleanStat(v)
+    local s = AC.SafeString(v, "")
+    if s == "" or s:match("^%d+$") then return s end
+    if s:find("|", 1, true) then
+        s = s:gsub("|c%x%x%x%x%x%x%x%x", ""):gsub("|r", "")
     end
-    if type(vStr) ~= "string" or vStr == "" or vStr == "--" then
-        return 0
-    end
-    local g = tonumber(vStr:match("(%d+)|T[^|]*GoldIcon")) or 0
-    local s = tonumber(vStr:match("(%d+)|T[^|]*SilverIcon")) or 0
-    local c = tonumber(vStr:match("(%d+)|T[^|]*CopperIcon")) or 0
-    if g > 0 or s > 0 or c > 0 then
-        return g * 10000 + s * 100 + c
-    end
-    local plain = vStr:gsub(",", ""):match("^(%d+)$")
-    return tonumber(plain) or 0
+    s = s:gsub("，", ","):gsub("\194\160", " "):gsub("\226\128\175", " ")
+    return s:gsub("(%d) (%d)", "%1,%2"):match("^%s*(.-)%s*$")
 end
 
-function Profile.ParseLeadNumber(vStr)
-    if type(vStr) == "number" then
-        return vStr
+local function ParseCount(s)
+    if s:find(",", 1, true) then
+        -- Reject malformed grouping instead of silently truncating a count.
+        local first, rest = s:match("^(%d%d?%d?)(,.*)$")
+        if not first or rest:gsub(",%d%d%d", "") ~= "" then return nil end
+        s = s:gsub(",", "")
     end
-    if type(vStr) ~= "string" or vStr == "" or vStr == "--" then
-        return 0
+    local value = s:match("^%d+$") and tonumber(s)
+    if value and value < math.huge then return value end
+end
+
+function Profile.ParseCounter(raw)
+    return ParseCount(CleanStat(raw))
+end
+
+local function ParseCopper(s)
+    if not s:find("|T", 1, true) then return ParseCount(s) end
+    local total = 0
+    while s ~= "" do
+        local amount, texture, rest = s:match("^([%d,]+)%s*|T([^|]+)|t%s*(.*)$")
+        if not amount then return nil end
+        local n = ParseCount(amount)
+        local unit = texture:find("GoldIcon", 1, true) and 10000
+            or texture:find("SilverIcon", 1, true) and 100
+            or texture:find("CopperIcon", 1, true) and 1
+        if not n or not unit then return nil end
+        total, s = total + n * unit, rest
     end
-    local direct = tonumber(vStr)
-    if direct then
-        return direct
+    if total < math.huge then return total end
+end
+
+local function ParseNumericStat(s, id, isBoss)
+    if LIFETIME_IDS[id] or PVP_COUNTERS[id] or isBoss then return ParseCount(s) end
+    if MONEY_IDS[id] or s:find("MoneyFrame", 1, true) then return ParseCopper(s) end
+    if s:match("^%d+%.%d+$") then return AC.SafeNumber(s, 0) end
+    local lead = s:match("^([%d,]+)")
+    if lead then return ParseCount(lead) end
+end
+
+-- Public helpers preserve the zero default expected by existing displays.
+function Profile.ParseMoneyCopper(v)
+    return ParseCopper(CleanStat(v)) or 0
+end
+
+function Profile.ParseLeadNumber(v)
+    return ParseNumericStat(CleanStat(v)) or 0
+end
+
+local function ReadStatMap(sp)
+    if type(sp.statMap) == "table" and next(sp.statMap) then return sp.statMap end
+    -- Older saves only stored the list. Do not write to an offline character.
+    if not sp.statistics or #sp.statistics == 0 then return EMPTY_TBL end
+    local sm = {}
+    for _, st in ipairs(sp.statistics) do
+        if st.id then sm[st.id] = st.value end
     end
-    if vStr:find("MoneyFrame", 1, true) then
-        return Profile.ParseMoneyCopper(vStr)
+    return sm
+end
+
+-- Read-only diagnostics. A general profile refresh (collections, PvP, etc.)
+-- never makes an old statistic appear fresh. Legacy timestamps are unknown.
+function Profile.GetSourceReport(charKey)
+    local db, isLive = AC.Analytics.GetCharacterDB(charKey)
+    local sp = (db and db.serverProfile) or EMPTY_TBL
+    local summary = (db and db.summary) or EMPTY_TBL
+    local sm = ReadStatMap(sp)
+    local sync = sp.statSync or EMPTY_TBL
+    local retainedAt = sync.retainedAt or EMPTY_TBL
+    local current = isLive and sync == latestSync and (sync.received or 0) > 0
+    local function metric(id, tracked)
+        local official = ParseCount(CleanStat(sm[id]))
+        local fresh = current and retainedAt[id] == nil
+        tracked = AC.ReadCounter(tracked)
+        return {
+            trackedKnown = tracked ~= nil,
+            id = id,
+            value = official or tracked or 0,
+            official = official,
+            tracked = tracked or 0,
+            source = not official and "tracked" or (fresh and "official" or "cached"),
+            updatedAt = official and (retainedAt[id] or sync.updatedAt) or 0,
+        }
     end
-    local cleaned = vStr:gsub(",", "")
-    local n = cleaned:match("^(%d+)")
-    return tonumber(n) or 0
+    return {
+        isLive = isLive,
+        status = isLive and sync ~= latestSync and "unscanned" or sync.status or "unscanned",
+        attemptedAt = sync.attemptedAt or 0,
+        updatedAt = sync.updatedAt or 0,
+        received = sync.received or 0,
+        retained = sync.retained or CountTableKeys(sm),
+        pending = isLive and (syncRunning or forceAfterCombat or activeScan ~= nil),
+        metrics = {
+            quests = metric(98, summary.totalQuests),
+            kills = metric(107, summary.totalKills),
+            deaths = metric(60, summary.totalDeaths),
+        },
+    }
 end
 
 function Profile.ParseParenLabel(vStr)
@@ -679,13 +794,6 @@ local function ParseBossDisplayName(rawName)
         return bEn, dEn
     end
     return rawName, ""
-end
-
-local function IsBossCategory(cLabel)
-    if type(cLabel) ~= "string" then return false end
-    return cLabel == "消灭首领" or cLabel:find("首领", 1, true) ~= nil
-        or cLabel:lower():find("boss", 1, true) ~= nil
-        or cLabel:lower():find("dungeon", 1, true) ~= nil
 end
 
 -- Classic 5-man & Raid Final Bosses (zhCN + enUS fallback; plus live matching against all 30 Blizzard [消灭首领] bosses incl. WoW Forever originals!)
@@ -778,12 +886,14 @@ function Profile.GetOfficialBossKills(encounterName)
         if bn ~= "" then
             local lbn = bn:lower()
             if lowerEnc == lbn or lowerEnc:find(lbn, 1, true) or lbn:find(lowerEnc, 1, true) then
+                if b.available == false then return nil end
                 return AC.SafeNumber(b.kills, 0)
             end
             local al = aliases[bn]
             if al then
                 for _, a in ipairs(al) do
                     if lowerEnc:find(a, 1, true) or a:find(lowerEnc, 1, true) then
+                        if b.available == false then return nil end
                         return AC.SafeNumber(b.kills, 0)
                     end
                 end
@@ -829,146 +939,184 @@ local function SyncOfficialRecipeCounts(sp)
 end
 
 local function UpdateStatSnapshots(sp, numMap)
-    if not sp or not numMap then return end
-    sp.statSnapshots = sp.statSnapshots or {}
-    local today = AC.DateKey()
-    local lv = AC.SafeNumber(AC.SafeCall(UnitLevel, "player"), (AC.db and AC.db.summary and AC.db.summary.currentLevel) or 1)
-
-    if type(sp.statSnapshots.daily) ~= "table" or sp.statSnapshots.daily.date ~= today then
-        local copy = {}
-        for id, val in pairs(numMap) do copy[id] = val end
-        sp.statSnapshots.daily = { date = today, vals = copy }
-    else
-        local base = sp.statSnapshots.daily.vals or {}
-        for id, val in pairs(numMap) do
-            if base[id] == nil then base[id] = val end
+    -- Seed only the first *successful* observation of each ID in this period.
+    -- Neither a retained value nor a failed read is a new baseline.
+    local function update(mode, key, period)
+        local snap = sp.statSnapshots[mode]
+        if type(snap) ~= "table" or snap[key] ~= period or type(snap.vals) ~= "table" then
+            snap = { [key] = period, vals = {} }
+            sp.statSnapshots[mode] = snap
         end
-        sp.statSnapshots.daily.vals = base
-    end
-
-    if type(sp.statSnapshots.level) ~= "table" or sp.statSnapshots.level.level ~= lv then
-        local copy = {}
-        for id, val in pairs(numMap) do copy[id] = val end
-        sp.statSnapshots.level = { level = lv, vals = copy }
-    else
-        local base = sp.statSnapshots.level.vals or {}
         for id, val in pairs(numMap) do
-            if base[id] == nil then base[id] = val end
+            if type(snap.vals[id]) ~= "number" then snap.vals[id] = val end
         end
-        sp.statSnapshots.level.vals = base
     end
+    update("daily", "date", AC.DateKey())
+    local lv = AC.SafeNumber(AC.SafeCall(UnitLevel, "player"), (AC.db.summary or EMPTY_TBL).currentLevel or 0)
+    if lv > 0 then update("level", "level", lv) end
 end
 
-function Profile.GetStatDelta(sp, statId, mode)
-    if not sp or not sp.statMap or not sp.statSnapshots then
+function Profile.GetStatDelta(sp, statId, mode, level)
+    if not sp or not sp.statMap or not sp.statSnapshots then return 0 end
+    local snap = sp.statSnapshots[mode == "level" and "level" or "daily"]
+    if not snap or type(snap.vals) ~= "table" then return 0 end
+    if mode == "level" then
+        if level and snap.level ~= level then return 0 end
+    elseif snap.date ~= AC.DateKey() then
         return 0
     end
-    local cur = Profile.ParseLeadNumber(sp.statMap[statId])
-    if cur <= 0 then return 0 end
-    local snap = (mode == "level") and sp.statSnapshots.level or sp.statSnapshots.daily
-    if not snap or type(snap.vals) ~= "table" or snap.vals[statId] == nil then
-        return 0
-    end
-    return math.max(0, cur - (snap.vals[statId] or 0))
+    local base = snap.vals[statId]
+    if type(base) ~= "number" then return 0 end
+    local cur = ParseNumericStat(CleanStat(sp.statMap[statId]), statId)
+    return cur and math.max(0, cur - base) or 0
 end
 
+-- The scan is staged entirely in local tables. Lua coroutines can yield for
+-- multiple frames; a newer synchronous scan (e.g. logout) always wins.
 function Profile.ScanNativeStatistics(yieldInCoro)
     local sp = EnsureProfileDB()
-    if not sp then return end
+    if not sp then return false end
+    local scan = { attemptedAt = AC.Now(), received = 0, retained = 0 }
+    activeScan = scan
+    nativeStatSyncDirty = false
+    local prior = sp.statSync or EMPTY_TBL
+    local oldMap = ReadStatMap(sp)
+    local function finish(status)
+        if activeScan ~= scan then return false end
+        activeScan = nil
+        scan.status = status
+        if scan.received == 0 then
+            scan.retained = CountTableKeys(oldMap)
+            scan.updatedAt = prior.updatedAt or 0
+            scan.retainedAt = prior.retainedAt
+        end
+        sp.statSync, latestSync = scan, scan
+        lastNativeStatSyncMono = GetMonoSec()
+        BumpProfileDataVersion()
+        if AC.MarkDirty then AC.MarkDirty("profile", "stamps") end
+        return scan.received > 0
+    end
     if type(GetStatisticsCategoryList) ~= "function" or type(GetCategoryNumAchievements) ~= "function"
         or type(GetAchievementInfo) ~= "function" or type(GetStatistic) ~= "function" then
-        return
+        return finish("unsupported")
     end
-    local okCats, cats = pcall(GetStatisticsCategoryList)
-    if not okCats or type(cats) ~= "table" or #cats == 0 then
-        return
-    end
+    local cats = AC.SafeCall(GetStatisticsCategoryList)
+    if type(cats) ~= "table" or #cats == 0 then return finish("failed") end
 
-    local stats = {}
-    local statMap = {}
-    local numMap = {}
-    local bosses = {}
-    local seen = {}
+    local stats, statMap, numMap, bosses, seen = {}, {}, {}, {}, {}
+    local partial = false
     for _, catId in ipairs(cats) do
-        local okCN, catName, parentId = pcall(GetCategoryInfo, catId)
-        local cLabel = (okCN and AC.IsSafeValue(catName) and type(catName) == "string") and catName or L["生涯统计"]
-        local okNum, num = pcall(GetCategoryNumAchievements, catId)
-        local n = okNum and AC.SafeNumber(num, 0) or 0
-        local isBossCat = (cLabel == "消灭首领") or (cLabel:lower() == "kills" and false)
+        local catName, parentId = AC.SafeCall(GetCategoryInfo, catId)
+        local cLabel = AC.SafeString(catName, L["生涯统计"])
+        local n = AC.SafeNumber(AC.SafeCall(GetCategoryNumAchievements, catId), -1)
+        if n < 0 then partial = true end
+        local isBossCat = cLabel == "消灭首领" or cLabel == "消滅首領" or cLabel:lower() == "bosses"
         for i = 1, n do
-            local okA, aid, name = pcall(GetAchievementInfo, catId, i)
-            if okA and aid and AC.IsSafeValue(name) and type(name) == "string" and name ~= "" and not seen[aid] then
-                seen[aid] = true
-                local okV, val = pcall(GetStatistic, aid)
-                local vStr = okV and AC.SafeString(val, "") or ""
-                if vStr ~= "" and vStr ~= "--" then
-                    statMap[aid] = vStr
-                    numMap[aid] = Profile.ParseLeadNumber(vStr)
-                    if vStr ~= "0" then
-                        table.insert(stats, {
+            local aid, name = AC.SafeCall(GetAchievementInfo, catId, i)
+            aid, name = AC.SafeNumber(aid, 0), AC.SafeString(name, "")
+            if aid <= 0 or name == "" then
+                partial = true
+            elseif not seen[aid] then
+                local isBoss = BOSS_ORDER_IDX[aid] or isBossCat
+                local raw = AC.SafeString(AC.SafeCall(GetStatistic, aid), "")
+                local clean = CleanStat(raw)
+                local number = ParseNumericStat(clean, aid, isBoss)
+                local available = clean ~= "" and not clean:match("^%-+$") and clean ~= "N/A" and clean ~= "—"
+                if LIFETIME_IDS[aid] or PVP_COUNTERS[aid] or isBoss or MONEY_IDS[aid] then
+                    available = number ~= nil
+                elseif number == nil and oldMap[aid] and ParseNumericStat(CleanStat(oldMap[aid]), aid) then
+                    -- Preserve numeric statistics on transient text/"loading" replies.
+                    available = false
+                end
+                if available then
+                    seen[aid] = true
+                    statMap[aid], numMap[aid] = raw, number
+                    scan.received = scan.received + 1
+                    if clean ~= "0" then
+                        stats[#stats + 1] = {
                             id = aid,
                             catId = catId,
                             parentId = AC.SafeNumber(parentId, -1),
                             category = cLabel,
                             name = name,
-                            value = vStr,
-                        })
+                            value = raw,
+                        }
                     end
+                elseif clean ~= "--" then
+                    partial = true
                 end
-                if BOSS_ORDER_IDX[aid] or isBossCat then
+                if isBoss then
                     local bName, dName = ParseBossDisplayName(name)
-                    local kills = Profile.ParseLeadNumber(vStr)
-                    table.insert(bosses, {
+                    local kills = number or ParseCount(CleanStat(oldMap[aid]))
+                    bosses[aid] = {
                         id = aid,
                         rawName = name,
                         boss = bName ~= "" and bName or name,
                         dungeon = dName,
-                        kills = kills,
+                        kills = kills or 0,
+                        available = kills ~= nil,
                         isForever = FOREVER_BOSS_IDS[aid] == true,
                         order = BOSS_ORDER_IDX[aid] or 999,
-                    })
+                    }
                 end
             end
-            if yieldInCoro and (i % 20 == 0) and AC.YieldIfOverBudget then
-                AC.YieldIfOverBudget()
-            end
+            if yieldInCoro and (i % 20 == 0) and AC.YieldIfOverBudget then AC.YieldIfOverBudget() end
         end
-        if yieldInCoro and AC.YieldIfOverBudget then
-            AC.YieldIfOverBudget()
+        if yieldInCoro and AC.YieldIfOverBudget then AC.YieldIfOverBudget() end
+    end
+    if activeScan ~= scan then return false end
+    if scan.received == 0 then return finish("failed") end
+
+    -- Store timestamps only for retained IDs. Repeated partial scans cannot
+    -- advance the timestamp of a missing metric, even after a complete failure.
+    scan.updatedAt = AC.Now()
+    scan.retainedAt = {}
+    for id, raw in pairs(oldMap) do
+        if not seen[id] then
+            statMap[id] = raw
+            scan.retained = scan.retained + 1
+            scan.retainedAt[id] = (prior.retainedAt and prior.retainedAt[id]) or prior.updatedAt or 0
         end
     end
-
-    table.sort(bosses, function(a, b)
-        if (a.kills > 0) ~= (b.kills > 0) then
-            return a.kills > b.kills
+    for _, row in ipairs(sp.statistics) do
+        if row.id and not seen[row.id] and statMap[row.id] == row.value then
+            stats[#stats + 1] = row
         end
-        if a.order ~= b.order then
-            return a.order < b.order
+    end
+    for _, b in ipairs(sp.bosses) do
+        if b.id and (not bosses[b.id] or (not bosses[b.id].available and (b.kills or 0) > 0)) then
+            bosses[b.id] = b
         end
+    end
+    local sorted = {}
+    for _, b in pairs(bosses) do sorted[#sorted + 1] = b end
+    table.sort(sorted, function(a, b)
+        local ak, bk = a.kills or 0, b.kills or 0
+        if (ak > 0) ~= (bk > 0) then return ak > bk end
+        if (a.order or 999) ~= (b.order or 999) then return (a.order or 999) < (b.order or 999) end
         return a.id < b.id
     end)
 
-    if #stats > 0 then
-        sp.statistics = stats
+    sp.statistics, sp.statMap, sp.bosses = stats, statMap, sorted
+    UpdateStatSnapshots(sp, numMap)
+    SyncOfficialRecipeCounts(sp)
+    for id in pairs(LIFETIME_IDS) do
+        if not seen[id] then partial = true end
     end
-    if next(statMap) ~= nil then
-        sp.statMap = statMap
-        UpdateStatSnapshots(sp, numMap)
-        SyncOfficialRecipeCounts(sp)
-    end
-    if #bosses > 0 then
-        sp.bosses = bosses
-    end
-    sp.statCatalog = nil
-    lastNativeStatSyncMono = GetMonoSec()
-    nativeStatSyncDirty = false
-    BumpProfileDataVersion()
-    if AC.MarkDirty then AC.MarkDirty("profile", "stamps") end
+    return finish((partial or scan.retained > 0) and "partial" or "ready")
 end
 
 function Profile.ScanAll()
     local sp = EnsureProfileDB()
     if not sp then return nil end
+    if IsInCombatSafe() then
+        -- Older refresh buttons still call this synchronous entry point.
+        -- The core scheduler resumes queued jobs after PLAYER_REGEN_ENABLED.
+        if AC.RunSlicedJob then
+            AC.RunSlicedJob("profile_full_refresh", Profile.ScanAllInCoroutine, { budgetMs = 1.8, replace = true })
+        end
+        return sp
+    end
     Profile.ScanCompletedQuests()
     Profile.ScanCollections(false)
     Profile.ScanReputations()
@@ -1002,43 +1150,67 @@ function Profile.ScanAllInCoroutine()
     return sp
 end
 
-function Profile.MarkStatsDirty()
-    nativeStatSyncDirty = true
-    if AC.MarkDirty then AC.MarkDirty("profile", "stamps") end
+-- One deferred refresh per burst of events. No polling while idle or in
+-- combat, and no lost changes when an event arrives during a sliced scan.
+local function ScheduleStatSync()
+    if syncTimerSet or syncRunning or IsInCombatSafe() or not (C_Timer and C_Timer.After) then return end
+    local wait = math.max(2, NATIVE_STAT_SYNC_THROTTLE_SEC - (GetMonoSec() - lastNativeStatSyncMono))
+    syncTimerSet = true
+    C_Timer.After(wait, function()
+        syncTimerSet = false
+        Profile.SyncNativeStatsIfDirty(false)
+    end)
 end
 
-function Profile.SyncNativeStatsIfDirty(force)
-    if not force and not nativeStatSyncDirty then
-        return false
-    end
+function Profile.MarkStatsDirty()
+    if nativeStatSyncDirty then return end
+    nativeStatSyncDirty = true
+    if AC.MarkDirty then AC.MarkDirty("profile", "stamps") end
+    ScheduleStatSync()
+end
+
+function Profile.SyncNativeStatsIfDirty(force, callback)
+    if not force and not nativeStatSyncDirty then return false end
+    if type(callback) == "function" then syncCallbacks[#syncCallbacks + 1] = callback end
+    if syncRunning and force ~= "sync" then return true end
     if IsInCombatSafe() then
         nativeStatSyncDirty = true
+        if force then forceAfterCombat = true end
         return false
     end
-    local nowMono = GetMonoSec()
-    if not force and (nowMono - lastNativeStatSyncMono) < NATIVE_STAT_SYNC_THROTTLE_SEC then
+    if not force and (GetMonoSec() - lastNativeStatSyncMono) < NATIVE_STAT_SYNC_THROTTLE_SEC then
+        ScheduleStatSync()
         return false
     end
-    nativeStatSyncDirty = false
-    lastNativeStatSyncMono = nowMono
-    if force == "sync" or not AC.RunSlicedJob then
+    forceAfterCombat, syncRunning = false, true
+    local success = false
+    local function run(sliced)
         Profile.ScanCompletedQuests()
-        Profile.ScanNativeStatistics(false)
+        if sliced and AC.YieldIfOverBudget then AC.YieldIfOverBudget() end
+        success = Profile.ScanNativeStatistics(sliced)
         if AC.Goals and AC.Goals.CheckCompletion then AC.Goals.CheckCompletion() end
+    end
+    local function done(ok)
+        syncRunning = false
+        if not ok then activeScan = nil end
+        if nativeStatSyncDirty then ScheduleStatSync() end
+        local callbacks = syncCallbacks
+        syncCallbacks = {}
+        for _, fn in ipairs(callbacks) do pcall(fn, ok and success) end
+    end
+    if force == "sync" or not AC.RunSlicedJob then
+        run(false)
+        done(true)
     else
-        AC.RunSlicedJob("profile_stat_sync", function()
-            Profile.ScanCompletedQuests()
-            if AC.YieldIfOverBudget then AC.YieldIfOverBudget() end
-            Profile.ScanNativeStatistics(true)
-            if AC.Goals and AC.Goals.CheckCompletion then AC.Goals.CheckCompletion() end
-        end, { budgetMs = 1.8, replace = true })
+        AC.RunSlicedJob("profile_stat_sync", function() run(true) end, { budgetMs = 1.8, onDone = done })
     end
     return true
 end
 
 function Profile.GetCareerInsights(charKey, deltaMode)
     local db, isLive = AC.Analytics.GetCharacterDB(charKey)
-    if isLive and db and (not db.serverProfile or (db.serverProfile.updatedAt or 0) == 0) then
+    if isLive and db and not AC.RunLoginPipeline and not IsInCombatSafe()
+        and (not db.serverProfile or (db.serverProfile.updatedAt or 0) == 0) then
         Profile.ScanAll()
     elseif isLive and nativeStatSyncDirty then
         Profile.SyncNativeStatsIfDirty(false)
@@ -1055,7 +1227,9 @@ function Profile.GetCareerInsights(charKey, deltaMode)
     if isLive and AC.GetLivePlayedSeconds then
         totalPlayedSec = select(1, AC.GetLivePlayedSeconds())
     end
-    local playerLv = (db and db.summary and db.summary.currentLevel) or AC.SafeNumber(AC.SafeCall(UnitLevel, "player"), 1)
+    local today = mode == "daily" and AC.DateKey() or nil
+    local playerLv = (db and db.summary and db.summary.currentLevel) or 1
+    if isLive then playerLv = AC.SafeNumber(AC.SafeCall(UnitLevel, "player"), playerLv) end
     if not playerLv or playerLv < 1 then playerLv = 1 end
 
     local localBossKills = (db and db.summary and db.summary.bossFirstKills) or EMPTY_TBL
@@ -1065,33 +1239,31 @@ function Profile.GetCareerInsights(charKey, deltaMode)
     local spBossLen = #(sp.bosses or EMPTY_TBL)
     local ahRef = ForeverTaleDB and ForeverTaleDB.accountHeritage or nil
     local playedBucket = math.floor(totalPlayedSec / 600)
+    local summary = (db and db.summary) or EMPTY_TBL
 
     local byMode = insightsCache[effKey]
     local slot = byMode and byMode[mode] or nil
     if slot and slot.db == db and slot.isLive == isLive and slot.lang == lang
         and slot.sp == sp and slot.spUpdated == spUpdated and slot.spStatsLen == spStatsLen and slot.spBossLen == spBossLen
-        and slot.bfkCount == bfkCount and slot.playerLv == playerLv and slot.ahRef == ahRef
+        and slot.bfkCount == bfkCount and slot.playerLv == playerLv and slot.ahRef == ahRef and slot.today == today
         and slot.dataVer == dataVer and slot.epHeritage == epHeritage and slot.epMeta == epMeta
+        and slot.trackedDeaths == summary.totalDeaths and slot.trackedQuests == summary.totalQuests
         and (slot.camps == 0 or slot.playedBucket == playedBucket) then
+        if slot.localKills then slot.result.mobsKilled = summary.totalKills or 0 end
         return slot.result
     end
 
-    local sm = sp.statMap or {}
-    -- Backfill statMap from sp.statistics for older SavedVariables before v1.1.0
-    if next(sm) == nil and #(sp.statistics or {}) > 0 then
-        sm = {}
-        for _, st in ipairs(sp.statistics) do
-            if st.id then sm[st.id] = st.value end
-        end
-    end
-    local function N(id) return Profile.ParseLeadNumber(sm[id]) end
+    local sm = ReadStatMap(sp)
+    local function N(id) return ParseNumericStat(CleanStat(sm[id]), id) or 0 end
     local function M(id) return Profile.ParseMoneyCopper(sm[id]) end
-    local function D(id) return Profile.GetStatDelta(sp, id, mode) end
+    local function D(id) return Profile.GetStatDelta(sp, id, mode, playerLv) end
 
-    local mobsKilled = N(107)
+    local metrics = Profile.GetSourceReport(charKey).metrics
+    local mobsKilled = metrics.kills.value
     local topMobType = Profile.ParseParenLabel(sm[1336])
     local topMobCount = N(1336)
-    local topMobPct = (mobsKilled > 0 and topMobCount > 0) and math.min(100, math.floor((topMobCount / mobsKilled) * 100 + 0.5)) or 0
+    local topMobPct = (metrics.kills.official and mobsKilled > 0 and topMobCount > 0)
+        and math.min(100, math.floor((topMobCount / mobsKilled) * 100 + 0.5)) or 0
     local critters = N(108)
     local xpKills = N(1198)
     local topContinent = Profile.ParseParenLabel(sm[1489])
@@ -1110,7 +1282,7 @@ function Profile.GetCareerInsights(charKey, deltaMode)
     local healPots = N(345)
     local elixirs = N(923)
 
-    local deathsTotal = N(60)
+    local deathsTotal = metrics.deaths.value
     local drownDeaths = N(112)
     local fallDeaths = N(114)
     local fatigueDeaths = N(113)
@@ -1119,7 +1291,7 @@ function Profile.GetCareerInsights(charKey, deltaMode)
     local dungDeaths = N(321)
     local dungEnters = N(932)
 
-    local officialQuests = N(98)
+    local officialQuests = metrics.quests.official or 0
     local abandonedQuests = N(94)
     local disenchantCount = N(181)
     local disenchantMats = N(183)
@@ -1399,14 +1571,18 @@ function Profile.GetCareerInsights(charKey, deltaMode)
         accent = "red",
     })
 
-    local qDenom = math.max(1, officialQuests + abandonedQuests)
-    local qKeepPct = math.floor((officialQuests / qDenom) * 100 + 0.5)
+    -- Completion flags can include hidden quest IDs. Only combine two
+    -- comparable native counters when showing a completion percentage.
+    local qDenom = officialQuests + abandonedQuests
+    local qKeepPct = metrics.quests.official and ParseCount(CleanStat(sm[94])) and qDenom > 0
+        and math.floor((officialQuests / qDenom) * 100 + 0.5)
     table.insert(lifeWall, {
         title = L["任务洁癖与割舍"],
-        desc = string.format(L["完成 %d 个 · 放弃 %d 个"], officialQuests, abandonedQuests),
-        valueText = string.format("%d / %d", officialQuests, abandonedQuests),
+        desc = qKeepPct and string.format(L["完成 %d 个 · 放弃 %d 个"], officialQuests, abandonedQuests)
+            or string.format(L["完成任务 %d 个"], metrics.quests.value),
+        valueText = qKeepPct and string.format("%d / %d", officialQuests, abandonedQuests) or tostring(metrics.quests.value),
         delta = D(98),
-        tagText = D(98) > 0 and nil or string.format(L["完成率 %d%%"], qKeepPct),
+        tagText = D(98) == 0 and qKeepPct and string.format(L["完成率 %d%%"], qKeepPct) or nil,
         accent = "gold",
     })
 
@@ -1541,6 +1717,10 @@ function Profile.GetCareerInsights(charKey, deltaMode)
         spStatsLen = spStatsLen,
         spBossLen = spBossLen,
         bfkCount = bfkCount,
+        today = today,
+        localKills = metrics.kills.source == "tracked",
+        trackedDeaths = summary.totalDeaths,
+        trackedQuests = summary.totalQuests,
         playerLv = playerLv,
         ahRef = ahRef,
         dataVer = dataVer,
@@ -1609,7 +1789,8 @@ end
 
 function Profile.GetSummary(charKey)
     local db, isLive = AC.Analytics.GetCharacterDB(charKey)
-    if isLive and db and (not db.serverProfile or (db.serverProfile.updatedAt or 0) == 0) then
+    if isLive and db and not AC.RunLoginPipeline and not IsInCombatSafe()
+        and (not db.serverProfile or (db.serverProfile.updatedAt or 0) == 0) then
         Profile.ScanAll()
     end
     local effKey = charKey or AC.charKey or "__live__"
@@ -1704,8 +1885,16 @@ AC.RegisterEvent("ZONE_CHANGED_NEW_AREA", function()
     Profile.SyncNativeStatsIfDirty(false)
 end)
 
+AC.RegisterEvent("PLAYER_REGEN_ENABLED", function()
+    if forceAfterCombat then
+        Profile.SyncNativeStatsIfDirty(true)
+    elseif nativeStatSyncDirty then
+        ScheduleStatSync()
+    end
+end)
+
 AC.RegisterEvent("PLAYER_LOGOUT", function()
-    if nativeStatSyncDirty and not IsInCombatSafe() then
+    if (nativeStatSyncDirty or syncRunning or activeScan) and not IsInCombatSafe() then
         Profile.SyncNativeStatsIfDirty("sync")
     end
 end)

@@ -2,125 +2,132 @@
 <html lang="zh-CN">
 <head>
   <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>ForeverTale</title>
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <meta name="color-scheme" content="dark light" />
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; object-src 'none'; base-uri 'none'; style-src 'self' 'unsafe-inline'" />
+  <title>ForeverTale · 艾泽拉斯旅行手账</title>
   <link rel="stylesheet" href="/static/styles.css" />
+  <script defer src="/static/app.js"></script>
 </head>
 <body>
+  <a class="skip" href="#main" id="skip">跳到内容</a>
   <div class="app-shell">
     <aside class="sidebar">
-      <div class="brand">
-        <div class="brand-icon">★</div>
-        <div>
-          <div class="brand-title">ForeverTale</div>
-          <div class="brand-sub">ForeverTale · 艾泽拉斯旅行日志</div>
-        </div>
-      </div>
-
+      <a href="#overview" class="brand">
+        <svg viewBox="0 0 48 48" width="46" height="46" fill="none" stroke="currentColor" aria-hidden="true">
+          <circle cx="24" cy="24" r="19"/><path d="M11 11l13 6 13-6-6 13 6 13-13-6-13 6 6-13Z" opacity=".65"/>
+          <path d="m24 1 4 17 17 6-17 6-4 17-4-17L3 24l17-6Z"/>
+          <path d="M24 24c-11-17-19 16 0 0s11 17 0 0Z" stroke-width="2.5" stroke="var(--teal)"/>
+        </svg>
+        <span>ForeverTale<small>艾泽拉斯旅行手账</small></span>
+      </a>
       <div class="char-box">
-        <label class="char-label" for="charSelect">当前角色</label>
-        <select id="charSelect" class="char-select"></select>
-        <div id="charMeta" class="char-meta">加载中…</div>
+        <label class="eyebrow" for="charSelect">当前角色</label>
+        <select id="charSelect" disabled><option>正在读取…</option></select>
+        <div id="charMeta" class="muted"></div>
       </div>
-
-      <nav class="nav">
-        <button class="nav-item active" data-view="overview">◈ 冒险总览</button>
-        <button class="nav-item" data-view="legacy">★ 传承家族谱</button>
-        <button class="nav-item" data-view="chronicle">◷ 升级编年史</button>
-        <button class="nav-item" data-view="zones">◎ 地图与航旅</button>
-        <button class="nav-item" data-view="nemesis">⚔ 宿敌与战友</button>
-        <button class="nav-item" data-view="gold">◈ 财富账本</button>
-        <button class="nav-item" data-view="mcp">✧ AI 史官 (MCP)</button>
+      <nav class="nav" aria-label="手账章节">
+        <a class="nav-item" href="#overview" data-view="overview"><svg class="icon" aria-hidden="true"><use href="/static/icons.svg#compass"/></svg>冒险总览</a>
+        <a class="nav-item" href="#chronicle" data-view="chronicle"><svg class="icon" aria-hidden="true"><use href="/static/icons.svg#journal"/></svg>升级编年史</a>
+        <a class="nav-item" href="#zones" data-view="zones"><svg class="icon" aria-hidden="true"><use href="/static/icons.svg#map"/></svg>地图与航旅</a>
+        <a class="nav-item" href="#nemesis" data-view="nemesis"><svg class="icon" aria-hidden="true"><use href="/static/icons.svg#people"/></svg>宿敌与战友</a>
+        <a class="nav-item" href="#pvp" data-view="pvp"><svg class="icon" aria-hidden="true"><use href="/static/icons.svg#shield"/></svg>PvP 战报</a>
+        <a class="nav-item" href="#gold" data-view="gold"><svg class="icon" aria-hidden="true"><use href="/static/icons.svg#coin"/></svg>财富账本</a>
+        <a class="nav-item" href="#legacy" data-view="legacy"><svg class="icon" aria-hidden="true"><use href="/static/icons.svg#tree"/></svg>传承家族谱</a>
+        <a class="nav-item" href="#collection" data-view="collection"><svg class="icon" aria-hidden="true"><use href="/static/icons.svg#stamp"/></svg>印章与宠物</a>
+        <a class="nav-item" href="#mcp" data-view="mcp"><svg class="icon" aria-hidden="true"><use href="/static/icons.svg#quill"/></svg>AI 史官</a>
       </nav>
-
       <div class="sidebar-footer">
-        <span class="dot-green"></span>
-        <span>100% 本机 SQLite 存储</span>
+        <button id="settingsBtn" class="text-btn"><svg class="icon" aria-hidden="true"><use href="/static/icons.svg#settings"/></svg>阅读偏好</button>
       </div>
     </aside>
 
-    <main class="main">
-      <div id="emptyState" class="empty-state hidden">
-        <div class="empty-card">
-          <h2>欢迎来到ForeverTale</h2>
-          <p>本地数据库里还没有冒险记录。你可以点击下方一键同步本机 <code>ForeverTale.lua</code> 游戏存档，或加载一段 Lv.1–60 演示旅程立即体验。</p>
-          <div style="display:flex;gap:12px;justify-content:center;flex-wrap:wrap;">
-            <button id="syncEmptyBtn" class="btn-gold">一键同步本机游戏存档</button>
-            <button id="seedDemoBtn" class="btn-gold-sm">加载 Lv.1–60 演示数据</button>
-          </div>
+    <main id="main" tabindex="-1">
+      <header class="toolbar">
+        <h1 id="pageTitle">冒险总览</h1>
+        <div class="actions">
+          <button id="exportBtn" hidden><svg class="icon" aria-hidden="true"><use href="/static/icons.svg#download"/></svg>导出</button>
+          <button id="syncLocalBtn" class="primary" hidden><svg class="icon" aria-hidden="true"><use href="/static/icons.svg#sync"/></svg>同步存档</button>
+          <button id="exitDemoBtn" class="primary" hidden>退出演示</button>
         </div>
+      </header>
+      <div id="sourceLine" hidden>
+        <span id="sourceMeta"></span>
+        <button class="text-btn" id="sourceBtn">数据来源</button>
       </div>
-
-      <!-- View 1: Overview -->
-      <section id="view-overview" class="view active">
-        <div class="archetype-bar" id="archetypeBar">
-          <div>
-            <div class="muted">专属艾泽拉斯冒险画像</div>
-            <div class="archetype-title" id="archetypeTitle">加载中…</div>
-            <div class="archetype-traits" id="archetypeTraits"></div>
-          </div>
-          <div style="display:flex;gap:8px;flex-wrap:wrap;">
-            <button id="syncLocalBtn" class="btn-gold-sm">同步游戏存档</button>
-            <button id="exportExcelBtn" class="btn-gold-sm">导出 Excel 明细 (.xlsx)</button>
-            <button id="exportMarkdownBtn" class="btn-gold-sm">导出旅行游记 (MD)</button>
-            <button id="exportPosterBtn" class="btn-gold-sm">导出纪念海报 (PNG)</button>
-          </div>
-        </div>
-
-        <div class="kpi-grid" id="kpiGrid"></div>
-
-        <div class="grid-2-wide">
-          <div class="card">
-            <div class="card-header">
-              <h3>每级升级耗时趋势</h3>
-              <span class="muted">单位：小时 · 悬停查看升级详情</span>
-            </div>
-            <div id="levelChart" class="chart-wrap"></div>
-          </div>
-
-          <div class="card">
-            <div class="card-header">
-              <h3>成长里程碑</h3>
-              <span class="muted">高光时刻与冒险随笔</span>
-            </div>
-            <div id="milestoneTimeline" class="timeline"></div>
+      <div id="status" role="status" hidden></div>
+      <div id="error" role="alert" hidden>
+        <span id="errorText"></span>
+        <button id="retry">重新读取</button>
+      </div>
+      <section id="emptyState" hidden>
+        <div class="hero">
+          <div class="eyebrow">FOREVERTALE &nbsp; / &nbsp; 旅行手账</div>
+          <h2>从第一段足迹开始</h2>
+          <p>还没有角色记录。退出游戏或执行 <code>/reload</code> 保存进度，再选择本机的游戏存档。</p>
+          <div class="actions">
+            <button id="syncEmptyBtn" class="primary">选择存档</button>
+            <button id="seedDemoBtn">翻阅演示手账</button>
           </div>
         </div>
-
-        <div class="grid-2-equal">
-          <div class="card">
-            <div class="card-header">
-              <h3>停留最久地图 TOP 6</h3>
-              <span class="muted">已自动剔除 AFK 挂机时间</span>
-            </div>
-            <div id="topZonesBars" class="bar-list"></div>
-          </div>
-
-          <div class="card">
-            <div class="card-header">
-              <h3>冒险趣味档案</h3>
-              <span class="muted">你的专属艾泽拉斯记忆点</span>
-            </div>
-            <div id="funProfile" class="fun-grid"></div>
-          </div>
+        <div class="hints">
+          <section><h3>存档在哪里？</h3><p>自动查找各账号 SavedVariables 下的 ForeverTale.lua 或旧版 AzerothChronicle.lua 文件。同步只读取游戏文件，结果写入本机 SQLite。</p></section>
+          <section><h3>想先看看效果？</h3><p>演示包含一段 Lv.1–60 的模拟旅程。它使用独立临时数据库，退出即可回到你的手账。</p></section>
         </div>
       </section>
 
-      <!-- View 1B: Legacy Family Tree (WoW Forever Signature) -->
-      <section id="view-legacy" class="view">
+      <section id="view-overview" class="view" hidden>
+        <div class="hero" id="archetypeBar">
+          <div class="eyebrow" id="heroMeta"></div>
+          <h2 id="archetypeTitle"></h2>
+          <div id="archetypeTraits"></div>
+        </div>
+        <div class="kpi-grid" id="kpiGrid"></div>
+        <div class="grid-2-wide">
+          <section class="card" data-panel="curve">
+            <div class="card-header">
+              <h3>升级耗时</h3>
+              <a href="#chronicle">按等级查看 →</a>
+            </div>
+            <div id="levelChart" class="chart-wrap"></div>
+          </section>
+          <section class="card" data-panel="timeline">
+            <div class="card-header">
+              <h3>旅途手记</h3>
+              <button class="text-btn" id="openNotes">查看全部 →</button>
+            </div>
+            <div id="milestoneTimeline" class="timeline"></div>
+          </section>
+        </div>
+        <div class="grid-2-equal">
+          <section class="card" data-panel="zones">
+            <div class="card-header">
+              <h3>野外足迹</h3>
+              <a href="#zones">全部地图 →</a>
+            </div>
+            <div id="topZonesBars" class="bar-list"></div>
+          </section>
+          <section class="card" data-panel="stories">
+            <div class="card-header"><h3>旅途相遇</h3><a href="#nemesis">宿敌与战友 →</a></div>
+            <div id="funProfile" class="fun-grid"></div>
+          </section>
+        </div>
+      </section>
+
+      <section id="view-legacy" class="view" hidden>
         <div class="kpi-grid" id="legacyKpis"></div>
         <div class="grid-2-equal">
           <div class="card">
             <div class="card-header">
-              <h3>战网家族成员传承贡献榜</h3>
-              <span class="muted">跨角色自动汇总</span>
+              <h3>家族传承贡献</h3>
+              <span class="muted">同一份存档的角色</span>
             </div>
             <div id="legacyFamilyList" class="fun-grid"></div>
           </div>
           <div class="card">
             <div class="card-header">
-              <h3>最接近达成的传承挑战（顺路冲刺）</h3>
-              <span class="muted">按完成度排序 · 附尚缺子区域</span>
+              <h3>传承挑战</h3>
+              <span class="muted">当前角色 · 按进度排序</span>
             </div>
             <div id="legacyNearList" class="bar-list"></div>
           </div>
@@ -128,63 +135,58 @@
         <div class="card">
           <div class="card-header">
             <h3>传承印记点亮编年史</h3>
-            <span class="muted">精确记录由哪名角色、在哪级、何地解锁</span>
+            <span class="muted">家族近期解锁记录</span>
           </div>
           <div id="legacyUnlocksTable" class="table-wrap"></div>
         </div>
       </section>
-
-      <!-- View 2: Level Chronicle -->
-      <section id="view-chronicle" class="view">
+      <section id="view-chronicle" class="view" hidden>
         <div class="card">
           <div class="card-header">
-            <h3>等级段旅程切片</h3>
-            <div class="inline-controls">
-              <label>Lv.<input id="fromLevel" type="number" min="1" max="60" value="30" /></label>
-              <span>→</span>
-              <label>Lv.<input id="toLevel" type="number" min="1" max="60" value="40" /></label>
-              <button id="queryJourneyBtn" class="btn-gold-sm">查看该阶段</button>
-            </div>
+            <h3>回顾等级区间</h3>
+            <form id="journeyForm" class="inline-controls">
+              <label>从 <input id="fromLevel" type="number" min="1" max="100" required value="1" /> 级</label>
+              <label>到 <input id="toLevel" type="number" min="1" max="100" required value="60" /> 级</label>
+              <button id="queryJourneyBtn" class="primary">查看</button>
+              <button type="button" id="wholeJourney">全部等级</button>
+            </form>
           </div>
+          <p id="journeyCoverage" class="muted"></p>
           <div id="journeySummary" class="slice-stats"></div>
           <div id="journeyZones" class="stacked-bar-wrap"></div>
           <div id="journeyTable" class="table-wrap"></div>
         </div>
       </section>
-
-      <!-- View 3: Zones & Flights -->
-      <section id="view-zones" class="view">
+      <section id="view-zones" class="view" hidden>
         <div class="card">
           <div class="card-header">
-            <h3>艾泽拉斯航旅统计（飞行点记录）</h3>
-            <span class="muted">起飞到落地自动统计 · 零帧率开销</span>
+            <h3>飞行点航旅</h3>
+            <span class="muted">常飞航线前 10 名</span>
           </div>
           <div id="flightSummaryPills" class="slice-stats"></div>
           <div id="flightRoutesTable" class="table-wrap"></div>
         </div>
         <div class="card">
           <div class="card-header">
-            <h3>艾泽拉斯地图足迹全览</h3>
-            <span class="muted">停留时长 · 活跃等级段 · 任务数 · 阵亡热点</span>
+            <h3>野外地图足迹</h3>
+            <span class="muted">不含主城 · 按地图归并</span>
           </div>
           <div id="zonesTable" class="table-wrap"></div>
         </div>
       </section>
-
-      <!-- View 4: Nemesis & Companions -->
-      <section id="view-nemesis" class="view">
+      <section id="view-nemesis" class="view" hidden>
         <div class="grid-2-equal">
           <div class="card">
             <div class="card-header">
-              <h3>最大宿敌榜 &amp; 复仇进度</h3>
-              <span class="muted">杀你最多次的怪物，你报仇了吗？</span>
+              <h3>宿敌与再遇</h3>
+              <span class="muted">按击杀者名称匹配</span>
             </div>
             <div id="nemesisList" class="table-wrap"></div>
           </div>
           <div class="card">
             <div class="card-header">
-              <h3>黄金搭档 &amp; 击杀榜</h3>
-              <span class="muted">并肩作战的战友与猎杀记录</span>
+              <h3>同行战友</h3>
+              <span class="muted">按同行时长排序</span>
             </div>
             <div id="companionsList" class="table-wrap"></div>
             <h4 class="subhead">击杀最多生物 TOP 8</h4>
@@ -192,13 +194,47 @@
           </div>
         </div>
       </section>
-
-      <!-- View 5: Gold Ledger -->
-      <section id="view-gold" class="view">
+      <section id="view-pvp" class="view" hidden>
+        <div class="kpi-grid" id="pvpKpis"></div>
         <div class="grid-2-equal">
           <div class="card">
             <div class="card-header">
-              <h3>金币收支来源拆解</h3>
+              <h3>野外 PvP 击杀职业分布</h3>
+              <span class="muted">触碰图环查看占比</span>
+            </div>
+            <div id="pvpClassDonut" style="display:flex;align-items:center;gap:20px;flex-wrap:wrap;"></div>
+          </div>
+          <div class="card">
+            <div class="card-header">
+              <h3>野外热点战区 &amp; 近期击杀</h3>
+              <span class="muted">按记录时间倒序</span>
+            </div>
+            <div id="pvpWorldZones" class="slice-stats" style="margin-bottom:12px;"></div>
+            <div id="pvpKillsTable" class="table-wrap"></div>
+          </div>
+        </div>
+        <div class="grid-2-equal">
+          <div class="card">
+            <div class="card-header">
+              <h3>战场与竞技场对局</h3>
+              <span class="muted">仅已结算对局计入胜率</span>
+            </div>
+            <div id="pvpMatchesTable" class="table-wrap"></div>
+          </div>
+          <div class="card">
+            <div class="card-header">
+              <h3>1v1 插旗切磋记录</h3>
+              <span class="muted">胜负统计与对手职业</span>
+            </div>
+            <div id="pvpDuelsTable" class="table-wrap"></div>
+          </div>
+        </div>
+      </section>
+      <section id="view-gold" class="view" hidden>
+        <div class="grid-2-equal">
+          <div class="card">
+            <div class="card-header">
+              <h3>金币收支汇总</h3>
               <span id="richestDayBadge" class="badge-gold"></span>
             </div>
             <div id="goldCategoryTable" class="table-wrap"></div>
@@ -206,28 +242,38 @@
           <div class="card">
             <div class="card-header">
               <h3>最大单笔开销</h3>
-              <span class="muted">买马 / 学技能 / 修理黑洞</span>
+              <span class="muted">按花费排序</span>
             </div>
             <div id="biggestExpenseTable" class="table-wrap"></div>
           </div>
         </div>
         <div class="card">
           <div class="card-header">
-            <h3>随等级变化的净资产曲线（金币）</h3>
+            <h3>各等级最高余额（保留明细，金币）</h3>
           </div>
           <div id="goldChart" class="chart-wrap"></div>
         </div>
       </section>
 
-      <!-- View 6: MCP Guide -->
-      <section id="view-mcp" class="view">
+      <section id="view-collection" class="view" hidden>
+        <div class="kpi-grid" id="collectionKpis"></div>
+        <div class="card">
+          <div class="card-header"><h3>火漆印章</h3><span class="muted">按存档中的印章 ID 列出</span></div>
+          <div id="stampsTable" class="table-wrap"></div>
+        </div>
+        <div class="card">
+          <div class="card-header"><h3>猎人宠物</h3><span class="muted">含已退役的伙伴</span></div>
+          <div id="petsTable" class="table-wrap"></div>
+        </div>
+      </section>
+      <section id="view-mcp" class="view" hidden>
         <div class="card">
           <div class="card-header">
             <h3>AI 史官 MCP Server 接入指南</h3>
-            <span class="badge-gold">stdio · 零云端上传</span>
+            <span class="badge-gold">stdio · 读取本机数据库</span>
           </div>
           <p class="mcp-desc">
-            将以下配置添加到你的 AI 客户端（Antigravity / Claude Desktop / Cursor 等）的 MCP 配置中，即可直接用自然语言向「艾泽拉斯史官」提问你的本机 SQLite 冒险记录：
+            将示例中的两个路径替换为本机绝对路径，再添加到 AI 客户端的 MCP 配置中。客户端会读取你的真实手账，即使此页正在演示。请确认客户端的隐私设置，查询结果可能发送给模型服务商。
           </p>
           <pre id="mcpSnippet" class="code-block"></pre>
           <h4 class="subhead">推荐开场提问</h4>
@@ -242,6 +288,62 @@
     </main>
   </div>
 
-  <script src="/static/app.js"></script>
+  <dialog id="settings" aria-labelledby="settingsTitle">
+    <form method="dialog">
+      <div class="card-header"><h2 id="settingsTitle">阅读偏好</h2><button>完成</button></div>
+      <label class="option">配色<select id="theme"><option value="night">暮夜蓝</option><option value="paper">暖纸白</option><option value="system">跟随系统</option></select></label>
+      <label class="option">文字<select id="size"><option value="regular">标准</option><option value="large">大字</option></select></label>
+      <label class="option">记住上次选择的角色<input id="remember" type="checkbox"></label>
+      <fieldset>
+        <legend>总览显示</legend>
+        <label><input type="checkbox" data-show="curve">升级耗时</label>
+        <label><input type="checkbox" data-show="timeline">旅途手记</label>
+        <label><input type="checkbox" data-show="zones">野外足迹</label>
+        <label><input type="checkbox" data-show="stories">旅途相遇</label>
+      </fieldset>
+      <p class="muted">偏好即时生效，仅保存在此浏览器中。</p>
+      <div class="actions">
+        <button id="resetSettings" type="button">恢复默认</button>
+        <button id="previewBtn" type="button">翻阅演示手账</button>
+      </div>
+    </form>
+  </dialog>
+  <dialog id="sources" aria-labelledby="sourceTitle">
+    <div class="card-header"><h2 id="sourceTitle">数据来源</h2><button data-close>关闭</button></div>
+    <dl id="sourceDetails"></dl>
+    <p id="saveContext">最近记录取自角色事件或快照时间。入库时间表示本机最近导入，不能代表角色在线时间。</p>
+    <p id="demoContext" hidden>这是由阅读器生成的模拟旅程，不包含真实的游戏存档。</p>
+    <h3>任务、击杀与阵亡</h3>
+    <p class="muted">优先采用官方快照，缺失时依次采用本地累计、保留明细。各来源独立计算，不相加。横线表示没有该项记录。</p>
+    <div id="kpiSources" role="status"></div>
+    <p>游玩时间与金币取自保存的角色摘要。旧版、清理过或中途启用的手账可能缺少明细。</p>
+    <p class="muted">这些是离线记录。零值也可能表示游戏未提供数据。文件摘要用于辨别内容，不能验证记录是否完整。</p>
+  </dialog>
+  <dialog id="sync" aria-labelledby="syncTitle">
+    <div class="card-header"><h2 id="syncTitle">同步游戏存档</h2><button data-close>关闭</button></div>
+    <p>先执行 <code>/reload</code> 或退出游戏，再勾选要导入本机数据库的文件。同步不会改写游戏存档。</p>
+    <div id="syncMessage" role="status"></div>
+    <div id="syncList"></div>
+    <div class="actions"><button id="rescan">重新查找</button><button class="primary" id="import" disabled>同步所选</button></div>
+  </dialog>
+  <dialog id="exports" aria-labelledby="exportsTitle">
+    <div class="card-header"><h2 id="exportsTitle">导出手账</h2><button data-close>关闭</button></div>
+    <p id="exportWho"></p>
+    <button id="exportExcelBtn">Excel 明细 <small>.xlsx</small></button>
+    <button id="exportMarkdownBtn">旅行游记 <small>.md</small></button>
+    <button id="exportPosterBtn">纪念海报 <small>.png</small></button>
+    <label class="option"><span>海报隐藏姓名、服务器和手记<br><small>仅影响 PNG 海报及其文件名</small></span><input type="checkbox" id="privatePoster"></label>
+    <p class="muted">导出可能包含角色、战友、随笔等个人内容，请确认后分享。</p>
+    <div id="exportMessage" role="status"></div>
+  </dialog>
+  <dialog id="notes" aria-labelledby="notesTitle">
+    <div class="card-header"><h2 id="notesTitle">全部旅途手记</h2><button data-close>关闭</button></div>
+    <div class="inline-controls">
+      <input id="noteSearch" type="search" aria-label="搜索手记标题或地图" placeholder="搜索标题或地图">
+      <label><input id="onlyNotes" type="checkbox">只看随笔</label>
+    </div>
+    <p id="noteCount" role="status"></p>
+    <div class="timeline" id="allNotes"></div>
+  </dialog>
 </body>
 </html>

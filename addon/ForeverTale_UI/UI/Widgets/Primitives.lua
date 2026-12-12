@@ -266,6 +266,8 @@ function VV.CreatePaperdollSlot(parent, size)
     if AC.Theme and AC.Theme.ApplyFont then AC.Theme.ApplyFont(btn.emptyLbl, "Micro") end
     btn.emptyLbl._ftKeepColor = true
     btn.emptyLbl:SetPoint("CENTER", 0, 0)
+    btn.emptyLbl:SetWidth(size - 4)
+    btn.emptyLbl:SetWordWrap(false)
     btn.emptyLbl:SetTextColor(0.50, 0.44, 0.36)
 
     btn.newTag = btn:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
@@ -292,13 +294,22 @@ function VV.CreatePaperdollSlot(parent, size)
                 if not ok then
                     GameTooltip:SetText(self._item.name or self._slotLabel or L["未知装备"], 0.96, 0.82, 0.46)
                 end
-                if self._extraHint and self._extraHint ~= "" then
-                    GameTooltip:AddLine(" ")
-                    GameTooltip:AddLine(self._extraHint, 0.48, 0.92, 0.86, true)
-                end
             else
                 GameTooltip:SetText(self._slotLabel or L["空槽位"], 0.72, 0.66, 0.56)
-                GameTooltip:AddLine(L["该等级快照此部位未佩戴装备"], 0.55, 0.50, 0.42)
+                if self._unknown then
+                    GameTooltip:AddLine(L["缺少此部位的记录，无法判断当时是否佩戴。"], 0.98, 0.82, 0.52, true)
+                elseif self._snapshot then
+                    GameTooltip:AddLine(L["该等级快照此部位未佩戴装备"], 0.78, 0.74, 0.66, true)
+                else
+                    GameTooltip:AddLine(L["空槽位"], 0.78, 0.74, 0.66)
+                end
+            end
+            if self._estimated and not self._unknown then
+                GameTooltip:AddLine(L["推算的是该等级最后有记录的装备。"], 0.98, 0.82, 0.52, true)
+            end
+            if self._extraHint and self._extraHint ~= "" then
+                GameTooltip:AddLine(" ")
+                GameTooltip:AddLine(self._extraHint, 0.48, 0.92, 0.86, true)
             end
             GameTooltip:Show()
         end
@@ -316,38 +327,49 @@ function VV.CreatePaperdollSlot(parent, size)
         end
     end)
 
-    function btn:SetSlotItem(slotId, slotLabel, item, isNew, extraHint, highlightDiff)
+    -- Only the mirror supplies snapshot evidence. Studio and roster slots remain ordinary slots.
+    function btn:SetSlotItem(slotId, slotLabel, item, isNew, extraHint, highlightDiff, evidence)
         self._slotId = slotId
         self._slotLabel = slotLabel
         self._item = item
         self._extraHint = extraHint
+        self._snapshot = evidence ~= nil
+        self._unknown = not item and evidence and evidence.unknown or false
+        self._estimated = evidence and evidence.estimated or false
         if item then
             self.icon:SetTexture(item.icon or "Interface\\Icons\\INV_Misc_QuestionMark")
             self.icon:Show()
             self.emptyLbl:SetText("")
             local qr, qg, qb = 0.75, 0.72, 0.65
-            if AC.Armory and AC.Armory.GetQualityColor then
-                qr, qg, qb = AC.Armory.GetQualityColor(item.quality or 1)
+            if item.quality and AC.Armory and AC.Armory.GetQualityColor then
+                qr, qg, qb = AC.Armory.GetQualityColor(item.quality)
             end
-            if highlightDiff then
-                self:SetBackdropBorderColor(0.32, 0.95, 0.86, 1.0)
-                self:SetBackdropColor(0.08, 0.18, 0.18, 0.96)
-            else
-                self:SetBackdropBorderColor(qr, qg, qb, 0.98)
-                self:SetBackdropColor(qr * 0.16, qg * 0.16, qb * 0.16, 0.94)
-            end
-            if isNew then
-                self.newTag:SetText(L["新"])
-                self.newTag:Show()
-            else
-                self.newTag:Hide()
-            end
+            self:SetBackdropBorderColor(qr, qg, qb, 0.98)
+            self:SetBackdropColor(qr * 0.16, qg * 0.16, qb * 0.16, 0.94)
         else
             self.icon:Hide()
             self.emptyLbl:SetText(slotLabel or "")
-            self:SetBackdropBorderColor(0.28, 0.24, 0.19, 0.65)
-            self:SetBackdropColor(0.055, 0.048, 0.040, 0.86)
-            self.newTag:Hide()
+            if self._unknown then
+                self.emptyLbl:SetTextColor(0.84, 0.74, 0.56)
+                self:SetBackdropBorderColor(0.53, 0.42, 0.27, 0.78)
+                self:SetBackdropColor(0.12, 0.097, 0.062, 0.92)
+            else
+                self.emptyLbl:SetTextColor(0.62, 0.56, 0.46)
+                self:SetBackdropBorderColor(0.28, 0.24, 0.19, 0.65)
+                self:SetBackdropColor(0.055, 0.048, 0.040, 0.86)
+            end
+        end
+        if highlightDiff and not self._unknown then
+            self:SetBackdropBorderColor(0.32, 0.95, 0.86, 1.0)
+            self:SetBackdropColor(0.08, 0.18, 0.18, 0.96)
+        end
+        local tag = self._unknown and "?" or (evidence and evidence.tag) or (isNew and L["新"])
+        self.newTag:SetShown(not not tag)
+        if tag then
+            self.newTag:SetText(tag)
+            if self._unknown then self.newTag:SetTextColor(0.98, 0.82, 0.52)
+            elseif not item then self.newTag:SetTextColor(1.00, 0.60, 0.48)
+            else self.newTag:SetTextColor(0.32, 0.96, 0.60) end
         end
     end
 

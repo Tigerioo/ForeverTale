@@ -6,7 +6,7 @@
 ## Notes-zhCN: ForeverTale 按需加载主窗口与全套可视化视图（含 3D 幻化试衣间、互动地图、火漆印章典藏、全局速搜、旅行手账卡片与更新日志）。首次打开 /ft 时自动加载，日常练级打本未打开面板时 0 内存占用。
 ## Notes-zhTW: ForeverTale 按需載入主視窗與全套視覺化視圖（含 3D 幻化試衣間、互動地圖、火漆印章典藏、全域速搜、旅行手帳卡片與更新日誌）。首次開啟 /ft 時自動載入，日常練級打本未開啟面板時 0 記憶體佔用。
 ## Author: Tigerio
-## Version: 1.6.2
+## Version: 1.7.1
 ## Category: Collections
 ## Category-zhCN: 藏品与日志
 ## Group: ForeverTale
@@ -30,6 +30,7 @@ UI\Drilldown\DrilldownViews.lua
 # 3. Domain Views, Quick-Search, Main Shell, Postcard & Audit
 UI\Views\HeroCodexView.lua
 UI\Views\AtlasView.lua
+UI\Views\DungeonAtlasView.lua
 UI\Views\OutfitStudioView.lua
 UI\Views\ArmoryView.lua
 UI\Views\LifeStampsView.lua
@@ -38,6 +39,7 @@ UI\Views\HeritageView.lua
 UI\Views\PvPView.lua
 UI\Views\WarbandView.lua
 UI\Views\ClassicViews.lua
+UI\Views\ClassicProfileView.lua
 UI\QuickSearch.lua
 UI\Shell.lua
 UI\Poster.lua

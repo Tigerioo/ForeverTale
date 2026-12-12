@@ -2,7 +2,7 @@
 -- Captures a full 19-slot C-key paperdoll snapshot for every character level:
 --   * Auto-captures graduating & incoming snapshots on PLAYER_LEVEL_UP
 --   * Silently refreshes current level snapshot on PLAYER_EQUIPMENT_CHANGED (0.8s debounce)
---   * Transparently backfills pre-v2.0 historical levels ONLY where real gearCatalog records exist
+--   * Estimates historical gear from observed wear intervals and dated equipment changes
 --   * Drives native DressUpModel:SetUnit("player") -> Undress() -> TryOn(transmogOrLink) with async item preload
 -- Zero CLEU, zero taint, zero idle OnUpdate.
 
@@ -79,7 +79,7 @@ local function GetSlotTransmogSource(slotId)
         local okL, loc = pcall(TransmogUtil.GetTransmogLocation, slotId, Enum and Enum.TransmogType and Enum.TransmogType.Appearance or 0, Enum and Enum.TransmogModification and Enum.TransmogModification.Main or 0)
         if okL and loc then
             local okV, _, _, appliedSourceID = pcall(C_Transmog.GetSlotVisualInfo, loc)
-            if okV and type(appliedSourceID) == "number" and appliedSourceID > 0 then
+            if okV and AC.IsSafeValue(appliedSourceID) and type(appliedSourceID) == "number" and appliedSourceID > 0 then
                 return appliedSourceID
             end
         end
@@ -87,201 +87,250 @@ local function GetSlotTransmogSource(slotId)
     return nil
 end
 
-local function ReadLiveSlot(slotId)
-    if type(GetInventoryItemLink) ~= "function" then
-        return nil
-    end
-    local link = AC.SafeCall(GetInventoryItemLink, "player", slotId)
-    if type(link) ~= "string" or link == "" then
-        return nil
-    end
-    local itemId = ParseItemId(link)
-    local tex = AC.SafeCall(GetInventoryItemTexture, "player", slotId)
-    local quality = AC.SafeNumber(AC.SafeCall(GetInventoryItemQuality, "player", slotId), -1)
-    local name, ilvl = nil, 0
-
-    -- Modern WoW Forever 1.60.1 / 11.x+ engine uses C_Item.GetItemInfo & C_Item.GetCurrentItemLevel!
-    local infoFn = (C_Item and type(C_Item.GetItemInfo) == "function") and C_Item.GetItemInfo or GetItemInfo
-    if type(infoFn) == "function" then
-        local n, _, q, rawIlvl, _, _, _, _, _, icon = AC.SafeCall(infoFn, link)
-        if type(n) == "string" and n ~= "" then name = n end
-        if quality < 0 and type(q) == "number" then quality = q end
-        if type(rawIlvl) == "number" and rawIlvl > 0 then ilvl = rawIlvl end
-        if (not tex or tex == "") and icon then tex = icon end
-    end
-    if ilvl == 0 and C_Item and type(C_Item.GetCurrentItemLevel) == "function" and type(ItemLocation) == "table" and type(ItemLocation.CreateFromEquipmentSlot) == "function" then
-        local okLoc, loc = pcall(ItemLocation.CreateFromEquipmentSlot, ItemLocation, slotId)
-        if okLoc and loc then
-            local curIlvl = AC.SafeNumber(AC.SafeCall(C_Item.GetCurrentItemLevel, loc), 0)
-            if curIlvl > 0 then ilvl = curIlvl end
+local function Summarize(snap)
+    local count, sum, n = 0, 0, 0
+    local counts = {}
+    for sid, item in pairs(snap.slots) do
+        count = count + 1
+        local q = AC.ReadCounter(item.quality)
+        if q then
+            q = math.min(q, 5)
+            counts[q] = (counts[q] or 0) + 1
+        end
+        if sid ~= 4 and sid ~= 19 and (item.ilvl or 0) > 0 then
+            sum, n = sum + item.ilvl, n + 1
         end
     end
-    local detFn = (C_Item and type(C_Item.GetDetailedItemLevelInfo) == "function") and C_Item.GetDetailedItemLevelInfo or GetDetailedItemLevelInfo
-    if ilvl == 0 and type(detFn) == "function" then
-        local dIlvl = AC.SafeNumber(AC.SafeCall(detFn, link), 0)
-        if dIlvl > 0 then ilvl = dIlvl end
-    end
-    if not name or name == "" then
-        name = link:match("%[(.-)%]") or (L["物品 #"] .. tostring(itemId))
-    end
-    if quality < 0 then quality = 1 end
-
-    return {
-        slotId = slotId,
-        itemId = itemId,
-        link = link,
-        name = name,
-        quality = quality,
-        ilvl = ilvl,
-        icon = tex or "Interface\\Icons\\INV_Misc_QuestionMark",
-        transmogId = GetSlotTransmogSource(slotId),
-    }
+    snap.slotCount, snap.qualityCounts = count, counts
+    snap.avgIlvl = n > 0 and math.floor(sum / n * 10 + 0.5) / 10 or 0
+    snap.ilvlCount = n
 end
 
--- Capture a full 19-slot snapshot for targetLevel (defaults to player's current level)
-function Snap.Capture(targetLevel, reason, preserveExisting)
-    if not AC.db then return nil end
-    local snaps = EnsureSnapshotsDB(AC.db)
-    local curLv = AC.SafeNumber(AC.SafeCall(UnitLevel, "player"), (AC.db.summary and AC.db.summary.currentLevel) or 1)
-    local lv = tonumber(targetLevel) or curLv
-    if lv < 1 then lv = 1 end
-
-    if preserveExisting and snaps[lv] and snaps[lv].source == "live" and snaps[lv].slotCount and snaps[lv].slotCount > 0 then
-        return snaps[lv]
+local function ReadLiveSlot(sid, old)
+    local id, link, tex = AC.Armory.ReadInventorySlot(sid)
+    if not id then return nil end -- unknown, including protected data
+    if id == 0 then return false end -- observed empty
+    if not old or old.itemId ~= id then old = {} end
+    local ref = link or (ParseItemId(old.link) == id and old.link) or ("item:" .. id)
+    local info = C_Item and C_Item.GetItemInfo or GetItemInfo
+    local name, _, quality, ilvl, _, _, _, _, _, icon = AC.SafeCall(info, ref)
+    name = AC.SafeString(name)
+    quality = AC.ReadCounter(AC.SafeCall(GetInventoryItemQuality, "player", sid))
+        or AC.ReadCounter(quality) or old.quality
+    ilvl = AC.SafeNumber(ilvl)
+    if ilvl <= 0 and C_Item and C_Item.GetCurrentItemLevel and ItemLocation then
+        local loc = AC.SafeCall(ItemLocation.CreateFromEquipmentSlot, ItemLocation, sid)
+        if loc then ilvl = AC.SafeNumber(AC.SafeCall(C_Item.GetCurrentItemLevel, loc)) end
     end
+    if ilvl <= 0 then
+        local detailed = C_Item and C_Item.GetDetailedItemLevelInfo or GetDetailedItemLevelInfo
+        ilvl = AC.SafeNumber(AC.SafeCall(detailed, ref))
+    end
+    local pending = not link or name == "" or not quality or ilvl <= 0
+    if pending and C_Item then AC.SafeCall(C_Item.RequestLoadItemDataByID, id) end
+    return {
+        slotId = sid, itemId = id, link = ref,
+        name = name ~= "" and name or ref:match("%[(.-)%]") or old.name or (L["物品 #"] .. id),
+        quality = quality, ilvl = ilvl > 0 and ilvl or old.ilvl or 0,
+        icon = tex or AC.Readable(icon) or old.icon or "Interface\\Icons\\INV_Misc_QuestionMark",
+        transmogId = GetSlotTransmogSource(sid),
+    }, pending
+end
 
-    local slots = {}
-    local ilvlSum, ilvlCount, slotCount = 0, 0, 0
-    local qualityCounts = { [0] = 0, [1] = 0, [2] = 0, [3] = 0, [4] = 0, [5] = 0 }
+local changedSlots, pendingLevel = {}, nil
+local function CurrentLevel()
+    local lv = AC.ReadCounter(AC.SafeCall(UnitLevel, "player"))
+    if not lv or lv == 0 then return nil end
+    -- The level-up event can precede the value returned by UnitLevel.
+    if pendingLevel and lv < pendingLevel then return pendingLevel end
+    pendingLevel = nil
+    return lv
+end
 
+local function SavedAt(snaps, lv)
+    return snaps and (snaps[lv] or snaps[tostring(lv)])
+end
+
+local function HasCapture(s)
+    return type(s) == "table" and s.source ~= "backfill" and type(s.slots) == "table" and next(s.slots) ~= nil
+end
+
+local function CaptureAt(lv, reason, settled)
+    local db = AC.db
+    if not db or not lv or not AC.Armory or not AC.Armory.ReadInventorySlot then return nil, false end
+    local snaps = EnsureSnapshotsDB(db)
+    local old = SavedAt(snaps, lv)
+    local reference = HasCapture(old) and old or SavedAt(snaps, lv - 1)
+    local prior = reference and reference.source == "live" and reference.slots or {}
+    local slots, pending, checkEmpty, unchanged = {}, false, false, {}
+    -- Commit the scan as a unit. Never patch a failed read with what used to
+    -- be in a slot, or let an inventory teardown replace an intact picture.
     for _, def in ipairs(Snap.ALL_SLOTS) do
-        local rec = ReadLiveSlot(def.id)
-        if rec then
-            slots[def.id] = rec
-            slotCount = slotCount + 1
-            local q = math.min(5, math.max(0, rec.quality or 1))
-            qualityCounts[q] = (qualityCounts[q] or 0) + 1
-            -- Classic average ilvl excludes shirt (4) & tabard (19)
-            if def.id ~= 4 and def.id ~= 19 and (rec.ilvl or 0) > 0 then
-                ilvlSum = ilvlSum + rec.ilvl
-                ilvlCount = ilvlCount + 1
+        local sid = def.id
+        local item, loading = ReadLiveSlot(sid, prior[sid])
+        if item == nil then return old, false end
+        if item then
+            slots[sid] = item
+            pending = pending or loading
+            if changedSlots[sid] then changedSlots[sid] = "changed" end
+        elseif prior[sid] then
+            if not (settled and changedSlots[sid]) then return old, false end
+            if changedSlots[sid] ~= "empty" then
+                checkEmpty = true
+                changedSlots[sid] = "empty"
             end
         end
+        if changedSlots[sid] and (item and item.itemId or 0) == (prior[sid] and prior[sid].itemId or 0) then
+            unchanged[sid] = changedSlots[sid]
+        end
     end
-
-    -- Guard against Forever 1.60.1 logout/loading teardown returning 0 slots and clobbering a good snapshot
-    if slotCount == 0 and snaps[lv] and snaps[lv].source == "live" and (snaps[lv].slotCount or 0) > 0 then
-        return snaps[lv]
-    end
+    if checkEmpty or not next(slots) then return old, false end
 
     local _, zone = AC.GetPlayerMapInfo()
-    local totalPlayed = 0
-    if AC.GetLivePlayedSeconds then
-        totalPlayed = select(1, AC.GetLivePlayedSeconds()) or 0
-    elseif AC.db.summary then
-        totalPlayed = AC.db.summary.totalPlayedSec or 0
-    end
-    local moneyCopper = AC.SafeNumber(AC.SafeCall(GetMoney), (AC.db.summary and AC.db.summary.lastMoney) or 0)
-    local maxHp = AC.SafeNumber(AC.SafeCall(UnitHealthMax, "player"), 0)
-    local maxPower = AC.SafeNumber(AC.SafeCall(UnitPowerMax, "player"), 0)
-
+    local played = AC.GetLivePlayedSeconds and AC.GetLivePlayedSeconds()
     local snapshot = {
-        level = lv,
-        ts = AC.Now(),
-        zone = (zone and zone ~= "") and zone or L["艾泽拉斯"],
-        playedSec = totalPlayed,
-        goldCopper = moneyCopper,
-        avgIlvl = ilvlCount > 0 and (math.floor((ilvlSum / ilvlCount) * 10 + 0.5) / 10) or 0,
-        maxHp = maxHp,
-        maxPower = maxPower,
-        slotCount = slotCount,
-        qualityCounts = qualityCounts,
-        source = "live",
-        reason = reason or "auto",
-        slots = slots,
+        level = lv, ts = AC.Now(), zone = zone and zone ~= "" and zone or L["艾泽拉斯"],
+        playedSec = played or (db.summary and db.summary.totalPlayedSec),
+        goldCopper = AC.ReadCounter(AC.SafeCall(GetMoney)),
+        maxHp = AC.ReadCounter(AC.SafeCall(UnitHealthMax, "player")),
+        maxPower = AC.ReadCounter(AC.SafeCall(UnitPowerMax, "player")),
+        source = "live", complete = true, reason = reason or "auto", slots = slots,
     }
-    snaps[lv] = snapshot
-    return snapshot
+    Summarize(snapshot)
+    snaps[lv], snaps[tostring(lv)] = snapshot, nil
+    if AC.MarkDirty then AC.MarkDirty("gear", "stamps") end
+    changedSlots = unchanged
+    return snapshot, true, pending, next(unchanged) ~= nil
 end
 
--- Transparently reconstruct partial historical snapshots ONLY from real gearCatalog records
--- Never invents items; clearly marked source = "backfill" so UI distinguishes live vs backfilled levels.
+-- Manual requests and delayed callbacks may only photograph the current level.
+function Snap.Capture(targetLevel, reason, preserveExisting)
+    local lv = CurrentLevel()
+    if not AC.db or not lv or (targetLevel and tonumber(targetLevel) ~= lv) then return nil, false end
+    local prior = SavedAt(AC.db.levelSnapshots, lv)
+    if preserveExisting and prior and prior.complete and prior.source == "live" then return prior, false end
+    return CaptureAt(lv, reason, false)
+end
+
+-- A catalogue range is evidence of wear, not a picture taken at a single
+-- instant. Resolve each slot independently and never save estimates as live.
+local function HistoryItem(rec, sid, id, fallback)
+    fallback = fallback or {}
+    local link = rec.link or fallback.link
+    if ParseItemId(link) ~= id then link = "item:" .. id end
+    return {
+        itemId = id, slotId = sid, link = link,
+        name = rec.name or fallback.name or link:match("%[(.-)%]") or (L["物品 #"] .. id),
+        icon = rec.icon or fallback.icon or "Interface\\Icons\\INV_Misc_QuestionMark",
+        quality = rec.quality or fallback.quality,
+        ilvl = rec.itemLevel or rec.ilvl or fallback.itemLevel or 0,
+    }
+end
+
+local function HistoryLevel(value)
+    local lv = AC.ReadCounter(value)
+    if lv and lv > 0 and lv <= 255 then return lv end
+end
+
 function Snap.BuildBackfillMap(charKey)
-    local db = select(1, GetCharDB(charKey))
-    if not db or type(db.gearCatalog) ~= "table" then
-        return {}
-    end
+    local db = GetCharDB(charKey)
+    if not db then return {} end
     local existing = db.levelSnapshots or {}
-    local byLevel = {}
+    local catalogue = db.gearCatalog or {}
+    local byLevel, arrivals = {}, {}
+    for _, log in ipairs({ db.levelSplits or {}, db.levelHistory or {} }) do
+        for _, entry in pairs(log) do
+            local lv = HistoryLevel(entry.level)
+            if lv and (entry.reachedAt or 0) > 0 then arrivals[lv] = entry end
+        end
+    end
 
-    for _, rec in pairs(db.gearCatalog) do
-        local slotId = tonumber(rec.slotId)
-        local minLv = tonumber(rec.minLevel or rec.firstLevel)
-        local maxLv = tonumber(rec.maxLevel or rec.minLevel or rec.firstLevel)
-        if slotId and Snap.SLOT_BY_ID[slotId] and minLv and minLv >= 1 then
-            maxLv = math.max(minLv, maxLv or minLv)
-            -- Record at the level it was acquired (minLv) if no live snapshot exists there
-            if not existing[minLv] then
-                local bucket = byLevel[minLv]
-                if not bucket then
-                    bucket = {
-                        level = minLv,
-                        ts = rec.firstSeenAt or 0,
-                        zone = rec.firstZone or L["艾泽拉斯"],
-                        playedSec = 0,
-                        goldCopper = 0,
-                        avgIlvl = 0,
-                        maxHp = 0,
-                        slotCount = 0,
-                        qualityCounts = { [0] = 0, [1] = 0, [2] = 0, [3] = 0, [4] = 0, [5] = 0 },
-                        source = "backfill",
-                        slots = {},
-                    }
-                    byLevel[minLv] = bucket
+    local function offer(lv, sid, item, observedLv, at, order, continues)
+        local saved = existing[lv] or existing[tostring(lv)]
+        if HasCapture(saved) then return end
+        local bucket = byLevel[lv]
+        if not bucket then
+            local entry = arrivals[lv] or {}
+            bucket = {
+                level = lv, ts = entry.reachedAt or 0, zone = entry.zone,
+                playedSec = entry.totalPlayedSec, source = "backfill", estimated = true,
+                slots = {}, emptySlots = {}, evidence = {},
+            }
+            byLevel[lv] = bucket
+        end
+        -- Latest observation wins, even for a lower-quality replacement.
+        -- A timed swap breaks a tie with catalogue data, never table order.
+        local rank = bucket.evidence[sid]
+        if rank then
+            if observedLv < rank.level then return end
+            if observedLv == rank.level and order == 0 and rank.order == 0
+                and (at == 0 or rank.at == 0) and continues ~= rank.continues then
+                -- If acquisition predates wear, the only timing evidence left
+                -- is which of the two items extends into the following level.
+                if not continues then return end
+            elseif observedLv == rank.level then
+                if at < rank.at or (at == rank.at and order < rank.order) then return end
+                if at == rank.at and order == rank.order then
+                    if not item or not bucket.slots[sid] or item.itemId ~= bucket.slots[sid].itemId then
+                        bucket.slots[sid], bucket.emptySlots[sid] = nil, nil
+                    end
+                    return
                 end
-                local cur = bucket.slots[slotId]
-                if not cur or (rec.itemLevel or 0) > (cur.ilvl or 0) or (rec.quality or 0) > (cur.quality or 0) then
-                    bucket.slots[slotId] = {
-                        slotId = slotId,
-                        itemId = rec.itemId or 0,
-                        link = rec.link or ("item:" .. tostring(rec.itemId or 0)),
-                        name = rec.name or L["未知装备"],
-                        quality = rec.quality or 1,
-                        ilvl = rec.itemLevel or 0,
-                        icon = rec.icon or "Interface\\Icons\\INV_Misc_QuestionMark",
-                    }
+            end
+        end
+        bucket.evidence[sid] = { level = observedLv, at = at, order = order, continues = continues }
+        bucket.slots[sid] = item
+        bucket.emptySlots[sid] = not item or nil
+    end
+
+    for key, rec in pairs(catalogue) do
+        local sid = tonumber(rec.slotId)
+        local first = HistoryLevel(rec.minLevel or rec.firstLevel)
+        local last = HistoryLevel(rec.maxLevel) or first
+        local id = AC.ReadCounter(rec.itemId or key)
+        if Snap.SLOT_BY_ID[sid] and first and id and id > 0 then
+            local item = HistoryItem(rec, sid, id)
+            -- firstLevel can refer to loot in a bag. Only minLevel marks wear.
+            local firstAt = (not rec.firstLevel or rec.firstLevel == first) and rec.firstSeenAt or 0
+            for lv = first, math.max(first, last) do
+                local seen = lv == last and (rec.lastSeenAt or 0) > 0
+                offer(lv, sid, item, seen and last or first, seen and rec.lastSeenAt or firstAt, 0, last > lv)
+            end
+        end
+    end
+    for i, change in ipairs(db.gearHistory or {}) do
+        local sid = tonumber(change.slotId)
+        local lv = HistoryLevel(change.level)
+        local id = AC.ReadCounter(change.itemId)
+        if lv and Snap.SLOT_BY_ID[sid] and id and (id > 0 or change.unequipped) then
+            local at = tonumber(change.occurredAt or change.equippedAt) or 0
+            local item = id > 0 and HistoryItem(change, sid, id, catalogue[id]) or nil
+            offer(lv, sid, item, lv, at, i)
+            -- Don't carry an item through a documented removal or replacement.
+            -- Later levels need independent evidence to identify the new item.
+            for later, bucket in pairs(byLevel) do
+                local rank = bucket.evidence[sid]
+                if later > lv and rank and rank.level <= lv and (rank.level < lv or rank.at <= at)
+                    and bucket.slots[sid] and bucket.slots[sid].itemId ~= id then
+                    bucket.slots[sid] = nil
                 end
             end
         end
     end
-
-    -- Enrich backfilled buckets with real levelSplits timestamp/zone/playedSec when available
-    local splitsByLv = {}
-    for _, sp in ipairs(db.levelSplits or {}) do
-        if sp.level then splitsByLv[sp.level] = sp end
+    for lv, snapshot in pairs(byLevel) do
+        snapshot.evidence = nil
+        Summarize(snapshot)
+        if snapshot.slotCount == 0 and not next(snapshot.emptySlots) then byLevel[lv] = nil end
     end
-    for lv, b in pairs(byLevel) do
-        local sp = splitsByLv[lv]
-        if sp then
-            if (sp.reachedAt or 0) > 0 then b.ts = sp.reachedAt end
-            if sp.zone and sp.zone ~= "" then b.zone = sp.zone end
-            if (sp.totalPlayedSec or 0) > 0 then b.playedSec = sp.totalPlayedSec end
-        end
-        local cnt, sum, icnt = 0, 0, 0
-        for sid, s in pairs(b.slots) do
-            cnt = cnt + 1
-            local q = math.min(5, math.max(0, s.quality or 1))
-            b.qualityCounts[q] = (b.qualityCounts[q] or 0) + 1
-            if sid ~= 4 and sid ~= 19 and (s.ilvl or 0) > 0 then
-                sum = sum + s.ilvl
-                icnt = icnt + 1
-            end
-        end
-        b.slotCount = cnt
-        b.avgIlvl = icnt > 0 and (math.floor((sum / icnt) * 10 + 0.5) / 10) or 0
-    end
-
     return byLevel
+end
+
+function Snap.IsUnknownSlot(snapshot, sid)
+    if not snapshot then return true end
+    if snapshot.slots and snapshot.slots[sid] then return false end
+    if snapshot.emptySlots and snapshot.emptySlots[sid] then return false end
+    return snapshot.complete ~= true or snapshot.source == "backfill"
+        or (snapshot.unknownSlots and snapshot.unknownSlots[sid]) == true
 end
 
 -- Returns sorted list of available levels and unified lookup map (live takes precedence over backfill)
@@ -292,20 +341,16 @@ function Snap.GetAllSnapshots(charKey)
     end
     -- Ensure live character always has current level captured
     if isLive then
-        local curLv = AC.SafeNumber(AC.SafeCall(UnitLevel, "player"), (db.summary and db.summary.currentLevel) or 1)
-        if not (db.levelSnapshots and db.levelSnapshots[curLv]) then
+        local curLv = CurrentLevel()
+        if curLv and not HasCapture(SavedAt(db.levelSnapshots, curLv)) then
             Snap.Capture(curLv, "ondemand", false)
         end
     end
 
-    local map = {}
-    local backfill = Snap.BuildBackfillMap(charKey)
-    for lv, b in pairs(backfill) do
-        map[lv] = b
-    end
+    local map = Snap.BuildBackfillMap(charKey)
     for lv, s in pairs(db.levelSnapshots or {}) do
         local nlv = tonumber(lv)
-        if nlv and type(s) == "table" then
+        if nlv and (HasCapture(s) or (type(s) == "table" and s.source == "backfill" and not map[nlv])) then
             map[nlv] = s
         end
     end
@@ -320,19 +365,19 @@ end
 
 function Snap.GetSnapshot(charKey, level)
     local levels, map = Snap.GetAllSnapshots(charKey)
-    if level and map[level] then
-        return map[level], levels, map
+    if level then
+        return map[tonumber(level)], levels, map
     end
     local latest = levels[#levels]
     return latest and map[latest] or nil, levels, map
 end
 
 -- Compute slot-by-slot upgrade diff between targetLevel and prevLevel (or previous captured level)
-function Snap.GetDiff(charKey, targetLevel, compareLevel)
-    local levels, map = Snap.GetAllSnapshots(charKey)
+function Snap.GetDiff(charKey, targetLevel, compareLevel, levels, map)
+    if not levels or not map then levels, map = Snap.GetAllSnapshots(charKey) end
     local cur = targetLevel and map[targetLevel]
     if not cur then
-        return { changes = {}, changedBySlot = {}, prevLevel = nil, ilvlDelta = 0, hpDelta = 0 }
+        return { changes = {}, changedBySlot = {}, prevLevel = nil, comparableCount = 0, unknownCount = 0, ilvlDelta = 0, hpDelta = 0 }
     end
 
     local prevLv = compareLevel
@@ -348,22 +393,22 @@ function Snap.GetDiff(charKey, targetLevel, compareLevel)
     local changes = {}
     local changedBySlot = {}
 
+    local comparable, unknown = 0, 0
     if prev then
-        local prevIsBackfill = (prev.source == "backfill")
         for _, def in ipairs(Snap.ALL_SLOTS) do
             local a = prev.slots and prev.slots[def.id]
             local b = cur.slots and cur.slots[def.id]
             local aid = a and (a.itemId or 0) or 0
             local bid = b and (b.itemId or 0) or 0
-            -- When comparing against a partial historical backfill, only flag slots that actually had a recorded item in prev!
-            local validDiff = (bid > 0 and bid ~= aid) and ((not prevIsBackfill) or (aid > 0))
-            if validDiff then
+            local known = not Snap.IsUnknownSlot(prev, def.id) and not Snap.IsUnknownSlot(cur, def.id)
+            if known then comparable = comparable + 1 else unknown = unknown + 1 end
+            if known and aid ~= bid then
                 local ch = {
                     slotId = def.id,
                     slotName = L[def.short or def.name],
                     oldItem = a,
                     newItem = b,
-                    ilvlDelta = (b.ilvl or 0) - (a and a.ilvl or 0),
+                    ilvlDelta = (b and b.ilvl or 0) - (a and a.ilvl or 0),
                 }
                 table.insert(changes, ch)
                 changedBySlot[def.id] = ch
@@ -371,7 +416,7 @@ function Snap.GetDiff(charKey, targetLevel, compareLevel)
         end
     end
 
-    local ilvlDelta = (prev and (cur.avgIlvl or 0) > 0 and (prev.avgIlvl or 0) > 0)
+    local ilvlDelta = (prev and unknown == 0 and (cur.avgIlvl or 0) > 0 and (prev.avgIlvl or 0) > 0)
         and (math.floor(((cur.avgIlvl or 0) - (prev.avgIlvl or 0)) * 10 + 0.5) / 10) or 0
     local hpDelta = (prev and (cur.maxHp or 0) > 0 and (prev.maxHp or 0) > 0)
         and ((cur.maxHp or 0) - (prev.maxHp or 0)) or 0
@@ -379,14 +424,15 @@ function Snap.GetDiff(charKey, targetLevel, compareLevel)
     return {
         changes = changes,
         changedBySlot = changedBySlot,
-        prevLevel = prevLv,
+        prevLevel = prev and prevLv or nil,
+        comparableCount = comparable,
+        unknownCount = unknown,
         ilvlDelta = ilvlDelta,
         hpDelta = hpDelta,
     }
 end
 
 -- Apply a snapshot cleanly to a native WoW DressUpModel (zero-flicker bind-once + uncached-only async TryOn!)
-local modelApplySeq = 0
 
 local function ComputeSnapSignature(snapshot)
     local parts = { tostring(snapshot.level or 0), tostring(snapshot.ts or 0) }
@@ -420,8 +466,8 @@ function Snap.ApplyToDressUpModel(model, snapshot, isLiveChar, forceRebind)
         return true
     end
 
-    modelApplySeq = modelApplySeq + 1
-    local mySeq = modelApplySeq
+    local mySeq = (model._ftOutfitSeq or 0) + 1
+    model._ftOutfitSeq = mySeq
     model._snapSig = sig
 
     if (not model._unitBound or forceRebind) and type(model.SetUnit) == "function" then
@@ -447,7 +493,7 @@ function Snap.ApplyToDressUpModel(model, snapshot, isLiveChar, forceRebind)
             if item then
                 TryOnSnapshotSlot(model, item)
                 if item.itemId and item.itemId > 0 and C_Item and type(C_Item.RequestLoadItemDataByID) == "function" then
-                    local cached = type(GetItemInfo) == "function" and AC.SafeCall(GetItemInfo, item.itemId)
+                    local cached = AC.Readable(AC.SafeCall(C_Item.GetItemInfo or GetItemInfo, item.itemId))
                     if not cached then
                         pcall(C_Item.RequestLoadItemDataByID, item.itemId)
                         uncached[#uncached + 1] = item
@@ -459,7 +505,7 @@ function Snap.ApplyToDressUpModel(model, snapshot, isLiveChar, forceRebind)
 
     if #uncached > 0 and C_Timer and type(C_Timer.After) == "function" then
         C_Timer.After(0.50, function()
-            if mySeq ~= modelApplySeq or not model:IsShown() then
+            if mySeq ~= model._ftOutfitSeq or not model:IsShown() then
                 return
             end
             for _, item in ipairs(uncached) do
@@ -473,52 +519,59 @@ end
 -- ============================================================================
 -- Passive Event Hooks (Zero Overhead, Debounced)
 -- ============================================================================
-local equipDebounce = false
-
-local function ScheduleEquipRefresh()
-    if equipDebounce then return end
-    equipDebounce = true
+-- Coalesce changes to both hands / multiple slots. The generation and level
+-- checks prevent a late timer from writing new equipment into an old level.
+local generation = 0
+local function ScheduleCapture(reason, delay, level)
+    generation = generation + 1
+    local seq, owner = generation, AC.db
+    local retries, attempt = { 0.5, 1.5, 3 }, 0
     local function run()
-        equipDebounce = false
-        Snap.Capture(nil, "equip_update", false)
+        if seq ~= generation or (owner and owner ~= AC.db) then return end
+        local lv = CurrentLevel()
+        if level and lv and lv ~= level then return end
+        local _, saved, loading, unchanged = CaptureAt(lv, reason, true)
+        -- The first read after a swap can still return the outgoing item.
+        -- Keep the affected slots until a confirming scan or the retry limit.
+        local retry = (not saved or loading or unchanged) and retries[attempt + 1] and C_Timer and C_Timer.After
+        if saved then
+            if not retry or not unchanged then changedSlots = {} end
+            if AC.uiFrame and AC.uiFrame:IsShown() and AC.RefreshUI then AC.RefreshUI() end
+        end
+        attempt = attempt + 1
+        if retry then
+            C_Timer.After(retries[attempt], run)
+        end
     end
-    if C_Timer and type(C_Timer.After) == "function" then
-        C_Timer.After(0.8, run)
-    else
-        run()
-    end
+    if C_Timer and C_Timer.After then C_Timer.After(delay, run) else run() end
 end
 
 AC.RegisterEvent("PLAYER_LOGIN", function()
-    if C_Timer and type(C_Timer.After) == "function" then
-        C_Timer.After(3.2, function()
-            Snap.Capture(nil, "login", false)
-        end)
-    else
-        Snap.Capture(nil, "login", false)
-    end
+    changedSlots, pendingLevel = {}, nil
+    ScheduleCapture("login", 2)
 end)
 
 AC.RegisterEvent("PLAYER_LEVEL_UP", function(newLevel)
-    local lv = tonumber(newLevel) or AC.SafeNumber(AC.SafeCall(UnitLevel, "player"), 1)
-    -- Preserve graduating snapshot of (lv - 1) if not yet saved
-    if lv > 1 then
-        Snap.Capture(lv - 1, "level_graduate", true)
+    local lv = AC.ReadCounter(newLevel)
+    if not lv or lv < 2 or not AC.db then return end
+    local previous = AC.db.summary and AC.db.summary.currentLevel
+    if (previous and previous >= lv) or (pendingLevel and pendingLevel >= lv) then return end
+    pendingLevel = lv
+    -- At the transition, finish a pending swap before freezing the old level.
+    -- Never project a newly acquired set backwards over unobserved levels.
+    local old = SavedAt(AC.db.levelSnapshots, lv - 1)
+    if previous == lv - 1 and (not old or not old.complete or next(changedSlots)) then
+        CaptureAt(lv - 1, "level_graduate", true)
     end
-    -- Capture incoming snapshot at new level (and refresh after 1.5s for updated UnitHealthMax)
-    Snap.Capture(lv, "level_up", false)
-    if C_Timer and type(C_Timer.After) == "function" then
-        C_Timer.After(1.5, function()
-            Snap.Capture(lv, "level_up_post", false)
-        end)
-    end
+    CaptureAt(lv, "level_up", false)
+    ScheduleCapture("level_up_post", 1.5, lv)
 end)
 
-AC.RegisterEvent("PLAYER_EQUIPMENT_CHANGED", ScheduleEquipRefresh)
--- Capture cleanly when player initiates camp/quit while world state is still live (never read blank gear on PLAYER_LOGOUT)
-AC.RegisterEvent("PLAYER_CAMPING", function()
-    Snap.Capture(nil, "camp", false)
+AC.RegisterEvent("PLAYER_EQUIPMENT_CHANGED", function(slotId)
+    local sid = AC.ReadCounter(slotId)
+    if not sid or not Snap.SLOT_BY_ID[sid] then return end
+    changedSlots[sid] = AC.Armory.ReadInventorySlot(sid) == 0 and "empty" or "changed"
+    ScheduleCapture("equip_update", 0.8, CurrentLevel())
 end)
-AC.RegisterEvent("PLAYER_QUITING", function()
-    Snap.Capture(nil, "quit", false)
-end)
+AC.RegisterEvent("PLAYER_CAMPING", function() Snap.Capture(nil, "camp") end)
+AC.RegisterEvent("PLAYER_QUITING", function() Snap.Capture(nil, "quit") end)

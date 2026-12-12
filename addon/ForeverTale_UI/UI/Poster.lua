@@ -144,7 +144,7 @@ local function BuildPosterFrame()
 
     -- Floating Action Bar BELOW the Poster Card (automatically hidden during clean screenshot)
     local bar = CreateFrame("Frame", nil, f)
-    bar:SetSize(440, 38)
+    bar:SetSize(592, 38)
     bar:SetPoint("TOP", f, "BOTTOM", 0, -10)
 
     local shotBtn = C.CreatePillButton(bar, L["纯净截图留念"], 156, 34, function()
@@ -158,7 +158,7 @@ local function BuildPosterFrame()
             AC.uiFrame:Hide()
         end
         C_Timer.After(0.08, function()
-            pcall(Screenshot)
+            local ok = f:IsShown() and pcall(Screenshot)
             C_Timer.After(0.32, function()
                 if posterFrame and posterFrame:IsShown() then
                     bar:Show()
@@ -166,31 +166,49 @@ local function BuildPosterFrame()
                 if mainWasShown and AC.uiFrame then
                     AC.uiFrame:Show()
                 end
-                AC.Print(L["|cFF4ADE80旅行手账已纯净截图！|r 请在魔兽目录的 Screenshots 文件夹查看分享。"])
+                if ok then AC.Print(L["已请求截图，请在 Screenshots 文件夹确认并检查卡片周围的游戏画面。"])
+                elseif f:IsShown() then AC.Print(L["截图请求失败，请使用系统快捷键截屏。"]) end
             end)
         end)
     end, true)
     shotBtn:SetPoint("LEFT", 12, 0)
     f.shotBtn = shotBtn
 
-    local shareBtn = C.CreatePillButton(bar, L["发到公会"], 124, 34, function()
-        if AC.Alerts and AC.Alerts.ShareSummaryToChat then
-            AC.Alerts.ShareSummaryToChat("GUILD", f.activeCharKey)
-        end
+    local privacy = C.CreatePillButton(bar, "", 138, 34, function()
+        AC.SetSetting("posterMasked", not AC.GetSetting("posterMasked"))
+        AC.RefreshOpenPoster()
     end)
-    shareBtn:SetPoint("LEFT", shotBtn, "RIGHT", 12, 0)
+    privacy:SetPoint("LEFT", shotBtn, "RIGHT", 10, 0)
+    privacy:HookScript("OnEnter", function(self)
+        if not GameTooltip then return end
+        GameTooltip:SetOwner(self, "ANCHOR_TOP")
+        GameTooltip:SetText(L["卡片隐私"])
+        GameTooltip:AddLine(L["仅隐藏卡片上的姓名、服务器、金币和随笔。截图仍包含周围的游戏画面。"], 0.9, 0.86, 0.82, true)
+        GameTooltip:Show()
+    end)
+    privacy:HookScript("OnLeave", function() if GameTooltip then GameTooltip:Hide() end end)
+    f.privacyBtn = privacy
+
+    local shareBtn = C.CreatePillButton(bar, L["预览公会分享"], 140, 34, function()
+        if not AC.GetSetting("posterMasked") then AC.Alerts.PreviewGuildShare(f.activeCharKey) end
+    end)
+    shareBtn:SetPoint("LEFT", privacy, "RIGHT", 10, 0)
     f.shareBtn = shareBtn
 
     local closeBtn = C.CreatePillButton(bar, L["关闭卡片"], 104, 34, function()
         f:Hide()
     end)
-    closeBtn:SetPoint("LEFT", shareBtn, "RIGHT", 12, 0)
+    closeBtn:SetPoint("RIGHT", -12, 0)
     f.closeBtn = closeBtn
 
     f.actionBar = bar
     f:Hide()
     posterFrame = f
     return f
+end
+
+function AC.RefreshOpenPoster()
+    if posterFrame and posterFrame:IsShown() then AC.ShowPoster(posterFrame.activeCharKey) end
 end
 
 function AC.ShowPoster(charKey)
@@ -205,12 +223,16 @@ function AC.ShowPoster(charKey)
     end
     local ls = leg.summary
 
-    f.activeCharKey = charKey
+    local masked = AC.GetSetting("posterMasked")
+    f.activeCharKey = charKey or AC.charKey
+    f.privacyBtn.label:SetText(masked and L["隐私保护 · 开"] or L["隐私保护 · 关"])
+    f.privacyBtn:SetActive(masked)
+    f.shareBtn:SetShown(not masked)
     if AC.Audio and AC.Audio.Play then AC.Audio.Play("ui_open") end
     if f.emblem then f.emblem:SetText(L["★  ForeverTale · 艾泽拉斯旅行手账  ★"]) end
     if f.zTitle then f.zTitle:SetText(L["艾泽拉斯最深足迹 TOP 3"]) end
     if f.shotBtn and f.shotBtn.label then f.shotBtn.label:SetText(L["纯净截图留念"]) end
-    if f.shareBtn and f.shareBtn.label then f.shareBtn.label:SetText(L["发到公会"]) end
+    if f.shareBtn and f.shareBtn.label then f.shareBtn.label:SetText(L["预览公会分享"]) end
     if f.closeBtn and f.closeBtn.label then f.closeBtn.label:SetText(L["关闭卡片"]) end
     for _, tile in pairs(f.tiles) do
         if tile.titleKey and tile.title then
@@ -219,14 +241,14 @@ function AC.ShowPoster(charKey)
     end
 
     local cr, cg, cb = AC.GetClassColorRGB(ov.meta.classToken)
-    f.heroName:SetText(ov.meta.name or L["艾泽拉斯旅人"])
+    f.heroName:SetText(not masked and ov.meta.name or L["艾泽拉斯旅人"])
     f.heroName:SetTextColor(cr, cg, cb)
     f.heroSub:SetText(string.format("Lv.%d %s %s · %s",
         ov.level, ov.meta.race or "", ov.meta.className or "", ov.archetypeTitle or L["艾泽拉斯旅人"]))
 
     local lvPct = math.min(100, math.floor(((ov.level or 1) / 60) * 100 + 0.5))
     f.ring:SetProgress(ov.level, lvPct, string.format("Lv.%d", ov.level), string.format("Lv.%d / 60", ov.level or 1))
-    f.ringSub:SetText(string.format("%s · %s", ov.meta.realm or L["无限服"], ls.heritageRank or ""))
+    f.ringSub:SetText(masked and (ls.heritageRank or "") or string.format("%s · %s", ov.meta.realm or L["无限服"], ls.heritageRank or ""))
 
     local ins = AC.Profile and AC.Profile.GetCareerInsights and AC.Profile.GetCareerInsights(charKey, "daily") or nil
 
@@ -252,7 +274,9 @@ function AC.ShowPoster(charKey)
         f.tiles.bosses:SetData(string.format(L["%d 任务"], qCnt),
             string.format(L["击败 %d · 阵亡 %d"], mobCnt, dCnt))
     end
-    if ins and (ins.goldTotal or 0) > 0 then
+    if masked then
+        f.tiles.gold:SetData("—", L["已隐藏"])
+    elseif ins and (ins.goldTotal or 0) > 0 then
         f.tiles.gold:SetData(richMoney(ins.goldTotal, true),
             L["当前 "] .. richMoney(ov.moneyCopper or 0, true))
     else
@@ -293,7 +317,7 @@ function AC.ShowPoster(charKey)
     local latestNote, featuredNote, latestMilestone = nil, nil, nil
     local db = select(1, AC.Analytics.GetCharacterDB(charKey))
     local featuredId = db and db.summary and db.summary.featuredQuoteId or nil
-    if db then
+    if not masked and db then
         for i = #(db.milestones or {}), 1, -1 do
             local m = db.milestones[i]
             if m.type == "custom_note" then
@@ -309,10 +333,11 @@ function AC.ShowPoster(charKey)
             if latestMilestone and latestNote and (not featuredId or featuredNote) then break end
         end
     end
-    latestNote = featuredNote or latestNote
+    local mode = AC.GetSetting("posterNotes")
+    latestNote = mode == "latest" and (featuredNote or latestNote) or (mode == "featured" and featuredNote)
 
     local hl1
-    if ins and ins.easterEggLine and ins.easterEggLine ~= "" then
+    if not masked and ins and ins.easterEggLine and ins.easterEggLine ~= "" then
         hl1 = ins.easterEggLine
     elseif latestMilestone then
         hl1 = L["★ 最近高光："] .. (latestMilestone.title or "")
@@ -326,7 +351,7 @@ function AC.ShowPoster(charKey)
         f.hlLine3:SetText(string.format(L["—— 旅途随笔留念于 Lv.%d · %s"], latestNote.level or 1, latestNote.zone or ""))
     else
         f.hlLine2:SetText(L["“每一张踏足的地图、每一次起落与随笔，都是只属于自己的艾泽拉斯物语。”"])
-        f.hlLine3:SetText(L["提示：输入 /ft note 写一句此刻的心情，将自动印在旅行手账卡片上"])
+        f.hlLine3:SetText("")
     end
 
     f.footer:SetText(string.format(L["ForeverTale v%s · 生成于 %s · 魔兽世界无限服"], AC.VERSION, date("%Y-%m-%d %H:%M")))

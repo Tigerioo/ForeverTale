@@ -142,3 +142,91 @@ def test_mcp_empty_db_error_mentions_forevertale_lua(tmp_path: Path, monkeypatch
     err = json.loads(mcp_server.get_character_overview())
     assert "error" in err
     assert "ForeverTale.lua" in err["error"]
+
+
+def test_v17_pvp_pets_stamps_api_excel_and_mcp(tmp_path: Path, monkeypatch) -> None:
+    from openpyxl import load_workbook
+    import io
+    from azeroth_chronicle.sync import sync_lua_file
+
+    lua_file = tmp_path / "ForeverTale.lua"
+    lua_file.write_text(
+        """
+ForeverTaleDB = {
+    ["schemaVersion"] = 8,
+    ["addonVersion"] = "1.7.0",
+    ["characters"] = {
+        ["Player-V17-UI"] = {
+            ["meta"] = { ["name"] = "孤狼游侠", ["realm"] = "无限服", ["className"] = "猎人", ["classToken"] = "HUNTER" },
+            ["summary"] = { ["currentLevel"] = 60, ["totalPlayedSec"] = 180000, ["totalQuests"] = 420 },
+            ["serverProfile"] = {
+                ["updatedAt"] = 1796250000,
+                ["pvp"] = { ["lifetimeHK"] = 850, ["rankNumber"] = 7, ["rankName"] = "骑士队长" },
+            },
+            ["pvpData"] = {
+                ["kills"] = {
+                    { ["id"] = 1, ["ts"] = 1796200000, ["level"] = 60, ["isBg"] = false, ["zone"] = "东瘟疫之地", ["victimName"] = "血刃", ["classToken"] = "ROGUE", ["className"] = "潜行者", ["victimLevel"] = 60, ["honor"] = 240, ["source"] = "chat" },
+                    { ["id"] = 2, ["ts"] = 1796201000, ["level"] = 60, ["isBg"] = false, ["zone"] = "东瘟疫之地", ["victimName"] = "霜火", ["classToken"] = "MAGE", ["className"] = "法师", ["victimLevel"] = 60, ["honor"] = 198, ["source"] = "chat" },
+                    { ["id"] = 3, ["ts"] = 1796202000, ["level"] = 60, ["isBg"] = true, ["bgKey"] = "ab", ["zone"] = "阿拉希盆地", ["victimName"] = "牛头战", ["classToken"] = "WARRIOR", ["className"] = "战士", ["honor"] = 65, ["source"] = "chat" },
+                },
+                ["matches"] = {
+                    { ["id"] = 1, ["ts"] = 1796203000, ["bgKey"] = "ab", ["name"] = "阿拉希盆地", ["won"] = true, ["elapsedSec"] = 1020, ["kb"] = 11, ["hk"] = 34, ["deaths"] = 3, ["honor"] = 2150 },
+                },
+                ["duels"] = {
+                    { ["id"] = 1, ["ts"] = 1796204000, ["opponent"] = "暗影牧", ["classToken"] = "PRIEST", ["className"] = "牧师", ["level"] = 60, ["won"] = true, ["zone"] = "铁炉堡" },
+                },
+            },
+            ["hunterPets"] = {
+                ["roster"] = {
+                    ["断牙|cat"] = {
+                        ["name"] = "断牙", ["family"] = "豹", ["familyKey"] = "cat", ["npcId"] = 2850,
+                        ["level"] = 60, ["minLevel"] = 37, ["maxLevel"] = 60,
+                        ["activeSec"] = 36000, ["killsTogether"] = 980, ["bossKillsTogether"] = 18,
+                        ["status"] = "active", ["tamedZone"] = "荒芜之地", ["note"] = "1.0攻速神宠",
+                        ["firstSeenAt"] = 1795000000, ["lastSeenAt"] = 1796250000,
+                    },
+                },
+            },
+            ["stampTiers"] = { ["explorer"] = 5, ["pvp_hunter"] = 3 },
+            ["equippedStamps"] = { "explorer" },
+        }
+    }
+}
+""",
+        encoding="utf-8",
+    )
+    db_file = tmp_path / "v17.db"
+    res = sync_lua_file(lua_file, db_file)
+    assert res["Player-V17-UI"]["pvp_kills"] == 3
+    assert res["Player-V17-UI"]["pvp_matches"] == 1
+    assert res["Player-V17-UI"]["pvp_duels"] == 1
+    assert res["Player-V17-UI"]["hunter_pets"] == 1
+    assert res["Player-V17-UI"]["stamps"] == 2
+
+    client = TestClient(create_app(db_file))
+    pvp = client.get("/api/pvp").json()
+    assert pvp["summary"]["lifetime_hk"] == 850
+    assert pvp["summary"]["world_kills"] == 2
+    assert pvp["summary"]["bg_win_rate"] == 100.0
+    assert pvp["summary"]["duel_win_rate"] == 100.0
+    assert len(pvp["world_class_breakdown"]) == 2
+
+    sp = client.get("/api/stamps-pets").json()
+    assert sp["pets"]["total"] == 1
+    assert sp["pets"]["roster"][0]["name"] == "断牙"
+    assert sp["stamps"]["total_stars"] == 8
+    assert sp["stamps"]["equipped"] == ["explorer"]
+
+    # Excel export includes new PvP & Hunter Pets sheets
+    xlsx_resp = client.get("/api/export-excel")
+    assert xlsx_resp.status_code == 200
+    wb = load_workbook(io.BytesIO(xlsx_resp.content))
+    assert "PvP战绩" in wb.sheetnames
+    assert "猎人宠物" in wb.sheetnames
+
+    # MCP tools expose PvP & Pets/Stamps cleanly
+    monkeypatch.setattr(mcp_server, "DB_PATH", db_file)
+    mcp_pvp = json.loads(mcp_server.get_pvp_analytics())
+    assert mcp_pvp["summary"]["world_kills"] == 2
+    mcp_pets = json.loads(mcp_server.get_pets_and_stamps())
+    assert mcp_pets["pets"]["total"] == 1

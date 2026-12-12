@@ -1,0 +1,57 @@
+name: CI — AddOn Lint & Backend Tests
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  addon-lint:
+    name: AddOn Lua Syntax, TOC & Packaging
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Install Lua 5.1 compiler
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y lua5.1 zip
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Run AddOn static lint & Lua 5.1 bytecode check
+        run: python3 scripts/lint_addon.py --require-luac --strict-versions --strict-locale
+
+      - name: Replay AddOn event and UI regressions
+        run: |
+          for suite in tests/lua/*.lua; do lua5.1 "$suite"; done
+
+      - name: Verify 4-module release packaging
+        run: |
+          bash scripts/build_release.sh
+          ls -lh dist/ForeverTale-*.zip
+
+  backend-test:
+    name: Backend Companion pytest Suite
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Install uv
+        uses: astral-sh/setup-uv@v5
+        with:
+          python-version: "3.11"
+
+      - name: Install Lua for the SavedVariables round trip
+        run: sudo apt-get update && sudo apt-get install -y lua5.1
+
+      - name: Install dependencies & run pytest
+        working-directory: backend
+        run: |
+          uv sync --extra dev
+          uv run pytest -v

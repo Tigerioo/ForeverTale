@@ -578,20 +578,18 @@ end
 -- 4. Unified PvP Analytics Summary (for UI/Views/PvPView.lua & Sidebar Badge)
 -- ============================================================================
 
-local function FindStatByIdOrName(stats, id, nameSub)
-    for _, st in ipairs(stats or {}) do
-        if id and st.id == id then
-            return st.value, tonumber(tostring(st.value or ""):match("(%d+)")) or 0
+local function FindStatByIdOrName(profile, id, nameSub)
+    -- Zero-valued statistics are stored in statMap but omitted from the display list.
+    local map = profile.statMap or {}
+    local raw = map[id] or map[tostring(id)]
+    if raw == nil then
+        for _, st in ipairs(profile.statistics or {}) do
+            if st.id == id then raw = st.value; break end
+            if nameSub and type(st.name) == "string" and st.name:find(nameSub, 1, true) then raw = st.value end
         end
     end
-    if nameSub then
-        for _, st in ipairs(stats or {}) do
-            if type(st.name) == "string" and st.name:find(nameSub, 1, true) then
-                return st.value, tonumber(tostring(st.value or ""):match("(%d+)")) or 0
-            end
-        end
-    end
-    return nil, 0
+    local parse = AC.Profile and AC.Profile.ParseCounter or AC.ReadCounter
+    return raw, parse(raw)
 end
 
 local function FindBgReputation(reps, aliases)
@@ -620,13 +618,12 @@ end
 
 function PvP.GetSummary(charKey)
     local db, isLive = AC.Analytics.GetCharacterDB(charKey)
-    db = db or AC.db or {}
+    db = db or {}
     if isLive and AC.Profile and AC.Profile.ScanAll and (not db.serverProfile or (db.serverProfile.updatedAt or 0) == 0) then
         pcall(AC.Profile.ScanAll)
     end
     local sp = db.serverProfile or {}
     local pvp = sp.pvp or {}
-    local stats = sp.statistics or {}
     local pdata = db.pvpData or { kills = {}, matches = {}, duels = {}, duelStreak = 0, duelBestStreak = 0 }
     if db.pvpData and db.pvpData.kills and not db.pvpData._dedupedV162 then
         DedupKillPairs(db.pvpData.kills)
@@ -672,11 +669,11 @@ function PvP.GetSummary(charKey)
     end
 
     -- Official Blizzard Statistics (already persisted on WoW Forever 1.60.1!)
-    local _, statTotalHK = FindStatByIdOrName(stats, 588, "荣誉消灭总数")
-    local _, statWorldHK = FindStatByIdOrName(stats, 381, "世界荣誉消灭")
-    local _, statDeathsByPlayer = FindStatByIdOrName(stats, 1501, "被其他玩家消灭次数")
-    local _, statDeathsByEnemy = FindStatByIdOrName(stats, 318, "被敌对阵营消灭")
-    local topContinentRaw = select(1, FindStatByIdOrName(stats, 1458, "最常获得荣誉杀敌的大陆"))
+    local _, statTotalHK = FindStatByIdOrName(sp, 588, "荣誉消灭总数")
+    local _, statWorldHK = FindStatByIdOrName(sp, 381, "世界荣誉消灭")
+    local _, statDeathsByPlayer = FindStatByIdOrName(sp, 1501, "被其他玩家消灭次数")
+    local _, statDeathsByEnemy = FindStatByIdOrName(sp, 318, "被敌对阵营消灭")
+    local topContinentRaw = select(1, FindStatByIdOrName(sp, 1458, "最常获得荣誉杀敌的大陆"))
 
     lifetimeHK = math.max(lifetimeHK, statTotalHK or 0)
 
@@ -707,6 +704,17 @@ function PvP.GetSummary(charKey)
     end
     local rivalDeathsSum, pendingRivals = 0, 0
     local rivalZoneKills, rivalZoneDeaths, rivalClassKills = {}, {}, {}
+    -- A later radar sighting may change lastZone. Keep each linked loss at
+    -- the place of death and use the old aggregate only for unlinked losses.
+    local linked = {}
+    for _, row in ipairs(db.deathRecords or {}) do
+        local key = row.rivalKey
+        if key and not row.inInstance and not row.rivalRemoved and db.rivals and db.rivals[key] then
+            local zone = row.zone and row.zone ~= "" and row.zone or L["艾泽拉斯"]
+            linked[key] = (linked[key] or 0) + 1
+            rivalZoneDeaths[zone] = (rivalZoneDeaths[zone] or 0) + 1
+        end
+    end
     for _, rv in ipairs(rivalList) do
         local rk = math.max(0, (rv.kills or 0) - (rv.bgKills or 0))
         local rd = rv.deaths or 0
@@ -716,7 +724,8 @@ function PvP.GetSummary(charKey)
         end
         if rv.lastZone and rv.lastZone ~= "" then
             if rk > 0 then rivalZoneKills[rv.lastZone] = (rivalZoneKills[rv.lastZone] or 0) + rk end
-            if rd > 0 then rivalZoneDeaths[rv.lastZone] = (rivalZoneDeaths[rv.lastZone] or 0) + rd end
+            local unlinked = rd - (linked[(rv.name or ""):lower()] or 0)
+            if unlinked > 0 then rivalZoneDeaths[rv.lastZone] = (rivalZoneDeaths[rv.lastZone] or 0) + unlinked end
         end
         if rv.classToken and rv.classToken ~= "" and rk > 0 then
             rivalClassKills[rv.classToken] = (rivalClassKills[rv.classToken] or 0) + rk
@@ -857,6 +866,9 @@ function PvP.GetSummary(charKey)
         worldHK = worldHK,
         bgHK = bgHK,
         pvpDeaths = pvpDeaths,
+        officialPlayerDeaths = statDeathsByPlayer,
+        officialFactionDeaths = statDeathsByEnemy,
+        namedRivalDeaths = rivalDeathsSum,
         kdText = kdText,
         topContinent = (type(topContinentRaw) == "string" and topContinentRaw ~= "" and topContinentRaw ~= "--") and topContinentRaw or nil,
         todayHK = todayHK,

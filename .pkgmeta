@@ -20,5 +20,6 @@ ignore:
   - docs
   - exports
   - scripts
+  - tests
   - README.md
   - CHANGELOG.md

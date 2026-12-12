@@ -13,6 +13,7 @@ from openpyxl import Workbook
 from openpyxl.styles import Alignment, Border, Font, PatternFill, Side
 from openpyxl.utils import get_column_letter
 
+from . import career_stats
 from .analytics import ChronicleAnalytics
 from .db import DEFAULT_DB_PATH, get_connection, init_db
 from .sync import discover_saved_variables, sync_lua_file
@@ -120,6 +121,8 @@ def build_character_workbook(
     analytics = ChronicleAnalytics(db_path)
     char_guid = analytics.resolve_char_guid(character)
     if not char_guid:
+        if character and analytics.list_characters():
+            raise ValueError("角色未找到或匹配到多名角色，请用角色 GUID 指定要导出的角色。")
         raise ValueError("本地数据库中尚无角色数据，请先同步游戏存档（ForeverTale.lua）。")
 
     ov = analytics.get_character_overview(char_guid)
@@ -140,7 +143,7 @@ def build_character_workbook(
 
         gold_rows = conn.execute(
             """
-            SELECT recorded_at, level, category, zone_name, delta_copper, balance_copper
+            SELECT source_id, recorded_at, level, category, zone_name, delta_copper, balance_copper
             FROM gold_ledger
             WHERE char_guid = ? AND source_id > -20000000
             ORDER BY recorded_at DESC
@@ -211,7 +214,7 @@ def build_character_workbook(
 
         gear_hist_rows = conn.execute(
             """
-            SELECT occurred_at, level, zone_name, slot_name, name, quality, equip_type, prev_name, prev_sec
+            SELECT occurred_at, level, zone_name, slot_name, name, quality, equip_type, prev_name, prev_sec, unequipped
             FROM gear_history
             WHERE char_guid = ?
             ORDER BY occurred_at DESC
@@ -255,6 +258,12 @@ def build_character_workbook(
         ],
         ["导出时间", datetime.now().strftime("%Y-%m-%d %H:%M:%S"), "数据来源", "ForeverTale 本地存档"],
     ]
+    for key, (_, _, label) in career_stats.METRICS.items():
+        src = ov["kpi_sources"][key]
+        ov_rows.append([
+            f"{label}统计来源", career_stats.SOURCE_LABELS[src["source"]],
+            "官方读取时间 (UTC)", _fmt_iso(src["verified_at"]) if src["verified_at"] else "—",
+        ])
     for idx, tr in enumerate(prof.get("traits") or [], start=1):
         ov_rows.append([f"冒险标签 #{idx}", tr.get("tag", ""), "说明", tr.get("desc", "")])
     _style_table_sheet(ws_ov, ["指标项", "数值 / 内容", "关联项", "数值 / 说明"], ov_rows, [22, 26, 22, 34])
@@ -305,12 +314,12 @@ def build_character_workbook(
     ws_gold = wb.create_sheet("财富明细")
     gold_rows_out = [
         [
-            _fmt_iso(r["recorded_at"]),
-            r["level"],
+            _fmt_iso(r["recorded_at"]) if r["source_id"] > 0 else "历史汇总",
+            r["level"] if r["source_id"] > 0 else None,
             GOLD_CAT_LABELS.get(r["category"] or "other", r["category"] or "其他收支"),
             r["zone_name"] or "",
             _copper_to_gold(r["delta_copper"]),
-            _copper_to_gold(r["balance_copper"]),
+            _copper_to_gold(r["balance_copper"]) if r["source_id"] > 0 else None,
         ]
         for r in gold_rows
     ]
@@ -467,24 +476,24 @@ def build_character_workbook(
         gear_rows_out.append([
             "传家宝寿命",
             r["name"],
-            quality_names.get(r["quality"], "普通"),
+            quality_names.get(r["quality"], "未知"),
             r["equip_type"] or r["slot_name"],
-            f"Lv.{r['min_level']}-{r['max_level']}",
+            f"Lv.{r['min_level']}-{r['max_level']}" if r["min_level"] and r["max_level"] else "未知",
             round((r["equipped_sec"] or 0) / 3600.0, 2),
             r["kills_with"] or 0,
-            f"Lv.{r['first_level']} 入手于 {r['first_zone']}",
+            f"Lv.{r['first_level']} 入手于 {r['first_zone']}" if r["first_level"] else r["first_zone"],
         ])
     for h in gear_hist_rows:
         prev = f"替换 {h['prev_name']}（陪伴 {round((h['prev_sec'] or 0) / 60.0, 1)}m）" if h["prev_name"] else ""
         gear_rows_out.append([
-            "换装记录",
-            h["name"],
-            quality_names.get(h["quality"], "普通"),
+            "卸下装备" if h["unequipped"] else "换装记录",
+            h["prev_name"] if h["unequipped"] else h["name"],
+            "-" if h["unequipped"] else quality_names.get(h["quality"], "未知"),
             h["equip_type"] or h["slot_name"],
             f"Lv.{h['level']}",
             "-",
             "-",
-            f"{_fmt_iso(h['occurred_at'])} · {h['zone_name']} {prev}".strip(),
+            f"{_fmt_iso(h['occurred_at'])} · {h['zone_name']} {'' if h['unequipped'] else prev}".strip(),
         ])
     _style_table_sheet(
         ws_gear,
@@ -502,7 +511,7 @@ def build_character_workbook(
             sp_data = {}
         prof_rows_out.append([
             "荣誉与任务",
-            "历史完成总任务数",
+            "任务完成标记（含隐藏任务）",
             sp_row["completed_quests_total"] or 0,
             f"终身荣誉击杀 {sp_row['lifetime_hk'] or 0} · 军衔 {sp_row['pvp_rank_name'] or '无军衔'}",
         ])
@@ -537,6 +546,71 @@ def build_character_workbook(
         prof_rows_out,
         [16, 28, 22, 36],
     )
+
+    # Sheet 13: PvP 三支柱战绩（野外击杀 / 战场对局 / 1v1 插旗）
+    pvp_data = analytics.get_pvp_analytics(char_guid)
+    ws_pvp = wb.create_sheet("PvP战绩")
+    pvp_rows_out: list[list[Any]] = []
+    for k in pvp_data.get("recent_world_kills") or []:
+        pvp_rows_out.append([
+            "野外击杀",
+            _fmt_iso(k.get("occurred_at")),
+            k.get("zone_name") or "",
+            k.get("victim_name") or "",
+            k.get("class_name") or k.get("class_token") or "",
+            f"+{k.get('honor', 0)} 荣誉",
+        ])
+    for m in pvp_data.get("recent_matches") or []:
+        res_txt = "胜利" if m.get("won") == 1 else ("失利" if m.get("won") == 0 else "未结算")
+        pvp_rows_out.append([
+            "战场对局",
+            _fmt_iso(m.get("occurred_at")),
+            m.get("name") or "",
+            res_txt,
+            f"击杀 {m.get('killing_blows', 0)} / 荣誉击杀 {m.get('honorable_kills', 0)} / 阵亡 {m.get('deaths', 0)}",
+            f"+{m.get('honor', 0)} 荣誉",
+        ])
+    for d in pvp_data.get("recent_duels") or []:
+        pvp_rows_out.append([
+            "1v1 插旗",
+            _fmt_iso(d.get("occurred_at")),
+            d.get("zone_name") or "",
+            d.get("opponent") or "",
+            d.get("class_name") or d.get("class_token") or "",
+            "胜" if d.get("won") == 1 else "负",
+        ])
+    _style_table_sheet(
+        ws_pvp,
+        ["类型", "时间", "地图 / 战场", "对手 / 赛果", "职业 / 战绩明细", "荣誉 / 胜负"],
+        pvp_rows_out,
+        [14, 20, 22, 20, 28, 16],
+    )
+
+    # Sheet 14 (optional when hunter pets exist): 猎人宠物编年史
+    pets_stamps = analytics.get_pets_and_stamps(char_guid)
+    pet_roster = (pets_stamps.get("pets") or {}).get("roster") or []
+    if pet_roster:
+        ws_pets = wb.create_sheet("猎人宠物")
+        pet_rows_out = [
+            [
+                p.get("name") or "",
+                p.get("family") or "",
+                p.get("status") or "",
+                p.get("level") or 1,
+                p.get("active_hours") or 0,
+                p.get("kills_together") or 0,
+                p.get("boss_kills_together") or 0,
+                p.get("tamed_zone") or "",
+                p.get("note") or "",
+            ]
+            for p in pet_roster
+        ]
+        _style_table_sheet(
+            ws_pets,
+            ["宠物名", "家族", "状态", "等级", "陪伴(小时)", "同战击杀", "同战首领", "驯服地点", "备注"],
+            pet_rows_out,
+            [18, 14, 12, 10, 14, 12, 12, 20, 28],
+        )
 
     stamp = datetime.now().strftime("%Y%m%d")
     safe_name = (c.get("name") or "Adventurer").replace("/", "_").replace("\\", "_")

@@ -27,7 +27,11 @@ local activeSubTabs = {
 }
 -- Share lazy views cleanly across MECE 10-item sidebar (zero duplicate frames/RAM!)
 local function ResolveViewKey(tabKey, subKey)
-    if tabKey == "dungeons" or tabKey == "reputation" then
+    if tabKey == "dungeons" then
+        local sk = subKey or activeSubTabs.dungeons or "bosses"
+        if sk == "dungeon_map" then return "dungeon_map" end
+        return "records"
+    elseif tabKey == "reputation" then
         return "records"
     elseif tabKey == "collections" then
         return "armory"
@@ -103,8 +107,11 @@ local function ToggleCharacterDropdown(anchorBtn)
     if not charDropdown then
         local dd = CreateFrame("Frame", nil, AC.uiFrame)
         dd:SetFrameStrata("DIALOG")
-        dd:SetWidth(180)
+        dd:SetWidth(208)
+        dd:Hide()
         C.ApplyBox(dd, { 0.06, 0.052, 0.045, 0.98 }, C.COLORS.borderGold, 1, { role = "hero", keepDark = true, shadow = true, shadowSpread = 9 })
+        dd.list = C.CreateScrollArea(dd, 196, math.min(10, #chars) * 38)
+        dd.list:SetPoint("TOPLEFT", 6, -6)
         dd.pool = {}
         charDropdown = dd
     end
@@ -114,12 +121,12 @@ local function ToggleCharacterDropdown(anchorBtn)
     end
 
     ClearPool(charDropdown.pool)
-    local y = 6
+    local y = 0
     for idx, ch in ipairs(chars) do
         local btn = charDropdown.pool[idx]
         if not btn then
-            btn = CreateFrame("Button", nil, charDropdown)
-            btn:SetSize(168, 34)
+            btn = CreateFrame("Button", nil, charDropdown.list.content)
+            btn:SetSize(184, 36)
             btn.hl = btn:CreateTexture(nil, "BACKGROUND")
             btn.hl:SetAllPoints(btn)
             btn.hl:SetColorTexture(0.28, 0.21, 0.11, 0.85)
@@ -128,32 +135,49 @@ local function ToggleCharacterDropdown(anchorBtn)
             btn.name:SetPoint("TOPLEFT", 6, -3)
             btn.sub = btn:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
             btn.sub:SetPoint("TOPLEFT", 6, -18)
-            btn.sub:SetTextColor(0.64, 0.58, 0.49)
+            btn.sub:SetTextColor(0.76, 0.72, 0.65)
+            for _, fs in ipairs({btn.name, btn.sub}) do
+                fs:SetWidth(172)
+                fs:SetJustifyH("LEFT")
+                fs:SetWordWrap(false)
+            end
             btn:SetScript("OnEnter", function(s) s.hl:Show() end)
             btn:SetScript("OnLeave", function(s) s.hl:Hide() end)
             charDropdown.pool[idx] = btn
         end
         btn:ClearAllPoints()
-        btn:SetPoint("TOPLEFT", 6, -y)
+        btn:SetPoint("TOPLEFT", 0, -y)
         local cr, cg, cb = AC.GetClassColorRGB(ch.classToken)
         btn.name:SetText(ch.name .. (ch.isLive and L[" (当前)"] or ""))
         btn.name:SetTextColor(cr, cg, cb)
-        btn.sub:SetText(string.format("Lv.%d %s", ch.level, ch.className))
+        btn.sub:SetText(string.format("Lv.%d %s  ·  %s", ch.level, ch.className, ch.realm or ""))
         btn:SetScript("OnClick", function()
             selectedCharKey = ch.guid; AC.SetSelectedCharKey(ch.guid)
             charDropdown:Hide()
             AC.RefreshUI()
         end)
         btn:Show()
-        y = y + 36
+        y = y + 38
     end
-    charDropdown:SetHeight(math.max(44, y + 4))
+    charDropdown.list:SetContentHeight(y)
+    charDropdown.list:ResetScroll()
+    charDropdown:SetHeight(charDropdown.list:GetHeight() + 12)
     charDropdown:ClearAllPoints()
     charDropdown:SetPoint("TOPLEFT", anchorBtn, "BOTTOMLEFT", 0, -4)
     charDropdown:Show()
 end
 
-local PRIMARY_NAV_KEYS = { "overview", "journey", "gold", "armory", "profile", "catalog", "family" }
+-- Scale the whole journal uniformly. Individual text and hit targets retain
+-- their layout on small displays, ultrawide screens and after UI scale changes.
+function AC.ApplyJournalScale()
+    local f = AC.uiFrame
+    if not f then return end
+    local scale = AC.Theme.JournalScale(UIParent:GetWidth(), UIParent:GetHeight())
+    f:SetScale(scale)
+end
+
+AC.RegisterEvent("UI_SCALE_CHANGED", AC.ApplyJournalScale)
+AC.RegisterEvent("DISPLAY_SIZE_CHANGED", AC.ApplyJournalScale)
 
 local function CreateMainPanel()
     if AC.uiFrame then
@@ -188,7 +212,7 @@ local function CreateMainPanel()
     C.ApplyBox(f, C.COLORS.panelBg, C.COLORS.borderGold, 2, { role = "hero", themeRole = "shell", grain = true, shadow = true, shadowSpread = 14, shadowAlpha = 0.52 })
     C.AddGoldCorners(f, 16, 2)
 
-    -- Left Sidebar (Dark Leather Book-Spine stays rich dark across BOTH Obsidian & Parchment skins!)
+    -- Journal navigation
     local sidebar = CreateFrame("Frame", nil, f)
     sidebar._keepDarkStage = true
     sidebar:SetPoint("TOPLEFT", 2, -2)
@@ -296,8 +320,9 @@ local function CreateMainPanel()
             { key = "classic", labelKey = "升级与航旅" },
         } },
         { key = "dungeons",     labelKey = "副本", icon = "Interface\\Icons\\INV_Misc_Head_Dragon_01", children = {
-            { key = "bosses",     labelKey = "首领墙" },
-            { key = "companions", labelKey = "战友录" },
+            { key = "bosses",      labelKey = "首领墙" },
+            { key = "dungeon_map", labelKey = "副本分布图" },
+            { key = "companions",  labelKey = "战友录" },
         } },
         { key = "pvp",          labelKey = "PvP",  icon = "Interface\\Icons\\INV_Sword_04", children = {
             { key = "world", labelKey = "野外" },
@@ -347,7 +372,7 @@ local function CreateMainPanel()
             navDividers[nd.key] = div
         end
         local nb = CreateFrame("Button", nil, sidebar)
-        nb:SetSize(SIDEBAR_W - 20, 26)
+        nb:SetSize(SIDEBAR_W - 20, 28)
         C.ApplyBox(nb, { 0.08, 0.07, 0.06, 0.0 }, { 0.30, 0.24, 0.16, 0.0 }, 1, { role = "row", keepDark = true })
 
         nb.bar = nb:CreateTexture(nil, "OVERLAY")
@@ -361,7 +386,7 @@ local function CreateMainPanel()
         nb.bar:Hide()
 
         nb.icon = nb:CreateTexture(nil, "ARTWORK")
-        nb.icon:SetSize(15, 15)
+        nb.icon:SetSize(17, 17)
         nb.icon:SetPoint("LEFT", 9, 0)
         nb.icon:SetTexture(nd.icon)
         nb.icon:SetTexCoord(0.08, 0.92, 0.08, 0.92)
@@ -370,8 +395,11 @@ local function CreateMainPanel()
         nb.label = nb:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
         if AC.Theme and AC.Theme.ApplyFont then AC.Theme.ApplyFont(nb.label, "Body") end
         nb.label:SetPoint("LEFT", nb.icon, "RIGHT", 8, 0)
+        nb.label:SetWidth(100)
+        nb.label:SetJustifyH("LEFT")
+        nb.label:SetWordWrap(false)
         nb.label:SetText(L[nd.labelKey])
-        nb.label:SetTextColor(0.78, 0.72, 0.62)
+        nb.label:SetTextColor(0.85, 0.81, 0.73)
 
         local hasChildren = nd.children and #nd.children > 0
         if hasChildren then
@@ -400,7 +428,7 @@ local function CreateMainPanel()
         nb:SetScript("OnLeave", function(s)
             if activeTab ~= nd.key then
                 if s._ftSurface and s._ftSurface.body then s._ftSurface.body:Hide() end
-                s.label:SetTextColor(0.78, 0.72, 0.62)
+                s.label:SetTextColor(0.85, 0.81, 0.73)
             end
         end)
         nb:SetScript("OnClick", function()
@@ -430,7 +458,7 @@ local function CreateMainPanel()
                 sb.label:SetJustifyH("LEFT")
                 sb.label:SetWordWrap(false)
                 sb.label:SetText(L[ch.labelKey])
-                sb.label:SetTextColor(0.68, 0.64, 0.56)
+                sb.label:SetTextColor(0.76, 0.73, 0.65)
 
                 local pKey, cKey = nd.key, ch.key
                 sb:SetScript("OnEnter", function(s)
@@ -445,7 +473,7 @@ local function CreateMainPanel()
                 sb:SetScript("OnLeave", function(s)
                     if not (activeTab == pKey and activeSubTabs[pKey] == cKey) then
                         if s._ftSurface and s._ftSurface.body then s._ftSurface.body:Hide() end
-                        s.label:SetTextColor(0.68, 0.64, 0.56)
+                        s.label:SetTextColor(0.76, 0.73, 0.65)
                     end
                 end)
                 sb:SetScript("OnClick", function()
@@ -458,6 +486,20 @@ local function CreateMainPanel()
         end
     end
 
+    local quiet = C.CreatePillButton(sidebar, "", SIDEBAR_W - 22, 26, function()
+        AC.Alerts.SetQuietMode(not AC.GetSetting("quietMode"))
+    end)
+    quiet:SetPoint("BOTTOMLEFT", 11, 94)
+    quiet:HookScript("OnEnter", function(self)
+        if not GameTooltip then return end
+        GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
+        GameTooltip:SetText(L["勿扰模式"])
+        GameTooltip:AddLine(L["继续记录，暂停提醒、音效、自动截图和公会播报。关闭后恢复原设置。"], 0.86, 0.84, 0.78, true)
+        GameTooltip:Show()
+    end)
+    quiet:HookScript("OnLeave", function() if GameTooltip then GameTooltip:Hide() end end)
+    f.quietBtn = quiet
+
     -- Bottom Sidebar: Travel Postcard + Quick Note + Settings
     local posterBtn = C.CreatePillButton(sidebar, L["★ 旅行手账"], SIDEBAR_W - 22, 34, function()
         if AC.ShowPoster then
@@ -469,7 +511,11 @@ local function CreateMainPanel()
 
     local halfBtnW = math.floor((SIDEBAR_W - 22 - 6) * 0.5)
     local noteBtn = C.CreatePillButton(sidebar, L["随笔"], halfBtnW, 26, function()
-        AC.Dialogs.ShowNote()
+        if selectedCharKey and selectedCharKey ~= AC.charKey then
+            AC.Drill.Push("chronicle_archive", { filter = "note" }, L["完整编年史档案"])
+        else
+            AC.Dialogs.ShowNote()
+        end
     end)
     noteBtn:SetSize(halfBtnW, 26)
     noteBtn:SetPoint("BOTTOMLEFT", 11, 18)
@@ -482,51 +528,52 @@ local function CreateMainPanel()
     cfgBtn:SetPoint("LEFT", noteBtn, "RIGHT", 6, 0)
     f.cfgBtn = cfgBtn
 
-    -- Top Headline Strip (Crisp luminous indicator dots replacing blurry ◎/★/◆ glyphs!)
-    local topStrip = C.CreateCard(f, CONTENT_W - 210, 44, C.COLORS.borderGold)
+    -- Header: fixed columns keep English labels and long playtimes separate.
+    local topStrip = C.CreateCard(f, CONTENT_W - 210, 44)
     topStrip:SetPoint("TOPLEFT", CONTENT_X, -12)
-
-    local dot1 = topStrip:CreateTexture(nil, "ARTWORK")
-    dot1:SetSize(9, 9)
-    dot1:SetPoint("LEFT", 13, 0)
-    dot1:SetTexture(AC.MEDIA_PATH .. "DotSoft.tga")
-    dot1:SetVertexColor(0.97, 0.80, 0.34, 0.96)
-
-    f.statPlayed = topStrip:CreateFontString(nil, "OVERLAY", "GameFontNormalLarge")
-    if AC.Theme and AC.Theme.ApplyFont then AC.Theme.ApplyFont(f.statPlayed, "Title", "textGold") end
-    f.statPlayed:SetPoint("LEFT", dot1, "RIGHT", 6, 0)
-
-    local sep1 = topStrip:CreateTexture(nil, "ARTWORK")
-    sep1:SetSize(1, 20)
-    sep1:SetPoint("LEFT", topStrip, "LEFT", 214, 0)
-    sep1:SetColorTexture(0.76, 0.60, 0.28, 0.42)
-
-    local dot2 = topStrip:CreateTexture(nil, "ARTWORK")
-    dot2:SetSize(9, 9)
-    dot2:SetPoint("LEFT", sep1, "RIGHT", 14, 0)
-    dot2:SetTexture(AC.MEDIA_PATH .. "DotSoft.tga")
-    dot2:SetVertexColor(0.32, 0.90, 0.86, 0.96)
-
-    f.statFootprint = topStrip:CreateFontString(nil, "OVERLAY", "GameFontNormalLarge")
-    if AC.Theme and AC.Theme.ApplyFont then AC.Theme.ApplyFont(f.statFootprint, "Title", "textTeal") end
-    f.statFootprint:SetPoint("LEFT", dot2, "RIGHT", 6, 0)
-
-    local sep2 = topStrip:CreateTexture(nil, "ARTWORK")
-    sep2:SetSize(1, 20)
-    sep2:SetPoint("RIGHT", topStrip, "RIGHT", -180, 0)
-    sep2:SetColorTexture(0.76, 0.60, 0.28, 0.42)
-
-    local legacyStatBtn = CreateFrame("Button", nil, topStrip)
-    legacyStatBtn:SetSize(164, 32)
-    legacyStatBtn:SetPoint("RIGHT", -10, 0)
-    f.statLegacy = legacyStatBtn:CreateFontString(nil, "OVERLAY", "GameFontNormalLarge")
-    if AC.Theme and AC.Theme.ApplyFont then AC.Theme.ApplyFont(f.statLegacy, "Title", "textGreen") end
-    f.statLegacy:SetPoint("RIGHT", 0, 0)
-    local dot3 = legacyStatBtn:CreateTexture(nil, "ARTWORK")
-    dot3:SetSize(9, 9)
-    dot3:SetPoint("RIGHT", f.statLegacy, "LEFT", -6, 0)
-    dot3:SetTexture(AC.MEDIA_PATH .. "DotSoft.tga")
-    dot3:SetVertexColor(0.38, 0.90, 0.56, 0.96)
+    local function column(x, w, token)
+        local cell = CreateFrame("Button", nil, topStrip)
+        cell:SetPoint("TOPLEFT", x, -1)
+        cell:SetSize(w, 42)
+        if x > 0 then
+            local sep = cell:CreateTexture(nil, "ARTWORK")
+            sep:SetSize(1, 24)
+            sep:SetPoint("LEFT", 0, 0)
+            sep:SetColorTexture(0.76, 0.72, 0.65, 0.22)
+        end
+        local caption = cell:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+        local value = cell:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
+        AC.Theme.ApplyFont(caption, "Micro", "textSub")
+        AC.Theme.ApplyFont(value, "Section", token)
+        for _, fs in ipairs({ caption, value }) do
+            fs:SetWidth(w - 20)
+            fs:SetJustifyH("LEFT")
+            fs:SetWordWrap(false)
+        end
+        caption:SetPoint("TOPLEFT", 12, -5)
+        value:SetPoint("BOTTOMLEFT", 12, 5)
+        local hl = cell:CreateTexture(nil, "HIGHLIGHT")
+        hl:SetAllPoints(cell)
+        hl:SetColorTexture(0.60, 0.85, 0.92, 0.09)
+        cell.caption = caption
+        return cell, value
+    end
+    f.playedCell, f.statPlayed = column(0, 181, "textGold")
+    f.zoneCell, f.statFootprint = column(181, 172, "textPrimary")
+    f.legacyCell, f.statLegacy = column(353, 153, "textGreen")
+    f.sourceCell, f.statSource = column(506, 138, "textTeal")
+    f.playedCell:SetScript("OnClick", function() AC.OpenTab("journey", "classic") end)
+    f.zoneCell:SetScript("OnClick", function() AC.OpenTab("journey", "atlas") end)
+    f.sourceCell:SetScript("OnClick", AC.ShowSources)
+    f.sourceCell:SetScript("OnEnter", function(self)
+        if not GameTooltip then return end
+        GameTooltip:SetOwner(self, "ANCHOR_BOTTOM")
+        GameTooltip:SetText(L["数据来源"])
+        GameTooltip:AddLine(L["查看官方读数、本地累计和更新时间。"], 0.84, 0.82, 0.75)
+        GameTooltip:Show()
+    end)
+    f.sourceCell:SetScript("OnLeave", function() if GameTooltip then GameTooltip:Hide() end end)
+    local legacyStatBtn = f.legacyCell
     legacyStatBtn:SetScript("OnClick", function()
         AC.OpenTab("catalog")
     end)
@@ -556,16 +603,19 @@ local function CreateMainPanel()
     local closeBtn = C.CreatePillButton(f, "×", 26, 26, function()
         f:Hide()
     end)
+    closeBtn:SetSize(26, 26)
     closeBtn:SetPoint("TOPRIGHT", -12, -21)
 
     local helpBtn = C.CreatePillButton(f, "?", 26, 26, function()
         AC.Dialogs.ShowOnboarding(1)
     end)
+    helpBtn:SetSize(26, 26)
     helpBtn:SetPoint("RIGHT", closeBtn, "LEFT", -6, 0)
 
     local feedbackBtn = C.CreatePillButton(f, L["反馈"], 50, 26, function()
         if AC.ShowFeedbackDialog then AC.ShowFeedbackDialog() end
     end)
+    feedbackBtn:SetSize(64, 26)
     feedbackBtn:SetPoint("RIGHT", helpBtn, "LEFT", -6, 0)
     feedbackBtn:SetScript("OnEnter", function(self)
         self:SetBackdropBorderColor(0.95, 0.78, 0.36, 1)
@@ -587,6 +637,7 @@ local function CreateMainPanel()
             AC.QuickSearch.Toggle()
         end
     end, true)
+    searchBtn:SetSize(54, 26)
     searchBtn:SetPoint("RIGHT", feedbackBtn, "LEFT", -6, 0)
     searchBtn:SetScript("OnEnter", function(self)
         self:SetBackdropBorderColor(0.98, 0.82, 0.38, 1)
@@ -635,6 +686,11 @@ local function CreateMainPanel()
         end,
         records = function()
             return AC.ClassicViews.BuildProfileView(contentHost)
+        end,
+        dungeon_map = function()
+            return (VV and VV.BuildDungeonAtlasView)
+                and VV.BuildDungeonAtlasView(contentHost, vvCtx)
+                or AC.ClassicViews.BuildProfileView(contentHost)
         end,
         pvp = function()
             return (VV and VV.BuildPvPView)
@@ -753,6 +809,7 @@ local function CreateMainPanel()
 
     f:Hide()
     AC.uiFrame = f
+    AC.ApplyJournalScale()
     return f
 end
 
@@ -770,9 +827,23 @@ local function UpdateShellVisuals(tabOnly)
 
     local dataChanged = not dataFresh
     if dataChanged then
+        local f = AC.uiFrame
+        local quiet = AC.GetSetting("quietMode")
+        f.quietBtn.label:SetText(quiet and L["勿扰模式 · 已开启"] or L["勿扰模式 · 已关闭"])
+        f.quietBtn:SetActive(quiet)
+        f.playedCell.caption:SetText(L["累计时长"])
+        f.zoneCell.caption:SetText(L["足迹与航旅"])
+        f.legacyCell.caption:SetText(L["战团传承"])
+        f.sourceCell.caption:SetText(L["数据来源"] .. "  >")
+        local sourceText, token = L["未加载"], "textGold"
+        if AC.SourceStatus and AC.Profile and AC.Profile.GetSourceReport then
+            sourceText, token = AC.SourceStatus(AC.Profile.GetSourceReport(selectedCharKey))
+        end
+        AC.Theme.ApplyFont(f.statSource, "Section", token)
+        f.statSource:SetText(sourceText)
         if AC.uiFrame.brandText then AC.uiFrame.brandText:SetText(L["ForeverTale"]) end
         if AC.uiFrame.posterBtn and AC.uiFrame.posterBtn.label then AC.uiFrame.posterBtn.label:SetText(L["★ 旅行手账"]) end
-        if AC.uiFrame.noteBtn and AC.uiFrame.noteBtn.label then AC.uiFrame.noteBtn.label:SetText(L["随笔"]) end
+        if AC.uiFrame.noteBtn and AC.uiFrame.noteBtn.label then AC.uiFrame.noteBtn.label:SetText(selectedCharKey == AC.charKey and L["随笔"] or L["读随笔"]) end
         if AC.uiFrame.cfgBtn and AC.uiFrame.cfgBtn.label then AC.uiFrame.cfgBtn.label:SetText(L["设置"]) end
         if AC.uiFrame.feedbackBtn and AC.uiFrame.feedbackBtn.label then AC.uiFrame.feedbackBtn.label:SetText(L["反馈"]) end
         if AC.uiFrame.searchBtn and AC.uiFrame.searchBtn.label then AC.uiFrame.searchBtn.label:SetText(L["搜索"]) end
@@ -799,9 +870,9 @@ local function UpdateShellVisuals(tabOnly)
             AC.uiFrame.charNameText:SetTextColor(cr, cg, cb)
             local playedStr = AC.FormatPlayTime(ov.totalPlayedSec or 0)
             AC.uiFrame.charMetaText:SetText(string.format("Lv.%d %s · %s",
-                ov.level or 1, ov.meta.className or "", playedStr))
+                ov.level or 1, ov.meta.className or "", ov.meta.realm or ""))
             AC.uiFrame.rankSubText:SetText("v" .. AC.VERSION)
-            AC.uiFrame.statPlayed:SetText(string.format("Lv.%d · %s", ov.level or 1, playedStr))
+            AC.uiFrame.statPlayed:SetText(playedStr)
             AC.uiFrame.statFootprint:SetText(string.format(L["%d 图 · %d 航次"], ov.zonesVisited or 0, ov.totalFlights or 0))
         end
 
@@ -814,7 +885,7 @@ local function UpdateShellVisuals(tabOnly)
             elseif (s.total or 0) > 0 then
                 legStr = string.format(L["传承 %d/%d"], s.completed or 0, s.total)
             else
-                legStr = string.format(L["传承 %d"], s.completed or 0)
+                legStr = (s.completed or 0) > 0 and string.format(L["传承 %d"], s.completed) or "—"
             end
             AC.uiFrame.statLegacy:SetText(legStr)
         end
@@ -942,14 +1013,14 @@ local function UpdateShellVisuals(tabOnly)
                 else
                     if nb._ftSurface and nb._ftSurface.body then nb._ftSurface.body:Hide() end
                     nb.bar:Hide()
-                    nb.label:SetTextColor(0.78, 0.72, 0.62)
-                    if nb.badge then nb.badge:SetTextColor(0.56, 0.52, 0.44) end
+                    nb.label:SetTextColor(0.85, 0.81, 0.73)
+                    if nb.badge then nb.badge:SetTextColor(0.71, 0.68, 0.60) end
                     if nb.chev then
                         nb.chev:SetText(">")
                         nb.chev:SetTextColor(0.56, 0.50, 0.42)
                     end
                 end
-                navY = navY - 27
+                navY = navY - 29
 
                 if subs then
                     for _, sb in ipairs(subs) do
@@ -970,10 +1041,10 @@ local function UpdateShellVisuals(tabOnly)
                             else
                                 if sb._ftSurface and sb._ftSurface.body then sb._ftSurface.body:Hide() end
                                 sb.dot:SetColorTexture(0.50, 0.44, 0.36, 0.75)
-                                sb.label:SetTextColor(0.68, 0.64, 0.56)
+                                sb.label:SetTextColor(0.76, 0.73, 0.65)
                             end
                             sb:Show()
-                            navY = navY - 22
+                            navY = navY - 23
                         else
                             sb:Hide()
                         end
@@ -1148,6 +1219,9 @@ function AC.OpenTab(tabKey, subKey)
     elseif tabKey == "armory" and (subKey == "museum" or subKey == "mounts" or subKey == "collections") then
         tabKey = "collections"
         subKey = (subKey == "collections") and "collections" or "museum"
+    elseif tabKey == "dmap" or tabKey == "dungeon_map" or tabKey == "dungeonmap" then
+        subKey = "dungeon_map"
+        tabKey = "dungeons"
     elseif tabKey == "bosses" or tabKey == "boss" or tabKey == "dungeon" then
         subKey = subKey or "bosses"
         tabKey = "dungeons"

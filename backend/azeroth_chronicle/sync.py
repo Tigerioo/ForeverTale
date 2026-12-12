@@ -3,24 +3,25 @@
 from __future__ import annotations
 
 import argparse
+import hashlib
 import re
+import sqlite3
 import time
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
-from typing import Callable
+from typing import Any, Callable
 
 from watchdog.events import FileSystemEvent, FileSystemEventHandler
 from watchdog.observers import Observer
 
-from .db import DEFAULT_DB_PATH, get_connection, init_db, upsert_character_bundle
-from .lua_parser import parse_saved_variables
+from .db import DEFAULT_DB_PATH, get_connection, init_db, ts_to_iso, upsert_character_bundle
+from .saved_variables import latest_char_timestamp, parse_journal
 
 # WoW screenshot filename format: WoWScrnShot_112826_194512.jpg (MMDDYY_HHMMSS)
 _SCREENSHOT_RE = re.compile(r"WoWScrnShot_(\d{2})(\d{2})(\d{2})_(\d{2})(\d{2})(\d{2})")
 
 DEFAULT_MAC_WOW_ROOT = Path("/Applications/World of Warcraft")
 FLAVOR_DIRS = ("_forever_", "_classic_era_", "_classic_", "_retail_")
-SAVED_VARS_FILENAMES = ("ForeverTale.lua", "AzerothChronicle.lua")
 
 
 def _candidate_wow_roots() -> list[Path]:
@@ -62,7 +63,7 @@ def discover_saved_variables(wow_root: Path | None = None) -> list[Path]:
 
 
 def _build_screenshot_matcher(screenshots_dir: Path | None) -> Callable[[int | float | None], str] | None:
-    if not screenshots_dir or not screenshots_dir.exists():
+    if not screenshots_dir or not screenshots_dir.is_dir():
         return None
     indexed: list[tuple[float, str]] = []
     for f in screenshots_dir.iterdir():
@@ -71,50 +72,76 @@ def _build_screenshot_matcher(screenshots_dir: Path | None) -> Callable[[int | f
         m = _SCREENSHOT_RE.search(f.name)
         if m:
             mm, dd, yy, hh, mi, ss = map(int, m.groups())
-            dt = datetime(2000 + yy, mm, dd, hh, mi, ss)
+            try:
+                dt = datetime(2000 + yy, mm, dd, hh, mi, ss)
+            except ValueError:
+                continue
             indexed.append((dt.timestamp(), str(f)))
-        else:
-            indexed.append((f.stat().st_mtime, str(f)))
 
     if not indexed:
         return None
 
     def matcher(epoch_ts: int | float | None) -> str:
-        if not isinstance(epoch_ts, (int, float)):
+        if not isinstance(epoch_ts, (int, float)) or epoch_ts <= 0:
             return ""
         best_path = ""
-        best_diff = 20.0
+        best_diff = float("inf")
         for shot_ts, path in indexed:
             diff = abs(shot_ts - float(epoch_ts))
-            if diff <= best_diff:
+            if diff == best_diff:
+                best_path = ""  # equally close screenshots are ambiguous
+            elif diff < best_diff:
                 best_diff = diff
                 best_path = path
-        return best_path
+        return best_path if best_diff <= 20.0 else ""
 
     return matcher
+
+
+def _record_source(
+    conn: sqlite3.Connection,
+    guid: str,
+    kind: str,
+    root: dict[str, Any],
+    digest: str,
+    observed: str,
+) -> None:
+    conn.execute(
+        """
+        INSERT INTO character_sources
+          (char_guid, source_kind, schema_version, addon_version, source_sha256, observed_at, imported_at)
+        VALUES (?, ?, ?, ?, ?, ?, ?)
+        ON CONFLICT(char_guid) DO UPDATE SET
+            source_kind = excluded.source_kind,
+            schema_version = excluded.schema_version,
+            addon_version = excluded.addon_version,
+            source_sha256 = excluded.source_sha256,
+            observed_at = excluded.observed_at,
+            imported_at = excluded.imported_at
+        """,
+        (guid, kind, root.get("schemaVersion"), root.get("addonVersion"), digest, observed,
+         datetime.now(timezone.utc).isoformat()),
+    )
 
 
 def sync_lua_file(
     lua_path: Path | str,
     db_path: Path | str = DEFAULT_DB_PATH,
     screenshots_dir: Path | None = None,
+    *,
+    merged: bool = False,
 ) -> dict[str, dict[str, int]]:
     """Parse one ForeverTale.lua (or legacy AzerothChronicle.lua) file and upsert all characters into SQLite."""
     path = Path(lua_path)
-    init_db(db_path)
-    raw = path.read_text(encoding="utf-8")
-    parsed = parse_saved_variables(raw)
-    root = parsed.get("ForeverTaleDB") or parsed.get("AzerothChronicleDB")
-    if not isinstance(root, dict):
-        return {}
-
-    characters = root.get("characters") or {}
-    if not isinstance(characters, dict):
-        return {}
+    raw = path.read_bytes()
+    key, root = parse_journal(raw)
+    digest = hashlib.sha256(raw).hexdigest()
+    kind = "merged" if merged else ("savedvariables" if key == "ForeverTaleDB" else "legacy")
+    characters = root["characters"]
     account_heritage = root.get("accountHeritage")
     account_heritage_cats = root.get("accountHeritageCats")
 
-    if screenshots_dir is None:
+    if screenshots_dir is None and path.parent.name == "SavedVariables" and not merged:
         # Infer <wow_flavor>/Screenshots from <wow_flavor>/WTF/Account/<ACC>/SavedVariables/file.lua
         try:
             flavor_root = path.parents[4]
@@ -127,18 +154,49 @@ def sync_lua_file(
     matcher = _build_screenshot_matcher(screenshots_dir)
     summary: dict[str, dict[str, int]] = {}
 
+    init_db(db_path)
     with get_connection(db_path) as conn:
+        # Serialize the freshness check with the writes. A failure on any one
+        # character rolls back this entire file, including its provenance.
+        conn.execute("BEGIN IMMEDIATE")
         for char_guid, char_data in characters.items():
-            if isinstance(char_data, dict):
-                summary[str(char_guid)] = upsert_character_bundle(
-                    conn,
-                    str(char_guid),
-                    char_data,
-                    screenshot_matcher=matcher,
-                    account_heritage=account_heritage,
-                    account_heritage_cats=account_heritage_cats,
-                )
-        conn.commit()
+            observed = ts_to_iso(latest_char_timestamp(char_data))
+            prev = conn.execute(
+                """SELECT c.class_token, c.game_flavor, s.source_kind, s.observed_at
+                   FROM characters c LEFT JOIN character_sources s USING (char_guid)
+                   WHERE c.char_guid = ?""", (char_guid,),
+            ).fetchone()
+            if prev:
+                meta = char_data.get("meta", {})
+                if prev["source_kind"] == "demo" or any(
+                    meta.get(k) and prev[col] and meta[k] != prev[col]
+                    for k, col in (("classToken", "class_token"), ("flavor", "game_flavor"))
+                ):
+                    raise ValueError("同一角色标识对应不同的游戏版本、职业或演示记录，请核对存档")
+                if (prev["observed_at"] or "") > observed:
+                    raise ValueError("存档中的角色记录早于已导入数据，本次文件未导入")
+
+            # Schema v8 rewrites these streams in place, coalescing and folding
+            # older events into totals. Reconcile the complete projection together
+            # so each second and copper is counted once, even after a rollup.
+            if root.get("schemaVersion") == 8:
+                for stream, rollup, table in (
+                    ("goldLedger", "rolledUpGold", "gold_ledger"),
+                    ("zoneSessions", "zoneTimeTotals", "zone_sessions"),
+                ):
+                    if stream in char_data and (
+                        char_data[stream] or char_data.get(rollup) or char_data.get("summary", {}).get(rollup)
+                    ):
+                        conn.execute(f"DELETE FROM {table} WHERE char_guid = ?", (char_guid,))
+                        if table == "gold_ledger":
+                            conn.execute("DELETE FROM gold_rollup_counts WHERE char_guid = ?", (char_guid,))
+            summary[char_guid] = upsert_character_bundle(
+                conn, char_guid, char_data, screenshot_matcher=matcher,
+                account_heritage=account_heritage, account_heritage_cats=account_heritage_cats,
+            )
+            _record_source(conn, char_guid, kind, root, digest, observed)
+        if path.read_bytes() != raw:
+            raise ValueError("导入过程中存档已发生变化，已撤销本次导入，请重试")
     return summary
 
 
@@ -146,7 +204,7 @@ class _SavedVarsHandler(FileSystemEventHandler):
     def __init__(self, target_files: set[Path], db_path: Path) -> None:
         self._targets = {p.resolve() for p in target_files}
         self._db_path = db_path
-        self._last_sync: dict[Path, float] = {}
+        self._last_sync: dict[Path, tuple[int, int, int]] = {}
 
     def on_modified(self, event: FileSystemEvent) -> None:
         self._handle(Path(str(event.src_path)))
@@ -154,32 +212,45 @@ class _SavedVarsHandler(FileSystemEventHandler):
     def on_created(self, event: FileSystemEvent) -> None:
         self._handle(Path(str(event.src_path)))
 
+    def on_moved(self, event: FileSystemEvent) -> None:
+        self._handle(Path(str(event.dest_path)))
+
+    @staticmethod
+    def _signature(path: Path) -> tuple[int, int, int]:
+        info = path.stat()
+        return info.st_ino, info.st_size, info.st_mtime_ns
+
     def _handle(self, path: Path) -> None:
         resolved = path.resolve()
-        if resolved.name not in SAVED_VARS_FILENAMES:
+        if resolved not in self._targets:
             return
-        if self._targets and resolved not in self._targets:
-            return
-        now = time.monotonic()
-        if now - self._last_sync.get(resolved, 0.0) < 1.5:
-            return
-        self._last_sync[resolved] = now
-        time.sleep(0.3)  # let WoW finish flushing the file
-        try:
-            res = sync_lua_file(resolved, self._db_path)
-            print(f"[ForeverTale] Synced {resolved.name}: {res}", flush=True)
-        except Exception as exc:  # noqa: BLE001
-            print(f"[ForeverTale] Sync warning for {resolved}: {exc}", flush=True)
+        # Deduplicate only successfully imported versions. A time-based cooldown
+        # loses the final flush if the first event arrives during a partial write.
+        delays = (0.15, 0.3, 0.6)
+        for delay in delays:
+            try:
+                before = self._signature(resolved)
+                if self._last_sync.get(resolved) == before:
+                    return
+                time.sleep(delay)
+                if before != self._signature(resolved):
+                    continue
+                res = sync_lua_file(resolved, self._db_path)
+                if before != self._signature(resolved):
+                    continue
+                self._last_sync[resolved] = before
+                print(f"[ForeverTale] Synced {resolved.name}: {res}", flush=True)
+                return
+            except Exception as exc:  # Keep watching after a failed or incomplete write.
+                if delay == delays[-1]:
+                    print(f"[ForeverTale] Sync warning for {resolved}: {exc}", flush=True)
+                    return
+        print(f"[ForeverTale] File still changing, waiting for next event: {resolved}", flush=True)
 
 
 def watch_saved_variables(lua_paths: list[Path], db_path: Path = DEFAULT_DB_PATH) -> None:
     """Continuously watch SavedVariables directories and sync on every logout/reload."""
     init_db(db_path)
-    for p in lua_paths:
-        if p.exists():
-            res = sync_lua_file(p, db_path)
-            print(f"[ForeverTale] Initial sync {p}: {res}", flush=True)
-
     observer = Observer()
     handler = _SavedVarsHandler(set(lua_paths), db_path)
     watched_dirs = {p.parent.resolve() for p in lua_paths}
@@ -190,11 +261,16 @@ def watch_saved_variables(lua_paths: list[Path], db_path: Path = DEFAULT_DB_PATH
 
     observer.start()
     try:
+        for p in lua_paths:
+            if p.exists():
+                handler._handle(p)
         while True:
             time.sleep(1.0)
     except KeyboardInterrupt:
+        pass
+    finally:
         observer.stop()
-    observer.join()
+        observer.join()
 
 
 def seed_demo_data(db_path: Path | str = DEFAULT_DB_PATH) -> dict[str, int]:
@@ -640,8 +716,15 @@ def seed_demo_data(db_path: Path | str = DEFAULT_DB_PATH) -> dict[str, int]:
     }
 
     with get_connection(db_path) as conn:
+        conn.execute("BEGIN IMMEDIATE")
+        row = conn.execute(
+            """SELECT source_kind FROM characters LEFT JOIN character_sources USING (char_guid)
+               WHERE char_guid = ?""", (char_guid,),
+        ).fetchone()
+        if row and row["source_kind"] != "demo":
+            raise ValueError("演示角色与本地角色标识冲突，未写入演示数据")
         counts = upsert_character_bundle(conn, char_guid, demo_char)
-        conn.commit()
+        _record_source(conn, char_guid, "demo", {}, "", "")
     return counts
 
 

@@ -6,6 +6,7 @@ sequences, inline comments (`-- [1]`), nested tables, and mixed arrays/dicts.
 
 from __future__ import annotations
 
+import math
 from dataclasses import dataclass
 from typing import Any
 
@@ -38,7 +39,9 @@ def _tokenize(src: str) -> list[_Token]:
         if ch == "-" and i + 1 < n and src[i + 1] == "-":
             if src[i : i + 4] == "--[[":
                 end = src.find("]]", i + 4)
-                i = n if end == -1 else end + 2
+                if end == -1:
+                    raise LuaParseError(f"Unterminated block comment at position {i}")
+                i = end + 2
             else:
                 nl = src.find("\n", i + 2)
                 i = n if nl == -1 else nl + 1
@@ -55,15 +58,23 @@ def _tokenize(src: str) -> list[_Token]:
             quote = ch
             start = i
             i += 1
-            buf: list[str] = []
+            # Numeric escapes are individual *bytes* in Lua. Decode the complete
+            # string once, including any multibyte UTF-8 characters they encode.
+            buf = bytearray()
+            chunk = i
             while i < n and src[i] != quote:
                 c = src[i]
                 if c == "\\":
+                    buf.extend(src[chunk:i].encode("utf-8"))
                     i += 1
                     if i >= n:
                         raise LuaParseError(f"Unterminated escape at position {start}")
                     esc = src[i]
                     escape_map = {
+                        "a": "\a",
+                        "b": "\b",
+                        "f": "\f",
+                        "v": "\v",
                         "n": "\n",
                         "r": "\r",
                         "t": "\t",
@@ -72,25 +83,35 @@ def _tokenize(src: str) -> list[_Token]:
                         "'": "'",
                     }
                     if esc in escape_map:
-                        buf.append(escape_map[esc])
+                        buf.append(ord(escape_map[esc]))
                         i += 1
                     elif esc.isdigit():
                         # Lua decimal escape \ddd (up to 3 digits)
                         j = i
                         while j < min(n, i + 3) and src[j].isdigit():
                             j += 1
-                        buf.append(chr(int(src[i:j])))
+                        code = int(src[i:j])
+                        if code > 255:
+                            raise LuaParseError(f"Invalid byte escape at position {i}")
+                        buf.append(code)
                         i = j
                     else:
-                        buf.append(esc)
+                        buf.extend(esc.encode("utf-8"))
                         i += 1
+                    chunk = i
                 else:
-                    buf.append(c)
+                    if c in "\r\n":
+                        raise LuaParseError(f"Unescaped newline at position {i}")
                     i += 1
             if i >= n:
                 raise LuaParseError(f"Unterminated string starting at position {start}")
+            buf.extend(src[chunk:i].encode("utf-8"))
             i += 1  # consume closing quote
-            tokens.append(_Token("STRING", "".join(buf), start))
+            try:
+                text = buf.decode("utf-8")
+            except UnicodeDecodeError as exc:
+                raise LuaParseError(f"Invalid UTF-8 escape at position {start}") from exc
+            tokens.append(_Token("STRING", text, start))
             continue
 
         # Numbers (including negative and scientific notation)
@@ -115,7 +136,12 @@ def _tokenize(src: str) -> list[_Token]:
                 else:
                     break
             raw = src[start:i]
-            val: int | float = float(raw) if (has_dot or has_exp) else int(raw)
+            try:
+                val: int | float = float(raw) if (has_dot or has_exp) else int(raw)
+            except ValueError as exc:
+                raise LuaParseError(f"Invalid number at position {start}") from exc
+            if isinstance(val, float) and not math.isfinite(val):
+                raise LuaParseError(f"Number out of range at position {start}")
             tokens.append(_Token("NUMBER", val, start))
             continue
 
@@ -165,6 +191,8 @@ class _Parser:
         result: dict[str, Any] = {}
         while self._peek().kind != "EOF":
             name_tok = self._expect("IDENT")
+            if name_tok.value in result:
+                raise LuaParseError(f"Duplicate SavedVariables assignment at pos {name_tok.pos}")
             self._expect("=")
             result[name_tok.value] = self._parse_value()
             if self._peek().kind == ";":
@@ -190,24 +218,26 @@ class _Parser:
             if tok.kind == "[":
                 self._advance()
                 key = self._parse_value()
+                if isinstance(key, float) and key.is_integer():
+                    key = int(key)
+                if isinstance(key, bool) or not isinstance(key, (int, str)):
+                    raise LuaParseError(f"Unsupported SavedVariables key at pos {tok.pos}")
                 self._expect("]")
                 self._expect("=")
-                val = self._parse_value()
-                items[key] = val
             elif tok.kind == "IDENT" and self._peek(1).kind == "=":
                 key = self._advance().value
                 self._expect("=")
-                val = self._parse_value()
-                items[key] = val
             else:
-                val = self._parse_value()
-                while next_array_idx in items:
-                    next_array_idx += 1
-                items[next_array_idx] = val
+                key = next_array_idx
                 next_array_idx += 1
+            if key in items:
+                raise LuaParseError(f"Duplicate SavedVariables table key at pos {tok.pos}")
+            items[key] = self._parse_value()
 
             if self._peek().kind in (",", ";"):
                 self._advance()
+            elif self._peek().kind != "}":
+                raise LuaParseError(f"Expected a separator at pos {self._peek().pos}")
 
         self._expect("}")
 

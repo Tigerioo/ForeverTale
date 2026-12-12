@@ -328,12 +328,39 @@ function VV.BuildHeroCodexView(parent, ctx)
 
     v.storyText = storyCard:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
     v.storyText:SetPoint("TOPLEFT", 14, -29)
-    v.storyText:SetWidth(536)
+    v.storyText:SetSize(536, 58)
+    v.storyText:SetJustifyV("TOP")
+    local readStory = CreateFrame("Frame", nil, storyCard)
+    readStory:SetPoint("TOPLEFT", 14, -29)
+    readStory:SetSize(536, 58)
+    readStory:EnableMouse(true)
+    readStory:SetScript("OnEnter", function(self)
+        if not GameTooltip then return end
+        GameTooltip:SetOwner(self, "ANCHOR_TOP")
+        GameTooltip:SetText(v.storyText:GetText() or "", 0.96, 0.89, 0.76, 1, true)
+        GameTooltip:Show()
+    end)
+    readStory:SetScript("OnLeave", function() if GameTooltip then GameTooltip:Hide() end end)
     v.storyText:SetJustifyH("LEFT")
     v.storyText:SetSpacing(3)
     v.storyText:SetTextColor(0.93, 0.88, 0.77)
 
-    local noteBar = CreateFrame("Frame", nil, storyCard)
+    local noteBar = CreateFrame("Button", nil, storyCard)
+    noteBar:SetScript("OnClick", function()
+        AC.Drill.Push("chronicle_archive", { filter = "note" }, L["完整编年史档案"])
+    end)
+    noteBar:SetScript("OnEnter", function(self)
+        self:SetBackdropBorderColor(0.88, 0.72, 0.44, 1)
+        if not GameTooltip then return end
+        GameTooltip:SetOwner(self, "ANCHOR_TOP")
+        GameTooltip:SetText(L["随笔档案 >"])
+        GameTooltip:AddLine(v.latestNote:GetText() or "", 0.96, 0.89, 0.76, true)
+        GameTooltip:Show()
+    end)
+    noteBar:SetScript("OnLeave", function(self)
+        self:SetBackdropBorderColor(0.36, 0.28, 0.18, 0.65)
+        if GameTooltip then GameTooltip:Hide() end
+    end)
     noteBar:SetPoint("BOTTOMLEFT", 12, 8)
     noteBar:SetSize(540, 30)
     C.ApplyBox(noteBar, { 0.055, 0.048, 0.040, 0.92 }, { 0.36, 0.28, 0.18, 0.65 }, 1)
@@ -346,7 +373,7 @@ function VV.BuildHeroCodexView(parent, ctx)
 
     v.latestNote = noteBar:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
     v.latestNote:SetPoint("LEFT", 12, 0)
-    v.latestNote:SetWidth(404)
+    v.latestNote:SetWidth(384)
     v.latestNote:SetJustifyH("LEFT")
     v.latestNote:SetWordWrap(false)
     v.latestNote:SetTextColor(0.80, 0.73, 0.60)
@@ -390,7 +417,7 @@ function VV.BuildHeroCodexView(parent, ctx)
     v.tickLeftTxt:SetJustifyH("LEFT")
     v.tickLeftTxt:SetWordWrap(false)
     v.tickLeft:SetScript("OnClick", function()
-        if AC.Drill then AC.Drill.Push("chronicle", {}, L["完整编年史档案"]) end
+        if AC.Drill then AC.Drill.Push("chronicle_archive", {}, L["完整编年史档案"]) end
     end)
 
     v.tickRight = CreateFrame("Button", nil, ribCard)
@@ -473,6 +500,12 @@ function VV.BuildHeroCodexView(parent, ctx)
         end
     end)
     v.nextActionBar = naBar
+    v.archiveBtn = C.CreatePillButton(v, L["完整编年史档案"], 278, 34, function()
+        AC.Drill.Push("chronicle_archive", {}, L["完整编年史档案"])
+    end)
+    v.archiveBtn:SetPoint("TOPLEFT", 290, BODY_TOP - 342)
+    v.sourceBtn = C.CreatePillButton(v, L["数据来源"], 278, 34, AC.ShowSources)
+    v.sourceBtn:SetPoint("TOPLEFT", 576, BODY_TOP - 342)
 
     -- Right Bottom (564 x 148): 3 Spacious Medallion Doors (180 x 148 each!)
     v.doors = {}
@@ -489,21 +522,40 @@ function VV.BuildHeroCodexView(parent, ctx)
 
         dc.head = dc:CreateFontString(nil, "OVERLAY", "GameFontNormal")
         dc.head:SetPoint("TOPLEFT", 12, -10)
+        dc.head:SetWidth(138)
+        dc.head:SetJustifyH("LEFT")
+        dc.head:SetWordWrap(false)
         dc.head:SetText(L[ds.title])
         dc.head:SetTextColor(ds.accent[1], ds.accent[2], ds.accent[3])
 
         dc.go = dc:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
         dc.go:SetPoint("TOPRIGHT", -10, -11)
-        dc.go:SetText(L[ds.go])
+        dc.go:SetText(">")
         dc.go:SetTextColor(0.58, 0.52, 0.44)
 
         dc.big = dc:CreateFontString(nil, "OVERLAY", "GameFontNormalHuge")
         dc.big:SetPoint("TOPLEFT", 12, -40)
-        dc.big:SetTextColor(0.99, 0.93, 0.76)
+        AC.Theme.ApplyFont(dc.big, "Display", "textPrimary")
+        dc.big:SetWidth(156)
+        dc.big:SetJustifyH("LEFT")
+        dc.big:SetWordWrap(false)
+        local track = dc:CreateTexture(nil, "ARTWORK")
+        track:SetPoint("TOPLEFT", 12, -70)
+        track:SetSize(156, 3)
+        track:SetColorTexture(0.65, 0.65, 0.65, 0.2)
+        local fill = dc:CreateTexture(nil, "OVERLAY")
+        fill:SetPoint("TOPLEFT", track)
+        fill:SetColorTexture(ds.accent[1], ds.accent[2], ds.accent[3], 0.85)
+        function dc:SetProgress(n, total)
+            local ratio = total and total > 0 and math.min(1, (n or 0) / total) or 0
+            fill:SetSize(math.max(1, 156 * ratio), 3)
+            fill:SetShown(ratio > 0)
+        end
 
         dc.mid = dc:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
         dc.mid:SetPoint("TOPLEFT", 12, -82)
-        dc.mid:SetWidth(156)
+        dc.mid:SetSize(156, 36)
+        dc.mid:SetJustifyV("TOP")
         dc.mid:SetJustifyH("LEFT")
         dc.mid:SetSpacing(3)
         dc.mid:SetTextColor(0.52, 0.88, 0.84)
@@ -515,8 +567,20 @@ function VV.BuildHeroCodexView(parent, ctx)
         dc.foot:SetWordWrap(false)
         dc.foot:SetTextColor(0.64, 0.58, 0.49)
 
-        dc:SetScript("OnEnter", function(self) self:SetBackdropBorderColor(0.96, 0.78, 0.36, 1) end)
-        dc:SetScript("OnLeave", function(self) self:SetBackdropBorderColor(0.44, 0.35, 0.22, 0.80) end)
+        dc:SetScript("OnEnter", function(self)
+            self:SetBackdropBorderColor(0.96, 0.78, 0.36, 1)
+            if not GameTooltip then return end
+            GameTooltip:SetOwner(self, "ANCHOR_TOP")
+            GameTooltip:SetText(L[ds.title] .. "  ·  " .. L[ds.go])
+            for _, line in ipairs({ self.big, self.mid, self.foot }) do
+                GameTooltip:AddLine(line:GetText() or "", 0.9, 0.86, 0.77, true)
+            end
+            GameTooltip:Show()
+        end)
+        dc:SetScript("OnLeave", function(self)
+            self:SetBackdropBorderColor(0.44, 0.35, 0.22, 0.80)
+            if GameTooltip then GameTooltip:Hide() end
+        end)
         dc:SetScript("OnClick", function()
             if ds.tab == "armory" and AC.OpenLevelSnapshotView then
                 AC.OpenLevelSnapshotView()
@@ -539,7 +603,7 @@ function VV.BuildHeroCodexView(parent, ctx)
         local maxOff = math.max(0, total - MAX_VISIBLE_CARDS)
         if self._rosterOffset > maxOff then self._rosterOffset = maxOff end
         if self._rosterOffset < 0 then self._rosterOffset = 0 end
-        if maxOff > 0 and selectedKey then
+        if maxOff > 0 and selectedKey and self._lastRosterSelection ~= selectedKey then
             for idx, ch in ipairs(chars) do
                 if ch.guid == selectedKey then
                     if idx <= self._rosterOffset then
@@ -552,6 +616,7 @@ function VV.BuildHeroCodexView(parent, ctx)
             end
         end
 
+        self._lastRosterSelection = selectedKey
         local needPager = total > MAX_VISIBLE_CARDS
         self.prevRosterBtn:SetShown(needPager)
         self.nextRosterBtn:SetShown(needPager)
@@ -859,7 +924,7 @@ function VV.BuildHeroCodexView(parent, ctx)
             self.offlinePanel:Show()
         end
 
-        local equipped, eval = {}, { unlocked = 0, total = 45, stamps = {} }
+        local equipped, eval = {}, { unlocked = 0, stamps = {} }
         if AC.Stamps then
             equipped, eval = AC.Stamps.GetEquippedForCover(charKey)
         end
@@ -920,7 +985,7 @@ function VV.BuildHeroCodexView(parent, ctx)
         if AC.Stamps and AC.Stamps.BuildDailyNarrative then
             self.storyText:SetText(AC.Stamps.BuildDailyNarrative(charKey))
         end
-        local noteStr = L["暂无随笔 · 可点左下「记随笔」记录"]
+        local noteStr = isLive and L["暂无随笔 · 点击左下角「随笔」记录"] or L["随笔档案 >"]
         for i = #((db and db.milestones) or {}), 1, -1 do
             local m = db.milestones[i]
             if m.type == "custom_note" and m.title and m.title ~= "" then
@@ -935,25 +1000,35 @@ function VV.BuildHeroCodexView(parent, ctx)
         local curZone = (isLive and AC.GetPlayerMapInfo and select(2, AC.GetPlayerMapInfo())) or topZone
         self.nowCallout:SetText(string.format(L["★ 当前 Lv.%d · 本级已历 %s · %s"], curLv, AC.FormatPlayTime(ov.levelPlayedSec or 0), curZone))
 
-        local snapLevels = (AC.LevelSnapshots and select(1, AC.LevelSnapshots.GetAllSnapshots(charKey))) or {}
-        local snapSet = {}
-        for _, slv in ipairs(snapLevels) do snapSet[slv] = true end
-
-        local anchors = {}
-        local function addAnchor(lv, label, state)
-            table.insert(anchors, { lv = lv, label = label, state = state, hasSnap = snapSet[lv] == true })
+        local snapLevels, snapMap = {}, {}
+        if AC.LevelSnapshots then snapLevels, snapMap = AC.LevelSnapshots.GetAllSnapshots(charKey) end
+        local anchors, seen = {}, {}
+        local function addAnchor(lv, label)
+            if seen[lv] then return end
+            seen[lv] = true
+            local state = lv == curLv and "current" or (lv < curLv and "done" or "future")
+            local snap = snapMap[lv]
+            anchors[#anchors + 1] = { lv = lv, label = label, state = state, hasSnap = snap ~= nil,
+                backfill = snap and snap.source == "backfill" }
         end
-        addAnchor(1, L["初入艾泽"], curLv > 1 and "done" or "current")
-        local mid1 = math.max(2, math.min(18, math.floor(curLv * 0.45)))
-        local mid2 = math.max(mid1 + 1, math.min(curLv - 1, math.floor(curLv * 0.8)))
-        if curLv >= 6 then addAnchor(mid1, L["初出茅庐"], "done") else addAnchor(10, L["初出茅庐"], "future") end
-        if curLv >= 14 and mid2 > mid1 then addAnchor(mid2, L["崭露头角"], "done") else addAnchor(25, L["崭露头角"], "future") end
-        if curLv > 1 and curLv < 60 then
-            addAnchor(curLv, L["正在书写"], "current")
+        addAnchor(curLv, L["正在书写"])
+        addAnchor(1, L["初入艾泽"])
+        addAnchor(60, L["传奇加冕"])
+        -- Keep the ribbon ordered. Prefer real records spread across the journey.
+        for _, threshold in ipairs({ 10, 25, 40 }) do
+            local best
+            for _, lv in ipairs(snapLevels) do
+                if not seen[lv] and lv < curLv and (not best or math.abs(lv - threshold) < math.abs(best - threshold)) then
+                    best = lv
+                end
+            end
+            if best then
+                addAnchor(best, snapMap[best].source == "backfill" and L["装备回溯"] or L["装备快照"])
+            elseif threshold > curLv then
+                addAnchor(threshold, L["待抵达"])
+            end
         end
-        if curLv < 40 then addAnchor(40, L["小马圆梦"], "future") elseif curLv >= 40 and curLv < 60 then addAnchor(40, L["铁骑加身"], "done") end
-        addAnchor(60, L["传奇加冕"], curLv >= 60 and "current" or "future")
-        while #anchors > 6 do table.remove(anchors, 2) end
+        table.sort(anchors, function(a, b) return a.lv < b.lv end)
 
         local coords = {}
         local nNodes = #anchors
@@ -1030,7 +1105,9 @@ function VV.BuildHeroCodexView(parent, ctx)
                 if GameTooltip then
                     GameTooltip:SetOwner(s, "ANCHOR_TOP")
                     GameTooltip:SetText(string.format("Lv.%d · %s", targetLv, a.label), 0.96, 0.82, 0.44)
-                    GameTooltip:AddLine(a.hasSnap and L["已有装备快照 — 点击进入「时光试衣镜」"] or L["点击打开「时光试衣镜」浏览等级成长"], 0.52, 0.92, 0.86)
+                    local hint = a.backfill and L["根据当时留存的装备记录还原，部分部位可能缺失。"]
+                        or (a.hasSnap and L["已有装备快照 — 点击进入「时光试衣镜」"] or L["此等级暂无快照，点击浏览其他等级。"])
+                    GameTooltip:AddLine(hint, 0.52, 0.92, 0.86, true)
                     GameTooltip:Show()
                 end
             end)
@@ -1054,13 +1131,15 @@ function VV.BuildHeroCodexView(parent, ctx)
             local rem = math.max(1, (near1.max or 1) - (near1.cur or 0))
             self.tickRightTxt:SetText(string.format(L["探索 %s · 差 %d 处制霸 >"], near1.zoneName or near1.name, rem))
         else
-            self.tickRightTxt:SetText(L["探索双大陆 43 处秘境 >"])
+            self.tickRightTxt:SetText(L["打开双大陆探索地图 >"])
         end
 
         -- Refresh Context-Aware #1 "Next Best Action" Bar
         if self.nextActionBar then
             local topRec = (AC.NextAction and AC.NextAction.GetTopAction)
                 and AC.NextAction.GetTopAction(charKey) or nil
+            self.archiveBtn:SetShown(not topRec)
+            self.sourceBtn:SetShown(not topRec)
             self.nextActionBar._rec = topRec
             if topRec then
                 local isTeal = (topRec.accent == "teal")
@@ -1086,8 +1165,13 @@ function VV.BuildHeroCodexView(parent, ctx)
             end
         end
 
+        local function progressText(n, total)
+            if not total or total <= 0 then return "—" end
+            return string.format("%d |cFFB0A89B/ %d|r", n or 0, total)
+        end
+        self.doors[1]:SetProgress(eval.unlocked, eval.total)
         local secTag = ((eval.secretUnlocked or 0) > 0) and string.format(" |cFFFF6E6E+%d|r", eval.secretUnlocked) or ""
-        self.doors[1].big:SetText(string.format("%d |cFF8A7E6A/ %d|r", eval.unlocked or 0, eval.total or 58) .. secTag)
+        self.doors[1].big:SetText(progressText(eval.unlocked, eval.total) .. secTag)
         local nextSeal = nil
         for _, s in ipairs(eval.stamps or {}) do
             if not s.isMaxed and not s.isSecret and (not nextSeal or (s.pct or 0) > (nextSeal.pct or 0)) then
@@ -1095,16 +1179,18 @@ function VV.BuildHeroCodexView(parent, ctx)
             end
         end
         local crRank = eval.collectorRank or { title = L["初入艾泽集邮客"], hex = "|cFFD49664" }
-        self.doors[1].mid:SetText(nextSeal and string.format(L["冲刺：%s %d%%"], nextSeal.nextName or nextSeal.name, nextSeal.pct or 0) or L["全印章传世圆满！"])
-        self.doors[1].foot:SetText(string.format("%s★ %d/%d · %d%s|r",
-            crRank.hex or "|cFFF8D264", eval.earnedStars or 0, eval.totalStars or 277, eval.score or 0, L["分"]))
+        self.doors[1].mid:SetText(nextSeal and string.format(L["冲刺：%s %d%%"], nextSeal.nextName or nextSeal.name, nextSeal.pct or 0) or ((eval.total or 0) > 0 and L["全印章传世圆满！"] or "—"))
+        self.doors[1].foot:SetText((eval.totalStars or 0) > 0 and string.format("%s★ %d/%d · %d%s|r",
+            crRank.hex or "|cFFF8D264", eval.earnedStars or 0, eval.totalStars, eval.score or 0, L["分"]) or "—")
 
         local legSum = hp.summary or {}
-        self.doors[2].big:SetText(string.format("%d |cFF8A7E6A/ %d|r", legSum.zoneExploreCompleted or 0, legSum.zoneExploreTotal or 43))
+        self.doors[2]:SetProgress(legSum.zoneExploreCompleted, legSum.zoneExploreTotal)
+        self.doors[2].big:SetText(progressText(legSum.zoneExploreCompleted, legSum.zoneExploreTotal))
         self.doors[2].mid:SetText(string.format(L["差 1-3 处可制霸：%d 图"], #(hp.nearZones or {})))
         self.doors[2].foot:SetText(string.format(L["%d 航次 · 踏足 %d 图"], ov.totalFlights or 0, ov.zonesVisited or 0))
 
-        self.doors[3].big:SetText(string.format("%d |cFF8A7E6A%s|r", #snapLevels, L["级定格"]))
+        self.doors[3]:SetProgress(#snapLevels, curLv)
+        self.doors[3].big:SetText(string.format("%d |cFFB0A89B%s|r", #snapLevels, L["级定格"]))
         self.doors[3].mid:SetText(L["3D 还原每级全身穿搭"])
         self.doors[3].foot:SetText(L["支持 1->60 变装回放"])
 

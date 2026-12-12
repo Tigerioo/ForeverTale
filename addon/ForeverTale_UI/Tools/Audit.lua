@@ -363,12 +363,21 @@ function AC.RunClientAudit()
     local ov = AC.Analytics and AC.Analytics.GetOverview and AC.Analytics.GetOverview(AC.charKey) or nil
     if db and ov then
         local totalPlayed = ov.totalPlayedSec or 0
-        local sessActive, sessAfk = 0, 0
+        local rolled = db.summary.rolledUpSessions or {}
+        local sessActive, sessAfk = rolled.activeSeconds or 0, rolled.afkSeconds or 0
         for _, s in ipairs(db.sessions or {}) do
             sessActive = sessActive + (s.activeSeconds or 0)
             sessAfk = sessAfk + (s.afkSeconds or 0)
         end
         local zoneWildSec, zoneCapSec = 0, 0
+        for _, bucket in pairs(db.summary.zoneTimeTotals or {}) do
+            local sec = bucket.s or bucket.activeSeconds or 0
+            if AC.IsCapitalCity and AC.IsCapitalCity(bucket.m or bucket.mapId, bucket.z or bucket.zone) then
+                zoneCapSec = zoneCapSec + sec
+            else
+                zoneWildSec = zoneWildSec + sec
+            end
+        end
         for _, zs in ipairs(db.zoneSessions or {}) do
             local sec = zs.activeSeconds or 0
             if AC.IsCapitalCity and AC.IsCapitalCity(zs.mapId, zs.zone) then
@@ -388,14 +397,20 @@ function AC.RunClientAudit()
         end
         local zoneAllSec = zoneWildSec + zoneCapSec
 
-        push(string.format("  Time: /played=%ds (%.2fh) | sessionsActive=%ds | zoneAll=%ds (wild=%ds + capital=%ds) | legacyAfk=%ds",
+        struct.eventErrors = AC.metrics.eventErrors
+        struct.lastFailedEvent = AC.metrics.lastFailedEvent
+        struct.lastFailureAt = AC.metrics.lastFailureAt
+        push(string.format("  Event handler failures this login: %d | last=%s | at=%s",
+            struct.eventErrors, struct.lastFailedEvent or "-", struct.lastFailureAt and date("%Y-%m-%d %H:%M", struct.lastFailureAt) or "-"))
+        push(string.format("  Time: played=%ds (%.2fh) | sessionsActive=%ds | zoneAll=%ds (wild=%ds + capital=%ds) | legacyAfk=%ds",
             totalPlayed, totalPlayed / 3600, sessActive, zoneAllSec, zoneWildSec, zoneCapSec, sessAfk))
-        push(string.format("  Quests: unified=%d | official=%d | tracked=%d",
-            ov.totalQuests or 0, ov.officialQuests or 0, ov.trackedQuests or 0))
-        push(string.format("  Kills:  unified=%d | official=%d | tracked=%d",
-            ov.totalKills or 0, ov.officialKills or 0, ov.trackedKills or 0))
-        push(string.format("  Deaths: unified=%d | official=%d | tracked=%d",
-            ov.totalDeaths or 0, ov.officialDeaths or 0, ov.trackedDeaths or 0))
+        for _, field in ipairs({ "quests", "kills", "deaths" }) do
+            local metric = ov.sources[field]
+            local known = metric.official ~= nil or metric.trackedKnown
+            push(string.format("  %s: unified=%s | official=%s | tracked=%s | source=%s", field,
+                known and tostring(metric.value) or "-", tostring(metric.official or "-"),
+                metric.trackedKnown and tostring(metric.tracked) or "-", known and metric.source or "-"))
+        end
         push(string.format("  Heritage: LP=%d/%d | ZE=%d/%d | raw=%d/%d",
             ov.legacyPointsCompleted or 0, ov.legacyPointsTotal or 0,
             ov.zoneExploreCompleted or 0, ov.zoneExploreTotal or 0,
@@ -437,13 +452,13 @@ function AC.RunClientAudit()
             zoneWildSec = zoneWildSec,
             zoneCapSec = zoneCapSec,
             questsUnified = ov.totalQuests or 0,
-            questsOfficial = ov.officialQuests or 0,
+            questsOfficial = ov.sources.quests.official,
             questsTracked = ov.trackedQuests or 0,
             killsUnified = ov.totalKills or 0,
-            killsOfficial = ov.officialKills or 0,
+            killsOfficial = ov.sources.kills.official,
             killsTracked = ov.trackedKills or 0,
             deathsUnified = ov.totalDeaths or 0,
-            deathsOfficial = ov.officialDeaths or 0,
+            deathsOfficial = ov.sources.deaths.official,
             deathsTracked = ov.trackedDeaths or 0,
             legacyPointsCompleted = ov.legacyPointsCompleted or 0,
             legacyPointsTotal = ov.legacyPointsTotal or 0,

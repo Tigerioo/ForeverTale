@@ -491,6 +491,44 @@ local function ComputeCandidates(charKey)
     end
 
     -- ------------------------------------------------------------------------
+    -- 7B. Warband Alt Rested XP Cap Alert (>= 140% offline rested XP ready)
+    -- ------------------------------------------------------------------------
+    if ForeverTaleDB and type(ForeverTaleDB.characters) == "table"
+        and AC.Analytics and AC.Analytics.ProjectRestedXP then
+        local bestAlt, bestPct, bestLv = nil, 0, 1
+        for k, altDb in pairs(ForeverTaleDB.characters) do
+            if k ~= charKey and type(altDb) == "table" then
+                local altLv = (altDb.summary and altDb.summary.currentLevel) or 1
+                if altLv < 60 then
+                    local rested = AC.Analytics.ProjectRestedXP(altDb, false)
+                    local rPct = rested and tonumber(rested.pct) or 0
+                    if rPct >= 140 and (rPct > bestPct or (rPct == bestPct and altLv > bestLv)) then
+                        bestAlt = altDb
+                        bestPct = rPct
+                        bestLv = altLv
+                    end
+                end
+            end
+        end
+        if bestAlt and bestAlt.meta and bestAlt.meta.name then
+            local altName = bestAlt.meta.name
+            local pctInt = math.floor(bestPct + 0.5)
+            push({
+                kind = "alt_rested_full",
+                score = (pctInt >= 150) and 82 or 77,
+                accent = "teal",
+                badge = L["双倍满溢"],
+                title = string.format(L["小号「%s」(Lv.%d) 离线双倍已达 %d%%"], altName, bestLv, pctInt),
+                shortTitle = string.format(L["%s 双倍 %d%%"], altName, pctInt),
+                detail = L["双倍经验上限 150%，切号清一波怪或任务可享受双倍经验收益，避免继续溢出。"],
+                ctaLabel = L["查看战团 >"],
+                canNav = false,
+                openTab = "warband",
+            })
+        end
+    end
+
+    -- ------------------------------------------------------------------------
     -- 8. Universal Fallback (guarantees #1 recommendation is always non-empty)
     -- ------------------------------------------------------------------------
     if #cands == 0 then
@@ -517,6 +555,17 @@ end
 
 function NA.GetRecommendations(charKey, maxN)
     charKey = charKey or (AC.GetSelectedCharKey and AC.GetSelectedCharKey()) or AC.charKey
+    local mode = AC.GetSetting("adviceMode")
+    if mode == "off" or charKey ~= AC.charKey then return {} end
+    if mode == "goal" then
+        local prog = AC.Goals.GetActiveProgress()
+        return { {
+            kind = "personal_goal", accent = "teal", badge = L["我的目标"],
+            title = prog and (prog.title .. "  ·  " .. prog.line2) or L["为这段旅程设定一个目标"],
+            shortTitle = prog and prog.title or L["我的目标"],
+            detail = prog and prog.line3, ctaLabel = L["管理目标 >"], canNav = false,
+        } }
+    end
     maxN = maxN or 3
 
     local curEpoch = (AC.GetEpoch and AC.GetEpoch("all")) or nil
@@ -543,10 +592,20 @@ function NA.GetRecommendations(charKey, maxN)
         recCache.list = all
     end
 
-    local out = {}
-    local lim = math.min(maxN, #all)
-    for i = 1, lim do
-        out[i] = all[i]
+    -- Favor the chosen activity when it has a candidate. Never mutate the cache.
+    local out, favored = {}, nil
+    if mode == "explore" or mode == "dungeon" then
+        for _, rec in ipairs(all) do
+            if rec.kind:find(mode .. "_", 1, true) == 1 then
+                favored = rec
+                out[1] = rec
+                break
+            end
+        end
+    end
+    for _, rec in ipairs(all) do
+        if #out >= maxN then break end
+        if rec ~= favored then out[#out + 1] = rec end
     end
     return out
 end
@@ -562,6 +621,10 @@ function NA.Execute(rec, preferOpen)
     end
     if type(rec) ~= "table" then return false end
 
+    if rec.kind == "personal_goal" then
+        AC.OpenGoalDialog()
+        return true
+    end
     if rec.openQuickSearch and AC.QuickSearch and AC.QuickSearch.Open then
         AC.QuickSearch.Open()
         return true

@@ -256,7 +256,7 @@ function Audio.Play(cueKey, opts)
     end
     local force = (opts and opts.force == true)
     if not force then
-        if AC.GetSetting and AC.GetSetting("alertSound") == false then
+        if AC.GetSetting and (AC.GetSetting("quietMode") or AC.GetSetting("alertSound") == false) then
             return false, "master_muted"
         end
         local grpKey = GROUP_SETTING[cue.group]

@@ -81,6 +81,192 @@ local function AttachKPIBadge(card)
     end
 end
 
+local function WorldDeathLabel(record)
+    local source = record.rivalSource
+    local name = record.killerName and record.killerName ~= "" and record.killerName or nil
+    if record.rivalRemoved then
+        return string.format(L["已移出恩怨录 · %s"], name or L["未知"]), 0.82, 0.80, 0.74
+    elseif source == "manual" then
+        return string.format(L["手动确认 · %s"], name or L["未知"]), 0.54, 0.90, 0.84
+    elseif source == "player" and name then
+        return string.format(L["玩家击杀 · %s"], name), 0.99, 0.62, 0.53
+    elseif source == "anonymous" or source == "player" then
+        return L["玩家击杀 · 姓名未知"], 0.99, 0.74, 0.59
+    elseif source == "other" then
+        return L["怪物或环境"] .. (name and (" · " .. name) or ""), 0.82, 0.80, 0.74
+    elseif record.rivalHint and record.rivalHint ~= "" then
+        return string.format(L["未确认 · 可能是 %s"], record.rivalHint), 0.96, 0.80, 0.46
+    elseif name then
+        return string.format(L["旧记录 · 未核实身份 · %s"], name), 0.96, 0.80, 0.46
+    end
+    return L["阵亡原因未知"], 0.82, 0.80, 0.74
+end
+
+local function SetWorldKill(row, record)
+    local cls = GetClassDisplayName(record.classToken, record.className)
+    local level = (record.victimLevel or 0) > 0 and ("Lv." .. record.victimLevel) or ""
+    local tag = level ~= "" and cls ~= "" and (level .. " " .. cls) or (level .. cls)
+    local guild = record.victimGuild and record.victimGuild ~= "" and (" <" .. record.victimGuild .. ">") or ""
+    row.top:SetText(string.format(L["击败 %s"], record.victimName or L["敌对阵营玩家"]) .. (tag ~= "" and (" · " .. tag) or ""))
+    row.top:SetTextColor(AC.GetClassColorRGB(record.classToken))
+    row.bot:SetText(string.format("%s · %s%s", record.zone or L["艾泽拉斯"], FormatShortDate(record.ts), guild))
+    row.right:SetText((record.honor or 0) > 0 and string.format(L["+%d 荣誉"], record.honor) or L["荣誉击杀"])
+end
+
+local function ShowWorldLogTooltip(row)
+    if not GameTooltip then return end
+    GameTooltip:SetOwner(row, "ANCHOR_LEFT")
+    GameTooltip:SetText(row.top:GetText(), 0.98, 0.86, 0.50)
+    GameTooltip:AddLine(row.bot:GetText(), 0.86, 0.82, 0.74, true)
+    local record = row.death
+    if record and not record.rivalSource and record.killerName and record.killerName ~= "" then
+        GameTooltip:AddLine(L["旧记录中的名字不一定属于玩家。"], 0.96, 0.80, 0.46, true)
+    elseif record and record.rivalSource == "anonymous" and record.rivalHint and record.rivalHint ~= "" then
+        GameTooltip:AddLine(string.format(L["未确认 · 可能是 %s"], record.rivalHint), 0.96, 0.80, 0.46, true)
+    end
+    GameTooltip:Show()
+end
+
+local function BuildWorldLog(v, host, ctx, C)
+    local card = C.CreateCard(host, 380, 190)
+    card:SetPoint("TOPLEFT", 474, -332)
+    local title = AddCardHeader(card, "", "")
+    title:SetJustifyH("LEFT")
+    title:SetWordWrap(false)
+
+    local requested, activeMode, activeKey
+    local records = {}
+    local function SelectMode(mode)
+        requested = mode
+        v:Refresh()
+    end
+    v.wkKillsBtn = C.CreatePillButton(card, L["击杀"], 58, 20, function() SelectMode("kills") end)
+    v.wkKillsBtn:SetPoint("TOPRIGHT", -10, -7)
+    v.wkDeathsBtn = C.CreatePillButton(card, L["阵亡"], 58, 20, function() SelectMode("deaths") end)
+    v.wkDeathsBtn:SetPoint("RIGHT", v.wkKillsBtn, "LEFT", -4, 0)
+    title:SetPoint("TOPRIGHT", v.wkDeathsBtn, "TOPLEFT", -6, -3)
+    v.viewDeathsBtn = C.CreatePillButton(v.rivalsScroll.content, L["查看阵亡记录"], 118, 24, function()
+        SelectMode("deaths")
+        v.wkScroll:ResetScroll()
+    end, true)
+    v.viewDeathsBtn:SetPoint("TOPLEFT", v.rivalsEmpty, "BOTTOMLEFT", 0, -14)
+
+    local scroll = C.CreateScrollArea(card, 360, 146)
+    scroll:SetPoint("TOPLEFT", 10, -34)
+    v.wkScroll = scroll
+    local empty = scroll.content:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+    empty:SetPoint("TOPLEFT", 6, -6)
+    empty:SetWidth(332)
+    empty:SetJustifyH("LEFT")
+    empty:SetSpacing(4)
+    empty:SetTextColor(0.76, 0.72, 0.64)
+    v.wkEmpty = empty
+
+    -- Keep the complete history scrollable with only enough frames for the viewport.
+    local stride = 46
+    v.wkPool = {}
+    for i = 1, math.ceil(146 / stride) + 1 do
+        local row = CreateFrame("Frame", nil, scroll.content)
+        row:SetSize(344, 42)
+        row:EnableMouse(true)
+        row:SetScript("OnEnter", ShowWorldLogTooltip)
+        row:SetScript("OnLeave", function()
+            if GameTooltip and GameTooltip:IsOwned(row) then GameTooltip:Hide() end
+        end)
+        C.ApplyBox(row, { 0.085, 0.076, 0.066, 0.90 }, { 0.28, 0.22, 0.16, 0.65 }, 1)
+        row.top = row:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+        row.top:SetPoint("TOPLEFT", 10, -6)
+        row.top:SetJustifyH("LEFT")
+        row.top:SetWordWrap(false)
+        row.bot = row:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+        row.bot:SetPoint("BOTTOMLEFT", 10, 6)
+        row.bot:SetJustifyH("LEFT")
+        row.bot:SetWordWrap(false)
+        row.bot:SetTextColor(0.74, 0.70, 0.62)
+        row.right = row:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+        row.right:SetPoint("RIGHT", -10, 0)
+        row.right:SetTextColor(0.96, 0.80, 0.44)
+        row.action = C.CreatePillButton(row, L["确认对手"], 86, 22, function()
+            if row.death and activeKey and activeKey == AC.charKey and ctx.getCharKey() == activeKey
+                and row.death.rivalSource ~= "other" and row.death.rivalSource ~= "player"
+                and AC.Rivals and AC.Rivals.ShowDeathDialog then
+                AC.Rivals.ShowDeathDialog(activeKey, row.death)
+            end
+        end)
+        row.action:SetPoint("RIGHT", -8, 0)
+        row:Hide()
+        v.wkPool[i] = row
+    end
+
+    local function Draw(offset)
+        local start = math.floor((offset or 0) / stride)
+        local deaths = activeMode == "deaths"
+        for i, row in ipairs(v.wkPool) do
+            local index = start + i
+            local record = records[index]
+            row.death = deaths and record or nil
+            if not record then
+                row:Hide()
+            else
+                row:ClearAllPoints()
+                row:SetPoint("TOPLEFT", 0, -(index - 1) * stride)
+                local editable = deaths and activeKey ~= nil and activeKey == AC.charKey
+                    and record.rivalSource ~= "player" and record.rivalSource ~= "other"
+                local width = deaths and not editable and 324 or 232
+                row.top:SetWidth(width)
+                row.bot:SetWidth(width)
+                row.action:SetShown(editable)
+                row.right:SetShown(not deaths)
+                if deaths then
+                    local label, r, g, b = WorldDeathLabel(record)
+                    local level = (tonumber(record.level) or 0) > 0 and ("Lv." .. record.level .. " · ") or ""
+                    local ts = tonumber(record.diedAt) or 0
+                    local stamp = ts > 0 and date("%Y-%m-%d %H:%M", ts) or L["未知日期"]
+                    row.top:SetText(label)
+                    row.top:SetTextColor(r, g, b)
+                    local zone = record.zone and record.zone ~= "" and record.zone or L["未知区域"]
+                    row.bot:SetText(stamp .. " · " .. level .. zone)
+                    if editable then
+                        row.action.label:SetText(record.rivalSource == "manual" and L["修改 / 撤销"] or L["确认对手"])
+                    end
+                else
+                    SetWorldKill(row, record)
+                end
+                row:Show()
+                if GameTooltip and GameTooltip:IsOwned(row) then ShowWorldLogTooltip(row) end
+            end
+        end
+    end
+    scroll.scrollFrame:HookScript("OnVerticalScroll", function(_, offset) Draw(offset) end)
+
+    function v:RefreshWorldLog(charKey, d)
+        local deaths = AC.Rivals and AC.Rivals.GetWorldDeaths and AC.Rivals.GetWorldDeaths(charKey) or {}
+        local kills = d.worldKills or {}
+        if activeKey ~= charKey then requested = nil end
+        local mode = requested or (#deaths > 0 and #kills == 0 and "deaths" or "kills")
+        local reset = activeMode ~= mode or activeKey ~= charKey
+        activeMode, activeKey = mode, charKey
+        local showDeaths = mode == "deaths"
+        records = showDeaths and deaths or kills
+        self.wkDeathsBtn:SetActive(showDeaths)
+        self.wkKillsBtn:SetActive(not showDeaths)
+        title:SetText(string.format(showDeaths and L["阵亡 %d · 含怪物与环境"] or L["野外荣誉击杀 · %d"], #records))
+        empty:SetShown(#records == 0)
+        if #records == 0 then
+            if showDeaths then
+                empty:SetText(L["暂无非副本阵亡记录"])
+            elseif (d.worldHK or 0) > 0 then
+                empty:SetText(string.format(L["尚无实时明细（官方累计 %d 次世界荣誉击杀）"], d.worldHK))
+            else
+                empty:SetText(L["暂无野外荣誉击杀明细"])
+            end
+        end
+        scroll:SetContentHeight(#records * stride)
+        if reset then scroll:ResetScroll() end
+        Draw(scroll.scrollFrame:GetVerticalScroll())
+    end
+end
+
 function VV.BuildPvPView(parent, ctx)
     local C = GetC()
     local v = CreateFrame("Frame", nil, parent)
@@ -91,6 +277,7 @@ function VV.BuildPvPView(parent, ctx)
     local bgLogMode = "matches" -- "matches" | "kills"
     local bgFilter = "all" -- "all" | "wsg" | "ab" | "av" | "arena" | "won"
     local duelFilter = "all" -- "all" | "won" | "lost"
+    local duelChartMode = "bars" -- "bars" | "donut"
 
     -- ========================================================================
     -- Shared Top 4 Contextual KPI Cards (206 x 68 each across 854px!)
@@ -129,11 +316,13 @@ function VV.BuildPvPView(parent, ctx)
     end)
     rTestBtn:SetPoint("TOPRIGHT", -10, -7)
     local rManualBtn = C.CreatePillButton(rivalsCard, L["+ 记仇"], 60, 20, function()
-        if AC.Dialogs and AC.Dialogs.ShowAddRival then AC.Dialogs.ShowAddRival() end
+        if AC.charKey and ctx.getCharKey() == AC.charKey and AC.Dialogs and AC.Dialogs.ShowAddRival then
+            AC.Dialogs.ShowAddRival()
+        end
     end)
     rManualBtn:SetPoint("RIGHT", rTestBtn, "LEFT", -5, 0)
     local rTargetBtn = C.CreatePillButton(rivalsCard, L["+ 记目标"], 68, 20, function()
-        if AC.Rivals then AC.Rivals.AddManual() end
+        if AC.charKey and ctx.getCharKey() == AC.charKey and AC.Rivals then AC.Rivals.AddManual() end
     end, true)
     rTargetBtn:SetPoint("RIGHT", rManualBtn, "LEFT", -5, 0)
 
@@ -144,15 +333,15 @@ function VV.BuildPvPView(parent, ctx)
     v.rivalsEmpty:SetPoint("TOPLEFT", 10, -10)
     v.rivalsEmpty:SetWidth(404)
     v.rivalsEmpty:SetJustifyH("LEFT")
-    v.rivalsEmpty:SetSpacing(4)
-    v.rivalsEmpty:SetTextColor(0.68, 0.64, 0.56)
+    v.rivalsEmpty:SetSpacing(6)
+    v.rivalsEmpty:SetTextColor(0.78, 0.74, 0.66)
     v.rivalsEmpty:Hide()
     v.rManualBtn, v.rTargetBtn = rManualBtn, rTargetBtn
 
     -- Right Top (380 x 144): Official Blizzard World PvP Report (Compact 2x2 Grid)
     local offCard = C.CreateCard(worldHost, 380, 144, C.COLORS.borderGold)
     offCard:SetPoint("TOPLEFT", 474, 0)
-    AddCardHeader(offCard, L["暴雪官方野外战报"], L["服务器永久记录"], C.COLORS.textGold)
+    AddCardHeader(offCard, L["PvP 战报"], L["官方统计与本地记录"], C.COLORS.textGold)
 
     v.worldTiles = {}
     local tileCoords = {
@@ -230,20 +419,7 @@ function VV.BuildPvPView(parent, ctx)
     v.worldZoneEmpty:SetTextColor(0.64, 0.60, 0.52)
     v.worldZoneEmpty:Hide()
 
-    -- Right Bottom (380 x 190): Recent World Honor Kills Feed
-    local wkCard = C.CreateCard(worldHost, 380, 190)
-    wkCard:SetPoint("TOPLEFT", 474, -332)
-    _, v.wkHint = AddCardHeader(wkCard, L["野外荣誉击杀流水"], "")
-    v.wkScroll = C.CreateScrollArea(wkCard, 360, 146)
-    v.wkScroll:SetPoint("TOPLEFT", 10, -34)
-    v.wkPool = {}
-    v.wkEmpty = v.wkScroll.content:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
-    v.wkEmpty:SetPoint("TOPLEFT", 6, -6)
-    v.wkEmpty:SetWidth(332)
-    v.wkEmpty:SetJustifyH("LEFT")
-    v.wkEmpty:SetSpacing(4)
-    v.wkEmpty:SetTextColor(0.66, 0.62, 0.54)
-    v.wkEmpty:Hide()
+    BuildWorldLog(v, worldHost, ctx, C)
 
     -- ========================================================================
     -- SUB-VIEW 2: 战场 (三大经典战场阵地卡 + 战场日志 & 战场击杀流水)
@@ -361,16 +537,34 @@ function VV.BuildPvPView(parent, ctx)
     duelHost:SetSize(CONTENT_W, CONTENT_H - 78)
     duelHost:Hide()
 
-    -- Left (380 x 522): 9-Class Matchup Win-Rate Board
+    -- Left (380 x 522): 9-Class Matchup Win-Rate Board + Interactive Donut Distribution Switcher
     local classCard = C.CreateCard(duelHost, 380, 522, C.COLORS.borderGold)
     classCard:SetPoint("TOPLEFT", 0, 0)
-    AddCardHeader(classCard, L["全职业插旗胜率榜"], L["9 大经典职业"], C.COLORS.textGold)
+    v.duelClassTitle = AddCardHeader(classCard, L["全职业插旗胜率榜"], "", C.COLORS.textGold)
+
+    v.duelChartBtns = {}
+    local dcDonutBtn = C.CreatePillButton(classCard, L["对手饼图"], 66, 20, function()
+        duelChartMode = "donut"
+        v:Refresh()
+    end)
+    dcDonutBtn:SetPoint("TOPRIGHT", -10, -8)
+    local dcBarsBtn = C.CreatePillButton(classCard, L["胜率榜"], 56, 20, function()
+        duelChartMode = "bars"
+        v:Refresh()
+    end)
+    dcBarsBtn:SetPoint("RIGHT", dcDonutBtn, "LEFT", -4, 0)
+    v.duelChartBtns.bars = dcBarsBtn
+    v.duelChartBtns.donut = dcDonutBtn
+
+    v.duelBarsHost = CreateFrame("Frame", nil, classCard)
+    v.duelBarsHost:SetPoint("TOPLEFT", 0, -34)
+    v.duelBarsHost:SetPoint("BOTTOMRIGHT", 0, 0)
 
     v.duelClassBars = {}
     for i = 1, 9 do
-        local row = CreateFrame("Frame", nil, classCard)
+        local row = CreateFrame("Frame", nil, v.duelBarsHost)
         row:SetSize(356, 46)
-        row:SetPoint("TOPLEFT", 12, -38 - (i - 1) * 52)
+        row:SetPoint("TOPLEFT", 12, -4 - (i - 1) * 52)
         C.ApplyBox(row, { 0.075, 0.068, 0.058, 0.94 }, { 0.28, 0.23, 0.16, 0.72 }, 1)
 
         row.cls = row:CreateFontString(nil, "OVERLAY", "GameFontNormal")
@@ -387,6 +581,23 @@ function VV.BuildPvPView(parent, ctx)
 
         v.duelClassBars[i] = row
     end
+
+    -- Sub-panel B: Interactive Class-Color Donut Chart for 1v1 Duel Opponent Mix
+    v.duelDonutHost = CreateFrame("Frame", nil, classCard)
+    v.duelDonutHost:SetPoint("TOPLEFT", 0, -34)
+    v.duelDonutHost:SetPoint("BOTTOMRIGHT", 0, 0)
+    v.duelDonutHost:Hide()
+
+    v.duelDonut = C.CreateDonutChart(v.duelDonutHost, 176)
+    v.duelDonut:SetPoint("TOP", 0, -14)
+    v.duelLegendPool = {}
+    v.duelDonutEmpty = v.duelDonutHost:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+    v.duelDonutEmpty:SetPoint("TOPLEFT", 22, -214)
+    v.duelDonutEmpty:SetWidth(336)
+    v.duelDonutEmpty:SetJustifyH("CENTER")
+    v.duelDonutEmpty:SetSpacing(4)
+    v.duelDonutEmpty:SetTextColor(0.66, 0.62, 0.54)
+    v.duelDonutEmpty:Hide()
 
     -- Right (462 x 522): Duel Match Log
     local duelCard = C.CreateCard(duelHost, 462, 522)
@@ -436,7 +647,7 @@ function VV.BuildPvPView(parent, ctx)
     function v:Refresh()
         if not AC.PvP or not AC.PvP.GetSummary then return end
         local charKey = ctx.getCharKey()
-        local isSelfChar = (charKey == AC.charKey)
+        local isSelfChar = charKey ~= nil and charKey == AC.charKey
         local d = AC.PvP.GetSummary(charKey)
 
         worldHost:SetShown(subMode == "world")
@@ -451,8 +662,10 @@ function VV.BuildPvPView(parent, ctx)
             self.kpis.k1:SetBadge((d.todayHK or 0) > 0 and string.format(L["今日 +%d"], d.todayHK) or nil, false)
 
             self.kpis.k2.title:SetText(L["PvP 生涯 K/D"])
-            self.kpis.k2:SetData(d.kdText or "--",
-                string.format(L["被玩家击杀 %d 次"], d.pvpDeaths or 0))
+            local hasDeaths = (d.pvpDeaths or 0) > 0
+            self.kpis.k2:SetData(hasDeaths and d.kdText or "--",
+                (hasDeaths or d.officialPlayerDeaths ~= nil) and string.format(L["被玩家击杀 %d 次"], d.pvpDeaths or 0)
+                or L["阵亡数据不足"])
             self.kpis.k2:SetBadge(ExtractContinentBadge(d.topContinent), false)
 
             self.kpis.k3.title:SetText(L["军衔与本周荣誉"])
@@ -577,24 +790,33 @@ function VV.BuildPvPView(parent, ctx)
                 row.tag:SetText(pending and L["待雪耻"] or (rv.manual and L["盯防中"] or L["已交锋"]))
                 row.tag:SetTextColor(pending and 0.98 or 0.72, pending and 0.46 or 0.76, pending and 0.42 or 0.68)
                 row.delBtn:SetShown(isSelfChar)
-                local rName = rv.name
                 row.delBtn:SetScript("OnClick", function()
-                    if AC.Rivals and rName then AC.Rivals.Remove(rName) end
+                    if isSelfChar and ctx.getCharKey() == charKey then
+                        AC.Dialogs.ConfirmRemoveRival(rv)
+                    end
                 end)
                 row:Show()
                 ry = ry + 54
             end
+            self.viewDeathsBtn:SetShown(#rivals == 0)
             if #rivals == 0 then
-                self.rivalsEmpty:SetText(L["暂无野外宿敌记录。\n野外遇袭/反杀将自动建档，或选中目标点右上「+ 记目标」。"])
+                self.rivalsEmpty:SetText(table.concat({
+                    "|cFFFFD47A" .. L["尚无已识别的野外宿敌"] .. "|r", "",
+                    string.format(L["官方累计 · 被其他玩家消灭  %s"], tostring(d.officialPlayerDeaths or "--")),
+                    string.format(L["官方累计 · 被敌对阵营消灭  %s"], tostring(d.officialFactionDeaths or "--")),
+                    L["两项统计可能重叠，不能相加。官方总数不限于野外，也不提供对手姓名。"], "",
+                    L["旧记录中的名字不一定属于玩家。"],
+                    isSelfChar and L["如果知道是谁击杀了你，可在阵亡记录中确认对手。"] or L["登录该角色后可手动确认对手。"],
+                }, "\n"))
                 self.rivalsEmpty:Show()
-                ry = 72
+                ry = (self.rivalsEmpty:GetStringHeight() or 200) + 64
             end
             self.rivalsScroll:SetContentHeight(math.max(10, ry))
 
             -- Right Top: Official Blizzard World PvP Stats + Hot Zones
             local tileVals = {
                 { L["世界荣誉消灭"],     tostring(d.worldHK or 0),                                   { 0.96, 0.82, 0.44 } },
-                { L["被敌对阵营消灭"],   tostring(d.pvpDeaths or 0),                                 { 0.96, 0.48, 0.44 } },
+                { L["被敌对阵营消灭"],   tostring(d.officialFactionDeaths or "--"),                   { 0.96, 0.48, 0.44 } },
                 { L["最常杀敌大陆"],     d.topContinent or L["暂无记录"],                             { 0.48, 0.90, 0.86 } },
                 { L["昨日 / 上周击杀"],  string.format("%d / %d", d.yesterdayHK or 0, d.lastWeekHK or 0), { 0.88, 0.84, 0.76 } },
             }
@@ -722,66 +944,7 @@ function VV.BuildPvPView(parent, ctx)
                 self.worldZoneScroll:SetContentHeight(math.max(10, zy))
             end
 
-            -- Right Bottom: Recent World Honor Kills Feed (42px tall rows -> zero text overlap!)
-            local wKills = d.worldKills or {}
-            self.wkHint:SetText(string.format(L["%d 条实时记录"], #wKills))
-            ClearPool(self.wkPool)
-            self.wkEmpty:Hide()
-            local wy = 0
-            for idx, kl in ipairs(wKills) do
-                if idx > 40 then break end
-                local row = self.wkPool[idx]
-                if not row then
-                    row = CreateFrame("Frame", nil, self.wkScroll.content)
-                    row:SetSize(344, 42)
-                    C.ApplyBox(row, { 0.085, 0.076, 0.066, 0.90 }, { 0.28, 0.22, 0.16, 0.65 }, 1)
-                    row.top = row:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
-                    row.top:SetPoint("TOPLEFT", 10, -6)
-                    row.top:SetWidth(244)
-                    row.top:SetJustifyH("LEFT")
-                    row.top:SetWordWrap(false)
-                    row.bot = row:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
-                    row.bot:SetPoint("BOTTOMLEFT", 10, 6)
-                    row.bot:SetWidth(244)
-                    row.bot:SetJustifyH("LEFT")
-                    row.bot:SetWordWrap(false)
-                    row.bot:SetTextColor(0.60, 0.56, 0.48)
-                    row.right = row:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
-                    row.right:SetPoint("RIGHT", -10, 0)
-                    row.right:SetTextColor(0.96, 0.80, 0.44)
-                    self.wkPool[idx] = row
-                end
-                row:ClearAllPoints()
-                row:SetPoint("TOPLEFT", 0, -wy)
-                local cr, cg, cb = AC.GetClassColorRGB(kl.classToken)
-                local vName = kl.victimName or L["敌对阵营玩家"]
-                local clsDisp = GetClassDisplayName(kl.classToken, kl.className)
-                local vTag = ""
-                if (kl.victimLevel or 0) > 0 and clsDisp ~= "" then
-                    vTag = string.format(" · Lv.%d %s", kl.victimLevel, clsDisp)
-                elseif clsDisp ~= "" then
-                    vTag = " · " .. clsDisp
-                elseif (kl.victimLevel or 0) > 0 then
-                    vTag = string.format(" · Lv.%d", kl.victimLevel)
-                end
-                row.top:SetText(string.format(L["击败 %s"], vName) .. vTag)
-                row.top:SetTextColor(cr, cg, cb)
-                local guildPart = (kl.victimGuild and kl.victimGuild ~= "") and (" <" .. kl.victimGuild .. ">") or ""
-                row.bot:SetText(string.format("%s · %s%s", kl.zone or L["艾泽拉斯"], FormatShortDate(kl.ts), guildPart))
-                row.right:SetText((kl.honor or 0) > 0 and string.format(L["+%d 荣誉"], kl.honor) or L["荣誉击杀"])
-                row:Show()
-                wy = wy + 46
-            end
-            if #wKills == 0 then
-                if (d.worldHK or 0) > 0 then
-                    self.wkEmpty:SetText(string.format(L["尚无实时明细（官方累计 %d 次世界荣誉击杀）"], d.worldHK))
-                else
-                    self.wkEmpty:SetText(L["暂无野外荣誉击杀明细"])
-                end
-                self.wkEmpty:Show()
-                wy = 42
-            end
-            self.wkScroll:SetContentHeight(math.max(10, wy))
+            self:RefreshWorldLog(charKey, d)
             return
         end
 
@@ -944,29 +1107,111 @@ function VV.BuildPvPView(parent, ctx)
         end
 
         -- ====================================================================
-        -- RENDER SUB-VIEW 3: 插旗 (9 大经典职业胜率榜 + 插旗切磋流水)
+        -- RENDER SUB-VIEW 3: 插旗 (9 大经典职业胜率榜 / 对手分布甜甜圈图 + 切磋流水)
         -- ====================================================================
-        for i = 1, 9 do
-            local row = self.duelClassBars[i]
-            local cm = d.duelClasses and d.duelClasses[i]
-            if cm then
-                local cr, cg, cb = AC.GetClassColorRGB(cm.token)
-                row.cls:SetText(cm.name or cm.token)
-                row.cls:SetTextColor(cr, cg, cb)
-                if (cm.total or 0) > 0 then
-                    row.stat:SetText(string.format(L["%d胜 %d负 · %d%%"], cm.wins, cm.losses, cm.winRate))
-                    row.stat:SetTextColor(cm.winRate >= 50 and 0.46 or 0.96, cm.winRate >= 50 and 0.92 or 0.50, cm.winRate >= 50 and 0.64 or 0.44)
-                    row.fl:SetWidth(math.max(4, math.floor(336 * (cm.winRate / 100))))
-                    row.fl:SetColorTexture(cr, cg, cb, 0.92)
+        for k, b in pairs(self.duelChartBtns) do b:SetActive(duelChartMode == k) end
+        self.duelBarsHost:SetShown(duelChartMode == "bars")
+        self.duelDonutHost:SetShown(duelChartMode == "donut")
+        if self.duelClassTitle then
+            self.duelClassTitle:SetText(duelChartMode == "donut" and L["1v1 插旗对手职业分布"] or L["全职业插旗胜率榜"])
+        end
+
+        if duelChartMode == "bars" then
+            for i = 1, 9 do
+                local row = self.duelClassBars[i]
+                local cm = d.duelClasses and d.duelClasses[i]
+                if cm then
+                    local cr, cg, cb = AC.GetClassColorRGB(cm.token)
+                    row.cls:SetText(cm.name or cm.token)
+                    row.cls:SetTextColor(cr, cg, cb)
+                    if (cm.total or 0) > 0 then
+                        row.stat:SetText(string.format(L["%d胜 %d负 · %d%%"], cm.wins, cm.losses, cm.winRate))
+                        row.stat:SetTextColor(cm.winRate >= 50 and 0.46 or 0.96, cm.winRate >= 50 and 0.92 or 0.50, cm.winRate >= 50 and 0.64 or 0.44)
+                        row.fl:SetWidth(math.max(4, math.floor(336 * (cm.winRate / 100))))
+                        row.fl:SetColorTexture(cr, cg, cb, 0.92)
+                    else
+                        row.stat:SetText(L["尚未切磋"])
+                        row.stat:SetTextColor(0.50, 0.46, 0.40)
+                        row.fl:SetWidth(2)
+                        row.fl:SetColorTexture(0.28, 0.24, 0.18, 0.50)
+                    end
+                    row:Show()
                 else
-                    row.stat:SetText(L["尚未切磋"])
-                    row.stat:SetTextColor(0.50, 0.46, 0.40)
-                    row.fl:SetWidth(2)
-                    row.fl:SetColorTexture(0.28, 0.24, 0.18, 0.50)
+                    row:Hide()
                 end
-                row:Show()
+            end
+        else
+            local slices = {}
+            local totalDuels = 0
+            for _, cm in ipairs(d.duelClasses or {}) do
+                if (cm.total or 0) > 0 then
+                    local cr, cg, cb = AC.GetClassColorRGB(cm.token)
+                    table.insert(slices, {
+                        key = cm.token,
+                        label = cm.name or cm.token,
+                        value = cm.total,
+                        wins = cm.wins or 0,
+                        losses = cm.losses or 0,
+                        winRate = cm.winRate or 0,
+                        r = cr, g = cg, b = cb,
+                    })
+                    totalDuels = totalDuels + (cm.total or 0)
+                end
+            end
+            table.sort(slices, function(a, b) return (a.value or 0) > (b.value or 0) end)
+            if totalDuels > 0 then
+                local mainTxt = tostring(totalDuels)
+                local subTxt = string.format(L["%d 个职业"], #slices)
+                self.duelDonut:SetData(slices, mainTxt, subTxt, { 0.98, 0.86, 0.52 })
+                self.duelDonutEmpty:Hide()
             else
-                row:Hide()
+                self.duelDonut:SetData({}, "--", L["尚未切磋"], { 0.62, 0.56, 0.48 })
+                self.duelDonutEmpty:SetText(L["在主城门口或野外与玩家完成 1v1 决斗后，将自动绘制对手职业分布环形图。\n\n悬停任意职业可高亮对应场次与胜率。"])
+                self.duelDonutEmpty:Show()
+            end
+
+            ClearPool(self.duelLegendPool)
+            local donutRef = self.duelDonut
+            for idx, sl in ipairs(slices) do
+                if idx > 9 then break end
+                local lrow = self.duelLegendPool[idx]
+                if not lrow then
+                    lrow = CreateFrame("Frame", nil, self.duelDonutHost)
+                    lrow:SetSize(344, 24)
+                    lrow:EnableMouse(true)
+                    lrow.hl = lrow:CreateTexture(nil, "BACKGROUND")
+                    lrow.hl:SetAllPoints(lrow)
+                    lrow.hl:SetColorTexture(0.92, 0.76, 0.36, 0.14)
+                    lrow.hl:Hide()
+                    lrow.dot = lrow:CreateTexture(nil, "ARTWORK")
+                    lrow.dot:SetSize(9, 9)
+                    lrow.dot:SetPoint("LEFT", 8, 0)
+                    lrow.name = lrow:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+                    lrow.name:SetPoint("LEFT", 24, 0)
+                    lrow.name:SetWidth(120)
+                    lrow.name:SetJustifyH("LEFT")
+                    lrow.val = lrow:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+                    lrow.val:SetPoint("RIGHT", -8, 0)
+                    self.duelLegendPool[idx] = lrow
+                end
+                lrow:ClearAllPoints()
+                lrow:SetPoint("TOPLEFT", 18, -206 - (idx - 1) * 28)
+                lrow.dot:SetColorTexture(sl.r, sl.g, sl.b, 0.98)
+                lrow.name:SetText(sl.label)
+                lrow.name:SetTextColor(sl.r, sl.g, sl.b)
+                local sharePct = totalDuels > 0 and math.floor((sl.value / totalDuels) * 100 + 0.5) or 0
+                lrow.val:SetText(string.format(L["%d场 (%d%%) · %d%%胜"], sl.value, sharePct, sl.winRate))
+                lrow.val:SetTextColor(sl.winRate >= 50 and 0.46 or 0.96, sl.winRate >= 50 and 0.92 or 0.54, sl.winRate >= 50 and 0.64 or 0.46)
+                local slRef = sl
+                lrow:SetScript("OnEnter", function(s)
+                    s.hl:Show()
+                    donutRef:SetCenterText(slRef.label, string.format(L["%d胜 %d负 · %d%%"], slRef.wins, slRef.losses, slRef.winRate), slRef.r, slRef.g, slRef.b)
+                end)
+                lrow:SetScript("OnLeave", function(s)
+                    s.hl:Hide()
+                    donutRef:RestoreCenter()
+                end)
+                lrow:Show()
             end
         end
 

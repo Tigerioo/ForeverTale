@@ -1,5 +1,5 @@
 -- ForeverTale: Categorized Native Blizzard Settings Console (ESC -> Options -> AddOns)
--- Clean 5-tab card layout so every option is grouped logically with zero endless-list fatigue.
+-- Clean 6-tab card layout so every option is grouped logically with zero endless-list fatigue.
 -- Zero dependency on ForeverTale_UI (loads lightweight inside core kernel with AC.Surface support).
 
 local _, AC = ...
@@ -164,7 +164,7 @@ local function CreateOptionToggle(parent, label, desc, settingKey, x, y, descW, 
         sub:SetWidth(descW or 516)
         sub:SetJustifyH("LEFT")
         sub:SetWordWrap(true)
-        sub:SetTextColor(0.64, 0.60, 0.52)
+        sub:SetTextColor(0.76, 0.72, 0.64)
         sub:SetText(desc)
         cb._desc = sub
     end
@@ -236,17 +236,20 @@ local function BuildSettingsPanel()
 
     local title = header:CreateFontString(nil, "OVERLAY", "GameFontNormalLarge")
     title:SetPoint("TOPLEFT", 12, -8)
-    title:SetText(string.format(L["|cFFF0CB7EForeverTale|r  |cFF9CA3AFv%s|r"], AC.VERSION))
+    title:SetText(string.format(L["|cFFF0CB7EForeverTale|r  |cFF9CA3AFv%s|r"], AC.DISPLAY_VERSION))
 
     local sub = header:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
     sub:SetPoint("TOPLEFT", title, "BOTTOMLEFT", 0, -4)
     sub:SetTextColor(0.72, 0.68, 0.58)
-    sub:SetText(L["艾泽拉斯旅行手账与冒险统计 · 勾选即时生效 · /ft 打开主面板"])
 
+    local function SyncQuietHint()
+        sub:SetText(AC.GetSetting("quietMode") and L["勿扰中 · 各项偏好会保留，关闭勿扰后生效"]
+            or L["艾泽拉斯旅行手账与冒险统计 · 勾选即时生效 · /ft 打开主面板"])
+    end
     local openMainBtn = CreateActionBtn(header, L["★ 打开旅行手账"], PANEL_W - 122, -11, 112, 26, CloseBlizzardSettingsAndOpenUI, true)
     panel.openMainBtn = openMainBtn
 
-    -- 5-Tab Category Switcher Bar
+    -- 6-Tab Category Switcher Bar
     local tabBar = CreateFrame("Frame", nil, panel)
     tabBar:SetPoint("TOPLEFT", panel, "TOPLEFT", 14, -66)
     tabBar:SetSize(PANEL_W, 28)
@@ -269,8 +272,8 @@ local function BuildSettingsPanel()
 
     local pages = {}
     local tabBtns = {}
-    local activeTabKey = "hud"
-    local syncCallbacks = {}
+    local activeTabKey = "comfort"
+    local syncCallbacks = { SyncQuietHint }
 
     local function CreateTabPage(key, contentH)
         local pg = CreateFrame("Frame", nil, pageContainer)
@@ -302,6 +305,7 @@ local function BuildSettingsPanel()
     end
 
     local tabDefs = {
+        { key = "comfort", label = L["阅读偏好"] },
         { key = "hud",    label = L["界面与 HUD"] },
         { key = "nav",    label = L["导航与探索"] },
         { key = "alerts", label = L["提醒与社交"] },
@@ -316,6 +320,109 @@ local function BuildSettingsPanel()
     end
 
     local CARD_W = PANEL_W - 12 -- 576px
+
+    local pComfort = CreateTabPage("comfort", 584)
+    local appearance = CreateSectionCard(pComfort, L["手账外观"], 0, 0, CARD_W, 232)
+    local function Caption(parent, x, y, width, text)
+        local fs = parent:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
+        AC.Theme.ApplyFont(fs, "Body", "textSub")
+        fs:SetPoint("TOPLEFT", x, y)
+        fs:SetWidth(width)
+        fs:SetJustifyH("LEFT")
+        fs:SetText(text)
+        return fs
+    end
+    local themes, scales = {}, {}
+    local fitted = Caption(appearance, 18, -121, 540, "")
+    local function SyncDisplay()
+        local key = AC.Theme.GetKey()
+        for k, btn in pairs(themes) do btn:SetActive(k == key) end
+        for n, btn in pairs(scales) do btn:SetActive(n == AC.GetSetting("journalScale")) end
+        local effective = AC.Theme.JournalScale(UIParent:GetWidth(), UIParent:GetHeight())
+        fitted:SetText(string.format(L["当前实际大小 %d%%，窗口会自动适应可用屏幕。"], math.floor(effective * 100 + 0.5)))
+    end
+    Caption(appearance, 18, -49, 112, L["配色"])
+    for i, opt in ipairs({ {"obsidian", "暮金"}, {"harbor", "静海"}, {"contrast", "高对比度"} }) do
+        local key = opt[1]
+        themes[key] = CreateActionBtn(appearance, L[opt[2]], 134 + (i - 1) * 142, -42, 134, 27, function()
+            AC.Theme.SetTheme(key)
+            SyncDisplay()
+        end)
+    end
+    Caption(appearance, 18, -88, 112, L["手账缩放"])
+    for i, percent in ipairs({ 85, 100, 115, 130 }) do
+        local scale = percent / 100
+        scales[scale] = CreateActionBtn(appearance, percent .. "%", 134 + (i - 1) * 106, -81, 98, 27, function()
+            AC.SetSetting("journalScale", scale)
+            if AC.ApplyJournalScale then AC.ApplyJournalScale() end
+            SyncDisplay()
+        end)
+    end
+    CreateCompactCheckbox(appearance, L["减弱界面微动效"], "reducedMotion", 14, -149, function()
+        AC.Motion.SyncBreathing()
+    end)
+    CreateActionBtn(appearance, L["恢复默认外观"], 14, -190, 166, 26, function()
+        AC.SetSetting("journalScale", 1)
+        AC.Theme.SetTheme("obsidian")
+        if AC.ApplyJournalScale then AC.ApplyJournalScale() end
+        SyncDisplay()
+    end)
+    CreateActionBtn(appearance, L["将手账移回屏幕中央"], 190, -190, 188, 26, function()
+        if AC.charDB then AC.charDB.uiPos = nil end
+        if AC.uiFrame then
+            AC.uiFrame:ClearAllPoints()
+            AC.uiFrame:SetPoint("CENTER", UIParent, "CENTER", 0, 16)
+        end
+    end)
+    table.insert(syncCallbacks, SyncDisplay)
+
+    local control = CreateSectionCard(pComfort, L["提醒与数据"], 0, -388, CARD_W, 186)
+    local quietCheck = CreateOptionToggle(control, L["勿扰模式"], L["继续记录，暂停提醒、音效、自动截图和公会播报。关闭后恢复原设置。"],
+        "quietMode", 14, -38, 520, function(enabled)
+            AC.Alerts.SetQuietMode(enabled)
+            SyncQuietHint()
+        end)
+    table.insert(syncCallbacks, function() quietCheck:SetChecked(AC.GetSetting("quietMode") == true) end)
+    Caption(control, 18, -101, 540, L["查看当前所选角色的统计来源、离线快照和读取时间。"])
+    CreateActionBtn(control, L["数据来源"], 14, -138, 166, 28, function()
+        CloseBlizzardSettingsAndOpenUI()
+        AC.ShowSources()
+    end, true)
+    CreateActionBtn(control, L["预览清理范围"], 190, -138, 188, 28, function()
+        AC.PreviewPrune(120, true)
+    end)
+    CreateActionBtn(control, L["提醒与社交"], 388, -138, 166, 28, function() SelectTab("alerts") end)
+
+    local choices = CreateSectionCard(pComfort, L["冒险建议与卡片隐私"], 0, -242, CARD_W, 136)
+    local function ChoiceRow(y, label, setting, options)
+        local buttons = {}
+        local step = math.floor(423 / #options)
+        Caption(choices, 18, y - 7, 118, label)
+        local function update()
+            local selected = AC.GetSetting(setting)
+            for key, btn in pairs(buttons) do btn:SetActive(selected == key) end
+        end
+        for i, option in ipairs(options) do
+            local key = option[1]
+            buttons[key] = CreateActionBtn(choices, option[2], 134 + (i - 1) * step, y, step - 6, 26, function()
+                AC.SetSetting(setting, key)
+                AC.MarkDirty("meta")
+                if AC.RefreshUI then AC.RefreshUI() end
+                if setting == "posterNotes" and AC.RefreshOpenPoster then AC.RefreshOpenPoster() end
+                update()
+                if AC.RefreshHUD then AC.RefreshHUD() end
+            end)
+        end
+        table.insert(syncCallbacks, update)
+    end
+    ChoiceRow(-39, L["优先建议"], "adviceMode", {
+        { "auto", L["自动"] }, { "explore", L["探索"] }, { "dungeon", L["副本"] },
+        { "goal", L["我的目标"] }, { "off", L["关闭"] },
+    })
+    ChoiceRow(-77, L["卡片随笔"], "posterNotes", {
+        { "featured", L["仅限置顶"] }, { "latest", L["置顶或最新"] }, { "off", L["隐藏全部"] },
+    })
+    Caption(choices, 18, -112, 540, L["点击总览里的随笔可管理置顶。此偏好仅影响旅行手账卡片。"])
 
     -- ========================================================================
     -- TAB 1: 界面与 HUD (HUD, Minimap, Tooltips, Language & Motion)
@@ -362,7 +469,7 @@ local function BuildSettingsPanel()
     langBtns.auto = CreateActionBtn(tipCard, L["自动"], 92, -146, 62, 24, function() SwitchLang("auto", L["自动"]) end)
     langBtns.zh   = CreateActionBtn(tipCard, "简体中文", 160, -146, 74, 24, function() SwitchLang("zh", "简体中文") end)
     langBtns.en   = CreateActionBtn(tipCard, "English", 240, -146, 74, 24, function() SwitchLang("en", "English") end)
-    CreateCompactCheckbox(tipCard, L["减弱界面微动效"], "reducedMotion", 336, -147)
+
     table.insert(syncCallbacks, SyncLangButtons)
 
     -- ========================================================================
@@ -525,19 +632,16 @@ local function BuildSettingsPanel()
     local bw = 128
     CreateActionBtn(toolsCard, L["打开旅行手账"], 14, -42, bw, 28, CloseBlizzardSettingsAndOpenUI, true)
     CreateActionBtn(toolsCard, L["生成手账卡片"], 14 + (bw + 10) * 1, -42, bw, 28, function() if AC.ShowPoster then AC.ShowPoster() end end)
-    CreateActionBtn(toolsCard, L["晒数据到公会"], 14 + (bw + 10) * 2, -42, bw, 28, function()
-        if AC.Alerts and AC.Alerts.ShareSummaryToChat then AC.Alerts.ShareSummaryToChat("GUILD") end
+    CreateActionBtn(toolsCard, L["预览公会分享"], 14 + (bw + 10) * 2, -42, bw, 28, function()
+        AC.Alerts.PreviewGuildShare(AC.charKey)
     end)
     CreateActionBtn(toolsCard, L["查看更新日志"], 14 + (bw + 10) * 3, -42, bw, 28, function()
         if AC.ShowChangelog then AC.ShowChangelog(false) end
     end)
 
     CreateActionBtn(toolsCard, L["导出文字日志"], 14, -84, bw, 28, function() if AC.OpenExportDialog then AC.OpenExportDialog() end end)
-    CreateActionBtn(toolsCard, L["清理旧流水瘦身"], 14 + (bw + 10) * 1, -84, bw, 28, function()
-        if AC.PruneSavedVariables then
-            local n = AC.PruneSavedVariables(120)
-            AC.Print(string.format(L["已清理 %d 条历史流水，汇总统计、里程碑与随笔完整保留。"], n))
-        end
+    CreateActionBtn(toolsCard, L["预览清理范围"], 14 + (bw + 10) * 1, -84, bw, 28, function()
+        AC.PreviewPrune(120, true)
     end)
     CreateActionBtn(toolsCard, L["重看新手导览"], 14 + (bw + 10) * 2, -84, bw, 28, function()
         AC.SetSetting("onboardingDone", false)
@@ -580,7 +684,7 @@ local function BuildSettingsPanel()
         SelectTab(activeTabKey or "hud")
     end)
 
-    SelectTab("hud")
+    SelectTab("comfort")
 
     if Settings and Settings.RegisterCanvasLayoutCategory then
         settingsCategory = Settings.RegisterCanvasLayoutCategory(panel, panel.name)

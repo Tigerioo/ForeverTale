@@ -18,6 +18,24 @@
 
 ---
 
+## 工作区预览 / Preview
+
+本节介绍当前源码的功能。下方截图和历史发布包对应各自标明的版本。运行 `bash scripts/build_release.sh` 可从源码生成含四个模块的压缩包。升级前请退出游戏，备份账号和角色的 `SavedVariables`。
+
+| 我想做什么 | 从这里开始 |
+| --- | --- |
+| 确认客户端加载了哪个版本 | 输入 `/ft version` 查看当前运行的构建号和界面加载状态。使用软链接开发时，改完已有 Lua 文件后执行 `/reload`。若插件清单或模块目录发生变化，重启客户端后再核对。 |
+| 对照任务、击杀和阵亡数字 | `/ft sources` 分项显示官方读数、本地累计与核验时间。官方明确返回的零有效。读不到时先保留上次有效值，其次使用本地记录。离线角色展示快照。 |
+| 更换配色和字号 | `/ft config` → 阅读偏好，选择暮金、静海或高对比度。整窗可缩放至 85%、100%、115% 或 130%，会自动适配可用屏幕。可减弱动效或将窗口移回中央。 |
+| 自己安排下一步 | 在阅读偏好中选自动、探索、副本、我的目标或关闭。用 `/ft quiet on` 暂停提醒、音效、自动截图和公会自动播报。记录继续，`/ft quiet off` 恢复原偏好。 |
+| 整理随笔 | `/ft note` 记录，`/ft archive` 按分类、正文或地图检索。登录该角色后可编辑、置顶和确认删除。 |
+| 控制分享范围 | 卡片默认只展示置顶随笔，也可选置顶或最新、全部隐藏。开启卡片隐私后会隐藏姓名、服务器、金币和随笔。截图仍包含周围游戏画面。公会分享按钮先预览文字，`/ft share guild` 和 `/ft share party` 直接发送。新安装默认关闭公会自动播报，已有设置保留。 |
+| 清理旧明细 | 备份后输入 `/ft prune 120` 预览当前角色每类保留最近 120 条的影响。60 秒内用 `/ft prune confirm` 执行，或用 `/ft prune cancel` 取消。旧金币、地图与会话转为汇总，旧任务明细会删除，累计数和随笔保留。 |
+
+本地阅读器支持选择存档、查看来源、浏览独立演示、调节字号及导出 Excel、Markdown 和 PNG。详见[本地阅读器与多机同步指南](backend/README.md)。旧存档缺少汇总时间边界时，跨设备合并可能无法判定重叠的流水，会优先保留原始记录。
+
+The current source adds per-counter provenance, an editable archive and reading preferences. Guild announcements default to off for new installs. Existing choices are preserved. Postcards use pinned notes by default. The privacy switch hides name, realm, gold and notes on the card. Check the surrounding game screen before sharing a screenshot. See the [local reader guide](backend/README.md) for isolated demo data, sync and exports.
+
 ## Screenshots / v1.6.0 实机截图预览（十大菜单精选）
 
 <table>
@@ -95,8 +113,8 @@
 - **Travel Postcard (`★ Postcard`)**: One-click Clean Screenshot mode that hides action bars/windows briefly and captures a double-gold-bordered keepsake card straight to `Screenshots/`.
 
 ### Quick Install
-1. Download **`ForeverTale-v1.6.2.zip`** from [GitHub Releases](https://github.com/Tigerioo/ForeverTale/releases) (or via [CurseForge](https://wow.curseforge.com/projects/1844755)).
-2. Extract both `ForeverTale` and `ForeverTale_Pets` folders into `World of Warcraft/_forever_/Interface/AddOns/` (`ForeverTale_Pets` is Load-On-Demand and uses 0 KB on non-Hunters).
+1. Download **`ForeverTale-v1.7.1.zip`** from [GitHub Releases](https://github.com/Tigerioo/ForeverTale/releases) (or via [CurseForge](https://wow.curseforge.com/projects/1844755)).
+2. Extract all 4 folders — **`ForeverTale`**, **`ForeverTale_UI`**, **`ForeverTale_LocaleEN`**, and **`ForeverTale_Pets`** — into `World of Warcraft/_forever_/Interface/AddOns/` (`ForeverTale_UI`, `ForeverTale_LocaleEN`, and `ForeverTale_Pets` are Load-On-Demand and use 0 KB until needed).
 3. Restart WoW Forever and enable **ForeverTale**.
 4. Click the mini Companion HUD card or type **`/ft`** in chat (Switch UI language anytime with `/ft lang en` or `/ft lang zh`).
 
@@ -128,7 +146,11 @@
 | `/ft nav [lines\|bridge\|status\|clear]` | Toggle WorldMap/Minimap road route lines, Polestar/SPF bridge, or inspect nav status |
 | `/ft tooltip` | Toggle Gear Acquisition Time & Companionship History on item tooltips |
 | `/ft pet [stables\|codex\|skills\|families\|tooltip]` | Hunter-only on-demand **Pet Codex** (`ForeverTale_Pets`, 0 KB on non-Hunters) & wild beast skill tooltips |
-| `/ft config` / `stats` / `prune` | Open Blizzard settings / quick chat stats / prune old raw logs |
+| `/ft config` / `/ft stats` | Choose colors, window scale, reduced motion and suggestions, or print a short summary |
+| `/ft sources` | Compare the server snapshot, tracked totals and verification times |
+| `/ft quiet [on\|off\|status]` | Pause automatic interruptions while continuing to record |
+| `/ft archive` | Search the timeline and edit, pin or delete your notes |
+| `/ft prune [N]` | Preview retaining the last N rows per category (default 120). Back up first. Use `/ft prune confirm` within 60 seconds or `/ft prune cancel`. |
 
 ---
 
@@ -145,7 +167,8 @@
   - **艾泽拉斯生活志**：每日/本级增量快照、1 级至今官方全周期财富结构条、野外露营频率、战地绷带/吃喝、奇葩死法（溺水/坠落/霍格）、任务洁癖、小动物与附魔分解
   - **30 位副本首领墙**：经典老本（怒焰/死矿→斯坦索姆/黑龙公主）+ 8 位无限服原创首领打卡图鉴
   - **同行战友录 & 故人重逢提醒**：静默记录 5 人本、团本与野外小队并肩队友的同打副本、首领与时长；隔日或跨月在另一座副本再遇老队友时，自动轻声提醒「上次何时与他一起打过哪个副本」（支持跨角色战网记忆与自定义战友备注）
-  - **江湖恩怨录 & 宿敌现身全屏高亮预警**：自动记下野外击杀你的敌对阵营玩家（支持 `/ft rival` 手动记仇与备注）；宿敌再次出现在附近视野时，触发**全屏猩红脉冲 + 警报横幅 + 提示音**，反杀雪耻自动记录高光战绩
+  - **等级装备快照**。输入 `/ft snap 34` 查看对应等级，`/ft snap now` 抓拍当前等级。登录、升级和换装时检查 19 个装备栏位，每级保留最后一次可靠的整套记录。没有实拍的旧等级按穿戴范围和换装时间逐槽推算，未记录的部位标为「?」。时间栏显示当时到达该等级的时刻，推算结果只用于浏览，差异只比较两级都有证据的部位。
+  - **江湖恩怨录**。输入 `/ft pvp`，在「野外 → 阵亡」查看非副本阵亡历史，包括怪物与环境伤害。死亡回顾能确认敌对玩家的致死一击和姓名时，自动记入恩怨录。没有可靠姓名时保留原记录，知道对手是谁可点「确认对手」，也能修改或撤销。官方累计可能重叠，无法用来补全旧记录的姓名。宿敌重逢预警和反杀高光仍可用。
   - **声望与专业**：全艾泽拉斯声望谱 + 服务器直读精准配方数
 - **传承档案与战网家族**：传承进度查询、顺路探索提醒、一键钉选到屏幕小卡片，以及多角色跨号生涯总账与家族之最
 - **高光时刻自动截图 & 游戏内更新日志**：支持在设置中按需勾选升级瞬间、副本尾王首杀 / 全部首领、野外首次击杀敌对玩家（排除战场、同对手首杀仅拍一次）、野外复仇反杀宿敌、传承成就自动留影（默认关闭、10 秒防连拍冷却）；新版上线全战网仅弹窗提醒一次，随时可点主面板左上角「更新日志」或输入 `/ft changelog` 查阅历代版本记录
@@ -153,8 +176,8 @@
 - **双语支持（中 / 英）**：自动识别客户端语言，也支持游戏内输入 `/ft lang en` / `/ft lang zh` 一键切换
 
 ### 快速安装（30 秒上手）
-1. 前往 [Releases](https://github.com/Tigerioo/ForeverTale/releases) 下载最新版 **`ForeverTale-v1.6.2.zip`**（或前往 [CurseForge](https://wow.curseforge.com/projects/1844755) 安装）。
-2. 解压得到 `ForeverTale` 与 `ForeverTale_Pets` 文件夹，放入 `World of Warcraft/_forever_/Interface/AddOns/`（经典怀旧服放入 `_classic_era_/Interface/AddOns/`；`ForeverTale_Pets` 为按需加载模块，非猎人角色 0 内存占用）。
+1. 前往 [Releases](https://github.com/Tigerioo/ForeverTale/releases) 下载最新版 **`ForeverTale-v1.7.1.zip`**（或前往 [CurseForge](https://wow.curseforge.com/projects/1844755) 安装）。
+2. 解压得到全部 4 个子插件文件夹：**`ForeverTale`**、**`ForeverTale_UI`**、**`ForeverTale_LocaleEN`** 与 **`ForeverTale_Pets`**，一并放入 `World of Warcraft/_forever_/Interface/AddOns/`（经典怀旧服放入 `_classic_era_/Interface/AddOns/`；后三者均为按需加载模块，平时未触发时 0 内存占用）。
 3. 重启魔兽世界客户端，在插件列表勾选 **「ForeverTale · 艾泽拉斯旅行手账」**。
 4. 游戏内点击屏幕小卡片，或输入 **`/ft`**（兼容旧命令 `/ac`）打开旅行手账主面板。
 
@@ -168,6 +191,8 @@
 
 | Version | Date | Highlights / 更新亮点 |
 | :--- | :--- | :--- |
+| **[`v1.7.1`](https://github.com/Tigerioo/ForeverTale/releases/tag/v1.7.1)** | 2026-12-12 | **等级装备快照与野外恩怨录修复**。按等级查看整套装备和换装差异，区分实拍、历史推算与未知部位。野外 PvP 可查看阵亡记录、核对对手并撤销补记。新增数据来源页、外观与隐私选项，改进本地阅读器和多端同步。 |
+| **`v1.7.0`** | 2026-12-09 | **四模块按需微内核 + 零黑框暗金引擎 + Atlas 2.0 + 全局速搜/NextAction + PvP 交互式甜甜圈饼图 + 后端 v1.7 全对齐**：主界面（`ForeverTale_UI`）与英文包（`ForeverTale_LocaleEN`）独立按需加载 + Schema v8 压缩与 `<1 KB` 切页缓存；上线零黑框 GPU 材质引擎与统一暗金风格、Atlas 2.0 三区交互地图、5 标签卡片设置控制台、总览战团快切卡片条、全局速搜（`/ft find`）、NextAction 智能推荐（含小号双倍满溢提醒）、野外 PvP 与 1v1 插旗职业配色交互式甜甜圈图；同步升级 Python 伴侣后端（PvP/猎宠 CRDT 无损合并、Web PvP 看板、Excel 新表、MCP 新工具）与自动化 CI 校验 |
 | **`v1.6.2`** | 2026-12-08 | **双引擎道路折线导航（大地图/小地图）+ Polestar/SPF 公开 API 联动 + 暴雪 `1.60.1` 全图 549 探索点官方 DB2 坐标大修复**：彻底重写全艾泽拉斯 **43 图 / 549 处官方探索坐标**（修复 74 处偏差含暮色森林黎明森林/阳光树林/静谧花园/庄园、湿地恐龙岭、艾尔文石碑湖等，补齐 206 处缺失含河林/海加尔山/辛德拉，中英双语精确命中，并校准东瘟疫 `1.60.1` 新阿瓦隆扩图画布偏移）；新增 **295 节点 / 656 边内置双大陆路网与 A* 寻路**、**零污染大地图/小地图道路折线与逐段拐点转向指引**（支持缩放、旋转小地图、0% 空闲 CPU），以及 **Polestar / Shortest Path Forever 公开 API 自动联动**（`/ft nav [lines\|bridge\|status\|clear]`） |
 | **`v1.6.1`** | 2026-12-08 | **猎人专属按需宠物图谱（`ForeverTale_Pets`）+ 分类传承成就图鉴 + 副本等级分层与适龄推荐 + 全局 `854×600` 专业排版升级**：新增同包按需加载子模块 **`ForeverTale_Pets`**（仅猎人加载、非猎人 `0 KB`，涵盖 17 家族、49 只明星/稀有猎宠 3D 展台与导航、13 技能 57 级抓捕、297 只野兽悬停提示与退役纪念堂 `/ft pet`）；**「无限传承」**彻底告别无标签灰圆墙，升级为 7 格分类图文卡片 + 实时搜索 + 全高条件/攻略档案；**「副本首领墙」**升级为 5 档推荐等级分层 + 可点击「当前 Lv.XX 适龄」KPI 与「★ 当前适龄」筛选；**「火漆印章」**升级内联五阶档案；修复 7 大视图黑边留白、精简文案并修复主面板遮挡系统设置窗问题 |
 | **`v1.6.0`** | 2026-12-06 | **全维度冒险指引与 3D 导航罗盘 + 三支柱 PvP 中心 + 66 枚印章 2.0 + 动态 HUD 与小地图按钮 + 装备鼠标履历 + 全局天数换算**：首领墙扩充至 **34 位**（补全 4 座无限服新 5 人本）；新增 **冒险指引中心（`/ft guide`）** 与 **可拖拽 360° 旋转罗盘箭头 & 自动开雾连点（`/ft explore`）**；新增 **野外 / 战场 / 插旗三支柱 PvP 中心**；火漆印章升级为 **66 枚 2.0 体系**（45 经典 + 7 复合试炼 + 6 史诗总章 + 8 秘藏光辉）；新增 **动态场景 HUD**（副本/团本/战场/坐鸟主题与 5本/h、30本/24h 爆本预警）与 **独立小地图快捷按钮（`/ft minimap`）**；新增 **装备鼠标提示履历（`/ft tooltip`）**、**战网全角色总金币悬停明细与「金币最多」排序**、**4 分组全局音效引擎**、**离线双倍经验推算**，以及 **全插件满 24 小时自动换算为「天」** |

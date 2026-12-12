@@ -7,16 +7,20 @@ import copy
 import math
 import os
 import platform
-import shutil
 import socket
 import subprocess
 import sys
+import tempfile
+from collections import Counter, defaultdict
+from contextlib import contextmanager
 from datetime import datetime
 from pathlib import Path
-from typing import Any
+from typing import Any, Iterator
 
+from . import __version__, career_stats
 from .db import (
     DEFAULT_DB_PATH,
+    death_revision,
     extract_death_record_row,
     extract_flight_record_row,
     extract_gear_catalog_entry,
@@ -25,9 +29,10 @@ from .db import (
     extract_milestone_row,
     extract_party_companion,
     extract_quest_event_row,
+    extract_rolled_up_gold_categories,
     extract_zone_session_row,
 )
-from .lua_parser import parse_saved_variables
+from .saved_variables import identify_legacy_notes, latest_char_timestamp, note_key, parse_journal
 from .sync import discover_saved_variables, sync_lua_file
 
 DEFAULT_SYNC_REPO = Path.home() / ".forevertale-sync"
@@ -37,7 +42,21 @@ _ORIGIN_PRIORITY: dict[str, int] = {
     "baseline": 1,
     "equip": 2,
     "loot": 3,
+    "boss": 4,
+    "quest": 4,
+    "craft": 4,
 }
+
+# Mirrors GEAR_LONG_TO_SHORT in Core.lua. Convert before combining schemas so
+# a v8 row can still recover a missing slot or origin from a v7 device.
+_GEAR_SHORT = {
+    "itemId": "id", "name": "n", "quality": "q", "itemLevel": "il", "slotId": "sl",
+    "slotName": "sn", "equipType": "et", "icon": "ic", "link": "lk",
+    "equippedSec": "es", "killsWith": "kw", "firstLevel": "fl", "maxLevel": "ml",
+    "minLevel": "mn", "firstSeenAt": "fs", "lastSeenAt": "ls", "firstZone": "fz",
+    "isWeapon": "iw", "originType": "ot", "originZone": "oz", "originSource": "os",
+}
+_GEAR_LONG = {short: long for long, short in _GEAR_SHORT.items()}
 
 _KNOWN_CHAR_KEYS: frozenset[str] = frozenset(
     {
@@ -52,6 +71,7 @@ _KNOWN_CHAR_KEYS: frozenset[str] = frozenset(
         "deathRecords",
         "goldLedger",
         "milestones",
+        "deletedNotes",
         "partyTime",
         "flightRecords",
         "legacySnapshot",
@@ -70,6 +90,9 @@ _KNOWN_CHAR_KEYS: frozenset[str] = frozenset(
         "exploreState",
         "rolledUpGold",
         "zoneTimeTotals",
+        "pvpData",
+        "hunterPets",
+        "dungeonStats",
     }
 )
 
@@ -83,6 +106,9 @@ _KNOWN_ROOT_KEYS: frozenset[str] = frozenset(
         "auditReport",
         "accountHeritage",
         "accountHeritageCats",
+        "flightDurations",
+        "hunterPetDiscoveries",
+        "instanceEntries",
     }
 )
 
@@ -97,6 +123,7 @@ _KNOWN_SERVER_PROFILE_KEYS: frozenset[str] = frozenset(
         "collections",
         "statistics",
         "statMap",
+        "statSync",
         "bosses",
         "statSnapshots",
     }
@@ -281,56 +308,13 @@ def _deep_merge_unknown(older: Any, newer: Any) -> Any:
     return copy.deepcopy(newer)
 
 
-def _latest_char_timestamp(char_data: dict[str, Any]) -> int:
-    ts = int((char_data.get("meta") or {}).get("createdAt") or 0)
-    for s in _as_list(char_data.get("sessions")):
-        ts = max(ts, int(s.get("logoutAt") or s.get("loginAt") or 0))
-    for g in _as_list(char_data.get("goldLedger")):
-        gf = extract_gold_row(g)
-        ts = max(ts, int(gf["recordedAt"] or 0))
-    for m in _as_list(char_data.get("milestones")):
-        mf = extract_milestone_row(m)
-        ts = max(ts, int(mf["occurredAt"] or 0))
-    for zs in _as_list(char_data.get("zoneSessions")):
-        zf = extract_zone_session_row(zs)
-        ts = max(ts, int(zf["leftAt"] or zf["enteredAt"] or 0))
-    for qe in _as_list(char_data.get("questEvents")):
-        qf = extract_quest_event_row(qe)
-        ts = max(ts, int(qf["turnedInAt"] or 0))
-    for dr in _as_list(char_data.get("deathRecords")):
-        df = extract_death_record_row(dr)
-        ts = max(ts, int(df["diedAt"] or 0))
-    for fl in _as_list(char_data.get("flightRecords")):
-        ff = extract_flight_record_row(fl)
-        ts = max(ts, int(ff["landedAt"] or ff["startedAt"] or 0))
-    for snap in _as_dict_by_int(char_data.get("levelSnapshots"), "level").values():
-        ts = max(ts, int(snap.get("ts") or 0))
-    for loot in _as_dict_by_int(char_data.get("recentLootOrigins")).values():
-        ts = max(ts, int(loot.get("at") or 0))
-    rg = char_data.get("rolledUpGold") or (char_data.get("summary") or {}).get("rolledUpGold")
-    if isinstance(rg, dict):
-        ts = max(ts, int(rg.get("updatedAt") or rg.get("lastRolledAt") or rg.get("cutoffTs") or 0))
-        for te in _as_list(rg.get("topExpenses")):
-            ts = max(ts, int(te.get("t") or te.get("recordedAt") or 0))
-    cs = char_data.get("charSheet")
-    if isinstance(cs, dict):
-        ts = max(ts, int(cs.get("updatedAt") or 0))
-    sp = char_data.get("serverProfile")
-    if isinstance(sp, dict):
-        ts = max(ts, int(sp.get("updatedAt") or 0))
-    arm = char_data.get("armorySnapshot")
-    if isinstance(arm, dict):
-        ts = max(ts, int(arm.get("updatedAt") or 0))
-    return ts
-
-
 def _latest_db_timestamp(db: dict[str, Any]) -> int:
     ts = 0
     chars = db.get("characters")
     if isinstance(chars, dict):
         for cdata in chars.values():
             if isinstance(cdata, dict):
-                ts = max(ts, _latest_char_timestamp(cdata))
+                ts = max(ts, latest_char_timestamp(cdata))
     for outfit in _as_list(db.get("savedOutfits")):
         ts = max(ts, int(outfit.get("updatedAt") or outfit.get("createdAt") or 0))
     audit = db.get("auditReport")
@@ -348,11 +332,16 @@ def _merge_event_list(
     sort_key_fn,
     conflict_resolver=None,
     renumber_id: bool = True,
+    preserve_repeats: bool = False,
 ) -> list[dict[str, Any]]:
     merged: dict[Any, dict[str, Any]] = {}
     for lst in lists:
+        occurrences: Counter = Counter()
         for row in lst:
             k = key_fn(row)
+            if preserve_repeats:
+                occurrences[k] += 1
+                k = (k, occurrences[k])
             if k not in merged:
                 merged[k] = copy.deepcopy(row)
             elif conflict_resolver is not None:
@@ -365,6 +354,27 @@ def _merge_event_list(
             if "id" in row:
                 row["id"] = idx
     return result
+
+
+def _death_key(raw: dict[str, Any]) -> tuple:
+    row = extract_death_record_row(raw)
+    key = (row["diedAt"], row["mapId"], row["level"])
+    return key if row["diedAt"] else (*key, row["id"], row["killerName"])
+
+
+def _resolve_death(a: dict[str, Any], b: dict[str, Any]) -> dict[str, Any]:
+    # Take attribution as one revision. Filling in absent fields individually
+    # would restore a cleared name, obsolete rivalKey, or old removal flag.
+    if death_revision(extract_death_record_row(a)) > death_revision(extract_death_record_row(b)):
+        a, b = b, a
+    compact = "t" in b and "diedAt" not in b
+    extras = {}
+    for long, short in (("zone", "z"), ("subzone", "sz"), ("killingSpell", "sp"),
+                        ("damageAmount", "dm"), ("inInstance", "i"), ("x", "x"), ("y", "y")):
+        value = a.get(long, a.get(short))
+        if value is not None:
+            extras[short if compact else long] = value
+    return _merge_prefer_richer(b, extras)
 
 
 def _merge_party_runs(existing_runs: Any, incoming_runs: Any) -> list[dict[str, Any]]:
@@ -396,61 +406,133 @@ def _merge_party_runs(existing_runs: Any, incoming_runs: Any) -> list[dict[str, 
     return ordered_runs
 
 
+def _merge_gear_catalog(ordered: list[dict[str, Any]]) -> dict[int, dict[str, Any]]:
+    catalog: dict[int, dict[str, Any]] = {}
+    compact: dict[int, bool] = {}
+    for bundle in ordered:
+        for key, raw in _as_dict_by_int(bundle.get("gearCatalog")).items():
+            rec = {_GEAR_LONG.get(k, k): v for k, v in raw.items()}
+            iid = int(rec.get("itemId") or key)
+            if iid <= 0:
+                continue
+            compact[iid] = "n" in raw and "name" not in raw
+            cur = catalog.get(iid)
+            if cur is None:
+                catalog[iid] = copy.deepcopy(rec)
+                continue
+            a, b = (extract_gear_catalog_entry(r, iid) for r in (cur, rec))
+            latest, earlier = (rec, cur) if b["lastSeenAt"] >= a["lastSeenAt"] else (cur, rec)
+            merged = _merge_prefer_richer(latest, earlier)
+            if latest.get("quality") is not None:  # 0 is a real quality, not a cache miss.
+                merged["quality"] = latest["quality"]
+            for field in ("equippedSec", "killsWith", "itemLevel", "lastSeenAt", "maxLevel"):
+                if max(a[field], b[field]) > 0:
+                    merged[field] = max(a[field], b[field])
+            # fl is the acquisition level; mn is the first observed worn level.
+            # An omitted mn in a compact row means the same value as fl.
+            for field in ("firstLevel", "minLevel", "firstSeenAt"):
+                positive = [val for val in (a[field], b[field]) if val > 0]
+                if positive:
+                    merged[field] = min(positive)
+            first = min((a, b), key=lambda r: r["firstSeenAt"] or math.inf)
+            if first["firstZone"]:
+                merged["firstZone"] = first["firstZone"]
+            origin = max((a, b), key=lambda r: _ORIGIN_PRIORITY.get(r["originType"], 0))
+            if origin["originType"]:
+                merged["originType"] = origin["originType"]
+                if origin["originZone"]:
+                    merged["originZone"] = origin["originZone"]
+            catalog[iid] = merged
+
+    for iid, rec in catalog.items():
+        if compact[iid]:
+            if rec.get("minLevel") == rec.get("firstLevel"):
+                rec.pop("minLevel", None)
+            catalog[iid] = {_GEAR_SHORT.get(k, k): v for k, v in rec.items()}
+    return catalog
+
+
+def _resolve_level(a: dict[str, Any], b: dict[str, Any]) -> dict[str, Any]:
+    # A longer duration is not evidence of a different level-up time. The
+    # earliest positive observation anchors the boundary used by gear history.
+    at, bt = int(a.get("reachedAt") or 0), int(b.get("reachedAt") or 0)
+    if at and (not bt or at < bt):
+        return _merge_prefer_richer(a, b)
+    return _merge_prefer_richer(b, a)
+
+
 def _normalize_snapshot_entry(snap: dict[str, Any], lv: int) -> dict[str, Any]:
+    """Recount the actual sparse paperdoll. A saved counter is not evidence of equipment."""
     out = copy.deepcopy(snap)
     out["level"] = lv
-    slots_map = _as_dict_by_int(out.get("slots"), "slotId")
-    normalized_slots: dict[int, dict[str, Any]] = {}
-    for sid, srec in sorted(slots_map.items()):
-        s_copy = copy.deepcopy(srec)
-        s_copy["slotId"] = sid
-        normalized_slots[sid] = s_copy
-    out["slots"] = normalized_slots
-    if "slotCount" not in out or int(out.get("slotCount") or 0) == 0:
-        out["slotCount"] = len(normalized_slots)
-    qc = out.get("qualityCounts")
-    if isinstance(qc, dict):
-        norm_qc: dict[int, int] = {}
-        for qk, qv in qc.items():
-            try:
-                norm_qc[int(qk)] = int(qv or 0)
-            except (ValueError, TypeError):
-                pass
-        out["qualityCounts"] = norm_qc
+    slots = {}
+    quality_counts: Counter[int] = Counter()
+    levels = []
+    for sid, item in sorted(_as_dict_by_int(out.get("slots"), "slotId").items()):
+        if not 1 <= sid <= 19 or not (int(item.get("itemId") or 0) > 0 or item.get("link")):
+            continue
+        item["slotId"] = sid
+        slots[sid] = item
+        quality = item.get("quality")
+        if type(quality) is int and quality >= 0:
+            quality_counts[min(5, quality)] += 1
+        ilvl = int(item.get("ilvl") or item.get("itemLevel") or 0)
+        if sid not in (4, 19) and ilvl > 0:
+            levels.append(ilvl)
+    # WoW can serialize a paperdoll as an array with explicit nil placeholders
+    # between occupied slots. Only non-nil entries count as reported items.
+    raw_slots = out.get("slots") or {}
+    values = raw_slots.values() if isinstance(raw_slots, dict) else raw_slots
+    if out.get("complete") is True and (
+        not slots or int(out.get("slotCount", len(slots))) != len(slots)
+        or sum(value is not None for value in values) != len(slots)
+    ):
+        # A truncated payload is not confirmation that a slot was emptied.
+        out.pop("complete")
+    out["slots"] = slots
+    out["slotCount"] = len(slots)
+    out["qualityCounts"] = dict(quality_counts)
+    out["ilvlCount"] = len(levels)
+    out["avgIlvl"] = math.floor(sum(levels) * 10 / len(levels) + 0.5) / 10 if levels else 0
     return out
 
 
-def _snapshot_rank(snap: dict[str, Any]) -> tuple[int, int, int, int]:
-    is_live = 1 if snap.get("source") == "live" else 0
-    slot_count = int(snap.get("slotCount") or len(snap.get("slots") or {}))
-    has_slots = 1 if slot_count > 0 else 0
-    ts = int(snap.get("ts") or 0)
-    return (is_live, has_slots, ts, slot_count)
+def _choose_snapshot(candidates: list[dict[str, Any]]) -> dict[str, Any]:
+    # Compare whole captures, never import another moment's slots, money or zone.
+    # Old clients could observe just one loaded item during logout. Only a later
+    # verified scan can prove that fewer equipped slots represent a real change.
+    if len(candidates) == 1:
+        return candidates[0]
+
+    def source_rank(snap: dict[str, Any]) -> tuple:
+        return bool(snap["slots"]), snap.get("source") != "backfill"
+
+    best_source = max(map(source_rank, candidates))
+    candidates = [s for s in candidates if source_rank(s) == best_source]
+    latest_complete = max(
+        (int(s.get("ts") or 0) for s in candidates if s.get("source") == "live" and s.get("complete") is True),
+        default=0,
+    )
+    return max(
+        (s for s in candidates if not latest_complete or int(s.get("ts") or 0) >= latest_complete),
+        key=lambda s: (s["slotCount"], int(s.get("ts") or 0) > 0,
+                       s.get("complete") is True, s.get("source") == "live",
+                       int(s.get("ts") or 0), sum(s["qualityCounts"].values()),
+                       s["ilvlCount"], serialize_lua_value(s)),
+    )
 
 
 def _merge_level_snapshots(ordered: list[dict[str, Any]]) -> dict[int, dict[str, Any]]:
-    merged: dict[int, dict[str, Any]] = {}
+    levels: dict[int, list[dict[str, Any]]] = defaultdict(list)
     for b in ordered:
-        snaps = _as_dict_by_int(b.get("levelSnapshots"), "level")
-        for lv, raw_snap in snaps.items():
-            if lv <= 0:
-                continue
-            cand = _normalize_snapshot_entry(raw_snap, lv)
-            cur = merged.get(lv)
-            if not cur:
-                merged[lv] = cand
-            else:
-                if _snapshot_rank(cand) >= _snapshot_rank(cur):
-                    winner, loser = copy.deepcopy(cand), cur
-                else:
-                    winner, loser = copy.deepcopy(cur), cand
-                # Fill any empty metadata/slots from the other snapshot if winner lacked them
-                for meta_k in ("zone", "playedSec", "goldCopper", "avgIlvl", "maxHp", "maxPower", "reason"):
-                    if _is_empty_value(winner.get(meta_k)) or winner.get(meta_k) == 0:
-                        if not _is_empty_value(loser.get(meta_k)) and loser.get(meta_k) != 0:
-                            winner[meta_k] = copy.deepcopy(loser[meta_k])
-                merged[lv] = winner
-    return {lv: merged[lv] for lv in sorted(merged.keys())}
+        snaps = b.get("levelSnapshots")
+        # A Lua table containing only [1], or a contiguous range, is a Python
+        # list. Honor each explicit level before the table position.
+        for key, snap in _as_dict_by_int(snaps).items():
+            lv = int(snap.get("level", key) or 0)
+            if 0 < lv <= 255:
+                levels[lv].append(_normalize_snapshot_entry(snap, lv))
+    return {lv: _choose_snapshot(levels[lv]) for lv in sorted(levels)}
 
 
 def _merge_char_sheet(ordered: list[dict[str, Any]]) -> dict[str, Any]:
@@ -487,6 +569,54 @@ def _gold_row_style(row: dict[str, Any]) -> str:
     if ("ts" in row or "delta" in row) and "recordedAt" not in row and "deltaCopper" not in row:
         return "v8_long"
     return "legacy"
+
+
+def _gold_key(row: dict[str, Any]) -> tuple[int, str, int]:
+    gold = extract_gold_row(row)
+    return gold["recordedAt"], gold["category"], gold["deltaCopper"]
+
+
+def _unrolled_ledgers(ordered: list[dict[str, Any]]) -> list[list[dict[str, Any]]]:
+    """Avoid restoring old rows already accounted for in a later gold rollup.
+
+    Time alone doesn't prove overlap across machines. Require the newly rolled
+    amount to match exactly, per category and direction, and reserve any rows
+    the source still retains at the cutoff second.
+    """
+    streams = [_as_list(b.get("goldLedger")) for b in ordered]
+    totals = [b.get("rolledUpGold") or (b.get("summary") or {}).get("rolledUpGold") or {} for b in ordered]
+    cutoffs = [int(roll.get("cutoffTs") or 0) for roll in totals]
+    latest = max(range(len(ordered)), key=lambda i: (cutoffs[i], int(totals[i].get("count") or 0), i))
+    cutoff = cutoffs[latest]
+    if not cutoff:
+        return streams
+    current = extract_rolled_up_gold_categories(totals[latest])
+    retained = Counter(_gold_key(row) for row in streams[latest])
+    for i, stream in enumerate(streams):
+        if i == latest or cutoffs[i] >= cutoff:
+            continue
+        before = extract_rolled_up_gold_categories(totals[i])
+        keep = retained.copy()
+        groups: dict[tuple[str, int], list[int]] = defaultdict(list)
+        amounts: Counter = Counter()
+        for j in reversed(range(len(stream))):
+            key = _gold_key(stream[j])
+            ts, cat, delta = key
+            if ts <= 0 or ts > cutoff or not delta:
+                continue
+            if keep[key]:
+                keep[key] -= 1
+                continue
+            bucket = (cat, int(delta < 0))
+            groups[bucket].append(j)
+            amounts[bucket] += abs(delta)
+        covered = set()
+        for (cat, direction), indices in groups.items():
+            change = current.get(cat, (0, 0))[direction] - before.get(cat, (0, 0))[direction]
+            if change == amounts[cat, direction]:
+                covered.update(indices)
+        streams[i] = [row for j, row in enumerate(stream) if j not in covered]
+    return streams
 
 
 def _resolve_gold_row_conflict(older: dict[str, Any], newer: dict[str, Any]) -> dict[str, Any]:
@@ -1037,9 +1167,393 @@ def _merge_saved_outfits(ordered_dbs: list[dict[str, Any]]) -> list[dict[str, An
     )
 
 
+def _merge_pvp_data(ordered: list[dict[str, Any]]) -> dict[str, Any] | None:
+    """Lossless CRDT merge for v1.6+ 3-pillar pvpData (kills, matches, duels, streaks)."""
+    raws = [b.get("pvpData") for b in ordered if isinstance(b.get("pvpData"), dict)]
+    if not raws:
+        return None
+
+    def _resolve_kill(a: dict[str, Any], b: dict[str, Any]) -> dict[str, Any]:
+        out = _merge_prefer_richer(a, b)
+        out["honor"] = max(int(a.get("honor") or 0), int(b.get("honor") or 0))
+        out["victimLevel"] = max(int(a.get("victimLevel") or 0), int(b.get("victimLevel") or 0))
+        if b.get("source") == "chat" or a.get("source") == "chat":
+            out["source"] = "chat"
+        return out
+
+    kills = _merge_event_list(
+        [_as_list(p.get("kills")) for p in raws],
+        key_fn=lambda r: (
+            int(r.get("ts") or 0),
+            bool(r.get("isBg")),
+            str(r.get("victimName") or "").lower(),
+            str(r.get("zone") or ""),
+        ),
+        sort_key_fn=lambda r: (int(r.get("ts") or 0), str(r.get("victimName") or "")),
+        conflict_resolver=_resolve_kill,
+    )[-500:]
+
+    matches = _merge_event_list(
+        [_as_list(p.get("matches")) for p in raws],
+        key_fn=lambda r: (
+            int(r.get("ts") or 0),
+            str(r.get("bgKey") or ""),
+            str(r.get("name") or ""),
+            int(r.get("elapsedSec") or 0),
+        ),
+        sort_key_fn=lambda r: int(r.get("ts") or 0),
+    )[-300:]
+
+    duels = _merge_event_list(
+        [_as_list(p.get("duels")) for p in raws],
+        key_fn=lambda r: (
+            int(r.get("ts") or 0),
+            str(r.get("opponent") or "").lower(),
+            bool(r.get("won")),
+        ),
+        sort_key_fn=lambda r: int(r.get("ts") or 0),
+    )[-300:]
+
+    duel_best = max(int(p.get("duelBestStreak") or 0) for p in raws)
+    duel_streak = int(raws[-1].get("duelStreak") or 0)
+    last_hk_vals = [int(p["lastLifetimeHK"]) for p in raws if p.get("lastLifetimeHK") is not None]
+    out: dict[str, Any] = {
+        "kills": kills,
+        "matches": matches,
+        "duels": duels,
+        "duelStreak": duel_streak,
+        "duelBestStreak": max(duel_best, duel_streak),
+    }
+    if last_hk_vals:
+        out["lastLifetimeHK"] = max(last_hk_vals)
+    if any(p.get("_dedupedV162") for p in raws):
+        out["_dedupedV162"] = True
+    return out
+
+
+def _merge_hunter_pets(ordered: list[dict[str, Any]]) -> dict[str, Any] | None:
+    """Lossless CRDT merge for v1.6.1+ Hunter Pets (roster, learnedSkills, tamedNotable, wishlist)."""
+    raws = [b.get("hunterPets") for b in ordered if isinstance(b.get("hunterPets"), dict)]
+    if not raws:
+        return None
+
+    roster: dict[str, dict[str, Any]] = {}
+    uid_to_key: dict[str, str] = {}
+    for hp in raws:
+        raw_roster = hp.get("roster")
+        if not isinstance(raw_roster, dict):
+            continue
+        for raw_key, rec in raw_roster.items():
+            if not isinstance(rec, dict):
+                continue
+            pkey = str(raw_key)
+            puid = str(rec.get("petUid") or "")
+            if puid and puid in uid_to_key and uid_to_key[puid] != pkey:
+                old_key = uid_to_key[puid]
+                if old_key in roster:
+                    roster[pkey] = roster.pop(old_key)
+                uid_to_key[puid] = pkey
+            elif puid:
+                uid_to_key[puid] = pkey
+
+            cur = roster.get(pkey)
+            if not cur:
+                roster[pkey] = copy.deepcopy(rec)
+                continue
+
+            merged = _merge_prefer_richer(cur, rec)
+            for mono_max in ("level", "maxLevel", "activeSec", "killsTogether", "bossKillsTogether", "deaths", "lastSeenAt"):
+                merged[mono_max] = max(int(cur.get(mono_max) or 0), int(rec.get(mono_max) or 0))
+            min_lv_vals = [int(x.get("minLevel") or 0) for x in (cur, rec) if int(x.get("minLevel") or 0) > 0]
+            if min_lv_vals:
+                merged["minLevel"] = min(min_lv_vals)
+            first_vals = [int(x.get("firstSeenAt") or 0) for x in (cur, rec) if int(x.get("firstSeenAt") or 0) > 0]
+            if first_vals:
+                merged["firstSeenAt"] = min(first_vals)
+            tamed_vals = [int(x.get("tamedAt") or 0) for x in (cur, rec) if int(x.get("tamedAt") or 0) > 0]
+            if tamed_vals:
+                merged["tamedAt"] = min(tamed_vals)
+            if int(rec.get("lastSeenAt") or 0) >= int(cur.get("lastSeenAt") or 0):
+                for latest_k in ("status", "happiness", "loyalty", "diet", "attackSpeed", "name"):
+                    if rec.get(latest_k) not in (None, ""):
+                        merged[latest_k] = rec[latest_k]
+            if rec.get("note"):
+                merged["note"] = rec["note"]
+            roster[pkey] = merged
+
+    learned_skills: dict[str, Any] = {}
+    for hp in raws:
+        ls = hp.get("learnedSkills")
+        if not isinstance(ls, dict):
+            continue
+        for sk, sv in ls.items():
+            skey = str(sk)
+            if isinstance(sv, dict):
+                cur_d = learned_skills.get(skey)
+                if not isinstance(cur_d, dict):
+                    learned_skills[skey] = copy.deepcopy(sv)
+                else:
+                    for rk, rv in sv.items():
+                        if isinstance(rv, bool):
+                            cur_d[rk] = bool(cur_d.get(rk)) or rv
+                        elif isinstance(rv, (int, float)):
+                            cur_d[rk] = max(int(cur_d.get(rk) or 0), int(rv))
+                        elif rv is not None:
+                            cur_d[rk] = copy.deepcopy(rv)
+            elif isinstance(sv, bool):
+                learned_skills[skey] = bool(learned_skills.get(skey)) or sv
+            elif isinstance(sv, (int, float)):
+                learned_skills[skey] = max(int(learned_skills.get(skey) or 0), int(sv))
+            elif sv is not None:
+                learned_skills[skey] = copy.deepcopy(sv)
+
+    tamed_notable: dict[Any, dict[str, Any]] = {}
+    for hp in raws:
+        tn = hp.get("tamedNotable")
+        if not isinstance(tn, dict):
+            continue
+        for nid, rec in tn.items():
+            if not isinstance(rec, dict):
+                continue
+            cur = tamed_notable.get(nid)
+            if not cur:
+                tamed_notable[nid] = copy.deepcopy(rec)
+            else:
+                merged_n = _merge_prefer_richer(cur, rec)
+                at_vals = [int(x.get("at") or 0) for x in (cur, rec) if int(x.get("at") or 0) > 0]
+                if at_vals:
+                    merged_n["at"] = min(at_vals)
+                tamed_notable[nid] = merged_n
+
+    wishlist: dict[Any, Any] = {}
+    for hp in raws:
+        wl = hp.get("wishlist")
+        if isinstance(wl, dict) and wl:
+            wishlist = copy.deepcopy(wl)
+
+    return {
+        "roster": roster,
+        "learnedSkills": learned_skills,
+        "tamedNotable": tamed_notable,
+        "wishlist": wishlist,
+    }
+
+
+def _merge_flight_durations(ordered_dbs: list[dict[str, Any]]) -> dict[str, int] | None:
+    """Merge learned flight route durations (latest valid 5..650s value per route key)."""
+    merged: dict[str, int] = {}
+    has_any = False
+    for d in ordered_dbs:
+        fd = d.get("flightDurations")
+        if isinstance(fd, dict):
+            has_any = True
+            for k, v in fd.items():
+                if isinstance(v, (int, float)) and not isinstance(v, bool):
+                    iv = int(round(v))
+                    if 5 <= iv <= 650:
+                        merged[str(k)] = iv
+    return merged if has_any else None
+
+
+def _merge_hunter_pet_discoveries(ordered_dbs: list[dict[str, Any]]) -> dict[int, dict[str, Any]] | None:
+    """Merge account-wide organic WoW Forever wild beast discoveries (bounded to 200)."""
+    merged: dict[int, dict[str, Any]] = {}
+    has_any = False
+    for d in ordered_dbs:
+        disc = d.get("hunterPetDiscoveries")
+        if not isinstance(disc, dict):
+            continue
+        has_any = True
+        for raw_id, rec in disc.items():
+            if not isinstance(rec, dict):
+                continue
+            try:
+                nid = int(rec.get("npcId") or raw_id)
+            except (TypeError, ValueError):
+                continue
+            if nid <= 0:
+                continue
+            cur = merged.get(nid)
+            if not cur:
+                merged[nid] = copy.deepcopy(rec)
+            else:
+                out = _merge_prefer_richer(cur, rec)
+                d_vals = [int(x.get("discoveredAt") or 0) for x in (cur, rec) if int(x.get("discoveredAt") or 0) > 0]
+                if d_vals:
+                    out["discoveredAt"] = min(d_vals)
+                out["lastSeenAt"] = max(int(cur.get("lastSeenAt") or 0), int(rec.get("lastSeenAt") or 0))
+                merged[nid] = out
+    if not has_any:
+        return None
+    if len(merged) > 200:
+        keep = sorted(merged.keys(), key=lambda i: int(merged[i].get("lastSeenAt") or 0), reverse=True)[:200]
+        merged = {i: merged[i] for i in sorted(keep)}
+    return merged
+
+
+def _merge_instance_entries(ordered_dbs: list[dict[str, Any]]) -> list[dict[str, Any]] | None:
+    """Merge rolling 24h account-wide instance entry log used by the 5/hr & 30/24h lockout guard."""
+    lists = [_as_list(d.get("instanceEntries")) for d in ordered_dbs if "instanceEntries" in d]
+    if not lists:
+        return None
+    merged = _merge_event_list(
+        lists,
+        key_fn=lambda r: (int(r.get("t") or 0), str(r.get("name") or ""), str(r.get("char") or "")),
+        sort_key_fn=lambda r: int(r.get("t") or 0),
+        renumber_id=False,
+    )
+    if merged:
+        latest_t = max(int(r.get("t") or 0) for r in merged)
+        cutoff = latest_t - 86400
+        merged = [r for r in merged if int(r.get("t") or 0) > cutoff][-60:]
+    return merged
+
+
+def _merge_dungeon_stats(ordered: list[dict[str, Any]]) -> dict[str, dict[str, Any]] | None:
+    """Lossless CRDT merge for per-dungeon persistent entry/clear/time statistics."""
+    raws = [b.get("dungeonStats") for b in ordered if isinstance(b.get("dungeonStats"), dict)]
+    if not raws:
+        return None
+    merged: dict[str, dict[str, Any]] = {}
+    for ds in raws:
+        for dkey, rec in ds.items():
+            if not isinstance(rec, dict):
+                continue
+            k = str(dkey)
+            cur = merged.get(k)
+            if not cur:
+                merged[k] = copy.deepcopy(rec)
+            else:
+                out = _merge_prefer_richer(cur, rec)
+                for mono_k in ("entries", "clears", "totalSec", "lastAt"):
+                    out[mono_k] = max(int(cur.get(mono_k) or 0), int(rec.get(mono_k) or 0))
+                merged[k] = out
+    return merged
+
+
+def _numbered_values(value: Any) -> dict[int, Any]:
+    if isinstance(value, list):
+        return dict(enumerate(value, start=1))
+    if isinstance(value, dict):
+        return {int(k): v for k, v in value.items() if str(k).isdigit()}
+    return {}
+
+
+def _merge_statistics(ordered: list[dict[str, Any]]) -> dict[str, Any]:
+    """Use each statistic's own successful scan, not the profile or logout time."""
+    values: dict[int, Any] = {}
+    rows: dict[int, dict[str, Any]] = {}
+    ranks: dict[int, tuple[int, bool]] = {}
+    latest: dict[str, Any] = {}
+    lifetime_ids = {sid for sid, _, _ in career_stats.METRICS.values()}
+    for char in ordered:
+        profile = char.get("serverProfile") or {}
+        scan = profile.get("statSync") or {}
+        if scan and int(scan.get("attemptedAt") or 0) >= int(latest.get("attemptedAt") or 0):
+            latest = copy.deepcopy(scan)
+        retained = _numbered_values(scan.get("retainedAt"))
+        candidates = _numbered_values(profile.get("statMap"))
+        detail = _as_dict_by_int(profile.get("statistics"), "id")
+        for sid, row in detail.items():
+            candidates.setdefault(sid, row.get("value"))
+        for sid, raw in candidates.items():
+            if raw is None or isinstance(raw, bool) or str(raw).strip() in ("", "--", "N/A"):
+                continue
+            if sid in lifetime_ids and career_stats.parse_count(raw) is None:
+                continue
+            rank = (int(retained.get(sid, scan.get("updatedAt")) or 0), sid not in retained)
+            if sid in ranks and ranks[sid] > rank:
+                continue
+            values[sid], ranks[sid] = raw, rank
+            # The UI keeps zeros in statMap and omits them from the detail list.
+            row = detail.get(sid, rows.get(sid))
+            if row and str(raw).strip() != "0":
+                rows[sid] = {**copy.deepcopy(row), "value": raw}
+            else:
+                rows.pop(sid, None)
+
+    out = {"statMap": values, "statistics": [rows[k] for k in sorted(rows)]}
+    if latest:
+        updated = int(latest.get("updatedAt") or 0)
+        failed = not latest.get("received")
+        retained_at = {
+            sid: ts for sid, (ts, fresh) in ranks.items() if failed or not fresh or ts != updated
+        }
+        latest.update(retainedAt=retained_at, retained=len(retained_at), received=len(values) - len(retained_at))
+        if retained_at and latest.get("status") == "ready":
+            latest["status"] = "partial"
+        out["statSync"] = latest
+    return out
+
+
+def _merge_milestones(
+    ordered: list[dict[str, Any]],
+) -> tuple[list[dict[str, Any]], dict[str, int], int | None]:
+    """Notes support edits, deletions and pins. Other milestones are append-only."""
+    deleted: dict[str, int] = {}
+    for char in ordered:
+        for key, when in (char.get("deletedNotes") or {}).items():
+            deleted[key] = max(deleted.get(key, 0), int(when))
+
+    def fingerprint(row: dict[str, Any]) -> tuple:
+        key = note_key(row)
+        if key:
+            return ("custom_note", key)
+        ms = extract_milestone_row(row)
+        return (ms["type"], int(ms["occurredAt"] or 0), ms["title"])
+
+    def resolve(a: dict[str, Any], b: dict[str, Any]) -> dict[str, Any]:
+        if note_key(a):
+            winner = b if int(b.get("editedAt") or 0) >= int(a.get("editedAt") or 0) else a
+            row = copy.deepcopy(winner)
+            # A stale device may still refer to the original, colliding ID.
+            remapped = winner if winner.get("noteKey") else (a if a.get("noteKey") else b)
+            if remapped.get("noteKey") and remapped.get("id"):
+                row["id"], row["noteKey"] = remapped["id"], remapped["noteKey"]
+            return row
+        if ("ty" in b and "type" not in b) != ("ty" in a and "type" not in a):
+            return copy.deepcopy(b)
+        return _merge_prefer_richer(a, b)
+
+    featured = (ordered[-1].get("summary") or {}).get("featuredQuoteId")
+    featured_key = next((
+        note_key(row) for row in _as_list(ordered[-1].get("milestones"))
+        if featured and row.get("id") == featured and note_key(row)
+    ), None)
+    merged = _merge_event_list(
+        [identify_legacy_notes(_as_list(b.get("milestones")), b.get("nextEventId", 1)) for b in ordered],
+        key_fn=fingerprint,
+        sort_key_fn=lambda r: (int(extract_milestone_row(r)["occurredAt"] or 0), extract_milestone_row(r)["title"]),
+        conflict_resolver=resolve,
+        renumber_id=False,
+    )
+    next_id = max([int(b.get("nextEventId") or 1) for b in ordered] + [int(r.get("id") or 0) + 1 for r in merged])
+    seen_ids: set[int] = set()
+    kept = []
+    pin = None
+    for row in merged:
+        key = note_key(row)
+        if key:
+            if key in deleted:
+                continue
+            if not row.get("id") or row["id"] in seen_ids:
+                row["noteKey"] = key
+                row["id"] = next_id
+                next_id += 1
+            seen_ids.add(row["id"])
+            if featured_key == key:
+                pin = row["id"]
+        kept.append(row)
+    return kept, deleted, pin
+
+
 def _merge_character(bundles: list[dict[str, Any]]) -> dict[str, Any]:
+    for key in ("classToken", "flavor"):
+        values = {(b.get("meta") or {}).get(key) for b in bundles}
+        if len(values - {None, ""}) > 1:
+            raise ValueError(f"同一角色标识出现不同的 {key}，请检查是否混用了不同游戏版本的存档")
     # Sort bundles oldest -> newest so latest metadata/money naturally wins
-    ordered = sorted(bundles, key=_latest_char_timestamp)
+    ordered = sorted(bundles, key=latest_char_timestamp)
     newest = ordered[-1]
 
     # 1. Meta (latest wins, preserve earliest createdAt & fill missing fields)
@@ -1078,11 +1592,7 @@ def _merge_character(bundles: list[dict[str, Any]]) -> dict[str, Any]:
         [_as_list(b.get("levelHistory")) for b in ordered],
         key_fn=lambda r: int(r.get("level") or 0),
         sort_key_fn=lambda r: int(r.get("level") or 0),
-        conflict_resolver=lambda a, b: (
-            _merge_prefer_richer(a, b)
-            if int(b.get("levelPlayedSec") or 0) >= int(a.get("levelPlayedSec") or 0)
-            else _merge_prefer_richer(b, a)
-        ),
+        conflict_resolver=_resolve_level,
         renumber_id=False,
     )
 
@@ -1137,40 +1647,20 @@ def _merge_character(bundles: list[dict[str, Any]]) -> dict[str, Any]:
 
     death_records = _merge_event_list(
         [_as_list(b.get("deathRecords")) for b in ordered],
-        key_fn=lambda r: (extract_death_record_row(r)["diedAt"], extract_death_record_row(r)["killerName"]),
-        sort_key_fn=lambda r: (extract_death_record_row(r)["diedAt"], extract_death_record_row(r)["killerName"]),
-        conflict_resolver=lambda a, b: (
-            copy.deepcopy(b)
-            if ("t" in b and "diedAt" not in b) != ("t" in a and "diedAt" not in a)
-            else _merge_prefer_richer(a, b)
-        ),
+        key_fn=_death_key,
+        sort_key_fn=_death_key,
+        conflict_resolver=_resolve_death,
     )
 
     gold_ledger = _merge_event_list(
-        [_as_list(b.get("goldLedger")) for b in ordered],
-        key_fn=lambda r: (
-            extract_gold_row(r)["recordedAt"],
-            extract_gold_row(r)["category"],
-            extract_gold_row(r)["deltaCopper"],
-        ),
+        _unrolled_ledgers(ordered),
+        key_fn=_gold_key,
         sort_key_fn=lambda r: extract_gold_row(r)["recordedAt"],
         conflict_resolver=_resolve_gold_row_conflict,
+        preserve_repeats=True,
     )
 
-    milestones = _merge_event_list(
-        [_as_list(b.get("milestones")) for b in ordered],
-        key_fn=lambda r: (
-            extract_milestone_row(r)["type"],
-            int(extract_milestone_row(r)["occurredAt"] or 0),
-            extract_milestone_row(r)["title"],
-        ),
-        sort_key_fn=lambda r: (int(extract_milestone_row(r)["occurredAt"] or 0), extract_milestone_row(r)["title"]),
-        conflict_resolver=lambda a, b: (
-            copy.deepcopy(b)
-            if ("ty" in b and "type" not in b) != ("ty" in a and "type" not in a)
-            else _merge_prefer_richer(a, b)
-        ),
-    )
+    milestones, deleted_notes, featured_id = _merge_milestones(ordered)
 
     flight_records = _merge_event_list(
         [_as_list(b.get("flightRecords")) for b in ordered],
@@ -1196,11 +1686,14 @@ def _merge_character(bundles: list[dict[str, Any]]) -> dict[str, Any]:
     gear_history = _merge_event_list(
         [_as_list(b.get("gearHistory")) for b in ordered],
         key_fn=lambda r: (
-            int(r.get("occurredAt") or 0),
-            int(r.get("slotId") or 0),
+            int(r.get("occurredAt") or r.get("equippedAt") or 0),
+            int(r.get("level") or 0),
+            int(r.get("slotId") or 0) or str(r.get("slotName") or ""),
             int(r.get("itemId") or 0),
+            bool(r.get("unequipped")),
         ),
-        sort_key_fn=lambda r: int(r.get("occurredAt") or 0),
+        sort_key_fn=lambda r: int(r.get("occurredAt") or r.get("equippedAt") or 0),
+        preserve_repeats=True,
     )
 
     # 3. Combat stats (idempotent max per date|level|map|npc key)
@@ -1371,73 +1864,8 @@ def _merge_character(bundles: list[dict[str, Any]]) -> dict[str, Any]:
             "categories": cat_list,
         }
 
-    # 7. Gear catalog (per itemId lifetime, level span & originType reconciliation; supports v7 & compact v8)
-    gear_catalog: dict[int, dict[str, Any]] = {}
-    for b in ordered:
-        gc = b.get("gearCatalog")
-        if isinstance(gc, dict):
-            for k_raw, rec in gc.items():
-                if not isinstance(rec, dict):
-                    continue
-                r_norm = extract_gear_catalog_entry(rec, fallback_item_id=k_raw)
-                iid = r_norm["itemId"]
-                if iid <= 0:
-                    continue
-                cur = gear_catalog.get(iid)
-                if not cur:
-                    gear_catalog[iid] = copy.deepcopy(rec)
-                else:
-                    c_norm = extract_gear_catalog_entry(cur, fallback_item_id=iid)
-                    is_compact = ("n" in rec and "name" not in rec)
-                    was_compact = ("n" in cur and "name" not in cur)
-                    merged_g = copy.deepcopy(rec) if (is_compact != was_compact) else _merge_prefer_richer(cur, rec)
-
-                    k_es = "es" if is_compact else "equippedSec"
-                    k_kw = "kw" if is_compact else "killsWith"
-                    k_mn = "mn" if is_compact else "minLevel"
-                    k_ml = "ml" if is_compact else "maxLevel"
-                    k_fl = "fl" if is_compact else "firstLevel"
-                    k_il = "il" if is_compact else "itemLevel"
-                    k_fs = "fs" if is_compact else "firstSeenAt"
-                    k_ls = "ls" if is_compact else "lastSeenAt"
-                    k_lk = "lk" if is_compact else "link"
-                    k_ot = "ot" if is_compact else "originType"
-                    k_oz = "oz" if is_compact else "originZone"
-
-                    max_es = max(c_norm["equippedSec"], r_norm["equippedSec"])
-                    if not is_compact or max_es > 0 or k_es in cur or k_es in rec:
-                        merged_g[k_es] = max_es
-                    max_kw = max(c_norm["killsWith"], r_norm["killsWith"])
-                    if not is_compact or max_kw > 0 or k_kw in cur or k_kw in rec:
-                        merged_g[k_kw] = max_kw
-                    min_lv = min(c_norm["minLevel"] or 999, r_norm["minLevel"] or 999)
-                    if not is_compact or "mn" in cur or "mn" in rec or min_lv != min(c_norm["firstLevel"], r_norm["firstLevel"]):
-                        merged_g[k_mn] = min_lv
-                    merged_g[k_ml] = max(c_norm["maxLevel"], r_norm["maxLevel"])
-                    first_lv_vals = [x for x in (c_norm["firstLevel"], r_norm["firstLevel"]) if x > 0]
-                    if first_lv_vals:
-                        merged_g[k_fl] = min(first_lv_vals)
-                    if c_norm["itemLevel"] > 0 or r_norm["itemLevel"] > 0 or k_il in cur or k_il in rec:
-                        merged_g[k_il] = max(c_norm["itemLevel"], r_norm["itemLevel"])
-                    fs_vals = [x for x in (c_norm["firstSeenAt"], r_norm["firstSeenAt"]) if x > 0]
-                    merged_g[k_fs] = min(fs_vals) if fs_vals else 0
-                    merged_g[k_ls] = max(c_norm["lastSeenAt"], r_norm["lastSeenAt"])
-                    if r_norm["link"]:
-                        merged_g[k_lk] = r_norm["link"]
-                    elif c_norm["link"] and not merged_g.get(k_lk):
-                        merged_g[k_lk] = c_norm["link"]
-                    # Reconcile originType by specificity: loot > equip > baseline
-                    cur_ot = c_norm["originType"]
-                    rec_ot = r_norm["originType"]
-                    if _ORIGIN_PRIORITY.get(rec_ot, 0) > _ORIGIN_PRIORITY.get(cur_ot, 0):
-                        merged_g[k_ot] = rec_ot
-                        if r_norm["originZone"]:
-                            merged_g[k_oz] = r_norm["originZone"]
-                    elif cur_ot:
-                        merged_g[k_ot] = cur_ot
-                        if c_norm["originZone"] and not merged_g.get(k_oz):
-                            merged_g[k_oz] = c_norm["originZone"]
-                    gear_catalog[iid] = merged_g
+    # 7. Gear catalog (per itemId, with v7 and compact v8 on different devices)
+    gear_catalog = _merge_gear_catalog(ordered)
 
     # 7B. Server-side Career Profile (reputations, professions, PvP, collections, completed quests)
     server_profile: dict[str, Any] = {}
@@ -1448,8 +1876,7 @@ def _merge_character(bundles: list[dict[str, Any]]) -> dict[str, Any]:
     sp_recipes: dict[str, int] = {}
     sp_pvp = {"lifetimeHK": 0, "rankNumber": 0, "rankName": "无军衔", "rankProgress": 0}
     sp_collections: dict[str, dict[str, Any]] = {}
-    sp_stats: dict[int, dict[str, Any]] = {}
-    sp_stat_map: dict[int, Any] = {}
+    sp_stats = _merge_statistics(ordered)
     sp_bosses: dict[int, dict[str, Any]] = {}
     sp_snapshots: dict[str, Any] = {}
     sp_extra: dict[str, Any] = {}
@@ -1493,17 +1920,6 @@ def _merge_character(bundles: list[dict[str, Any]]) -> dict[str, Any]:
                     prev = sp_collections.get(ckey)
                     if not prev or int(cval.get("collected") or 0) >= int(prev.get("collected") or 0):
                         sp_collections[ckey] = copy.deepcopy(cval)
-        for st in _as_list(sp.get("statistics")):
-            sid = int(st.get("id") or 0)
-            if sid > 0:
-                sp_stats[sid] = copy.deepcopy(st)
-        sm = sp.get("statMap")
-        if isinstance(sm, dict):
-            for sk, sv in sm.items():
-                try:
-                    sp_stat_map[int(sk)] = sv
-                except (ValueError, TypeError):
-                    pass
         for bs in _as_list(sp.get("bosses")):
             bid = int(bs.get("id") or 0)
             if bid <= 0:
@@ -1528,7 +1944,7 @@ def _merge_character(bundles: list[dict[str, Any]]) -> dict[str, Any]:
             if ek not in _KNOWN_SERVER_PROFILE_KEYS:
                 sp_extra[ek] = _deep_merge_unknown(sp_extra.get(ek), ev)
 
-    if sp_updated > 0 or sp_quests > 0 or sp_reps or sp_profs or sp_bosses or sp_extra:
+    if any(b.get("serverProfile") for b in ordered):
         for nm, pr in sp_profs.items():
             pr["recipesKnown"] = max(int(pr.get("recipesKnown") or 0), sp_recipes.get(nm, 0))
         server_profile = {
@@ -1542,8 +1958,7 @@ def _merge_character(bundles: list[dict[str, Any]]) -> dict[str, Any]:
             "recipeCounts": sp_recipes,
             "pvp": sp_pvp,
             "collections": sp_collections,
-            "statistics": [sp_stats[k] for k in sorted(sp_stats.keys())],
-            "statMap": sp_stat_map,
+            **sp_stats,
             "bosses": sorted(
                 sp_bosses.values(),
                 key=lambda x: (0 if int(x.get("kills") or 0) > 0 else 1, int(x.get("order") or 999), int(x.get("id") or 0)),
@@ -1569,23 +1984,53 @@ def _merge_character(bundles: list[dict[str, Any]]) -> dict[str, Any]:
         "history": sorted(goals_history_map.values(), key=lambda x: int(x.get("completedAt") or 0)),
     }
 
-    # 7D. PvP Rivals Ledger (enemy-faction players — union by lowercase key, monotonic W/L)
+    # 7D. A corrected death may move from one rival to another or be undone.
+    # Keep the largest historical remainder, then add each winning attribution
+    # exactly once. A legacy killer name alone never identifies a player.
+    linked: dict[str, list[dict[str, Any]]] = defaultdict(list)
+    removed_at: dict[str, int] = {}
+    for raw in death_records:
+        death = extract_death_record_row(raw)
+        key = death["rivalKey"]
+        if not key:
+            continue
+        if death["rivalRemoved"]:
+            removed_at[key] = max(removed_at.get(key, 0), death["rivalUpdatedAt"] or death["diedAt"])
+        else:
+            linked[key].append(death)
     merged_rivals: dict[str, dict[str, Any]] = {}
+    historical: Counter[str] = Counter()
+    revised_keys = set(linked)
     for b in ordered:
         rb = b.get("rivals")
         if not isinstance(rb, dict):
             continue
+        attributed: Counter[str] = Counter()
+        stale_keys = set()
+        for raw in _as_list(b.get("deathRecords")):
+            row = extract_death_record_row(raw)
+            key = row["rivalKey"]
+            if not key or row["rivalRemoved"]:
+                continue
+            attributed[key] += 1
+            # A proximity sighting can update lastSeenAt on a stale device.
+            # Its old, still-active attribution predates the explicit removal.
+            if key in removed_at and (row["rivalUpdatedAt"] or row["diedAt"]) <= removed_at[key]:
+                stale_keys.add(key)
+        revised_keys.update(attributed)
         for rkey_raw, rec in rb.items():
             if not isinstance(rec, dict) or not rec.get("name"):
                 continue
             rkey = str(rkey_raw).lower()
+            if rkey in stale_keys or (rkey in removed_at and int(rec.get("lastSeenAt") or 0) <= removed_at[rkey]):
+                continue
+            historical[rkey] = max(historical[rkey], int(rec.get("deaths") or 0) - attributed[rkey])
             cur = merged_rivals.get(rkey)
             if not cur:
                 merged_rivals[rkey] = copy.deepcopy(rec)
             else:
                 merged_r = _merge_prefer_richer(cur, rec)
                 merged_r["kills"] = max(int(cur.get("kills") or 0), int(rec.get("kills") or 0))
-                merged_r["deaths"] = max(int(cur.get("deaths") or 0), int(rec.get("deaths") or 0))
                 merged_r["firstSeenAt"] = min(
                     int(cur.get("firstSeenAt") or 10**12),
                     int(rec.get("firstSeenAt") or 10**12),
@@ -1601,6 +2046,18 @@ def _merge_character(bundles: list[dict[str, Any]]) -> dict[str, Any]:
                         merged_r[fld] = rec[fld]
                 merged_r["manual"] = bool(cur.get("manual")) or bool(rec.get("manual"))
                 merged_rivals[rkey] = merged_r
+
+    for key, rows in linked.items():
+        if key not in merged_rivals:
+            merged_rivals[key] = {
+                "name": rows[-1]["killerName"], "kills": 0,
+                "firstSeenAt": rows[0]["diedAt"], "lastSeenAt": rows[-1]["diedAt"],
+                "lastZone": rows[-1]["zone"],
+            }
+    for key, rec in list(merged_rivals.items()):
+        rec["deaths"] = historical[key] + len(linked.get(key, ()))
+        if key in revised_keys and not any(rec.get(f) for f in ("deaths", "kills", "manual", "note")):
+            del merged_rivals[key]
 
     # 7E. Level Gear Snapshots (v1.5.0 Time Mirror Lv.1-60)
     level_snapshots = _merge_level_snapshots(ordered)
@@ -1619,9 +2076,7 @@ def _merge_character(bundles: list[dict[str, Any]]) -> dict[str, Any]:
     equipped_stamps: list[str] | None = None
     for b in ordered:
         if "equippedStamps" in b and b["equippedStamps"] is not None:
-            cand_eq = _as_str_list(b.get("equippedStamps"))
-            if cand_eq or equipped_stamps is None:
-                equipped_stamps = cand_eq[:3]
+            equipped_stamps = _as_str_list(b.get("equippedStamps"))[:3]
 
     # 7G. Alt Character Sheet Snapshot (v1.4.0 Warband / 群英族谱)
     char_sheet = _merge_char_sheet(ordered)
@@ -1646,6 +2101,10 @@ def _merge_character(bundles: list[dict[str, Any]]) -> dict[str, Any]:
 
     # 8. Summary reconciliation (monotonic maxima + latest balance)
     newest_sum = copy.deepcopy(newest.get("summary") or {})
+    if featured_id is not None:
+        newest_sum["featuredQuoteId"] = featured_id
+    else:
+        newest_sum.pop("featuredQuoteId", None)
     boss_first_kills: dict[str, int] = {}
     level_zone_seconds: dict[str, int] = {}
     for b in ordered:
@@ -1705,6 +2164,19 @@ def _merge_character(bundles: list[dict[str, Any]]) -> dict[str, Any]:
         "bossFirstKills": boss_first_kills,
         "levelZoneSeconds": level_zone_seconds,
     }
+    # A later logout may have no fresh money/played reply. Keep each value
+    # paired with its own verification date. Zero is a valid observed balance.
+    for stamp, metric in (("moneyVerifiedAt", "lastMoney"), ("playedVerifiedAt", "totalPlayedSec")):
+        candidates = [b["summary"] for b in ordered if (b.get("summary") or {}).get(metric) is not None]
+        if not candidates:
+            continue
+        best = max(reversed(candidates), key=lambda s: int(s.get(stamp) or 0))
+        if int(best.get(stamp) or 0) > 0:
+            summary[metric], summary[stamp] = best[metric], best[stamp]
+            if metric == "totalPlayedSec" and best.get("currentLevel") == max_level:
+                summary["levelPlayedSec"] = best.get("levelPlayedSec", level_played)
+        elif metric == "lastMoney":
+            summary[metric] = best[metric]
     for mono_sum_key in ("legacyPointsTotal", "legacyPointsCompleted", "zoneExploreTotal", "zoneExploreCompleted"):
         if any(mono_sum_key in (b.get("summary") or {}) for b in ordered):
             summary[mono_sum_key] = max(int((b.get("summary") or {}).get(mono_sum_key) or 0) for b in ordered)
@@ -1730,6 +2202,9 @@ def _merge_character(bundles: list[dict[str, Any]]) -> dict[str, Any]:
     char_rolled_gold = _merge_rolled_up_gold([b.get("rolledUpGold") for b in ordered])
     char_zone_totals = _merge_zone_time_totals([b.get("zoneTimeTotals") for b in ordered])
     explore_state = _merge_explore_state(ordered)
+    pvp_data = _merge_pvp_data(ordered)
+    hunter_pets = _merge_hunter_pets(ordered)
+    dungeon_stats = _merge_dungeon_stats(ordered)
 
     max_next_id = max(
         [int(b.get("nextEventId") or 1) for b in ordered]
@@ -1739,6 +2214,7 @@ def _merge_character(bundles: list[dict[str, Any]]) -> dict[str, Any]:
             len(death_records) + 1,
             len(gold_ledger) + 1,
             len(milestones) + 1,
+            max((int(m.get("id") or 0) for m in milestones), default=0) + 1,
             len(flight_records) + 1,
             len(legacy_unlocks) + 1,
             len(gear_history) + 1,
@@ -1769,6 +2245,8 @@ def _merge_character(bundles: list[dict[str, Any]]) -> dict[str, Any]:
         "rivals": merged_rivals,
     }
 
+    if deleted_notes or any("deletedNotes" in b for b in ordered):
+        result["deletedNotes"] = deleted_notes
     if level_snapshots or any("levelSnapshots" in b for b in ordered):
         result["levelSnapshots"] = level_snapshots
     if has_stamp_tiers:
@@ -1785,6 +2263,12 @@ def _merge_character(bundles: list[dict[str, Any]]) -> dict[str, Any]:
         result["rolledUpGold"] = char_rolled_gold
     if char_zone_totals or any("zoneTimeTotals" in b for b in ordered):
         result["zoneTimeTotals"] = char_zone_totals
+    if pvp_data is not None:
+        result["pvpData"] = pvp_data
+    if hunter_pets is not None:
+        result["hunterPets"] = hunter_pets
+    if dungeon_stats is not None:
+        result["dungeonStats"] = dungeon_stats
 
     # 9. Forward-compatible pass-through for any future/unknown per-character keys
     for b in ordered:
@@ -1800,14 +2284,14 @@ def merge_saved_variables_dicts(dbs: list[dict[str, Any]]) -> dict[str, Any]:
     """Merge multiple ForeverTaleDB / AzerothChronicleDB dictionaries losslessly."""
     valid = [d for d in dbs if isinstance(d, dict)]
     if not valid:
-        return {"schemaVersion": 7, "addonVersion": "1.5.0", "settings": {}, "characters": {}}
+        return {"schemaVersion": 8, "addonVersion": __version__, "settings": {}, "characters": {}}
 
     # Sort oldest -> newest so latest device settings & addonVersion win deterministically
     ordered_dbs = sorted(valid, key=_latest_db_timestamp)
 
     merged_settings: dict[str, Any] = {}
     max_schema = 5
-    addon_ver = "1.5.0"
+    addon_ver = __version__
     char_groups: dict[str, list[dict[str, Any]]] = {}
     latest_audit: dict[str, Any] | None = None
     latest_audit_at = -1
@@ -1857,17 +2341,38 @@ def merge_saved_variables_dicts(dbs: list[dict[str, Any]]) -> dict[str, Any]:
         result["accountHeritageCats"] = account_heritage_cats if account_heritage_cats is not None else []
     if latest_audit is not None:
         result["auditReport"] = latest_audit
+    flight_durations = _merge_flight_durations(ordered_dbs)
+    if flight_durations is not None:
+        result["flightDurations"] = flight_durations
+    hunter_pet_discoveries = _merge_hunter_pet_discoveries(ordered_dbs)
+    if hunter_pet_discoveries is not None:
+        result["hunterPetDiscoveries"] = hunter_pet_discoveries
+    instance_entries = _merge_instance_entries(ordered_dbs)
+    if instance_entries is not None:
+        result["instanceEntries"] = instance_entries
     for rk, rv in extra_root.items():
         result[rk] = rv
 
     return result
 
 
-def load_db_from_lua_file(path: Path) -> dict[str, Any] | None:
-    raw = path.read_text(encoding="utf-8", errors="ignore")
-    parsed = parse_saved_variables(raw)
-    root = parsed.get("ForeverTaleDB") or parsed.get("AzerothChronicleDB")
-    return root if isinstance(root, dict) else None
+def load_db_from_lua_file(path: Path) -> dict[str, Any]:
+    return parse_journal(path.read_bytes(), for_merge=True)[1]
+
+
+@contextmanager
+def _staged_file(target: Path, raw: bytes) -> Iterator[Path]:
+    """Place complete bytes on the destination filesystem, never truncate a live file."""
+    stage = tempfile.NamedTemporaryFile(dir=target.parent, prefix=".ft-", delete=False)
+    temp = Path(stage.name)
+    try:
+        with stage:
+            stage.write(raw)
+            stage.flush()
+            os.fsync(stage.fileno())
+        yield temp
+    finally:
+        temp.unlink(missing_ok=True)
 
 
 # ============================================================================
@@ -1880,13 +2385,17 @@ def is_wow_running() -> bool:
     system = platform.system().lower()
     try:
         if system == "darwin":
-            res = subprocess.run(["pgrep", "-if", "World of Warcraft"], capture_output=True, text=True)
-            return res.returncode == 0
+            res = subprocess.run(
+                ["pgrep", "-if", "(^|/)World of Warcraft( Classic)?( |$)"], capture_output=True, text=True,
+            )
+            return res.returncode != 1
         if system == "windows":
-            res = subprocess.run(["tasklist", "/FI", "IMAGENAME eq WowClassic.exe"], capture_output=True, text=True)
-            return "WowClassic.exe" in res.stdout or "Wow.exe" in res.stdout
-    except Exception:  # noqa: BLE001
-        return False
+            res = subprocess.run(["tasklist", "/FI", "IMAGENAME eq Wow*"], capture_output=True)
+            return res.returncode != 0 or any(
+                name in res.stdout.lower() for name in (b"wowclassic.exe", b"wow.exe", b"wowclassic_t.exe")
+            )
+    except OSError:
+        return True  # Unable to determine whether the game is running. Skip write-back.
     return False
 
 
@@ -1920,7 +2429,7 @@ def _ensure_git_exclude(repo_dir: Path, pattern: str) -> None:
 
 
 def _save_rolling_backup(
-    lua_path: Path,
+    original: bytes,
     backup_root: Path,
     device_name: str,
     max_keep: int = DEFAULT_MAX_ROLLING_BACKUPS,
@@ -1928,13 +2437,14 @@ def _save_rolling_backup(
     """Save a timestamped pre-write-back backup copy and retain the latest max_keep copies."""
     dev_dir = backup_root / device_name
     dev_dir.mkdir(parents=True, exist_ok=True)
-    stamp = datetime.now().strftime("%Y%m%d-%H%M%S")
+    stamp = datetime.now().strftime("%Y%m%d-%H%M%S-%f")
     dest = dev_dir / f"ForeverTale-{stamp}.lua"
     seq = 1
     while dest.exists():
         dest = dev_dir / f"ForeverTale-{stamp}-{seq:02d}.lua"
         seq += 1
-    shutil.copy2(lua_path, dest)
+    with _staged_file(dest, original) as staged:
+        os.replace(staged, dest)
 
     # Prune oldest backups beyond max_keep (sorted lexicographically by timestamp filename)
     all_backups = sorted(dev_dir.glob("ForeverTale-*.lua"))
@@ -1967,6 +2477,20 @@ def sync_multi_pc(
 
     dev = _sanitize_device_name(device_name or socket.gethostname())
 
+    if lua_path is None:
+        discovered = discover_saved_variables()
+        if not discovered:
+            raise RuntimeError("未在本机找到 ForeverTale.lua 或 AzerothChronicle.lua，请先至少运行一次游戏或用 --lua-path 指定。")
+        if len(discovered) != 1:
+            raise RuntimeError("发现多个账号或游戏版本，请用 --lua-path 指定要同步的账号存档。")
+        lua_path = discovered[0]
+    lua_path = lua_path.expanduser().resolve()
+    target_lua = lua_path.with_name("ForeverTale.lua")
+    if write_back and target_lua != lua_path and target_lua.exists():
+        raise RuntimeError("目标目录已有 ForeverTale.lua，请用 --lua-path 指向该文件，避免旧档覆盖新档。")
+    original = lua_path.read_bytes()
+    local_db = parse_journal(original, for_merge=True)[1]
+
     if use_git:
         if not (sync_dir / ".git").exists():
             raise RuntimeError(
@@ -1983,66 +2507,66 @@ def sync_multi_pc(
         if pull.returncode != 0 and not any(m in pull.stderr for m in ignorable_pull_msgs):
             raise RuntimeError(f"git pull 失败：{pull.stderr.strip()}")
 
-    # 1. Discover local SavedVariables
-    if lua_path is None:
-        discovered = discover_saved_variables()
-        if not discovered:
-            raise RuntimeError("未在本机找到 ForeverTale.lua 或 AzerothChronicle.lua，请先至少运行一次游戏或用 --lua-path 指定。")
-        lua_path = discovered[0]
-    lua_path = lua_path.expanduser().resolve()
-
-    # 2. Save this machine's snapshot under snapshots/<device>.lua (never overwrites other PCs)
+    # Validate all inputs before replacing the last good snapshot or master.
     local_snap = snap_dir / f"{dev}.lua"
-    shutil.copy2(lua_path, local_snap)
-
-    # 3. Load and merge ALL device snapshots + previous merged master
     dbs: list[dict[str, Any]] = []
     sources: list[str] = []
     merged_master = merged_dir / "ForeverTale.lua"
+    if lua_path.parent in (snap_dir, merged_dir):
+        raise RuntimeError("请使用独立的本机账号存档，不能直接指定同步目录中的快照或总档。")
     if merged_master.exists():
-        d = load_db_from_lua_file(merged_master)
-        if d:
-            dbs.append(d)
-            sources.append("merged/ForeverTale.lua")
+        dbs.append(load_db_from_lua_file(merged_master))
+        sources.append("merged/ForeverTale.lua")
 
     for sf in sorted(snap_dir.glob("*.lua")):
-        d = load_db_from_lua_file(sf)
-        if d:
-            dbs.append(d)
-            sources.append(f"snapshots/{sf.name}")
+        if sf == local_snap and merged_master.exists():
+            continue
+        dbs.append(load_db_from_lua_file(sf))
+        sources.append(f"snapshots/{sf.name}")
+    dbs.append(local_db)
+    sources.append(f"snapshots/{local_snap.name}")
 
     merged_db = merge_saved_variables_dicts(dbs)
-    rendered_lua = dump_saved_variables(merged_db, "ForeverTaleDB")
-    merged_master.write_text(rendered_lua, encoding="utf-8")
+    rendered = dump_saved_variables(merged_db, "ForeverTaleDB").encode("utf-8")
+    with _staged_file(local_snap, original) as snap, _staged_file(merged_master, rendered) as master:
+        # Re-parse and ingest the actual serialized bytes first. An invalid
+        # merge or failed SQLite transaction cannot overwrite either Lua file.
+        sqlite_summary = sync_lua_file(master, db_path, merged=True)
+        os.replace(master, merged_master)
+        os.replace(snap, local_snap)
 
-    # 4. Write merged master back to local WoW SavedVariables (with rolling backup + running check)
     wrote_back = False
     skipped_reason = ""
     rolling_backup_path: Path | None = None
+    def source_changed() -> bool:
+        return (lua_path != target_lua and target_lua.exists()) or lua_path.read_bytes() != original
+
     if write_back:
-        if is_wow_running() and not force_while_running:
-            skipped_reason = "检测到魔兽世界正在运行，已跳过写回本地 WTF（合并总档已保存，退出游戏后再运行一次即可安全写回）。"
+        if not force_while_running and is_wow_running():
+            skipped_reason = "无法确认魔兽世界已退出，已跳过写回本地 WTF。退出游戏后请重新同步。"
+        elif source_changed():
+            skipped_reason = "同步过程中本地存档已变化，已跳过写回。请重新同步。"
         else:
-            rolling_backup_path = _save_rolling_backup(lua_path, backup_dir, dev, max_keep=max_backups)
-            backup = lua_path.with_suffix(".lua.bak")
-            shutil.copy2(lua_path, backup)
-            target_lua = lua_path.with_name("ForeverTale.lua")
-            tmp_target = target_lua.with_suffix(".lua.tmp")
-            tmp_target.write_text(rendered_lua, encoding="utf-8")
-            os.replace(tmp_target, target_lua)
-            wrote_back = True
+            with _staged_file(target_lua, rendered) as stage:
+                rolling_backup_path = _save_rolling_backup(original, backup_dir, dev, max_keep=max_backups)
+                backup = lua_path.with_suffix(".lua.bak")
+                with _staged_file(backup, original) as staged_backup:
+                    os.replace(staged_backup, backup)
+                if source_changed():
+                    skipped_reason = "备份期间本地存档已变化，已跳过写回。请重新同步。"
+                else:
+                    os.replace(stage, target_lua)
+                    wrote_back = True
 
-    # 5. Update local SQLite DB from merged master
-    sqlite_summary = sync_lua_file(merged_master, db_path)
-
-    # 6. Commit & push to private Git repo (only snapshots/ and merged/, never local backups/)
+    # Limit both staging and commit to this device and the merged file.
     git_pushed = False
     if use_git:
-        _run_git(sync_dir, "add", "snapshots", "merged")
-        status = _run_git(sync_dir, "status", "--porcelain", "--", "snapshots", "merged")
+        tracked = (f"snapshots/{local_snap.name}", "merged/ForeverTale.lua")
+        _run_git(sync_dir, "add", "--", *tracked)
+        status = _run_git(sync_dir, "status", "--porcelain", "--", *tracked)
         if status.stdout.strip():
             stamp = datetime.now().strftime("%Y-%m-%d %H:%M")
-            _run_git(sync_dir, "commit", "-m", f"sync({dev}): ForeverTale multi-PC merge ({stamp})")
+            _run_git(sync_dir, "commit", "--only", "-m", f"sync({dev}): ForeverTale multi-PC merge ({stamp})", "--", *tracked)
             push = _run_git(sync_dir, "push", "-u", "origin", "HEAD", check=False)
             if push.returncode == 0:
                 git_pushed = True

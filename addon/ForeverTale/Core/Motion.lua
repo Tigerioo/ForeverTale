@@ -244,15 +244,32 @@ function Motion.AttachBreathGlow(region, minAlpha, maxAlpha, period, scaleFactor
     return ag
 end
 
+local breathing = setmetatable({}, { __mode = "k" })
+
+function Motion.SyncBreathing()
+    for region, ag in pairs(breathing) do
+        if IsReduced() then
+            ag:Stop()
+        elseif not ag:IsPlaying() then
+            ag:Play()
+        end
+    end
+end
+
 function Motion.SetBreathActive(region, active, minAlpha, maxAlpha, period, scaleFactor)
     if not region then return end
+    if active then
+        breathing[region] = region._ftBreathAG or Motion.AttachBreathGlow(region, minAlpha, maxAlpha, period, scaleFactor)
+    else
+        breathing[region] = nil
+    end
     if not active or IsReduced() then
         if region._ftBreathAG and type(region._ftBreathAG.Stop) == "function" then
             region._ftBreathAG:Stop()
         end
         return
     end
-    local ag = region._ftBreathAG or Motion.AttachBreathGlow(region, minAlpha, maxAlpha, period, scaleFactor)
+    local ag = breathing[region]
     if ag and type(ag.IsPlaying) == "function" and not ag:IsPlaying() then
         pcall(ag.Play, ag)
     end

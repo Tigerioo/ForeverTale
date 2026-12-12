@@ -332,7 +332,7 @@ end
 
 local function NotifyReunions(reunions, now, inRaid)
     if #reunions == 0 then return end
-    if AC.GetSetting and AC.GetSetting("alertCompanionReunion") == false then
+    if AC.GetSetting and (AC.GetSetting("quietMode") or AC.GetSetting("alertCompanionReunion") == false) then
         return
     end
 

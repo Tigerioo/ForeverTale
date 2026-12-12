@@ -353,6 +353,97 @@ local function ShowAddRivalDialog()
     end
 end
 
+function Dialogs.ConfirmRemoveRival(record)
+    local charKey = AC.GetSelectedCharKey()
+    if not charKey or charKey ~= AC.charKey or not record or not record.name then return end
+    if not StaticPopupDialogs or not StaticPopup_Show then return end
+    StaticPopupDialogs.FOREVERTALE_REMOVE_RIVAL = {
+        text = L["从恩怨录移除「%s」？该对手的战绩和备注会清除，阵亡记录会保留。"],
+        button1 = L["移除"], button2 = CANCEL or L["取消"],
+        OnAccept = function(_, data)
+            if data and data.charKey == AC.charKey and data.charKey == AC.GetSelectedCharKey()
+                and AC.db and AC.db.rivals and AC.db.rivals[data.name:lower()] == data.record then
+                AC.Rivals.Remove(data.name)
+            end
+        end,
+        timeout = 60, whileDead = true, hideOnEscape = true,
+    }
+    StaticPopup_Show("FOREVERTALE_REMOVE_RIVAL", record.name, nil,
+        { charKey = charKey, name = record.name, record = record })
+end
+
+-- Keep a reference to the death itself. The visible rows are reused on scroll.
+function AC.Rivals.ShowDeathDialog(charKey, row)
+    if not charKey or charKey ~= AC.charKey or AC.GetSelectedCharKey() ~= charKey
+        or not row or row.inInstance or row.rivalSource == "player" or row.rivalSource == "other" then return end
+    local d = AC.rivalDeathDialog
+    if not d then
+        local C = GetC()
+        d = CreateFrame("Frame", "ForeverTaleRivalDeathDialog", UIParent)
+        d:SetSize(430, 226)
+        d:SetPoint("CENTER", UIParent, "CENTER", 0, 56)
+        d:SetFrameStrata("DIALOG")
+        d:EnableMouse(true)
+        C.ApplyBox(d, C.COLORS.panelBg, C.COLORS.borderGold, 2)
+        C.AddGoldCorners(d, 10, 2)
+        local function Label(y, font, value)
+            local text = d:CreateFontString(nil, "OVERLAY", font)
+            text:SetPoint("TOPLEFT", 18, -y)
+            text:SetWidth(394)
+            text:SetJustifyH("LEFT")
+            text:SetText(value or "")
+            return text
+        end
+        Label(16, "GameFontNormal", L["确认对手"])
+        d.detail = Label(41, "GameFontHighlightSmall")
+        d.detail:SetWordWrap(false)
+        Label(64, "GameFontHighlightSmall", L["仅在确定是敌对玩家时填写。每次阵亡只记一负，可随时撤销。"])
+        Label(102, "GameFontHighlightSmall", L["敌对玩家名称："])
+        d.nameBox = CreateFrame("EditBox", nil, d, "InputBoxTemplate")
+        d.nameBox:SetSize(390, 26)
+        d.nameBox:SetPoint("TOPLEFT", 22, -120)
+        d.nameBox:SetAutoFocus(false)
+        d.nameBox:SetMaxLetters(48)
+        d.error = Label(153, "GameFontHighlightSmall")
+        d.error:SetTextColor(1, 0.55, 0.47)
+        local function Close() d:Hide() end
+        local function Submit()
+            if d.charKey ~= AC.GetSelectedCharKey() then return Close() end
+            if AC.Rivals.ConfirmDeath(d.charKey, d.death, d.nameBox:GetText()) then
+                Close()
+            else
+                d.error:SetText(L["请输入有效的敌对玩家名称。"])
+            end
+        end
+        d.nameBox:SetScript("OnEnterPressed", Submit)
+        d.nameBox:SetScript("OnEscapePressed", Close)
+        d.saveBtn = C.CreatePillButton(d, L["保存"], 84, 26, Submit, true)
+        d.saveBtn:SetPoint("BOTTOMRIGHT", -16, 14)
+        local cancelBtn = C.CreatePillButton(d, L["取消"], 72, 26, Close)
+        cancelBtn:SetPoint("RIGHT", d.saveBtn, "LEFT", -8, 0)
+        d.undoBtn = C.CreatePillButton(d, L["撤销确认"], 108, 26, function()
+            if d.charKey == AC.GetSelectedCharKey() then AC.Rivals.UndoDeath(d.charKey, d.death) end
+            Close()
+        end)
+        d.undoBtn:SetPoint("BOTTOMLEFT", 16, 14)
+        d:SetScript("OnHide", function()
+            if d.nameBox.ClearFocus then d.nameBox:ClearFocus() end
+            d.charKey, d.death = nil, nil
+        end)
+        AC.EnableSafeEscapeClose(d, Close)
+        AC.rivalDeathDialog = d
+    end
+    local editing = row.rivalSource == "manual"
+    d.charKey, d.death = charKey, row
+    d.detail:SetText(string.format("%s  ·  %s  ·  Lv.%d", date("%Y-%m-%d %H:%M", row.diedAt or 0),
+        row.zone or L["艾泽拉斯"], row.level or 1))
+    d.error:SetText("")
+    d.nameBox:SetText(editing and row.killerName or "")
+    d.undoBtn:SetShown(editing)
+    d:Show()
+    d.nameBox:SetFocus()
+end
+
 local function ShowAllyNoteDialog(allyName, currentNote)
     local C = GetC()
     if not AC.allyNoteDialog then
@@ -674,16 +765,16 @@ end
 
 local onboardingSteps = {
     {
-        title = "1 / 3 · 静默记录你的艾泽拉斯物语",
-        body = "ForeverTale会在后台零卡顿记录你的山河行纪、行囊金簿、兵器谱、\n艾泽浮生录、江湖恩怨录与薪火传承，完全不打扰你专心冒险。",
+        title = "1 / 3 · 看懂手账里的数字",
+        body = "手账会自动记录旅途。点击顶部「数据来源」，核对官方读数、本地累计和最近的读取时间。离线角色只显示上次保存的快照。",
     },
     {
-        title = "2 / 3 · 随手写一句旅途随笔",
-        body = "点左下角「记随笔」或聊天框输入 /ft note 即可记下此刻的心情，\n它会与升级、首杀、达成传承一起沉淀为你的专属成长时间轴。",
+        title = "2 / 3 · 留下自己的故事",
+        body = "输入 /ft note 写一句随笔。点击总览中的随笔或输入 /ft archive，可以搜索、编辑和置顶。旅行卡片默认只展示置顶随笔。",
     },
     {
-        title = "3 / 3 · 一键生成旅行手账卡片",
-        body = "随时点击左下角「★ 旅行手账」，把你的游玩时长、最深足迹、首领打卡\n与生活彩蛋浓缩成一张暗金手账卡片，一键纯净截图留念或发到公会！",
+        title = "3 / 3 · 按你的节奏冒险",
+        body = "在「设置 → 阅读偏好」调整配色、大小和建议。点侧栏「勿扰模式」可暂停提醒、自动截图和公会播报，手账仍会记录。",
     },
 }
 
@@ -766,17 +857,19 @@ end
 
 
 function Dialogs.CloseTopmost()
+    -- Keep lazy dialogs in a dense list so holes cannot swallow Escape.
     local order = {
-        AC.noteDialog,
-        AC.addRivalDialog,
-        AC.allyNoteDialog,
-        AC.goalDialog,
-        AC.feedbackDialog,
-        AC.exportDialog,
-        onboardingOverlay,
+        AC.rivalDeathDialog or false,
+        AC.inlineEditDialog or false,
+        AC.noteDialog or false,
+        AC.addRivalDialog or false,
+        AC.allyNoteDialog or false,
+        AC.goalDialog or false,
+        AC.feedbackDialog or false,
+        AC.exportDialog or false,
+        onboardingOverlay or false,
     }
-    for i = 1, #order do
-        local f = order[i]
+    for _, f in ipairs(order) do
         if f and f.IsShown and f:IsShown() then
             if f == onboardingOverlay then
                 AC.SetSetting("onboardingDone", true)

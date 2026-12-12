@@ -259,7 +259,7 @@ local function GetGroupMemberCount()
 end
 
 local function EmitRunSummaryToChat(run)
-    if not run or AC.GetSetting("hudRunSummary") == false then
+    if not run or AC.GetSetting("quietMode") or AC.GetSetting("hudRunSummary") == false then
         return
     end
     local now = AC.Now()
@@ -373,6 +373,45 @@ local function CreateRunObject(kind, name, maxPlayers, mapId, isArena)
     }
 end
 
+local function RecordDungeonStats(run)
+    if not run or (run.kind ~= "party" and run.kind ~= "raid") then return end
+    if not AC.db then return end
+    local now = AC.Now()
+    local elapsed = math.max(0, (run.leftAt and run.leftAt > 0 and run.leftAt or now) - (run.startedAt or now))
+    local meaningful = (elapsed >= 30) or ((run.bossKills or 0) > 0) or ((run.kills or 0) >= 3)
+    if not meaningful then return end
+
+    local dg = (AC.Guide and AC.Guide.FindDungeonGuide) and AC.Guide.FindDungeonGuide(run.name or "") or nil
+    local key = (dg and dg.key) or (run.name and run.name ~= "" and run.name) or nil
+    if not key then return end
+
+    AC.db.dungeonStats = AC.db.dungeonStats or {}
+    local rec = AC.db.dungeonStats[key]
+    if type(rec) ~= "table" then
+        rec = { entries = 0, clears = 0, totalSec = 0, lastAt = 0, name = (dg and dg.name) or run.name or key }
+        AC.db.dungeonStats[key] = rec
+    end
+    rec.entries = (tonumber(rec.entries) or 0) + 1
+    if (run.bossKills or 0) > 0 then
+        local finalHit = false
+        if dg and dg.boss and type(run.bossNames) == "table" then
+            for _, bn in ipairs(run.bossNames) do
+                if bn == dg.boss or (type(bn) == "string" and bn:find(dg.boss, 1, true)) then
+                    finalHit = true
+                    break
+                end
+            end
+        end
+        if finalHit or (run.bossKills or 0) >= 2 then
+            rec.clears = (tonumber(rec.clears) or 0) + 1
+        end
+    end
+    rec.totalSec = (tonumber(rec.totalSec) or 0) + elapsed
+    rec.lastAt = math.max(tonumber(rec.lastAt) or 0, now)
+    if dg and dg.name then rec.name = dg.name end
+    if AC.MarkDirty then AC.MarkDirty("profile", "all") end
+end
+
 local function FinalizeRun(run)
     if not run then return end
     if run.kind == "pvp" then
@@ -380,6 +419,8 @@ local function FinalizeRun(run)
         if AC.PvP and AC.PvP.RecordMatch then
             AC.PvP.RecordMatch(run)
         end
+    elseif run.kind == "party" or run.kind == "raid" then
+        RecordDungeonStats(run)
     end
     lastCompletedRun = run
     EmitRunSummaryToChat(run)

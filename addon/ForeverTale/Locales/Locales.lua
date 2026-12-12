@@ -77,7 +77,7 @@ function AC.EnsureEnglishLocaleLoaded(force)
 end
 
 function AC.GetLocaleMode()
-    local s = ForeverTaleDB and ForeverTaleDB.settings
+    local s = type(ForeverTaleDB) == "table" and ForeverTaleDB.settings
     local mode = (type(s) == "table" and s.locale) or (AC.GetSetting and AC.GetSetting("locale")) or "auto"
     if mode ~= "zh" and mode ~= "en" then
         return "auto"
@@ -86,7 +86,7 @@ function AC.GetLocaleMode()
 end
 
 function AC.IsEnglish()
-    local s = ForeverTaleDB and ForeverTaleDB.settings
+    local s = type(ForeverTaleDB) == "table" and ForeverTaleDB.settings
     local mode = type(s) == "table" and s.locale or nil
     if mode == "en" then
         return true
@@ -138,7 +138,7 @@ AC.L = setmetatable({}, {
         if type(key) ~= "string" then
             return tostring(key or "")
         end
-        local s = ForeverTaleDB and ForeverTaleDB.settings
+        local s = type(ForeverTaleDB) == "table" and ForeverTaleDB.settings
         local mode = type(s) == "table" and s.locale or nil
         local isEn = (mode == "en")
             or (mode ~= "zh" and (cachedClientIsEnglish ~= nil and cachedClientIsEnglish or DetectClientIsEnglish()))

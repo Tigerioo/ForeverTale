@@ -38,6 +38,11 @@ def _analytics() -> ChronicleAnalytics:
 def _resolve_or_error(analytics: ChronicleAnalytics, character: str | None) -> tuple[str | None, str | None]:
     guid = analytics.resolve_char_guid(character)
     if not guid:
+        if character and analytics.list_characters():
+            return None, json.dumps(
+                {"error": "角色未找到或匹配到多名角色，请用 list_characters 查询后指定 char_guid。"},
+                ensure_ascii=False,
+            )
         return None, json.dumps(
             {"error": "本地数据库中尚无角色数据，请先同步 ForeverTale.lua（兼容旧版 AzerothChronicle.lua）或运行 azeroth-sync --seed-demo。"},
             ensure_ascii=False,
@@ -138,7 +143,9 @@ def get_legacy_progress(
 ) -> str:
     """查询无限服独有的「传承挑战 & 探索进度」：全战网多角色传承家族谱、最接近拿点的冲刺清单（含未点亮子区域名称）以及各角色解锁历史。"""
     an = _analytics()
-    guid = an.resolve_char_guid(character) if character else None
+    guid, error = _resolve_or_error(an, character)
+    if error:
+        return error
     return json.dumps(
         an.get_legacy_progress(char_guid=guid, category=category, only_near_complete=only_near_complete),
         ensure_ascii=False,
@@ -147,8 +154,28 @@ def get_legacy_progress(
 
 
 @mcp.tool()
+def get_pvp_analytics(character: str | None = None) -> str:
+    """查询三支柱 PvP 战报：生涯荣誉击杀与军衔、野外击杀与职业分布/热点地图、战场对局胜率与明细、1v1 插旗战绩。"""
+    an = _analytics()
+    guid, err = _resolve_or_error(an, character)
+    if err or not guid:
+        return err or "{}"
+    return json.dumps(an.get_pvp_analytics(guid), ensure_ascii=False, indent=2)
+
+
+@mcp.tool()
+def get_pets_and_stamps(character: str | None = None) -> str:
+    """查询猎人宠物编年史（兽栏、陪伴时长、同战击杀与退役纪念）及 66 枚火漆印章解锁星级与佩戴槽位。"""
+    an = _analytics()
+    guid, err = _resolve_or_error(an, character)
+    if err or not guid:
+        return err or "{}"
+    return json.dumps(an.get_pets_and_stamps(guid), ensure_ascii=False, indent=2)
+
+
+@mcp.tool()
 def query_chronicle_sql(sql: str) -> str:
-    """执行只读 SQLite SELECT 查询以回答任意自定义问题（仅允许只读 SELECT/WITH，表包括 characters, sessions, level_history, zone_sessions, quest_events, combat_stats, death_records, gold_ledger, milestones, party_companions, flight_records, legacy_challenges, legacy_unlocks）。"""
+    """执行只读 SQLite SELECT 查询以回答任意自定义问题（仅允许只读 SELECT/WITH，表包括 characters, sessions, level_history, zone_sessions, quest_events, combat_stats, death_records, gold_ledger, milestones, party_companions, flight_records, legacy_challenges, legacy_unlocks, pvp_kills, pvp_matches, pvp_duels, hunter_pets, stamp_progress）。"""
     an = _analytics()
     try:
         res: dict[str, Any] = an.query_readonly_sql(sql)
