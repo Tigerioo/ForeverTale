@@ -843,13 +843,13 @@ function VV.BuildArmoryAndMirrorView(parent, ctx, legacyFallbackBuilder)
         local liveDiff = canCompare and compareWithLive and Snap.GetDiff(charKey, snap.level, liveLevel, levels, map)
         local coverage = ReadCoverage(Snap, snap)
         local estimated = IsEstimate(snap)
-        local source = estimated and L["历史推算"] or (coverage.unknown > 0 and L["部分实拍"] or L["整套实拍"])
+        local source = snap.inferredSlots and L["实拍与推算"] or estimated and L["历史推算"] or (coverage.unknown > 0 and L["部分实拍"] or L["整套实拍"])
         local played = tonumber(snap.playedSec) or 0
         local duration = played > 0 and AC.FormatShortDuration(played) or L["游戏时间未知"]
         local ts = tonumber(snap.ts) or 0
         local zone = snap.zone and snap.zone ~= "" and snap.zone or L["未知区域"]
         v.scrubMeta:SetText(table.concat({
-            string.format(estimated and L["到达 Lv.%d"] or L["实拍 Lv.%d"], snap.level),
+            string.format(estimated and not snap.inferredSlots and L["到达 Lv.%d"] or L["实拍 Lv.%d"], snap.level),
             ts > 0 and date("%Y-%m-%d %H:%M", ts) or L["未知日期"], zone, duration,
         }, " · "))
         v.pdHeader:SetText(string.format("Lv.%d · %s", snap.level, source))
@@ -869,7 +869,7 @@ function VV.BuildArmoryAndMirrorView(parent, ctx, legacyFallbackBuilder)
                 hint = ChangeLabel(change) .. " · " .. ItemName(change.oldItem) .. " → " .. ItemName(change.newItem)
             end
             v.mirrorSlots[def.id]:SetSlotItem(def.id, L[def.short or def.name], item, false, hint, highlight,
-                { unknown = unknown, estimated = estimated, tag = tag })
+                { unknown = unknown, estimated = estimated and (not snap.inferredSlots or snap.inferredSlots[def.id]), tag = tag })
         end
         v.mirrorModel:Show()
         Snap.ApplyToDressUpModel(v.mirrorModel, snap, online)

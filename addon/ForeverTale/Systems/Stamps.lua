@@ -276,16 +276,13 @@ end
 -- Single-pass gold metrics (includes Schema v8 db.summary.rolledUpGold + recent db.goldLedger)
 local function ComputeGoldMetrics(db)
     local ahIn, vendorIn, repairOut, maxSingleExpense = 0, 0, 0, 0
-    local ru = db and db.summary and db.summary.rolledUpGold
+    local ru = AC.GetGoldRollup(db)
     if type(ru) == "table" then
         maxSingleExpense = tonumber(ru.maxSingleExpense) or 0
-        local byCat = ru.byCat
-        if type(byCat) == "table" then
-            if byCat.ah then ahIn = ahIn + (byCat.ah.inc or 0) end
-            if byCat.auction then ahIn = ahIn + (byCat.auction.inc or 0) end
-            if byCat.vendor then vendorIn = vendorIn + (byCat.vendor.inc or 0) end
-            if byCat.repair then repairOut = repairOut + (byCat.repair.exp or 0) end
-        end
+        local byCat = ru.byCat or ru.byCategory or EMPTY_TBL
+        ahIn = AC.GoldBucketTotals(byCat.ah) + AC.GoldBucketTotals(byCat.auction)
+        vendorIn = AC.GoldBucketTotals(byCat.vendor)
+        repairOut = select(2, AC.GoldBucketTotals(byCat.repair))
     end
     local gl = (db and db.goldLedger) or EMPTY_TBL
     for i = 1, #gl do
@@ -326,14 +323,11 @@ local function SumGoldCategory(db, catNames, direction, ctx)
         end
     end
     local sum = 0
-    local ru = db and db.summary and db.summary.rolledUpGold
-    if type(ru) == "table" and type(ru.byCat) == "table" then
-        for _, target in ipairs(catNames) do
-            local bc = ru.byCat[target]
-            if bc then
-                sum = sum + ((direction == "in") and (bc.inc or 0) or (bc.exp or 0))
-            end
-        end
+    local ru = AC.GetGoldRollup(db)
+    local byCat = ru and (ru.byCat or ru.byCategory) or EMPTY_TBL
+    for _, target in ipairs(catNames) do
+        local inc, exp = AC.GoldBucketTotals(byCat[target])
+        sum = sum + (direction == "in" and inc or exp)
     end
     for _, gl in ipairs((db and db.goldLedger) or EMPTY_TBL) do
         local d = gl.d or gl.deltaCopper or 0
@@ -355,7 +349,8 @@ local function MaxSingleExpenseCopper(db, ctx)
     if ctx and ctx.goldMetrics then
         return ctx.goldMetrics.maxSingleExpense
     end
-    local best = (db and db.summary and db.summary.rolledUpGold and db.summary.rolledUpGold.maxSingleExpense) or 0
+    local ru = AC.GetGoldRollup(db)
+    local best = ru and ru.maxSingleExpense or 0
     for _, gl in ipairs((db and db.goldLedger) or EMPTY_TBL) do
         local d = gl.d or gl.deltaCopper or 0
         if d < 0 and (-d) > best then
@@ -1470,9 +1465,10 @@ local function DetectDirtyDomains(db, isLive)
     end
     local sQuests = s.totalQuests or 0
     local sLhLen = #(db and db.levelHistory or EMPTY_TBL)
-    local sHighGold = s.highestGoldSeen or s.peakMoneyCopper or 0
+    local sHighGold = math.max(s.highestGoldSeen or 0, s.peakMoneyCopper or 0)
     local sGlLen = #(db and db.goldLedger or EMPTY_TBL)
-    local sRuGold = (type(s.rolledUpGold) == "table" and s.rolledUpGold.count) or 0
+    local rollup = AC.GetGoldRollup(db)
+    local sRuGold = rollup and rollup.count or 0
     local sKills = s.totalKills or 0
     local sBfkCnt = CountKeysFast(s.bossFirstKills)
     local sDeaths = s.totalDeaths or 0
@@ -1623,12 +1619,7 @@ local function RefreshCtxDomains(ctx, db, isLive, charKey, dirtyDomains, isFull)
     end
 
     if isFull or dirtyDomains.gold or dirtyDomains.profile then
-        local peakCopper = (db and db.summary and (db.summary.peakMoneyCopper or db.summary.highestGoldSeen)) or 0
-        local curCopper = (isLive and AC.SafeNumber(AC.SafeCall(GetMoney), 0)) or (db and db.summary and db.summary.lastMoney) or 0
-        local offPeak = FindOfficialMoneyCopper(db, 334)
-        if curCopper > peakCopper then peakCopper = curCopper end
-        if offPeak > peakCopper then peakCopper = offPeak end
-        ctx.peakCopper = peakCopper
+        ctx.peakCopper = AC.Analytics.GetGoldAnalytics(charKey).peakCopper or 0
         ctx.goldMetrics = ComputeGoldMetrics(db)
     end
 
@@ -1915,6 +1906,21 @@ function Stamps.CheckTierUps(silentSeed, domainHint)
             if (a.rank or 0) ~= (b.rank or 0) then return (a.rank or 0) > (b.rank or 0) end
             return (a.score or 0) > (b.score or 0)
         end)
+        -- Save the whole batch before the two-banner presentation limit. Keep
+        -- one page of distinct previous gains, never the mutable evaluation rows.
+        local recent, seen = {}, {}
+        for _, stamp in ipairs(upgraded) do
+            recent[#recent + 1], seen[stamp.id] = stamp.id, true
+        end
+        if type(AC.db.recentStampIds) == "table" then
+            for _, id in ipairs(AC.db.recentStampIds) do
+                if #recent >= 9 then break end
+                if STAMP_BY_ID[id] and not seen[id] then
+                    recent[#recent + 1], seen[id] = id, true
+                end
+            end
+        end
+        AC.db.recentStampIds, AC.db.pendingStampId = recent, recent[1]
         for i = 1, math.min(2, #upgraded) do
             local u = upgraded[i]
             if u.isSecret then
@@ -1933,6 +1939,7 @@ function Stamps.CheckTierUps(silentSeed, domainHint)
                         starsText = u.starsText or (u.hex .. "★ " .. L["秘藏光辉"] .. "|r"),
                         accent = "crimson",
                         ringRGB = u.borderRGB or u.waxRGB,
+                        stampId = u.id,
                         openTab = "profile",
                         openSubTab = "stamps",
                         onShare = function() Stamps.ShareStampToChat(stampRef) end,
@@ -1970,6 +1977,7 @@ function Stamps.CheckTierUps(silentSeed, domainHint)
                         starsText = u.starsText or "",
                         accent = acc,
                         ringRGB = u.borderRGB or u.waxRGB,
+                        stampId = u.id,
                         openTab = "profile",
                         openSubTab = "stamps",
                         onShare = function() Stamps.ShareStampToChat(stampRef) end,

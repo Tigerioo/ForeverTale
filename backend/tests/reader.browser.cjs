@@ -19,7 +19,8 @@ good.write_text('''ForeverTaleDB = {
   ["characters"] = {
     ["Player-A"] = {
       ["meta"] = { ["name"] = "云雀", ["realm"] = "本地" },
-      ["summary"] = { ["currentLevel"] = 10 },
+      ["summary"] = { ["currentLevel"] = 10, ["peakMoneyCopper"] = 1168923,
+                       ["rolledUpGold"] = { ["unverified"] = true } },
       ["milestones"] = {
         { ["id"] = 1, ["type"] = "custom_note", ["title"] = "<b>旅途</b>", ["level"] = 10, ["recordedAt"] = 1795000000 }
       }
@@ -77,6 +78,10 @@ test("reader: demo, exports, preferences, manual sync and quick switching", asyn
       await page.setViewportSize({ width, height: 840 });
       assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), view + "@" + width);
     }
+    if (view === "gold") {
+      await page.waitForSelector("#goldPeakBadge:has-text('随身余额峰值')");
+      assert.equal(await page.locator("#goldUnverified").isVisible(), false);
+    }
     if (view === "chronicle") {
       await page.fill("#fromLevel", "40");
       await page.fill("#toLevel", "30");
@@ -121,6 +126,10 @@ test("reader: demo, exports, preferences, manual sync and quick switching", asyn
   await page.waitForSelector("#archetypeTitle:has-text('云雀')");
   assert.match(await page.innerText("#milestoneTimeline"), /<b>旅途<\/b>/);
   assert.equal(await page.locator("#milestoneTimeline b").count(), 0);
+  await page.click('[data-view="gold"]');
+  await page.waitForSelector("#goldUnverified");
+  assert.equal(await page.innerText("#goldPeakBadge"), "随身余额峰值 116.8923 g");
+  await page.click('[data-view="overview"]');
   await page.click("#openNotes");
   await page.check("#onlyNotes");
   await page.fill("#noteSearch", "不存在");

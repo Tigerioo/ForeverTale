@@ -426,6 +426,7 @@ local function CheckWealthMilestones(prevHighest, current)
     end
 end
 
+local burstRow, burstStart
 local function RecordMoneyChange()
     if not AC.db then
         return
@@ -439,10 +440,13 @@ local function RecordMoneyChange()
     local uncertain = AC.state.moneyReadFailed
     AC.state.moneyReadFailed = false
     AC.state.lastMoney = current
+    local now = AC.Now()
+    local level = AC.ReadCounter(AC.SafeCall(UnitLevel, "player"))
+    local prevHigh = AC.db.summary.highestGoldSeen or 0
     AC.db.summary.lastMoney = current
-    AC.db.summary.moneyVerifiedAt = AC.Now()
+    AC.db.summary.moneyVerifiedAt = now
+    AC.NoteGoldPeak(AC.db.summary, current, level, now)
     if not previous then
-        AC.db.summary.highestGoldSeen = math.max(current, AC.db.summary.highestGoldSeen or 0)
         AC.MarkDirty("gold")
         AC.ScheduleHUDRefresh()
         return
@@ -458,10 +462,8 @@ local function RecordMoneyChange()
         AC.state.session.copperDelta = (AC.state.session.copperDelta or 0) + delta
     end
 
-    local prevHigh = AC.db.summary.highestGoldSeen or 0
     if current > prevHigh then
         CheckWealthMilestones(prevHigh, current)
-        AC.db.summary.highestGoldSeen = current
     end
     if AC.Goals and AC.Goals.CheckCompletion then
         AC.Goals.CheckCompletion()
@@ -504,17 +506,18 @@ local function RecordMoneyChange()
         end
     end
 
-    local now = AC.Now()
-    local lv = AC.SafeNumber(AC.SafeCall(UnitLevel, "player"), 1)
+    local lv = level or AC.db.summary.currentLevel or 1
     local list = AC.db.goldLedger
     local last = list[#list]
     -- Coalesce rapid identical-category non-quest transactions within 3 seconds (e.g. selling 20 grey items).
     -- Never coalesce distinct quest rewards so each quest keeps its exact questId & title!
     local mapID, zone = AC.GetPlayerMapInfo()
-    local gap = last and (now - (last.recordedAt or 0))
-    if category ~= "quest" and last and last.category == category and last.level == lv
+    -- Anchor to the first event. Extending the deadline on each sale could
+    -- combine an entire session, or even rewrite a previous login's last row.
+    local gap = burstStart and now - burstStart
+    if not uncertain and category ~= "quest" and last and last == burstRow and last.category == category and last.level == lv
         and last.zone == zone and last.mapId == mapID and gap >= 0 and gap <= 3
-        and last.balanceCopper == previous and ((last.deltaCopper or 0) > 0) == (delta > 0) then
+        and AC.GoldRowBalance(last) == previous and ((last.deltaCopper or 0) > 0) == (delta > 0) then
         if rawget(last, "t") ~= nil then
             last.d = (last.d or 0) + delta
             last.b = current
@@ -546,6 +549,7 @@ local function RecordMoneyChange()
             end
             table.insert(list, entry)
         end
+        burstRow, burstStart = not uncertain and list[#list] or nil, now
     end
 
     if AC.MarkDirty then AC.MarkDirty("gold", "stamps") end
@@ -1178,10 +1182,12 @@ AC.RegisterEvent("PLAYER_LOGIN", function()
     }
     table.insert(AC.db.sessions, AC.state.session)
 
+    burstRow, burstStart = nil, nil
+    AC.RecoverGoldPeak(AC.db)
     AC.state.lastMoney = AC.ReadCounter(AC.SafeCall(GetMoney))
     if AC.state.lastMoney then
         summary.lastMoney = AC.state.lastMoney
-        summary.highestGoldSeen = math.max(summary.highestGoldSeen or 0, summary.lastMoney)
+        AC.NoteGoldPeak(summary, summary.lastMoney, curLv, now)
         summary.moneyVerifiedAt = now
     end
     AC.state.lastXp = AC.ReadCounter(AC.SafeCall(UnitXP, "player"))

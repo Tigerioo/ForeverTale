@@ -527,3 +527,13 @@ def test_copper_precision_and_rolled_entry_count(tmp_path: Path) -> None:
     save(game, {"A": char})
     sync.sync_lua_file(game, db)
     assert reader.get_gold_analytics("A")["by_category"][0]["tx_count"] is None
+
+
+def test_writeback_preserves_existing_game_backup_separately(tmp_path: Path) -> None:
+    game, repo = tmp_path / "ForeverTale.lua", tmp_path / "sync"
+    old = save(game.with_suffix(".lua.bak"), {"B": character()})
+    original = save(game, {"A": character()})
+    result = merger.sync_multi_pc(repo, game, "pc", db_path=tmp_path / "db", force_while_running=True)
+    assert result["wrote_back"] and game.with_suffix(".lua.bak").read_bytes() == original
+    assert [p.read_bytes() for p in (repo / "backups/pc/previous").glob("*.lua")] == [old]
+    assert set(merger.load_db_from_lua_file(game)["characters"]) == {"A"}

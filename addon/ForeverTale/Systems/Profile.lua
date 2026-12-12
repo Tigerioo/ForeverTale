@@ -730,6 +730,20 @@ local function ReadStatMap(sp)
     return sm
 end
 
+-- Statistic 334 is maximum money held. Missing/unreadable is distinct from 0.
+function Profile.GetOfficialGoldPeak(db)
+    local sp = db and db.serverProfile
+    if not sp then return nil end
+    local map = sp.statMap or EMPTY_TBL
+    local raw = map[334] or map["334"]
+    if raw == nil then
+        for _, stat in ipairs(sp.statistics or EMPTY_TBL) do
+            if tonumber(stat.id) == 334 then raw = stat.value break end
+        end
+    end
+    return ParseCopper(CleanStat(raw))
+end
+
 -- Read-only diagnostics. A general profile refresh (collections, PvP, etc.)
 -- never makes an old statistic appear fresh. Legacy timestamps are unknown.
 function Profile.GetSourceReport(charKey)

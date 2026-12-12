@@ -10,8 +10,8 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
-from . import career_stats
-from .saved_variables import identify_legacy_notes, note_key
+from . import career_stats, gold
+from .saved_variables import MAX_UNIX_SECONDS, identify_legacy_notes, note_key
 
 DEFAULT_DB_PATH = Path.home() / ".azeroth-chronicle" / "chronicle.db"
 
@@ -47,6 +47,7 @@ CREATE TABLE IF NOT EXISTS characters (
     total_played_sec INTEGER DEFAULT 0,
     level_played_sec INTEGER DEFAULT 0,
     last_money_copper INTEGER DEFAULT 0,
+    gold_unverified INTEGER NOT NULL DEFAULT 0,
     created_at TEXT NOT NULL,
     updated_at TEXT NOT NULL
 );
@@ -146,6 +147,16 @@ CREATE TABLE IF NOT EXISTS gold_rollup_counts (
     PRIMARY KEY (char_guid, category)
 );
 
+-- A zero level records a known balance without inferring the player's level.
+-- This survives replacement of the recent ledger after in-game compaction.
+CREATE TABLE IF NOT EXISTS gold_balance_peaks (
+    char_guid TEXT NOT NULL REFERENCES characters(char_guid) ON DELETE CASCADE,
+    level INTEGER NOT NULL,
+    copper INTEGER NOT NULL,
+    observed_at INTEGER NOT NULL,
+    PRIMARY KEY (char_guid, level)
+);
+
 CREATE TABLE IF NOT EXISTS gold_ledger (
     char_guid TEXT NOT NULL REFERENCES characters(char_guid),
     source_id INTEGER NOT NULL,
@@ -155,6 +166,7 @@ CREATE TABLE IF NOT EXISTS gold_ledger (
     recorded_at TEXT NOT NULL,
     delta_copper INTEGER NOT NULL,
     balance_copper INTEGER NOT NULL,
+    balance_known INTEGER NOT NULL DEFAULT 0,
     category TEXT DEFAULT 'other',
     PRIMARY KEY (char_guid, source_id)
 );
@@ -414,6 +426,8 @@ def ts_to_iso(ts: int | float | str | None) -> str:
         return ""
     if isinstance(ts, str):
         return ts
+    if not 0 < ts <= MAX_UNIX_SECONDS:
+        return ""
     return datetime.fromtimestamp(float(ts), tz=timezone.utc).isoformat()
 
 
@@ -469,6 +483,8 @@ def init_db(db_path: Path | str = DEFAULT_DB_PATH) -> Path:
                 )
             """)
         for table, fields in (
+            ("characters", {"gold_unverified": "INTEGER NOT NULL DEFAULT 0"}),
+            ("gold_ledger", {"balance_known": "INTEGER NOT NULL DEFAULT 0"}),
             ("gear_catalog", {"last_seen_at": "TEXT NOT NULL DEFAULT ''", "slot_id": "INTEGER DEFAULT 0"}),
             ("gear_history", {"slot_id": "INTEGER DEFAULT 0", "prev_item_id": "INTEGER",
                               "item_level": "INTEGER DEFAULT 0", "unequipped": "INTEGER NOT NULL DEFAULT 0"}),
@@ -481,6 +497,20 @@ def init_db(db_path: Path | str = DEFAULT_DB_PATH) -> Path:
                 for name, definition in fields.items():
                     if name not in existing:
                         conn.execute(f"ALTER TABLE {table} ADD COLUMN {name} {definition}")
+                        if name == "balance_known":
+                            # Previous databases stored a zero for both missing
+                            # and confirmed zero balances. Import only positives.
+                            conn.execute("UPDATE gold_ledger SET balance_known = 1 WHERE source_id > 0 AND balance_copper > 0")
+                            conn.execute("""
+                                INSERT OR IGNORE INTO gold_balance_peaks
+                                SELECT char_guid, 0, last_money_copper, 0 FROM characters WHERE last_money_copper > 0
+                            """)
+                            conn.execute("""
+                                INSERT OR IGNORE INTO gold_balance_peaks
+                                SELECT char_guid, level, balance_copper, COALESCE(CAST(strftime('%s', recorded_at) AS INTEGER), 0)
+                                FROM gold_ledger WHERE balance_known AND level > 0
+                                ORDER BY balance_copper DESC, recorded_at = '', recorded_at
+                            """)
     return path
 
 
@@ -508,10 +538,10 @@ def extract_gold_row(gl: dict[str, Any]) -> dict[str, Any]:
     raw_id = _pick_field(gl, "id")
     ts = _pick_field(gl, "recordedAt", "ts", "t", default=0)
     delta = _pick_field(gl, "deltaCopper", "delta", "d", default=0)
-    balance = _pick_field(gl, "balanceCopper", "balance", "b", default=0)
+    balance = gold.ledger_balance(gl)
     category = _pick_field(gl, "category", "c", default="other")
     zone = _pick_field(gl, "zone", "z", default="")
-    level = _pick_field(gl, "level", "l", default=1)
+    level = _pick_field(gl, "level", "l", default=0)
     map_id = _pick_field(gl, "mapId", "m", default=0)
     return {
         "id": int(raw_id) if raw_id is not None and int(raw_id) > 0 else 0,
@@ -520,9 +550,31 @@ def extract_gold_row(gl: dict[str, Any]) -> dict[str, Any]:
         "balanceCopper": int(balance or 0),
         "category": str(category or "other"),
         "zone": str(zone or ""),
-        "level": int(level or 1),
+        "level": int(level or 0),
         "mapId": int(map_id or 0),
     }
+
+
+def gold_history(char: dict[str, Any]) -> list[dict[str, Any]]:
+    """Apply the same evidence rule as AC.GoldHistory, retaining real same-second trades."""
+    rows = sorted(_as_list(char.get("goldLedger")), key=lambda r: extract_gold_row(r)["recordedAt"])
+    result = []
+    for raw in rows:
+        if len(result) >= 2:
+            prev = result[-1]
+            row = extract_gold_row(raw)
+            previous = extract_gold_row(prev)
+            before = gold.ledger_balance(result[-2])
+            if (row["recordedAt"] and row["deltaCopper"] and before is not None
+                    and gold.ledger_balance(raw) == gold.ledger_balance(prev) == before + row["deltaCopper"]
+                    and all(row[k] == previous[k] for k in ("recordedAt", "category", "deltaCopper", "level", "zone"))
+                    and (raw.get("qid") or raw.get("questId")) == (prev.get("qid") or prev.get("questId"))
+                    and (not row["mapId"] or not previous["mapId"] or row["mapId"] == previous["mapId"])):
+                if row["mapId"] and not previous["mapId"]:
+                    result[-1] = raw
+                continue
+        result.append(raw)
+    return result
 
 
 def extract_zone_session_row(zs: dict[str, Any]) -> dict[str, Any]:
@@ -905,6 +957,8 @@ _ROLLED_GOLD_META_KEYS = frozenset(
         "firstTs",
         "topExpenses",
         "topIncomes",
+        "topIncome",
+        "unverified",
         "maxSingleExpense",
         "dayNet",
         "byCat",
@@ -1469,17 +1523,41 @@ def upsert_character_bundle(
         )
         counts["deaths"] += 1
 
+    peaks: dict[int, gold.Balance] = {}
+    for obs in gold.observations(char_data):
+        if obs.level not in peaks or obs.rank() > peaks[obs.level].rank():
+            peaks[obs.level] = obs
+    conn.executemany(
+        """INSERT INTO gold_balance_peaks (char_guid, level, copper, observed_at) VALUES (?, ?, ?, ?)
+           ON CONFLICT(char_guid, level) DO UPDATE SET copper = excluded.copper, observed_at = excluded.observed_at
+           WHERE excluded.copper > gold_balance_peaks.copper
+             OR (excluded.copper = gold_balance_peaks.copper AND excluded.observed_at > 0
+                 AND (gold_balance_peaks.observed_at = 0 OR excluded.observed_at < gold_balance_peaks.observed_at))""",
+        [(char_guid, p.level, p.copper, p.at) for p in peaks.values()],
+    )
+    rolled_gold_raw = gold.rollup(char_data)
+    cutoff = _pick_field(rolled_gold_raw, "cutoffTs", "beforeTs", "lastTs", default=0) or 0
+    uncertain_gold = bool(rolled_gold_raw.get("unverified") or (
+        not cutoff and extract_rolled_up_gold_categories(rolled_gold_raw)
+    ))
+    samples = set()
     gold_ids = _EventIds(conn, char_guid, "gold_ledger", "recorded_at, category, delta_copper")
-    for raw_gl in _as_list(char_data.get("goldLedger")):
+    for raw_gl in gold_history(char_data):
         gl = extract_gold_row(raw_gl)
+        if gl["recordedAt"] < cutoff:
+            uncertain_gold = True
+        if gl["deltaCopper"] < 0 and gl["recordedAt"]:
+            samples.add((gl["recordedAt"], gl["category"], -gl["deltaCopper"], gl["level"], gl["zone"]))
         src_id = gold_ids.claim(gl["id"], ts_to_iso(gl["recordedAt"]), gl["category"], gl["deltaCopper"])
         conn.execute(
             """
             INSERT INTO gold_ledger (
                 char_guid, source_id, level, map_id, zone_name, recorded_at,
-                delta_copper, balance_copper, category
-            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
-            ON CONFLICT(char_guid, source_id) DO NOTHING
+                delta_copper, balance_copper, category, balance_known
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            ON CONFLICT(char_guid, source_id) DO UPDATE SET
+                balance_copper = excluded.balance_copper, balance_known = 1
+            WHERE excluded.balance_known
             """,
             (
                 char_guid,
@@ -1491,17 +1569,36 @@ def upsert_character_bundle(
                 gl["deltaCopper"],
                 gl["balanceCopper"],
                 gl["category"],
+                gold.ledger_balance(raw_gl) is not None,
             ),
         )
         counts["gold_rows"] += 1
 
     # Schema v8 lossless gold ledger rollup (char_data.rolledUpGold or summary.rolledUpGold)
-    rolled_gold_raw = char_data.get("rolledUpGold") or summary.get("rolledUpGold")
     if isinstance(rolled_gold_raw, dict) and rolled_gold_raw:
-        cutoff_ts = _pick_field(rolled_gold_raw, "cutoffTs", "beforeTs", "updatedAt", "lastRolledAt", default=0)
+        cutoff_ts = cutoff or _pick_field(rolled_gold_raw, "updatedAt", "lastRolledAt", default=0)
         buckets = _pick_field(rolled_gold_raw, "byCat", "byCategory", "categories", "buckets", default=rolled_gold_raw)
-        for cat, (inc_c, exp_c) in extract_rolled_up_gold_categories(rolled_gold_raw).items():
+        categories = extract_rolled_up_gold_categories(rolled_gold_raw)
+        # Partial legacy breakdowns can omit amounts still present in the
+        # archive total. Keep the difference out of individual transactions.
+        for i, aliases in enumerate((("totalIn", "totalIncome", "income"), ("totalOut", "totalExpense", "expense"))):
+            declared = _pick_field(rolled_gold_raw, *aliases)
+            if declared is None:
+                continue
+            difference = abs(int(declared)) - sum(pair[i] for pair in categories.values())
+            if difference:
+                uncertain_gold = True
+            if difference > 0:
+                inc, exp = categories.get("rollup", (0, 0))
+                categories["rollup"] = (inc, exp + difference) if i else (inc + difference, exp)
+        for cat, (inc_c, exp_c) in categories.items():
             bucket = buckets.get(cat) if isinstance(buckets, dict) else None
+            if isinstance(bucket, (int, float)) or (
+                isinstance(bucket, dict) and "net" in bucket
+                and not any(k in bucket for k in ("inc", "income", "in", "incomeCopper", "totalIncome", "totalIn",
+                                                    "exp", "expense", "out", "expenseCopper", "totalExpense", "totalOut"))
+            ):
+                uncertain_gold = True
             entries = _pick_field(bucket, "cnt", "count") if isinstance(bucket, dict) else None
             if type(entries) is int and entries > 0:
                 conn.execute(
@@ -1560,12 +1657,15 @@ def upsert_character_bundle(
                 counts["gold_rows"] += 1
 
         # Preserve historical individual topExpenses under source_id <= -20_000_000 (excluded from by_category sums, included in biggest_expenses)
-        top_exp_seen: dict[tuple[Any, ...], int] = {}
         for te in extract_rolled_up_top_expenses(rolled_gold_raw):
             fp = (te["recordedAt"], te["category"], te["amount"], te["level"], te["zone"])
-            dup = top_exp_seen.get(fp, 0)
-            top_exp_seen[fp] = dup + 1
-            te_src_id = -(20_000_000 + _stable_hash_int(f"te|{fp}|{dup}", 10_000_000))
+            if fp in samples and te["recordedAt"]:
+                # These are ranked examples already counted in the buckets.
+                # Avoid filling all five places with a repeated old sample.
+                uncertain_gold = True
+                continue
+            samples.add(fp)
+            te_src_id = -(20_000_000 + _stable_hash_int(f"te|{fp}", 10_000_000))
             conn.execute(
                 """
                 INSERT INTO gold_ledger (
@@ -1587,6 +1687,8 @@ def upsert_character_bundle(
                 ),
             )
 
+    conn.execute("UPDATE characters SET gold_unverified = ? WHERE char_guid = ?",
+                 (uncertain_gold, char_guid))
     _apply_note_deletions(conn, char_guid, char_data.get("deletedNotes") or {})
     ms_ids = _EventIds(conn, char_guid, "milestones", "milestone_type, occurred_at, title")
     for raw_ms in identify_legacy_notes(_as_list(char_data.get("milestones")), char_data.get("nextEventId", 1)):

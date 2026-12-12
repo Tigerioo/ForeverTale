@@ -4,7 +4,7 @@ build-backend = "hatchling.build"
 
 [project]
 name = "azeroth-chronicle"
-version = "1.7.1"
+version = "1.7.2"
 description = "Local-first World of Warcraft Forever (1.60.x) companion for ForeverTale: SavedVariables CRDT multi-PC merger, SQLite analytics, multi-sheet Excel export, Web dashboard, and MCP Server."
 readme = "README.md"
 license = { text = "MIT" }

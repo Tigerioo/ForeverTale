@@ -733,30 +733,33 @@ local function BuildGoldView(parent)
     -- Right Bottom (400 x 255): Biggest Expenses
     local expCard = C.CreateCard(v, 400, 255)
     expCard:SetPoint("TOPLEFT", 454, -345)
-    AddCardHeader(expCard, L["单笔大额开销 TOP 8"], "")
+    AddCardHeader(expCard, L["大额支出记录 TOP 8"], "")
     v.expScroll = C.CreateScrollArea(expCard, 380, 210)
     v.expScroll:SetPoint("TOPLEFT", 10, -34)
     v.expPool = {}
 
     v.kpis.bal:SetClickable(function()
         if AC.Drill then AC.Drill.Push("gold_ledger", { category = "all", direction = "all", resetLevel = true }, L["全部金币流水"]) end
-    end, L["点击查看全部逐笔金币流水 >"])
+    end, L["点击查看保留明细 >"])
     v.kpis.inc:SetClickable(function()
         if AC.Drill then AC.Drill.Push("gold_ledger", { category = "all", direction = "in", resetLevel = true }, L["全部收入流水"]) end
-    end, L["点击查看收入明细与最大单笔收入 >"])
+    end, L["点击查看收入明细与排行 >"])
     v.kpis.exp:SetClickable(function()
         if AC.Drill then AC.Drill.Push("gold_ledger", { category = "all", direction = "out", resetLevel = true }, L["全部支出流水"]) end
     end, L["点击查看支出明细与大额开销 >"])
     v.kpis.net:SetClickable(function()
         if AC.Drill then AC.Drill.Push("gold_ledger", { category = "all", direction = "all", resetLevel = true }, L["全部金币流水"]) end
-    end, L["点击下钻逐笔收支账本 >"])
+    end, L["点击查看保留明细 >"])
 
     function v:Refresh()
-        local ga = AC.Analytics.GetGoldAnalytics(AC.GetSelectedCharKey())
-        self.kpis.bal:SetData(AC.FormatMoney(ga.currentCopper), ga.richestDay and (L["最富日 "] .. ga.richestDay) or L["稳步积累中"])
-        self.kpis.inc:SetData("+" .. AC.FormatMoney(ga.totalIn), L["任务/拾取/售卖等"])
-        self.kpis.exp:SetData("-" .. AC.FormatMoney(ga.totalOut), L["修理/训练/飞行等"])
-        self.kpis.net:SetData(AC.FormatSignedMoney(ga.netCopper), (ga.netCopper or 0) >= 0 and L["收支盈余"] or L["重金投入"])
+        local key = AC.GetSelectedCharKey()
+        local ga = AC.Analytics.GetGoldReport(key, (AC.UIState.goldArchive or {})[key])
+        local scope = ga.hasArchive and (ga.detailsOnly and L["仅明细"] or
+            (ga.archiveUnverified and L["含旧归档 · 仅供参考"] or L["含归档"]))
+        self.kpis.bal:SetData(ga.balanceKnown and AC.FormatMoney(ga.currentCopper) or L["未知"], ga.richestDay and (L["净收入最高日 "] .. ga.richestDay) or L["稳步积累中"])
+        self.kpis.inc:SetData("+" .. AC.FormatMoney(ga.totalIn), scope or L["任务/拾取/售卖等"])
+        self.kpis.exp:SetData("-" .. AC.FormatMoney(ga.totalOut), scope or L["修理/训练/飞行等"])
+        self.kpis.net:SetData(AC.FormatSignedMoney(ga.netCopper), scope or (ga.netCopper or 0) >= 0 and L["收支盈余"] or L["重金投入"])
 
         self.goldModeBtns.ledger:SetActive(goldLeftMode == "ledger")
         self.goldModeBtns.official:SetActive(goldLeftMode == "official")

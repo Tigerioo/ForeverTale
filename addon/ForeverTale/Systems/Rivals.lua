@@ -414,6 +414,10 @@ local lastRecapKey
 local function ReadKillingBlow(stamp, playerGUID)
     local read = C_DeathRecap and C_DeathRecap.GetRecapEvents or DeathRecap_GetEvents
     local events = AC.Readable(AC.SafeCall(read))
+    if type(DeathRecap_GetEvents) == "function" and read ~= DeathRecap_GetEvents
+        and (events == nil or (type(events) == "table" and not next(events))) then
+        events = AC.Readable(AC.SafeCall(DeathRecap_GetEvents))
+    end
     if type(events) ~= "table" then return end
     local latest, latestAt, duplicate = nil, nil, false
     for _, event in ipairs(events) do

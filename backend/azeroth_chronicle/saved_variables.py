@@ -10,6 +10,9 @@ from typing import Any
 from .lua_parser import LuaParseError, parse_saved_variables
 
 CURRENT_SCHEMA = 8
+# Last representable UTC second. An old merger wrote 10**12 when neither
+# device knew an item's acquisition time. This must never win a freshness check.
+MAX_UNIX_SECONDS = 253402300799
 _NOTE_KEY = re.compile(r"[0-9]+:[0-9]+")
 
 
@@ -119,12 +122,12 @@ def latest_char_timestamp(char: dict[str, Any]) -> int:
         if isinstance(row, dict):
             for key in keys:
                 value = row.get(key)
-                if isinstance(value, (int, float)) and not isinstance(value, bool) and value > latest:
+                if type(value) in (int, float) and latest < value <= MAX_UNIX_SECONDS:
                     latest = int(value)
 
     summary = char.get("summary", {})
     observe(char.get("meta"), "createdAt")
-    observe(summary, "lastLogoutAt", "restedSavedAt", "moneyVerifiedAt", "playedVerifiedAt")
+    observe(summary, "lastLogoutAt", "restedSavedAt", "moneyVerifiedAt", "playedVerifiedAt", "highestGoldAt")
     observe((char.get("serverProfile") or {}).get("statSync"), "attemptedAt", "updatedAt")
     for name in ("charSheet", "serverProfile", "armorySnapshot"):
         observe(char.get(name), "updatedAt")
@@ -154,6 +157,8 @@ def latest_char_timestamp(char: dict[str, Any]) -> int:
         rolled = source.get("rolledUpGold")
         if isinstance(rolled, dict):
             observe(rolled, "updatedAt", "lastRolledAt", "cutoffTs")
+            observe(rolled.get("topIncome"), "t", "recordedAt")
             for row in _rows(rolled.get("topExpenses")):
                 observe(row, "t", "recordedAt")
-    return max(latest, max((char.get("deletedNotes") or {}).values(), default=0))
+    deletions = (char.get("deletedNotes") or {}).values()
+    return max(latest, max((ts for ts in deletions if ts <= MAX_UNIX_SECONDS), default=0))

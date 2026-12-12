@@ -231,6 +231,12 @@ assert(#world == #db.deathRecords - 3 and world[1] == unsupported and world[#wor
 for i, row in ipairs(world) do assert(row == db.deathRecords[#world - i + 1]) end
 assert(db.summary.totalDeaths == #db.deathRecords and not badArgs)
 
+-- Some clients expose both APIs but only populate the older one.
+DeathRecap_GetEvents = function() return {hit("Legacy")} end
+assert(die({}).rivalKey == "legacy")
+revive()
+DeathRecap_GetEvents = nil
+
 -- Server totals are independent aggregates, never evidence for an individual rival.
 db.serverProfile = { updatedAt = time(), statistics = {} }
 local summary = AC.PvP.GetSummary(key)
@@ -248,5 +254,15 @@ for _, zone in ipairs(AC.PvP.GetSummary(key).worldZones) do assert(zone.zone ~= 
 local tally = {}
 for _, rec in ipairs(AC.Analytics.GetNemesisAndCompanions(key).nemeses) do tally[rec.name] = rec.deaths end
 assert(tally.Shade == 2 and tally.Talon == 1 and not tally.Wolf)
+local legacy = AC.MakeDeathRow(32, 1, "Town", "", nil, nil, false, 2000, "Wolf")
+local duplicate = AC.MakeDeathRow(32, 1, "Town", "", nil, nil, false, 2000, "Wolf")
+local conflicting = AC.MakeDeathRow(32, 1, "Town", "", nil, nil, false, 2000, "Boar")
+local edited = AC.MakeDeathRow(32, 1, "Town", "", nil, nil, false, 2000, "Wolf")
+edited.rivalUpdatedAt = 2002
+ForeverTaleDB.characters.offline = { summary={totalDeaths=7}, deathRecords={legacy,duplicate,conflicting,edited} }
+AC.MigrateDBToV8()
+local oldLog = rivals.GetWorldDeaths("offline")
+assert(#oldLog == 3 and oldLog[1] == edited and oldLog[2] == conflicting and oldLog[3] == legacy)
+assert(ForeverTaleDB.characters.offline.summary.totalDeaths == 7)
 rivals.PrintDebugStatus()
 print("rivals: world death attribution, retries, corrections and PvP totals passed")

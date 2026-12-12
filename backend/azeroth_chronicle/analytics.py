@@ -10,7 +10,7 @@ from pathlib import Path
 from typing import Any
 
 from . import career_stats
-from .db import DEFAULT_DB_PATH, get_connection, init_db
+from .db import DEFAULT_DB_PATH, get_connection, init_db, ts_to_iso
 
 _FORBIDDEN_SQL_RE = re.compile(
     r"\b(INSERT|UPDATE|DELETE|DROP|ALTER|CREATE|REPLACE|TRUNCATE|ATTACH|DETACH|PRAGMA|VACUUM|REINDEX)\b",
@@ -683,6 +683,15 @@ class ChronicleAnalytics:
 
     def get_gold_analytics(self, char_guid: str) -> dict[str, Any]:
         with self._conn() as conn:
+            peak = conn.execute(
+                """SELECT copper, level, observed_at FROM gold_balance_peaks
+                   WHERE char_guid = ?
+                   ORDER BY copper DESC, observed_at = 0, observed_at, level = 0, level LIMIT 1""",
+                (char_guid,),
+            ).fetchone()
+            status = conn.execute(
+                "SELECT gold_unverified FROM characters WHERE char_guid = ?", (char_guid,)
+            ).fetchone()
             by_cat = conn.execute(
                 """
                 SELECT category,
@@ -700,13 +709,14 @@ class ChronicleAnalytics:
 
             by_level = conn.execute(
                 """
-                SELECT level, MAX(balance_copper) AS peak_balance_c,
+                SELECT p.level, p.copper AS peak_balance_c,
                        SUM(CASE WHEN delta_copper > 0 THEN delta_copper ELSE 0 END) AS income_c,
                        SUM(CASE WHEN delta_copper < 0 THEN ABS(delta_copper) ELSE 0 END) AS expense_c
-                FROM gold_ledger
-                WHERE char_guid = ? AND level > 0 AND source_id > 0
-                GROUP BY level
-                ORDER BY level ASC
+                FROM gold_balance_peaks p LEFT JOIN gold_ledger g
+                  ON g.char_guid = p.char_guid AND g.level = p.level AND g.source_id > 0
+                WHERE p.char_guid = ? AND p.level > 0
+                GROUP BY p.level
+                ORDER BY p.level ASC
                 """,
                 (char_guid,),
             ).fetchall()
@@ -736,6 +746,13 @@ class ChronicleAnalytics:
             ).fetchone()
 
         return {
+            "peak_balance": {
+                "balance_gold": _copper_to_gold(peak["copper"]),
+                "balance_copper": peak["copper"],
+                "level": peak["level"] or None,
+                "recorded_at": ts_to_iso(peak["observed_at"]) or None,
+            } if peak else None,
+            "unverified": bool(status and status[0]),
             "by_category": [
                 {
                     "category": r["category"],

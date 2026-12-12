@@ -279,11 +279,16 @@ local function DrainBannerQueue()
     activeBanner = payload
 
     if not Alerts.bannerFrame then
-        local b = CreateFrame("Frame", "ForeverTaleMilestoneBanner", UIParent)
+        local b = CreateFrame("Button", "ForeverTaleMilestoneBanner", UIParent)
         b:SetSize(496, 94)
         b:SetPoint("TOP", UIParent, "TOP", 0, -172)
         b:SetFrameStrata("HIGH")
         b:EnableMouse(true)
+        b:RegisterForClicks("LeftButtonUp")
+        b.stampHover = b:CreateTexture(nil, "HIGHLIGHT")
+        b.stampHover:SetAllPoints(b)
+        b.stampHover:SetColorTexture(1, 0.76, 0.34, 0.10)
+        b:SetHighlightTexture(b.stampHover)
         if b.SetClipsChildren then b:SetClipsChildren(true) end
         ApplyBox(b, BANNER_PALETTES.gold.bg, BANNER_PALETTES.gold.border, 2, { role = "hero", keepDark = true, grain = true, shadow = true, shadowSpread = 12 })
         AddGoldCorners(b, 12)
@@ -379,15 +384,20 @@ local function DrainBannerQueue()
         end)
 
         -- Right action buttons (context-aware: View / Share / Poster / Note)
-        b.primaryBtn = CreateActionBtn(b, L["查看"], 56, 22, true, function()
+        local function viewBanner()
             local p = activeBanner
+            if not p then return end
             Alerts.HideBanner()
-            if p and p.openTab and AC.OpenTab then
-                AC.OpenTab(p.openTab, p.openSubTab)
+            if p.openTab and AC.OpenTab then
+                AC.OpenTab(p.openTab, p.openSubTab, p.stampId)
             elseif AC.ShowPoster then
                 AC.ShowPoster()
             end
+        end
+        b:SetScript("OnClick", function(_, button)
+            if button == "LeftButton" and activeBanner and activeBanner.stampId then viewBanner() end
         end)
+        b.primaryBtn = CreateActionBtn(b, L["查看"], 56, 22, true, viewBanner)
         b.primaryBtn:SetPoint("RIGHT", b, "RIGHT", -16, -9)
 
         b.secondaryBtn = CreateActionBtn(b, L["晒公会"], 58, 22, false, function()
@@ -419,6 +429,8 @@ local function DrainBannerQueue()
     end
 
     local b = Alerts.bannerFrame
+    b.stampHover:SetAlpha(payload.stampId and 1 or 0)
+    b:SetFrameStrata(payload.stampId and "DIALOG" or "HIGH")
     local isCeremony = (payload.style == "ceremony")
     local pal = BANNER_PALETTES[payload.accent or "gold"] or BANNER_PALETTES.gold
     local ringCol = payload.ringRGB or pal.ring
@@ -560,6 +572,11 @@ local function DrainBannerQueue()
         end
         accum = accum + elapsed
         if accum < 0.05 then
+            return
+        end
+        -- The action buttons are children and can receive OnEnter instead of the banner.
+        if payload.stampId and self:IsMouseOver() then
+            accum = 0
             return
         end
         remaining = remaining - accum

@@ -5,6 +5,7 @@ const all = selector => [...document.querySelectorAll(selector)];
 const state = { characters: [], character: null, demo: false, request: null, range: null };
 const sources = { savedvariables: "游戏存档", legacy: "旧版存档", merged: "合并存档", demo: "演示数据" };
 const categoryNames = {
+  rollup: "未分类归档",
   quest: "任务奖励", ah: "拍卖行", loot: "怪物拾取", vendor: "商人买卖", repair: "修理装备",
   mount: "坐骑 / 骑术", trainer: "技能训练", mail: "邮箱", taxi: "飞行点", other: "其他",
 };
@@ -229,6 +230,11 @@ function nemesis(data) {
 
 function gold(data) {
   const day = data.richest_day;
+  const peak = data.peak_balance;
+  byId("goldUnverified").hidden = !data.unverified;
+  byId("goldPeakBadge").textContent = peak
+    ? join(`随身余额峰值 ${money(peak.balance_gold)}`, peak.level && level(peak.level), peak.recorded_at && formatDate(peak.recorded_at))
+    : "暂无余额记录";
   byId("richestDayBadge").textContent = day ? `明细最高日净额（UTC） · ${day.day} (${money(day.net_gold)})` : "";
   renderTable("goldCategoryTable", ["收支分类", "累计收入", "累计支出", "记录条数"],
     data.by_category.map(d => [categoryNames[d.category] || d.category, el("span", "income", `+${money(d.income_gold)}`),

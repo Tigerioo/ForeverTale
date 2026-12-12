@@ -143,7 +143,7 @@ def build_character_workbook(
 
         gold_rows = conn.execute(
             """
-            SELECT source_id, recorded_at, level, category, zone_name, delta_copper, balance_copper
+            SELECT source_id, recorded_at, level, category, zone_name, delta_copper, balance_copper, balance_known
             FROM gold_ledger
             WHERE char_guid = ? AND source_id > -20000000
             ORDER BY recorded_at DESC
@@ -315,11 +315,11 @@ def build_character_workbook(
     gold_rows_out = [
         [
             _fmt_iso(r["recorded_at"]) if r["source_id"] > 0 else "历史汇总",
-            r["level"] if r["source_id"] > 0 else None,
+            (r["level"] or None) if r["source_id"] > 0 else None,
             GOLD_CAT_LABELS.get(r["category"] or "other", r["category"] or "其他收支"),
             r["zone_name"] or "",
             _copper_to_gold(r["delta_copper"]),
-            _copper_to_gold(r["balance_copper"]) if r["source_id"] > 0 else None,
+            _copper_to_gold(r["balance_copper"]) if r["balance_known"] else None,
         ]
         for r in gold_rows
     ]

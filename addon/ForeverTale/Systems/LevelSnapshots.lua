@@ -247,7 +247,10 @@ function Snap.BuildBackfillMap(charKey)
 
     local function offer(lv, sid, item, observedLv, at, order, continues)
         local saved = existing[lv] or existing[tostring(lv)]
-        if HasCapture(saved) then return end
+        -- A legacy partial picture only proves the slots it actually contains.
+        -- A complete scan also proves empties and must stay untouched.
+        if HasCapture(saved) and (saved.complete == true or saved.slots[sid]
+            or (saved.emptySlots and saved.emptySlots[sid])) then return end
         local bucket = byLevel[lv]
         if not bucket then
             local entry = arrivals[lv] or {}
@@ -349,8 +352,24 @@ function Snap.GetAllSnapshots(charKey)
 
     local map = Snap.BuildBackfillMap(charKey)
     for lv, s in pairs(db.levelSnapshots or {}) do
-        local nlv = tonumber(lv)
-        if nlv and (HasCapture(s) or (type(s) == "table" and s.source == "backfill" and not map[nlv])) then
+        local nlv = HistoryLevel(lv)
+        local inferred = nlv and map[nlv]
+        if inferred and HasCapture(s) and s.complete ~= true then
+            local combined = {}
+            for key, value in pairs(s) do combined[key] = value end
+            combined.level, combined.slots, combined.emptySlots = nlv, {}, {}
+            combined.estimated, combined.inferredSlots = true, {}
+            for sid, item in pairs(inferred.slots) do
+                combined.slots[sid], combined.inferredSlots[sid] = item, true
+            end
+            for sid in pairs(inferred.emptySlots) do
+                combined.emptySlots[sid], combined.inferredSlots[sid] = true, true
+            end
+            for sid, item in pairs(s.slots) do combined.slots[sid] = item end
+            for sid, empty in pairs(s.emptySlots or {}) do combined.emptySlots[sid] = empty end
+            Summarize(combined)
+            map[nlv] = combined
+        elseif nlv and (HasCapture(s) or (type(s) == "table" and s.source == "backfill" and not inferred)) then
             map[nlv] = s
         end
     end

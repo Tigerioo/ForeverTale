@@ -2,6 +2,26 @@
 
 All notable changes to **ForeverTale** will be documented in this file.
 
+## [1.7.2] - 2026-12-12
+
+### 更新亮点
+
+- `/ft gold` 现在按角色核对官方最大金币数量和已记录的随身余额。峰值等级和时间只取自对应记录，余额曲线保留实际最高点和最低点。
+- 收支合计和最大流水分开展示。可切换「仅明细」与「含归档」，旧档可能重叠时默认仅统计保留明细。近七天余额不连续时暂停坐骑预算预测。
+- 修复本地阅读器导入旧装备日期失败和跨设备同步重复计入已合并金币的情况。
+- 根据前后余额识别重复扣款，保留同秒真实交易。旧版归档保留大额收支，分类缺失的差额单独标明。同步前另存内容不同的游戏备份。
+- 去除重复的野外阵亡明细，补查旧版死亡回顾。残缺的等级快照按部位补充有历史依据的推算，保留实拍和明确空置的部位。
+- 点击印章提醒可直接查看对应角色的印章。错过提醒时，打开印章簿的「最近获得」即可回看。
+
+### Release notes
+
+- The treasury checks the official maximum against observed balances. Peak dates and levels come from matching records. The curve preserves its highs and lows.
+- Separate ledger totals from the largest recorded entries. Switch between retained details and totals including archives. Suspect archives are excluded by default in the journal. Mount estimates require a full week of continuous balances.
+- Fixed companion imports with invalid legacy item dates and reconciled combined receipts with matching detailed transactions during sync.
+- Check balances to distinguish duplicates from separate payments within one second. Preserve large legacy transactions, label uncategorized archive amounts and retain distinct game backups before sync.
+- Filter duplicate deaths and check the legacy death recap when needed. Fill gaps in partial gear snapshots from historical evidence while preserving confirmed items and empty slots.
+- Click a seal notification to open the matching character and seal. The new Recent seals filter lists recent gains even when multiple seals unlock together.
+
 ## [1.7.1] - 2026-12-12
 
 ### 更新亮点

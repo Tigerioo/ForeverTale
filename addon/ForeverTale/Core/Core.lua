@@ -8,7 +8,7 @@ _G.AzerothChronicle = AC
 AC.ADDON_NAME = ADDON_NAME
 AC.BRAND_ZH = "ForeverTale"
 AC.BRAND_EN = "ForeverTale"
-AC.VERSION = "1.7.1"
+AC.VERSION = "1.7.2"
 AC.DISPLAY_VERSION = AC.VERSION
 AC.SCHEMA_VERSION = 8
 AC.MEDIA_PATH = "Interface\\AddOns\\" .. (ADDON_NAME or "ForeverTale") .. "\\Media\\"
@@ -912,8 +912,8 @@ function AC.MakeGoldRow(ts, delta, balance, category, level, zone, mapId, questI
     local row = {
         t = ts or AC.Now(),
         d = delta or 0,
-        b = balance or 0,
-        l = level or 1,
+        b = balance,
+        l = level,
     }
     if category and category ~= "" and category ~= "other" then
         row.c = category
@@ -1442,21 +1442,202 @@ function AC.ExpandHeritageEntry(id, ae, charExploreState)
     }
 end
 
--- Lossless Gold Ledger Rollup: folds rows beyond recent 400 (or >90d) into db.summary.rolledUpGold
--- AND coalesces historical (>1h) tiny positive (<1g) "other"/"loot" coin bursts by (day, level, zone, category).
+-- A balance is a point in time. Never infer it from cumulative income or net
+-- flow, and never turn a missing value into the compact row's default zero.
+function AC.GoldRowBalance(row)
+    return AC.ReadCounter(rawget(row, "b") or rawget(row, "balanceCopper") or rawget(row, "balance"))
+end
+
+function AC.GoldRowTime(row)
+    local ts = tonumber(rawget(row, "t") or rawget(row, "recordedAt") or rawget(row, "ts"))
+    return ts and ts > 0 and ts <= 253402300799 and ts or 0
+end
+
+-- Merged saves can arrive out of order. Keep simultaneous events in their
+-- original order, without modifying the selected character when viewing it.
+function AC.ChronologicalGoldRows(rows)
+    for i = 2, #rows do
+        if AC.GoldRowTime(rows[i]) < AC.GoldRowTime(rows[i - 1]) then
+            local order, sorted = {}, {}
+            for j = 1, #rows do order[j] = j end
+            table.sort(order, function(a, b)
+                local ta, tb = AC.GoldRowTime(rows[a]), AC.GoldRowTime(rows[b])
+                if ta == tb then return a < b end
+                return ta < tb
+            end)
+            for j, index in ipairs(order) do sorted[j] = rows[index] end
+            return sorted
+        end
+    end
+    return rows
+end
+
+-- Two versions of a ledger entry can coexist after a legacy device merge.
+-- Require a repeated ending balance AND a confirmed starting balance. A
+-- timestamp and an amount alone cannot identify two payments in one second.
+local function SamePayment(a, b, before)
+    local at = AC.GoldRowTime(a)
+    if at == 0 or at ~= AC.GoldRowTime(b) then return false end
+    local amount = a.d or a.deltaCopper or a.delta
+    local balance = AC.GoldRowBalance(a)
+    if not amount or amount == 0 or amount ~= (b.d or b.deltaCopper or b.delta)
+        or not balance or balance ~= AC.GoldRowBalance(b) or not before or before + amount ~= balance then
+        return false
+    end
+    local ma, mb = a.m or a.mapId or 0, b.m or b.mapId or 0
+    return (a.c or a.category or "other") == (b.c or b.category or "other")
+        and (a.l or a.level) == (b.l or b.level)
+        and (a.z or a.zone or "") == (b.z or b.zone or "")
+        and (ma == mb or ma == 0 or mb == 0)
+        and (a.qid or a.questId or 0) == (b.qid or b.questId or 0)
+end
+
+function AC.GoldHistory(rows)
+    local sorted = AC.ChronologicalGoldRows(rows)
+    local result
+    for i = 3, #sorted do
+        local list = result or sorted
+        local last = result and #result or i - 1
+        local a, b = list[last], sorted[i]
+        if AC.GoldRowTime(a) == AC.GoldRowTime(b) and SamePayment(a, b, AC.GoldRowBalance(list[last - 1])) then
+            if not result then
+                result = {}
+                for j = 1, last do result[j] = sorted[j] end
+            end
+            if (a.m or a.mapId or 0) == 0 and (b.m or b.mapId or 0) > 0 then result[last] = b end
+        elseif result then
+            result[#result + 1] = b
+        end
+    end
+    return result or sorted
+end
+
+-- A legacy sync could store both a verbose and compact copy of a death.
+-- Leave undated, conflicting and manually edited records alone.
+local function RemoveDuplicateDeaths(rows)
+    local seen, write = {}, 0
+    for _, row in ipairs(rows) do
+        local stamp = row.diedAt
+        local prior = stamp and seen[stamp]
+        if not prior or row.level ~= prior.level or row.mapId ~= prior.mapId
+            or row.zone ~= prior.zone or row.subzone ~= prior.subzone
+            or row.x ~= prior.x or row.y ~= prior.y or row.inInstance ~= prior.inInstance
+            or row.killerName ~= prior.killerName or row.killingSpell ~= prior.killingSpell
+            or row.damageAmount ~= prior.damageAmount or row.rivalSource or row.rivalUpdatedAt or row.rivalKey then
+            write = write + 1
+            rows[write] = row
+            if (stamp or 0) > 0 and not row.rivalSource and not row.rivalUpdatedAt and not row.rivalKey then
+                seen[stamp] = row
+            end
+        end
+    end
+    for i = #rows, write + 1, -1 do rows[i] = nil end
+end
+
+function AC.GetGoldRollup(db)
+    local ru = db and db.summary and db.summary.rolledUpGold
+    if type(ru) ~= "table" or not next(ru) then ru = db and db.rolledUpGold end
+    if type(ru) == "table" then return ru end
+end
+
+function AC.GoldBucketTotals(bucket)
+    if type(bucket) == "number" then
+        -- Some older clients retained only the net amount by category.
+        return math.max(bucket, 0), math.max(-bucket, 0), 0, true
+    end
+    if type(bucket) ~= "table" then return 0, 0, 0, true end
+    local inc = tonumber(bucket.inc or bucket.income or bucket["in"] or bucket.incomeCopper or bucket.totalIncome or bucket.totalIn)
+    local exp = tonumber(bucket.exp or bucket.expense or bucket.out or bucket.expenseCopper or bucket.totalExpense or bucket.totalOut)
+    local n = tonumber(bucket.cnt or bucket.count) or 0
+    local net = tonumber(bucket.net)
+    if not inc and not exp and net then return math.max(net, 0), math.max(-net, 0), n, true end
+    return inc or 0, math.abs(exp or 0), n, false
+end
+
+function AC.GoldCutoff(ru)
+    return ru and tonumber(ru.cutoffTs or ru.beforeTs or ru.lastTs) or 0
+end
+
+function AC.GoldEntryAmount(row)
+    return math.abs(tonumber(row.a or row.amount or row.d or row.deltaCopper or row.delta) or 0)
+end
+
+function AC.GoldRollupTotals(ru)
+    if not ru then return 0, 0, 0, false end
+    local income, expense, count, uncertain = 0, 0, 0, ru.unverified == true
+    local cats = ru.byCat or ru.byCategory or {}
+    for _, bucket in pairs(cats) do
+        local inc, exp, n, partial = AC.GoldBucketTotals(bucket)
+        if partial then uncertain = true end
+        income, expense, count = income + inc, expense + exp, count + n
+    end
+    local totalIn = tonumber(ru.totalIn or ru.totalIncome or ru.income) or income
+    local totalOut = math.abs(tonumber(ru.totalOut or ru.totalExpense or ru.expense) or expense)
+    local rows = tonumber(ru.count or ru.rowsRolled) or count
+    local inconsistent = next(cats) and (totalIn ~= income or totalOut ~= expense or rows ~= count)
+    income, expense, count = totalIn, totalOut, rows
+    local missingCutoff = AC.GoldCutoff(ru) <= 0 and (count > 0 or income > 0 or expense > 0)
+    return income, expense, count, uncertain or inconsistent or missingCutoff
+end
+
+-- Only a new high may inherit the live level/time. For ties, recover the
+-- earliest observation from history, keeping its level and timestamp together.
+function AC.NoteGoldPeak(s, value, level, at, historical)
+    local amount = AC.ReadCounter(value)
+    local best = AC.ReadCounter(s.highestGoldSeen)
+    if not amount or (best and amount < best) then return end
+    level, at = AC.ReadCounter(level), AC.ReadCounter(at)
+    if level and (level < 1 or level > 255) then level = nil end
+    if at and (at == 0 or at > 253402300799) then at = nil end
+    if amount == best then
+        if not historical then return end
+        if at ~= s.highestGoldAt then
+            if not at or (s.highestGoldAt and at > s.highestGoldAt) then return end
+        elseif not level or (s.highestGoldLevel and level >= s.highestGoldLevel) then
+            return
+        end
+    end
+    s.highestGoldSeen, s.highestGoldLevel, s.highestGoldAt = amount, level, at
+end
+
+function AC.GetRecordedGoldPeak(db)
+    local peak, s = {}, db.summary or {}
+    AC.NoteGoldPeak(peak, s.highestGoldSeen, s.highestGoldLevel, s.highestGoldAt)
+    AC.NoteGoldPeak(peak, s.peakMoneyCopper)
+    AC.NoteGoldPeak(peak, s.lastMoney)
+    local ru = AC.GetGoldRollup(db)
+    for level, value in pairs(ru and ru.byLevel or {}) do
+        AC.NoteGoldPeak(peak, value, level, nil, true)
+    end
+    for _, row in ipairs(db.goldLedger or {}) do
+        AC.NoteGoldPeak(peak, AC.GoldRowBalance(row), row.l or rawget(row, "level"), AC.GoldRowTime(row), true)
+    end
+    for level, snap in pairs(db.levelSnapshots or {}) do
+        if type(snap) == "table" and snap.source == "live" then
+            AC.NoteGoldPeak(peak, snap.goldCopper, snap.level or level, snap.ts, true)
+        end
+    end
+    return peak
+end
+
+function AC.RecoverGoldPeak(db)
+    local peak = AC.GetRecordedGoldPeak(db)
+    local s = db.summary
+    s.highestGoldSeen = peak.highestGoldSeen
+    s.highestGoldLevel = peak.highestGoldLevel
+    s.highestGoldAt = peak.highestGoldAt
+end
+
+-- Gold Ledger Rollup: folds rows beyond recent 400 (or >90d) into db.summary.rolledUpGold
+-- The retained window preserves the timestamp and ending balance of every entry.
 function AC.RollupGoldLedger(db, now, keepLast)
     if type(db) ~= "table" or type(db.goldLedger) ~= "table" then return 0 end
-    local raw = db.goldLedger
+    local raw = AC.GoldHistory(db.goldLedger)
     if #raw == 0 then return 0 end
     db.summary = db.summary or {}
+    AC.RecoverGoldPeak(db)
     now = now or AC.Now()
-
-    local latestTs = 0
-    for i = 1, #raw do
-        local g = raw[i]
-        local ts = g.t or g.recordedAt or g.ts or 0
-        if ts > latestTs then latestTs = ts end
-    end
+    local latestTs = AC.GoldRowTime(raw[#raw])
     local refTs = math.max(now, latestTs)
     local ageCutoff = refTs - GOLD_ROLLUP_MAX_AGE_SEC
     local minKeepIdx = math.max(1, #raw - GOLD_ROLLUP_MAX_ROWS + 1)
@@ -1466,7 +1647,7 @@ function AC.RollupGoldLedger(db, now, keepLast)
     local rollupEnd = minKeepIdx - 1
     for i = rollupEnd + 1, maxAgeRollupEnd do
         local g = raw[i]
-        local ts = g.t or g.recordedAt or g.ts or 0
+        local ts = AC.GoldRowTime(g)
         if ts > 0 and ts < ageCutoff then
             rollupEnd = i
         else
@@ -1478,21 +1659,21 @@ function AC.RollupGoldLedger(db, now, keepLast)
     if keepLast then rollupEnd = math.max(0, #raw - keepLast) end
     local rolled = 0
     if rollupEnd > 0 then
-        local ru = db.summary.rolledUpGold
-        if type(ru) ~= "table" then
-            ru = {
-                count = 0,
-                totalIn = 0,
-                totalOut = 0,
-                byCat = {},
-                byLevel = {},
-                dayNet = {},
-                topExpenses = {},
-                maxSingleExpense = 0,
-            }
-            db.summary.rolledUpGold = ru
+        local ru = AC.GetGoldRollup(db) or {}
+        local uncertain
+        ru.totalIn, ru.totalOut, ru.count, uncertain = AC.GoldRollupTotals(ru)
+        ru.cutoffTs = AC.GoldCutoff(ru)
+        ru.totalIncome, ru.totalExpense, ru.income, ru.expense, ru.rowsRolled = nil, nil, nil, nil, nil
+        if uncertain or AC.GoldRowTime(raw[1]) < (ru.cutoffTs or 0) then ru.unverified = true end
+        db.summary.rolledUpGold, db.rolledUpGold = ru, nil
+        ru.byCat, ru.byCategory = ru.byCat or ru.byCategory or {}, nil
+        for cat, bucket in pairs(ru.byCat) do
+            local bc = type(bucket) == "table" and bucket or {}
+            bc.inc, bc.exp, bc.cnt = AC.GoldBucketTotals(bucket)
+            bc.net = bc.inc - bc.exp
+            bc.income, bc.expense, bc.count = nil, nil, nil
+            ru.byCat[cat] = bc
         end
-        ru.byCat = ru.byCat or {}
         ru.byLevel = ru.byLevel or {}
         ru.dayNet = ru.dayNet or {}
         ru.topExpenses = ru.topExpenses or {}
@@ -1506,9 +1687,9 @@ function AC.RollupGoldLedger(db, now, keepLast)
             local g = raw[i]
             local d = g.d or g.deltaCopper or g.delta or 0
             local cat = g.c or g.category or "other"
-            local ts = g.t or g.recordedAt or g.ts or 0
-            local lv = g.l or g.level or 1
-            local bal = g.b or g.balanceCopper or 0
+            local ts = AC.GoldRowTime(g)
+            local lv = g.l or rawget(g, "level")
+            local bal = AC.GoldRowBalance(g)
             local zn = g.z or g.zone or ""
 
             ru.count = (ru.count or 0) + 1
@@ -1523,6 +1704,10 @@ function AC.RollupGoldLedger(db, now, keepLast)
             if d >= 0 then
                 ru.totalIn = (ru.totalIn or 0) + d
                 bc.inc = bc.inc + d
+                local top = ru.topIncome
+                if d > (top and AC.GoldEntryAmount(top) or 0) then
+                    ru.topIncome = { c = cat, a = d, l = lv, z = zn, t = ts }
+                end
             else
                 local a = -d
                 ru.totalOut = (ru.totalOut or 0) + a
@@ -1535,13 +1720,13 @@ function AC.RollupGoldLedger(db, now, keepLast)
 
             local dk = (ts > 0) and AC.DateKey(ts) or AC.L["未知日期"]
             ru.dayNet[dk] = (ru.dayNet[dk] or 0) + d
-            if g.b ~= nil or g.balanceCopper ~= nil then
+            if bal ~= nil and lv then
                 ru.byLevel[lv] = bal
             end
             rolled = rolled + 1
         end
 
-        table.sort(expPool, function(a, b) return (a.a or 0) > (b.a or 0) end)
+        table.sort(expPool, function(a, b) return AC.GoldEntryAmount(a) > AC.GoldEntryAmount(b) end)
         local top8 = {}
         for i = 1, math.min(8, #expPool) do
             top8[i] = expPool[i]
@@ -1556,17 +1741,15 @@ function AC.RollupGoldLedger(db, now, keepLast)
         return rolled
     end
 
-    -- Combine adjacent bursts only. Combining across a purchase reorders balances.
-    local burstCutoff = latestTs - 3600
+    -- Short keys save space without combining separate recorded transactions.
     local kept = {}
-    local lastBurst
     for i = rollupEnd + 1, #raw do
         local g = raw[i]
-        local ts = g.t or g.recordedAt or g.ts or 0
+        local ts = AC.GoldRowTime(g)
         local d = g.d or g.deltaCopper or g.delta or 0
-        local bal = g.b or g.balanceCopper or 0
+        local bal = AC.GoldRowBalance(g)
         local cat = g.c or g.category or "other"
-        local lv = g.l or g.level or 1
+        local lv = g.l or rawget(g, "level")
         local zn = g.z or g.zone or ""
         local mid = g.m or g.mapId or 0
         local qid = g.qid or g.questId
@@ -1574,31 +1757,10 @@ function AC.RollupGoldLedger(db, now, keepLast)
         local xp = g.xp or g.xpReward
         local at = g.at or g.acceptedAt
 
-        local isTinyBurst = (d > 0 and d < 10000 and (cat == "other" or cat == "loot") and ts > 0 and ts < burstCutoff and not qid)
-        if isTinyBurst then
-            local bk = AC.DateKey(ts) .. "|" .. tostring(lv) .. "|" .. mid .. "|" .. zn .. "|" .. cat
-            if lastBurst == bk then
-                local row = kept[#kept]
-                row.d = (row.d or 0) + d
-                if ts >= (row.t or 0) then
-                    row.t = ts
-                    row.b = bal
-                end
-            else
-                local row = AC.MakeGoldRow(ts, d, bal, cat, lv, zn, mid)
-                kept[#kept + 1] = row
-                lastBurst = bk
-            end
-        else
-            lastBurst = nil
-            local qInfo = (qid or qt or xp or at) and {
-                questId = qid,
-                questTitle = qt,
-                xpReward = xp,
-                acceptedAt = at,
-            } or nil
-            kept[#kept + 1] = AC.MakeGoldRow(ts, d, bal, cat, lv, zn, mid, qInfo)
-        end
+        local qInfo = (qid or qt or xp or at) and {
+            questId = qid, questTitle = qt, xpReward = xp, acceptedAt = at,
+        } or nil
+        kept[#kept + 1] = AC.MakeGoldRow(ts, d, bal, cat, lv, zn, mid, qInfo)
     end
 
     db.goldLedger = kept
@@ -1930,7 +2092,9 @@ function AC.MigrateDBToV8()
                 AC.CompactCharacterSchemaV8(cdb, now)
             else
                 AC.HydrateCompactDB(cdb)
+                if type(cdb.goldLedger) == "table" then cdb.goldLedger = AC.GoldHistory(cdb.goldLedger) end
             end
+            if type(cdb.deathRecords) == "table" then RemoveDuplicateDeaths(cdb.deathRecords) end
         end
     end
     ForeverTaleDB.schemaVersion = AC.SCHEMA_VERSION
@@ -2136,6 +2300,8 @@ function AC.InitDB()
     AC.charKey = guid
     local db = ForeverTaleDB.characters[guid]
     if not db then
+        local openingMoney = AC.ReadCounter(AC.SafeCall(GetMoney))
+        local openingLevel = AC.ReadCounter(AC.SafeCall(UnitLevel, "player"))
         db = {
             meta = {
                 charGuid = guid,
@@ -2156,13 +2322,15 @@ function AC.InitDB()
                 totalKills = 0,
                 totalDeaths = 0,
                 totalQuests = 0,
-                lastMoney = AC.SafeNumber(AC.SafeCall(GetMoney), 0),
+                lastMoney = openingMoney,
                 levelZoneSeconds = {},
                 levelQuests = 0,
                 levelKills = 0,
                 levelDeaths = 0,
                 levelGoldDelta = 0,
-                highestGoldSeen = AC.SafeNumber(AC.SafeCall(GetMoney), 0),
+                highestGoldSeen = openingMoney,
+                highestGoldLevel = openingMoney and openingLevel,
+                highestGoldAt = openingMoney and AC.Now(),
                 highestItemQualitySeen = 0,
                 bossFirstKills = {},
                 totalFlights = 0,
@@ -2221,7 +2389,7 @@ function AC.InitDB()
         s.levelKills = s.levelKills or 0
         s.levelDeaths = s.levelDeaths or 0
         s.levelGoldDelta = s.levelGoldDelta or 0
-        s.highestGoldSeen = s.highestGoldSeen or s.lastMoney or 0
+        s.highestGoldSeen = s.highestGoldSeen or s.lastMoney
         s.highestItemQualitySeen = s.highestItemQualitySeen or 0
         s.bossFirstKills = s.bossFirstKills or {}
         s.totalFlights = s.totalFlights or 0

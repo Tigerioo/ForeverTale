@@ -113,7 +113,7 @@ The current source adds per-counter provenance, an editable archive and reading 
 - **Travel Postcard (`★ Postcard`)**: One-click Clean Screenshot mode that hides action bars/windows briefly and captures a double-gold-bordered keepsake card straight to `Screenshots/`.
 
 ### Quick Install
-1. Download **`ForeverTale-v1.7.1.zip`** from [GitHub Releases](https://github.com/Tigerioo/ForeverTale/releases) (or via [CurseForge](https://wow.curseforge.com/projects/1844755)).
+1. Download **`ForeverTale-v1.7.2.zip`** from [GitHub Releases](https://github.com/Tigerioo/ForeverTale/releases) (or via [CurseForge](https://wow.curseforge.com/projects/1844755)).
 2. Extract all 4 folders — **`ForeverTale`**, **`ForeverTale_UI`**, **`ForeverTale_LocaleEN`**, and **`ForeverTale_Pets`** — into `World of Warcraft/_forever_/Interface/AddOns/` (`ForeverTale_UI`, `ForeverTale_LocaleEN`, and `ForeverTale_Pets` are Load-On-Demand and use 0 KB until needed).
 3. Restart WoW Forever and enable **ForeverTale**.
 4. Click the mini Companion HUD card or type **`/ft`** in chat (Switch UI language anytime with `/ft lang en` or `/ft lang zh`).
@@ -176,7 +176,7 @@ The current source adds per-counter provenance, an editable archive and reading 
 - **双语支持（中 / 英）**：自动识别客户端语言，也支持游戏内输入 `/ft lang en` / `/ft lang zh` 一键切换
 
 ### 快速安装（30 秒上手）
-1. 前往 [Releases](https://github.com/Tigerioo/ForeverTale/releases) 下载最新版 **`ForeverTale-v1.7.1.zip`**（或前往 [CurseForge](https://wow.curseforge.com/projects/1844755) 安装）。
+1. 前往 [Releases](https://github.com/Tigerioo/ForeverTale/releases) 下载最新版 **`ForeverTale-v1.7.2.zip`**（或前往 [CurseForge](https://wow.curseforge.com/projects/1844755) 安装）。
 2. 解压得到全部 4 个子插件文件夹：**`ForeverTale`**、**`ForeverTale_UI`**、**`ForeverTale_LocaleEN`** 与 **`ForeverTale_Pets`**，一并放入 `World of Warcraft/_forever_/Interface/AddOns/`（经典怀旧服放入 `_classic_era_/Interface/AddOns/`；后三者均为按需加载模块，平时未触发时 0 内存占用）。
 3. 重启魔兽世界客户端，在插件列表勾选 **「ForeverTale · 艾泽拉斯旅行手账」**。
 4. 游戏内点击屏幕小卡片，或输入 **`/ft`**（兼容旧命令 `/ac`）打开旅行手账主面板。
@@ -191,6 +191,7 @@ The current source adds per-counter provenance, an editable archive and reading 
 
 | Version | Date | Highlights / 更新亮点 |
 | :--- | :--- | :--- |
+| **[`v1.7.2`](https://github.com/Tigerioo/ForeverTale/releases/tag/v1.7.2)** | 2026-12-12 | **资产峰值与流水核对**。区分余额峰值、累计收入和单笔收支。修复旧档重复扣款、野外阵亡重复和部分等级装备缺失。点击印章提醒可直接查看新印章。 |
 | **[`v1.7.1`](https://github.com/Tigerioo/ForeverTale/releases/tag/v1.7.1)** | 2026-12-12 | **等级装备快照与野外恩怨录修复**。按等级查看整套装备和换装差异，区分实拍、历史推算与未知部位。野外 PvP 可查看阵亡记录、核对对手并撤销补记。新增数据来源页、外观与隐私选项，改进本地阅读器和多端同步。 |
 | **`v1.7.0`** | 2026-12-09 | **四模块按需微内核 + 零黑框暗金引擎 + Atlas 2.0 + 全局速搜/NextAction + PvP 交互式甜甜圈饼图 + 后端 v1.7 全对齐**：主界面（`ForeverTale_UI`）与英文包（`ForeverTale_LocaleEN`）独立按需加载 + Schema v8 压缩与 `<1 KB` 切页缓存；上线零黑框 GPU 材质引擎与统一暗金风格、Atlas 2.0 三区交互地图、5 标签卡片设置控制台、总览战团快切卡片条、全局速搜（`/ft find`）、NextAction 智能推荐（含小号双倍满溢提醒）、野外 PvP 与 1v1 插旗职业配色交互式甜甜圈图；同步升级 Python 伴侣后端（PvP/猎宠 CRDT 无损合并、Web PvP 看板、Excel 新表、MCP 新工具）与自动化 CI 校验 |
 | **`v1.6.2`** | 2026-12-08 | **双引擎道路折线导航（大地图/小地图）+ Polestar/SPF 公开 API 联动 + 暴雪 `1.60.1` 全图 549 探索点官方 DB2 坐标大修复**：彻底重写全艾泽拉斯 **43 图 / 549 处官方探索坐标**（修复 74 处偏差含暮色森林黎明森林/阳光树林/静谧花园/庄园、湿地恐龙岭、艾尔文石碑湖等，补齐 206 处缺失含河林/海加尔山/辛德拉，中英双语精确命中，并校准东瘟疫 `1.60.1` 新阿瓦隆扩图画布偏移）；新增 **295 节点 / 656 边内置双大陆路网与 A* 寻路**、**零污染大地图/小地图道路折线与逐段拐点转向指引**（支持缩放、旋转小地图、0% 空闲 CPU），以及 **Polestar / Shortest Path Forever 公开 API 自动联动**（`/ft nav [lines\|bridge\|status\|clear]`） |

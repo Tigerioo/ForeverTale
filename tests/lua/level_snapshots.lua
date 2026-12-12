@@ -73,6 +73,14 @@ alt.gearHistory[2] = { occurredAt = 88, level = 34, slotId = 10, itemId = 77, qu
 local edited = snap.GetSnapshot("alt", 34)
 assert(not edited.slots[17] and not snap.IsUnknownSlot(edited, 17) and edited.slots[10].itemId == 77)
 assert(edited.qualityCounts[0] == 1 and not snap.GetDiff("alt", 34).changedBySlot[17].newItem)
+-- One saved slot must neither hide fourteen known slots nor be replaced by an estimate.
+local fragment = { source = "live", ts = 90, slots = { [5] = { itemId = 999 } }, emptySlots = { [1] = true } }
+alt.levelSnapshots[34] = fragment
+local mixed = snap.GetSnapshot("alt", 34)
+assert(mixed.level == 34 and mixed.estimated and mixed.inferredSlots[10] and not mixed.inferredSlots[5])
+assert(mixed.slots[5].itemId == 999 and not mixed.slots[1] and mixed.emptySlots[1])
+assert(mixed.slots[10].itemId == 77 and mixed.emptySlots[17] and mixed.slotCount == 13)
+assert(fragment.slots[10] == nil and not fragment.estimated and fragment.emptySlots[17] == nil)
 alt.levelSnapshots[34] = { source = "live", complete = true, level = 34, slots = { [5] = { itemId = 999 } } }
 assert(snap.GetSnapshot("alt", 34) == alt.levelSnapshots[34])
 assert(not snap.IsUnknownSlot(alt.levelSnapshots[34], 17))

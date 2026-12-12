@@ -1160,7 +1160,7 @@ local VALID_TABS = {
     achievements = true, family = true,
 }
 
-function AC.OpenTab(tabKey, subKey)
+function AC.OpenTab(tabKey, subKey, stampId)
     if AC.Drill and AC.Drill.Clear then
         AC.Drill.Clear(true)
     end
@@ -1306,7 +1306,14 @@ function AC.OpenTab(tabKey, subKey)
             activeTab = "overview"
         end
     end
-    EnsureView(tabKey, activeSubTabs[tabKey])
+    local view = EnsureView(tabKey, activeSubTabs[tabKey])
+    if stampId and view and tabKey == "achievements" and activeSubTabs[tabKey] == "stamps" then
+        -- A HUD notification always belongs to the logged-in character, even
+        -- when the player was inspecting an alt. Bypass the same-tab cache once.
+        selectedCharKey = AC.charKey
+        AC.SetSelectedCharKey(AC.charKey)
+        view.focusStampId, view._ftStampEpoch = stampId, nil
+    end
     f:Show()
     AC.RefreshUI(false, wasShown)
     if not AC.GetSetting("onboardingDone") then

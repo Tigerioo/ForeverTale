@@ -15,9 +15,9 @@ from collections import Counter, defaultdict
 from contextlib import contextmanager
 from datetime import datetime
 from pathlib import Path
-from typing import Any, Iterator
+from typing import Any, Callable, Iterator
 
-from . import __version__, career_stats
+from . import __version__, career_stats, gold
 from .db import (
     DEFAULT_DB_PATH,
     death_revision,
@@ -31,8 +31,9 @@ from .db import (
     extract_quest_event_row,
     extract_rolled_up_gold_categories,
     extract_zone_session_row,
+    gold_history,
 )
-from .saved_variables import identify_legacy_notes, latest_char_timestamp, note_key, parse_journal
+from .saved_variables import MAX_UNIX_SECONDS, identify_legacy_notes, latest_char_timestamp, note_key, parse_journal
 from .sync import discover_saved_variables, sync_lua_file
 
 DEFAULT_SYNC_REPO = Path.home() / ".forevertale-sync"
@@ -412,6 +413,8 @@ def _merge_gear_catalog(ordered: list[dict[str, Any]]) -> dict[int, dict[str, An
     for bundle in ordered:
         for key, raw in _as_dict_by_int(bundle.get("gearCatalog")).items():
             rec = {_GEAR_LONG.get(k, k): v for k, v in raw.items()}
+            if int(rec.get("firstSeenAt") or 0) > MAX_UNIX_SECONDS:
+                rec.pop("firstSeenAt")
             iid = int(rec.get("itemId") or key)
             if iid <= 0:
                 continue
@@ -572,51 +575,134 @@ def _gold_row_style(row: dict[str, Any]) -> str:
 
 
 def _gold_key(row: dict[str, Any]) -> tuple[int, str, int]:
-    gold = extract_gold_row(row)
-    return gold["recordedAt"], gold["category"], gold["deltaCopper"]
+    entry = extract_gold_row(row)
+    return entry["recordedAt"], entry["category"], entry["deltaCopper"]
 
 
-def _unrolled_ledgers(ordered: list[dict[str, Any]]) -> list[list[dict[str, Any]]]:
-    """Avoid restoring old rows already accounted for in a later gold rollup.
+def _reconcile_bursts(streams: list[list[dict]]) -> bool:
+    """Prefer the detailed history when a second device saved a combined receipt.
 
-    Time alone doesn't prove overlap across machines. Require the newly rolled
-    amount to match exactly, per category and direction, and reserve any rows
-    the source still retains at the cutoff second.
+    Older clients grouped even non-adjacent small receipts of the same kind.
+    Require an exact total, endpoint and continuous balances across any
+    intervening transactions. Preserve all rows if this can't be verified.
     """
-    streams = [_as_list(b.get("goldLedger")) for b in ordered]
-    totals = [b.get("rolledUpGold") or (b.get("summary") or {}).get("rolledUpGold") or {} for b in ordered]
-    cutoffs = [int(roll.get("cutoffTs") or 0) for roll in totals]
-    latest = max(range(len(ordered)), key=lambda i: (cutoffs[i], int(totals[i].get("count") or 0), i))
-    cutoff = cutoffs[latest]
-    if not cutoff:
-        return streams
+    if len(streams) < 2:
+        return False
+    possible = defaultdict(list)
+    events = []
+    for i, rows in enumerate(streams):
+        ledger = []
+        for j, raw in enumerate(rows):
+            row = extract_gold_row(raw)
+            ts, delta, cat = row["recordedAt"], row["deltaCopper"], row["category"]
+            key = (cat, row["level"], row["zone"])
+            eligible = ts > 0 and delta > 0 and cat in ("loot", "other") and not (raw.get("qid") or raw.get("questId"))
+            balance = gold.ledger_balance(raw)
+            if eligible:
+                possible[ts, key].append((i, j, delta, balance, row["mapId"]))
+            ledger.append((ts, key, delta, balance, row["mapId"], eligible and delta < 10000))
+        events.append(ledger)
+
+    uncertain = False
+    covered = [set() for _ in streams]
+    for i, ledger in enumerate(events):
+        for j, (ts, key, delta, balance, map_id, small) in enumerate(ledger):
+            if not small:
+                continue
+            for other, index, total, end_balance, other_map in possible[ts, key]:
+                if i == other or total <= delta or (map_id and other_map and map_id != other_map):
+                    continue
+                if balance is None or balance != end_balance:
+                    uncertain = True
+                    continue
+                amount = delta
+                for k in range(j - 1, -1, -1):
+                    prior_ts, prior_key, prior, prior_balance, prior_map, tiny = ledger[k]
+                    if ts - prior_ts > 86400 or prior_balance is None or prior_balance + ledger[k + 1][2] != ledger[k + 1][3]:
+                        break
+                    if tiny and prior_key == key and prior_map == map_id:
+                        amount += prior
+                        if amount >= total:
+                            break
+                if amount == total:
+                    covered[other].add(index)
+                else:
+                    uncertain = True
+    for i, rows in enumerate(streams):
+        streams[i] = [row for j, row in enumerate(rows) if j not in covered[i]]
+    return uncertain
+
+
+def _rollup_cutoff(roll: dict) -> int:
+    return int(roll.get("cutoffTs") or roll.get("beforeTs") or roll.get("lastTs") or 0)
+
+
+def _unrolled_ledgers(
+    ordered: list[dict[str, Any]],
+) -> tuple[list[list[dict]], bool, Callable[[dict], tuple]]:
+    """Use archived amount changes, not timestamp proximity, to prove overlap."""
+    streams = [gold_history(b) for b in ordered]
+    uncertain = _reconcile_bursts(streams)
+    # Two payments can share time, category and amount. Only split the key
+    # when distinct balances prove it, so older rows without a balance can
+    # still match a unique newer observation.
+    endings = defaultdict(set)
+    for stream in streams:
+        for row in stream:
+            endings[_gold_key(row)].add(gold.ledger_balance(row))
+    split = {k for k, balances in endings.items() if len(balances - {None}) > 1}
+    uncertain |= any(None in endings[k] for k in split)
+
+    def identity(row: dict) -> tuple:
+        key = _gold_key(row)
+        return (*key, gold.ledger_balance(row)) if key in split else key
+
+    totals = [gold.rollup(b) for b in ordered]
+    cutoffs = [_rollup_cutoff(roll) for roll in totals]
+    counts = [gold.rollup_count(r) for r in totals]
+    latest = max(range(len(ordered)), key=lambda i: (cutoffs[i], counts[i], i))
     current = extract_rolled_up_gold_categories(totals[latest])
-    retained = Counter(_gold_key(row) for row in streams[latest])
+    if not current:
+        return streams, uncertain, identity
+    retained = Counter(identity(row) for row in streams[latest])
+    cutoff = cutoffs[latest]
+    # Old archives had no cutoff. The first retained row bounds a possible
+    # prefix but cannot by itself establish that any transaction was archived.
+    end = cutoff or min((key[0] for key in retained if key[0] > 0), default=0)
     for i, stream in enumerate(streams):
-        if i == latest or cutoffs[i] >= cutoff:
+        if i == latest:
             continue
         before = extract_rolled_up_gold_categories(totals[i])
         keep = retained.copy()
         groups: dict[tuple[str, int], list[int]] = defaultdict(list)
         amounts: Counter = Counter()
+        neutral = []
         for j in reversed(range(len(stream))):
-            key = _gold_key(stream[j])
-            ts, cat, delta = key
-            if ts <= 0 or ts > cutoff or not delta:
+            key = identity(stream[j])
+            ts, cat, delta = key[:3]
+            if ts <= 0 or (end and ts > end):
                 continue
             if keep[key]:
                 keep[key] -= 1
                 continue
-            bucket = (cat, int(delta < 0))
+            if delta == 0:
+                neutral.append(j)
+                continue
+            bucket = ("rollup" if current.keys() == {"rollup"} else cat, int(delta < 0))
             groups[bucket].append(j)
             amounts[bucket] += abs(delta)
         covered = set()
+        count_matches = counts[latest] - counts[i] == sum(map(len, groups.values())) + len(neutral)
         for (cat, direction), indices in groups.items():
             change = current.get(cat, (0, 0))[direction] - before.get(cat, (0, 0))[direction]
-            if change == amounts[cat, direction]:
+            if change == amounts[cat, direction] and (cutoff or count_matches):
                 covered.update(indices)
+            elif change > 0:
+                uncertain = True
+        if count_matches and len(covered) + len(neutral) == counts[latest] - counts[i]:
+            covered.update(neutral)
         streams[i] = [row for j, row in enumerate(stream) if j not in covered]
-    return streams
+    return streams, uncertain, identity
 
 
 def _resolve_gold_row_conflict(older: dict[str, Any], newer: dict[str, Any]) -> dict[str, Any]:
@@ -624,39 +710,20 @@ def _resolve_gold_row_conflict(older: dict[str, Any], newer: dict[str, Any]) -> 
     old_style = _gold_row_style(older)
     new_style = _gold_row_style(newer)
     if old_style == new_style:
-        return _merge_prefer_richer(older, newer)
+        out = _merge_prefer_richer(older, newer)
+        for k in ("balanceCopper", "b", "balance"):
+            if newer.get(k) is not None:
+                out[k] = newer[k]  # A confirmed zero is meaningful.
+        return out
 
-    # Prefer the newer row's key convention, backfilling any richer non-empty metadata from older
     out = copy.deepcopy(newer)
-    old_f = extract_gold_row(older)
-    new_f = extract_gold_row(newer)
-    if new_style == "short":
-        if not new_f["zone"] and old_f["zone"]:
-            out["z"] = old_f["zone"]
-        if new_f["level"] <= 1 and old_f["level"] > 1:
-            out["l"] = old_f["level"]
-        if new_f["balanceCopper"] == 0 and old_f["balanceCopper"] != 0:
-            out["b"] = old_f["balanceCopper"]
-        if new_f["mapId"] == 0 and old_f["mapId"] != 0:
-            out["m"] = old_f["mapId"]
-    elif new_style == "v8_long":
-        if not new_f["zone"] and old_f["zone"]:
-            out["zone"] = old_f["zone"]
-        if new_f["level"] <= 1 and old_f["level"] > 1:
-            out["level"] = old_f["level"]
-        if new_f["balanceCopper"] == 0 and old_f["balanceCopper"] != 0:
-            out["balance"] = old_f["balanceCopper"]
-        if new_f["mapId"] == 0 and old_f["mapId"] != 0:
-            out["mapId"] = old_f["mapId"]
-    else:
-        if not new_f["zone"] and old_f["zone"]:
-            out["zone"] = old_f["zone"]
-        if new_f["level"] <= 1 and old_f["level"] > 1:
-            out["level"] = old_f["level"]
-        if new_f["balanceCopper"] == 0 and old_f["balanceCopper"] != 0:
-            out["balanceCopper"] = old_f["balanceCopper"]
-        if new_f["mapId"] == 0 and old_f["mapId"] != 0:
-            out["mapId"] = old_f["mapId"]
+    old_f, new_f = extract_gold_row(older), extract_gold_row(newer)
+    for key, short in (("zone", "z"), ("level", "l"), ("mapId", "m")):
+        if not new_f[key] and old_f[key]:
+            out[short if new_style == "short" else key] = old_f[key]
+    if gold.ledger_balance(newer) is None and gold.ledger_balance(older) is not None:
+        key = {"short": "b", "v8_long": "balance", "legacy": "balanceCopper"}[new_style]
+        out[key] = old_f["balanceCopper"]
     # Carry over extra rich quest/item annotation fields (questId, questTitle, xpReward, etc.)
     _std_gold_keys = {
         "id", "recordedAt", "ts", "t", "deltaCopper", "delta", "d",
@@ -736,15 +803,40 @@ def _merge_gold_bucket(cur: Any, inc: Any) -> Any:
 def _merge_rolled_up_gold(values: list[Any]) -> dict[str, Any]:
     """Losslessly merge Schema v8 rolledUpGold structures across devices (monotonic CRDT)."""
     merged: dict[str, Any] = {}
+
+    def _top_amt(r: dict[str, Any]) -> int:
+        return abs(int(r.get("a") or r.get("amount") or extract_gold_row(r)["deltaCopper"] or 0))
+
     top_exp_lists: list[list[dict[str, Any]]] = []
     top_inc_lists: list[list[dict[str, Any]]] = []
+    values = [v for v in values if isinstance(v, dict) and v]
+    values.sort(key=lambda v: (_rollup_cutoff(v), gold.rollup_count(v)))
+    mixed_categories = any(v.get("byCat") for v in values) and any(v.get("byCategory") for v in values)
     for raw in values:
-        if not isinstance(raw, dict) or not raw:
-            continue
+        if mixed_categories and raw.get("byCategory") and not raw.get("byCat"):
+            modern = {}
+            for cat, (income, expense) in extract_rolled_up_gold_categories(raw).items():
+                bucket = raw["byCategory"].get(cat)
+                modern[cat] = {"inc": income, "exp": expense, "net": income - expense}
+                if isinstance(bucket, dict) and bucket.get("count") is not None:
+                    modern[cat]["cnt"] = bucket["count"]
+            raw = {**raw, "byCat": modern}
         for k, v in raw.items():
             if v is None:
                 continue
-            if k in ("topExpenses", "topIncomes"):
+            if k == "unverified":
+                merged[k] = bool(merged.get(k)) or bool(v)
+            elif k == "topIncome" and isinstance(v, dict):
+                # The biggest single deposit and its metadata are one record.
+                # It is neither an additional transaction nor a cash balance.
+                old = merged.get(k) or {}
+                amount = _top_amt(v)
+                previous = _top_amt(old)
+                if amount and (amount > previous or (
+                    amount == previous and (extract_gold_row(v)["recordedAt"] or math.inf) < (extract_gold_row(old)["recordedAt"] or math.inf)
+                )):
+                    merged[k] = copy.deepcopy(v)
+            elif k in ("topExpenses", "topIncomes"):
                 lst = _as_list(v)
                 if k == "topExpenses":
                     top_exp_lists.append(lst)
@@ -772,13 +864,20 @@ def _merge_rolled_up_gold(values: list[Any]) -> dict[str, Any]:
                 "version",
             ):
                 if isinstance(v, (int, float)) and not isinstance(v, bool):
+                    if k in ("expense", "totalExpense", "totalOut"):
+                        v = abs(v)
                     merged[k] = max(int(merged.get(k) or 0), int(v))
                 else:
                     merged[k] = copy.deepcopy(v)
-            elif k in ("byCat", "byCategory", "categories", "buckets", "byLevel", "levels", "dayNet") and isinstance(v, dict):
+            elif k in ("byCat", "byCategory", "categories", "buckets", "byLevel", "levels", "dayNet") and isinstance(v, (dict, list)):
                 dest = merged.setdefault(k, {})
-                for bk, bv in v.items():
-                    if bk in dest:
+                for bk, bv in (v.items() if isinstance(v, dict) else enumerate(v, 1)):
+                    if k == "byLevel" and str(bk).isdigit():
+                        bk = int(bk)
+                    if k in ("dayNet", "byLevel") and type(bv) in (int, float):
+                        # A later sale or purchase may lower either value to zero.
+                        dest[bk] = bv
+                    elif bk in dest:
                         dest[bk] = _merge_gold_bucket(dest[bk], bv)
                     else:
                         dest[bk] = copy.deepcopy(bv)
@@ -786,9 +885,6 @@ def _merge_rolled_up_gold(values: list[Any]) -> dict[str, Any]:
                 merged[k] = _merge_gold_bucket(merged[k], v)
             else:
                 merged[k] = copy.deepcopy(v)
-
-    def _top_amt(r: dict[str, Any]) -> int:
-        return abs(int(r.get("a") or r.get("amount") or extract_gold_row(r)["deltaCopper"] or 0))
 
     if top_exp_lists:
         deduped = _merge_event_list(
@@ -816,6 +912,24 @@ def _merge_rolled_up_gold(values: list[Any]) -> dict[str, Any]:
             renumber_id=False,
         )
         merged["topIncomes"] = deduped_in[:15]
+    # Disjoint categories can make the reconciled total larger than every
+    # individual snapshot. Preserve any additional, uncategorized legacy sum.
+    buckets = merged.get("byCat") or merged.get("byCategory")
+    if isinstance(buckets, dict) and buckets:
+        categories = extract_rolled_up_gold_categories(merged)
+        for i, (field, alias) in enumerate((("totalIn", "totalIncome"), ("totalOut", "totalExpense"))):
+            amount = sum(pair[i] for pair in categories.values())
+            prior = max(int(merged.get(field) or 0), int(merged.get(alias) or 0))
+            if prior > amount:
+                merged["unverified"] = True
+            if amount or prior or field in merged:
+                merged[field] = max(amount, prior)
+                if alias in merged:
+                    merged[alias] = merged[field]
+        count = sum(int(r.get("cnt") or r.get("count") or 0)
+                    for r in buckets.values() if isinstance(r, dict))
+        if count:
+            merged["count"] = max(count, int(merged.get("count") or 0))
     return merged
 
 
@@ -1461,6 +1575,8 @@ def _merge_statistics(ordered: list[dict[str, Any]]) -> dict[str, Any]:
                 continue
             if sid in lifetime_ids and career_stats.parse_count(raw) is None:
                 continue
+            if sid == 334 and gold.parse_money(raw) is None:
+                continue
             rank = (int(retained.get(sid, scan.get("updatedAt")) or 0), sid not in retained)
             if sid in ranks and ranks[sid] > rank:
                 continue
@@ -1652,9 +1768,10 @@ def _merge_character(bundles: list[dict[str, Any]]) -> dict[str, Any]:
         conflict_resolver=_resolve_death,
     )
 
+    gold_streams, uncertain_gold, gold_identity = _unrolled_ledgers(ordered)
     gold_ledger = _merge_event_list(
-        _unrolled_ledgers(ordered),
-        key_fn=_gold_key,
+        gold_streams,
+        key_fn=gold_identity,
         sort_key_fn=lambda r: extract_gold_row(r)["recordedAt"],
         conflict_resolver=_resolve_gold_row_conflict,
         preserve_repeats=True,
@@ -2031,10 +2148,8 @@ def _merge_character(bundles: list[dict[str, Any]]) -> dict[str, Any]:
             else:
                 merged_r = _merge_prefer_richer(cur, rec)
                 merged_r["kills"] = max(int(cur.get("kills") or 0), int(rec.get("kills") or 0))
-                merged_r["firstSeenAt"] = min(
-                    int(cur.get("firstSeenAt") or 10**12),
-                    int(rec.get("firstSeenAt") or 10**12),
-                )
+                seen = (int(row.get("firstSeenAt") or 0) for row in (cur, rec))
+                merged_r["firstSeenAt"] = min((ts for ts in seen if 0 < ts <= MAX_UNIX_SECONDS), default=0)
                 if int(rec.get("lastSeenAt") or 0) >= int(cur.get("lastSeenAt") or 0):
                     merged_r["lastSeenAt"] = int(rec.get("lastSeenAt") or 0)
                     if rec.get("lastZone"):
@@ -2149,7 +2264,6 @@ def _merge_character(bundles: list[dict[str, Any]]) -> dict[str, Any]:
             max([int((b.get("summary") or {}).get("totalFlightSeconds") or 0) for b in ordered]),
             sum(extract_flight_record_row(fl)["durationSec"] for fl in flight_records),
         ),
-        "highestGoldSeen": max([int((b.get("summary") or {}).get("highestGoldSeen") or 0) for b in ordered]),
         "highestItemQualitySeen": max(
             [int((b.get("summary") or {}).get("highestItemQualitySeen") or 0) for b in ordered]
         ),
@@ -2164,6 +2278,17 @@ def _merge_character(bundles: list[dict[str, Any]]) -> dict[str, Any]:
         "bossFirstKills": boss_first_kills,
         "levelZoneSeconds": level_zone_seconds,
     }
+    # Collect before deduplication, archival and snapshot selection can discard
+    # valid evidence. Never attach another device's level or logout time.
+    peak = max((p for b in ordered for p in gold.observations(b)), key=gold.Balance.rank, default=None)
+    for field in ("highestGoldSeen", "highestGoldLevel", "highestGoldAt"):
+        summary.pop(field, None)
+    if peak is not None:
+        summary["highestGoldSeen"] = peak.copper
+        if peak.level:
+            summary["highestGoldLevel"] = peak.level
+        if peak.at:
+            summary["highestGoldAt"] = peak.at
     # A later logout may have no fresh money/played reply. Keep each value
     # paired with its own verification date. Zero is a valid observed balance.
     for stamp, metric in (("moneyVerifiedAt", "lastMoney"), ("playedVerifiedAt", "totalPlayedSec")):
@@ -2185,9 +2310,13 @@ def _merge_character(bundles: list[dict[str, Any]]) -> dict[str, Any]:
     sum_zone_totals = _merge_zone_time_totals([(b.get("summary") or {}).get("zoneTimeTotals") for b in ordered])
     if sum_zone_totals or any("zoneTimeTotals" in (b.get("summary") or {}) for b in ordered):
         summary["zoneTimeTotals"] = sum_zone_totals
-    sum_rolled_gold = _merge_rolled_up_gold([(b.get("summary") or {}).get("rolledUpGold") for b in ordered])
-    if sum_rolled_gold or any("rolledUpGold" in (b.get("summary") or {}) for b in ordered):
-        summary["rolledUpGold"] = sum_rolled_gold
+    # One stream has occupied two different paths over the addon's lifetime.
+    # Reconcile it once so the Lua client and the companion see the same totals.
+    rolled_gold = _merge_rolled_up_gold([gold.rollup(b) for b in ordered])
+    if uncertain_gold or (not _rollup_cutoff(rolled_gold) and extract_rolled_up_gold_categories(rolled_gold)):
+        rolled_gold["unverified"] = True
+    if rolled_gold or any("rolledUpGold" in (b.get("summary") or {}) for b in ordered):
+        summary["rolledUpGold"] = rolled_gold
     if any(isinstance((b.get("summary") or {}).get("rolledUpSessions"), dict) for b in ordered):
         rs_merged: dict[str, int] = {}
         for b in ordered:
@@ -2199,7 +2328,6 @@ def _merge_character(bundles: list[dict[str, Any]]) -> dict[str, Any]:
         summary["rolledUpSessions"] = rs_merged
 
     # Schema v8 char-level rollups & compact per-char exploreState
-    char_rolled_gold = _merge_rolled_up_gold([b.get("rolledUpGold") for b in ordered])
     char_zone_totals = _merge_zone_time_totals([b.get("zoneTimeTotals") for b in ordered])
     explore_state = _merge_explore_state(ordered)
     pvp_data = _merge_pvp_data(ordered)
@@ -2259,8 +2387,8 @@ def _merge_character(bundles: list[dict[str, Any]]) -> dict[str, Any]:
         result["recentLootOrigins"] = recent_loot_origins
     if explore_state is not None or any("exploreState" in b for b in ordered):
         result["exploreState"] = explore_state if explore_state is not None else {}
-    if char_rolled_gold or any("rolledUpGold" in b for b in ordered):
-        result["rolledUpGold"] = char_rolled_gold
+    if any("rolledUpGold" in b for b in ordered):
+        result["rolledUpGold"] = copy.deepcopy(rolled_gold)
     if char_zone_totals or any("zoneTimeTotals" in b for b in ordered):
         result["zoneTimeTotals"] = char_zone_totals
     if pvp_data is not None:
@@ -2550,13 +2678,22 @@ def sync_multi_pc(
             with _staged_file(target_lua, rendered) as stage:
                 rolling_backup_path = _save_rolling_backup(original, backup_dir, dev, max_keep=max_backups)
                 backup = lua_path.with_suffix(".lua.bak")
+                # The game's .bak can be the only surviving copy of recent
+                # events after another client restored a stale master.
+                prior = backup.read_bytes() if backup.exists() else None
+                if prior and prior != original:
+                    _save_rolling_backup(prior, backup_dir / dev, "previous", max_keep=max_backups)
                 with _staged_file(backup, original) as staged_backup:
-                    os.replace(staged_backup, backup)
-                if source_changed():
-                    skipped_reason = "备份期间本地存档已变化，已跳过写回。请重新同步。"
-                else:
-                    os.replace(stage, target_lua)
-                    wrote_back = True
+                    current_backup = backup.read_bytes() if backup.exists() else None
+                    if source_changed() or current_backup != prior:
+                        skipped_reason = "备份期间本地存档已变化，已跳过写回。请重新同步。"
+                    else:
+                        os.replace(staged_backup, backup)
+                        if source_changed():
+                            skipped_reason = "备份期间本地存档已变化，已跳过写回。请重新同步。"
+                        else:
+                            os.replace(stage, target_lua)
+                            wrote_back = True
 
     # Limit both staging and commit to this device and the merged file.
     git_pushed = False

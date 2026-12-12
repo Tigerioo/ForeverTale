@@ -8,6 +8,24 @@ local L = AC.L
 
 AC.CHANGELOG = {
     {
+        version = "1.7.2",
+        date = "2026-12-12",
+        titleZh = "资产峰值、收支核对与印章提醒",
+        titleEn = "Peak balance, ledger checks and seal alerts",
+        itemsZh = {
+            "【金币】输入 /ft gold 查看生涯最高余额、累计收支与单笔之最。峰值等级和时间有对应记录时才会显示。",
+            "【账本】修复重复扣款。可切换「仅明细」与「含归档」。旧归档可能重叠时，默认只统计保留的明细。",
+            "【野外与装备】去除重复阵亡记录，补查旧版死亡回顾。残缺的等级快照按部位区分实拍和历史推算。",
+            "【印章】点击提醒直接查看对应印章。错过提醒时，可在印章簿的「最近获得」中回看。",
+        },
+        itemsEn = {
+            "Open /ft gold to compare your highest balance with total income, expenses and individual transactions. Peak dates and levels require a matching observation.",
+            "Fixed duplicate charges. Switch between retained entries and totals including archives. The journal excludes suspect archives by default.",
+            "Removed duplicate deaths and added a fallback for older death recaps. Partial outfits distinguish observed items from estimates in each slot.",
+            "Click a seal alert to open the matching seal. Find missed alerts in the seal book under Recent seals.",
+        },
+    },
+    {
         version = "1.7.1",
         date = "2026-12-12",
         titleZh = "等级装备快照、野外阵亡记录与数据来源",

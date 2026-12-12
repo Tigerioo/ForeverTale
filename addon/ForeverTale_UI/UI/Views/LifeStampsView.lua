@@ -519,6 +519,11 @@ function VV.BuildLifeStampsView(parent, ctx, legacyFallbackBuilder)
     local stampFilter = "all" -- "all" | "fun" | "journey" | "glory" | "wealth_social" | "sprint" | "challenge" | "meta" | "secret"
     local stampPage = 1
     local selectedStampId = nil
+    local visitChar
+    v:SetScript("OnHide", function(self)
+        visitChar = nil
+        if AC.db and AC.db.pendingStampId then self._ftStampEpoch = nil end
+    end)
 
     local function FormatTileCap(s)
         local unit = s.unit or ""
@@ -586,6 +591,11 @@ function VV.BuildLifeStampsView(parent, ctx, legacyFallbackBuilder)
         tl.rankTag:SetPoint("TOPLEFT", 7, -5)
         tl.rankTag:SetTextColor(0.68, 0.62, 0.52)
 
+        tl.latest = tl:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+        tl.latest:SetPoint("TOPLEFT", 7, -23)
+        tl.latest:SetTextColor(1, 0.74, 0.25)
+        tl.latest:SetText(L["最新"])
+
         tl.worn = tl:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
         tl.worn:SetPoint("TOPRIGHT", -7, -5)
         tl.worn:SetTextColor(0.98, 0.84, 0.46)
@@ -639,6 +649,13 @@ function VV.BuildLifeStampsView(parent, ctx, legacyFallbackBuilder)
     albFoot:SetPoint("BOTTOMLEFT", 14, 12)
     albFoot:SetText(L["左键查看 · 右键佩戴"])
     albFoot:SetTextColor(0.56, 0.84, 0.80)
+
+    local sfRecent = C.CreatePillButton(album, L["最近获得"], 112, 22, function()
+        stampFilter, stampPage, selectedStampId = "recent", 1, nil
+        v:Refresh()
+    end)
+    sfRecent:SetPoint("BOTTOMRIGHT", -126, 10)
+    sfBtns.recent = sfRecent
 
     local prevS = C.CreatePillButton(album, "<", 26, 22, function()
         if stampPage > 1 then stampPage = stampPage - 1; v:Refresh() end
@@ -1102,11 +1119,34 @@ function VV.BuildLifeStampsView(parent, ctx, legacyFallbackBuilder)
             return
         end
 
-        for fk, fb in pairs(sfBtns) do fb:SetActive(stampFilter == fk) end
-
         local charKey = ctx.getCharKey()
         local eval = Stamps and Stamps.EvaluateAll and Stamps.EvaluateAll(charKey)
             or { stamps = {}, unlocked = 0, total = 58, secretUnlocked = 0, secretTotal = 8, earnedStars = 0, totalStars = 277, score = 0 }
+
+        local db = AC.Analytics.GetCharacterDB(charKey)
+        local recent = {}
+        if db and type(db.recentStampIds) == "table" then
+            for _, id in ipairs(db.recentStampIds) do
+                local s = eval.byId and eval.byId[id]
+                if s and s.unlocked then recent[#recent + 1] = s end
+            end
+        end
+        -- A new award never moves the selection mid-visit. A banner click has
+        -- priority over the latest gain, including when another banner is queued.
+        local focus = self.focusStampId
+        self.focusStampId = nil
+        if charKey == AC.charKey and db and db.pendingStampId then
+            if not focus and visitChar ~= charKey then focus = db.pendingStampId end
+            if focus == db.pendingStampId then db.pendingStampId = nil end
+        end
+        visitChar = charKey
+        if focus and eval.byId and eval.byId[focus] and eval.byId[focus].unlocked then
+            stampFilter, selectedStampId = "all", focus
+        elseif stampFilter == "recent" and #recent == 0 then
+            stampFilter, stampPage, selectedStampId = "all", 1, nil
+        end
+        sfRecent:SetShown(#recent > 0)
+        for fk, fb in pairs(sfBtns) do fb:SetActive(stampFilter == fk) end
 
         -- Count live unlocks for the 3 prestige pills so players immediately see progress
         local chgDone, chgTot, metDone, metTot = 0, 0, 0, 0
@@ -1135,9 +1175,12 @@ function VV.BuildLifeStampsView(parent, ctx, legacyFallbackBuilder)
                 or (stampFilter == "secret" and s.theme == "secret")
                 or (stampFilter == "sprint" and (not s.isMaxed) and (not s.isSecret)) then
                 table.insert(filteredStamps, s)
+                if s.id == focus then stampPage = math.ceil(#filteredStamps / 9) end
             end
         end
-        if stampFilter == "sprint" then
+        if stampFilter == "recent" then
+            filteredStamps = recent
+        elseif stampFilter == "sprint" then
             table.sort(filteredStamps, function(a, b)
                 if (a.pct or 0) ~= (b.pct or 0) then return (a.pct or 0) > (b.pct or 0) end
                 if (a.tier or 0) ~= (b.tier or 0) then return (a.tier or 0) > (b.tier or 0) end
@@ -1169,6 +1212,7 @@ function VV.BuildLifeStampsView(parent, ctx, legacyFallbackBuilder)
             if s then
                 local isSelected = (selStamp and s.id == selStamp.id)
                 tl.ico:SetTexture(s.icon)
+                tl.latest:SetShown(s == recent[1])
                 tl.stars:SetText(s.starsText or "")
                 tl.name:SetText(s.name)
                 if s.unlocked then

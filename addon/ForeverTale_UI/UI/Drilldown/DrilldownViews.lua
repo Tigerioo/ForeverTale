@@ -521,14 +521,14 @@ Drill.RegisterView("gold_ledger", function(parent, H)
 
     local leftCard = C.CreateCard(v, leftW, bodyH, C.COLORS.borderGold)
     leftCard:SetPoint("TOPLEFT", 0, -42)
-    v.listTitle, v.listHint = H.AddSectionHeader(leftCard, L["逐笔金币流水"], "", C.COLORS.textGold)
+    v.listTitle, v.listHint = H.AddSectionHeader(leftCard, L["保留流水明细"], "", C.COLORS.textGold)
     v.txScroll = C.CreateScrollArea(leftCard, leftW - 20, bodyH - 44)
     v.txScroll:SetPoint("TOPLEFT", 10, -34)
     v.txPool = {}
 
     local rightCard = C.CreateCard(v, rightW, bodyH)
     rightCard:SetPoint("TOPLEFT", leftW + 10, -42)
-    _, v.topHint = H.AddSectionHeader(rightCard, L["单笔最大收支 TOP 8"], "", C.COLORS.textTeal)
+    _, v.topHint = H.AddSectionHeader(rightCard, L["明细收支排行"], "", C.COLORS.textTeal)
     v.topScroll = C.CreateScrollArea(rightCard, rightW - 20, bodyH - 44)
     v.topScroll:SetPoint("TOPLEFT", 10, -34)
     v.topPool = {}
@@ -537,6 +537,7 @@ Drill.RegisterView("gold_ledger", function(parent, H)
         if not GameTooltip or not gl then return end
         GameTooltip:SetOwner(owner, "ANCHOR_RIGHT")
         local delta = gl.deltaCopper or 0
+        local balance = AC.GoldRowBalance(gl)
         local cl = AC.Analytics.GetGoldCategoryLabel(gl.category)
         local dtStr = (gl.recordedAt and gl.recordedAt > 0 and type(date) == "function")
             and date("%Y-%m-%d %H:%M", gl.recordedAt) or H.FormatDate(gl.recordedAt)
@@ -566,8 +567,8 @@ Drill.RegisterView("gold_ledger", function(parent, H)
                 end
             end
             GameTooltip:AddDoubleLine(L["交任务时间："], dtStr, 0.72, 0.68, 0.60, 0.82, 0.78, 0.68)
-            if (gl.balanceCopper or 0) > 0 then
-                GameTooltip:AddDoubleLine(L["交易后随身资产："], AC.FormatMoney(gl.balanceCopper), 0.72, 0.68, 0.60, 0.96, 0.84, 0.46)
+            if balance then
+                GameTooltip:AddDoubleLine(L["交易后随身资产："], AC.FormatMoney(balance), 0.72, 0.68, 0.60, 0.96, 0.84, 0.46)
             end
             GameTooltip:AddLine(L["Shift-点击可发送任务链接到聊天框"], 0.56, 0.86, 0.82)
         else
@@ -578,8 +579,8 @@ Drill.RegisterView("gold_ledger", function(parent, H)
             GameTooltip:AddDoubleLine(L["发生等级与地点："], string.format("Lv.%d · %s", gl.level or 1, gl.zone or "--"), 0.72, 0.68, 0.60, 0.92, 0.88, 0.78)
             GameTooltip:AddDoubleLine(L["收支金额："], AC.FormatSignedMoney(delta), 0.72, 0.68, 0.60,
                 delta >= 0 and 0.46 or 0.96, delta >= 0 and 0.92 or 0.44, delta >= 0 and 0.60 or 0.40)
-            if (gl.balanceCopper or 0) > 0 then
-                GameTooltip:AddDoubleLine(L["交易后随身资产："], AC.FormatMoney(gl.balanceCopper), 0.72, 0.68, 0.60, 0.96, 0.84, 0.46)
+            if balance then
+                GameTooltip:AddDoubleLine(L["交易后随身资产："], AC.FormatMoney(balance), 0.72, 0.68, 0.60, 0.96, 0.84, 0.46)
             end
             GameTooltip:AddDoubleLine(L["记录时间："], dtStr, 0.72, 0.68, 0.60, 0.82, 0.78, 0.68)
             if gl.category == "quest" then
@@ -611,37 +612,15 @@ Drill.RegisterView("gold_ledger", function(parent, H)
         end)
     end
 
-    function v:Refresh(params)
-        if params then
-            if params.category ~= nil then catFilter = params.category end
-            if params.direction ~= nil then dirFilter = params.direction end
-            if params.level ~= nil then lvFilter = params.level else if params.resetLevel then lvFilter = nil end end
-        end
-        for k, b in pairs(self.dirBtns) do b:SetActive(k == dirFilter) end
-
-        if catFilter ~= "all" or lvFilter then
-            Drill.SetRightAction(L["清除筛选"], function()
-                catFilter = "all"
-                lvFilter = nil
-                v:Refresh()
-            end)
-        end
-
-        local d = AC.DeepData and AC.DeepData.GetGoldLedgerDeep(H.GetCharKey(), {
-            category = catFilter, direction = dirFilter, level = lvFilter,
-        }) or { rows = {}, topIn = {}, topOut = {}, totalIn = 0, totalOut = 0, net = 0 }
-
-        local catLabel = (catFilter == "all") and L["全部分类"] or AC.Analytics.GetGoldCategoryLabel(catFilter)
-        local lvPart = lvFilter and string.format(" · Lv.%d", lvFilter) or ""
-        self.listTitle:SetText(L["逐笔流水 · "] .. catLabel .. lvPart)
-        self.listHint:SetText(string.format(L["显示 %d 笔 · 悬停看详情"], #d.rows))
-        self.sumTxt:SetText(string.format(L["入 %s · 出 %s · 净 %s"],
-            AC.FormatMoney(d.totalIn), AC.FormatMoney(d.totalOut), AC.FormatSignedMoney(d.net)))
-
+    -- A long ledger can contain 400 or more entries. Only keep frames for
+    -- visible rows, and keep the totals and the scrollable results in sync.
+    function v:DrawEntries(offset)
         H.ClearPool(self.txPool)
         local rowW = leftW - 36
-        local ty = 0
-        for idx, gl in ipairs(d.rows) do
+        local first = math.max(0, math.floor((offset or 0) / 30))
+        for index = first + 1, math.min(#self.entries, first + math.ceil((bodyH - 44) / 30) + 1) do
+            local gl = self.entries[index]
+            local idx, ty = index - first, (index - 1) * 30
             local row = MakeTextRow(self.txPool, idx, self.txScroll.content, rowW, 28)
             row.left:SetWidth(math.floor(rowW * 0.74))
             row:ClearAllPoints()
@@ -666,9 +645,46 @@ Drill.RegisterView("gold_ledger", function(parent, H)
             row.right:SetTextColor(delta >= 0 and 0.46 or 0.96, delta >= 0 and 0.92 or 0.44, delta >= 0 and 0.60 or 0.40)
             BindLedgerRowScripts(row, gl, bCol)
             row:Show()
-            ty = ty + 30
+            if GameTooltip and GameTooltip:IsOwned(row) then ShowLedgerTooltip(row, gl) end
         end
-        self.txScroll:SetContentHeight(math.max(10, ty))
+    end
+    v.txScroll.scrollFrame:HookScript("OnVerticalScroll", function(_, offset)
+        if v.entries then v:DrawEntries(offset) end
+    end)
+
+    function v:Refresh(params)
+        if params then
+            if params.category ~= nil then catFilter = params.category end
+            if params.direction ~= nil then dirFilter = params.direction end
+            if params.level ~= nil then lvFilter = params.level else if params.resetLevel then lvFilter = nil end end
+        end
+        for k, b in pairs(self.dirBtns) do b:SetActive(k == dirFilter) end
+
+        if catFilter ~= "all" or lvFilter then
+            Drill.SetRightAction(L["清除筛选"], function()
+                catFilter = "all"
+                lvFilter = nil
+                v:Refresh()
+            end)
+        end
+
+        local d = AC.DeepData and AC.DeepData.GetGoldLedgerDeep(H.GetCharKey(), {
+            category = catFilter, direction = dirFilter, level = lvFilter,
+        }) or { rows = {}, topIn = {}, topOut = {}, totalIn = 0, totalOut = 0, net = 0 }
+
+        local catLabel = (catFilter == "all") and L["全部分类"] or AC.Analytics.GetGoldCategoryLabel(catFilter)
+        local lvPart = lvFilter and string.format(" · Lv.%d", lvFilter) or ""
+        self.listTitle:SetText(L["保留明细 · "] .. catLabel .. lvPart)
+        self.listHint:SetText(string.format(L["%d 条记录 · 悬停看详情"], #d.rows))
+        self.sumTxt:SetText(string.format(L["入 %s · 出 %s · 净 %s"],
+            AC.FormatMoney(d.totalIn), AC.FormatMoney(d.totalOut), AC.FormatSignedMoney(d.net)))
+
+        self.entries = d.rows
+        self.txScroll:SetContentHeight(math.max(10, #self.entries * 30))
+        local filter = table.concat({H.GetCharKey() or "", catFilter, dirFilter, lvFilter or 0}, "|")
+        if self.filter ~= filter then self.txScroll:ResetScroll() end
+        self.filter = filter
+        self:DrawEntries(self.txScroll.scrollFrame:GetVerticalScroll())
 
         local topList = (dirFilter == "out") and d.topOut or ((dirFilter == "in") and d.topIn or nil)
         if not topList then

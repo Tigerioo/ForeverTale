@@ -1241,12 +1241,18 @@ function DeepData.GetGoldLedgerDeep(charKey, opts)
         return nil
     end
 
-    local raw = db.goldLedger or {}
+    local raw = AC.GoldHistory(db.goldLedger or {})
     local rows, topIn, topOut = {}, {}, {}
     local totalIn, totalOut = 0, 0
 
     for i = #raw, 1, -1 do
         local gl = raw[i]
+        -- Long legacy rows use ts/delta/balance, compact ones have aliases
+        -- once hydrated. Normalize just the rows missing those aliases.
+        if gl.deltaCopper == nil or gl.recordedAt == nil then
+            gl = AC.MakeGoldRow(AC.GoldRowTime(gl), gl.d or gl.deltaCopper or gl.delta,
+                AC.GoldRowBalance(gl), gl.c or gl.category, gl.l or gl.level, gl.z or gl.zone, gl.m or gl.mapId, gl)
+        end
         local cat = gl.category or "other"
         if cat == "flight" then cat = "taxi" end
         local d = gl.deltaCopper or 0
@@ -1272,7 +1278,7 @@ function DeepData.GetGoldLedgerDeep(charKey, opts)
                     zone = gl.zone,
                     recordedAt = gl.recordedAt or gl.ts,
                     deltaCopper = gl.deltaCopper,
-                    balanceCopper = gl.balanceCopper,
+                    balanceCopper = AC.GoldRowBalance(gl),
                     category = gl.category,
                     questId = qid,
                     questTitle = qTitle,
@@ -1287,9 +1293,7 @@ function DeepData.GetGoldLedgerDeep(charKey, opts)
                 totalOut = totalOut + math.abs(d)
                 topOut[#topOut + 1] = row
             end
-            if #rows < 200 then
-                rows[#rows + 1] = row
-            end
+            rows[#rows + 1] = row
         end
     end
 

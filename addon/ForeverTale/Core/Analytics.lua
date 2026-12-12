@@ -65,6 +65,7 @@ local GOLD_CAT_LABELS = {
     auction = "拍卖行",
     mail    = "邮件往来",
     trade   = "玩家交易",
+    rollup  = "未分类归档",
     other   = "其他收支",
 }
 
@@ -1242,93 +1243,154 @@ function Analytics.GetNemesisAndCompanions(charKey)
     return out
 end
 
-function Analytics.GetGoldAnalytics(charKey)
+-- Keep the actual high and low even when a short-lived peak falls between
+-- sampled points. Split the widest remaining interval until the chart is full.
+local function SampleBalances(values)
+    if #values <= 18 then return values end
+    local lo, hi = 1, 1
+    for i = 2, #values do
+        if values[i] < values[lo] then lo = i end
+        if values[i] > values[hi] then hi = i end
+    end
+    local indices = { 1, #values }
+    for _, i in ipairs({lo, hi}) do
+        if i > 1 and i < #values then indices[#indices + 1] = i end
+    end
+    table.sort(indices)
+    while #indices < 18 do
+        local gap, pos = 0, 0
+        for i = 2, #indices do
+            local distance = indices[i] - indices[i - 1]
+            if distance > gap then gap, pos = distance, i end
+        end
+        table.insert(indices, pos, indices[pos - 1] + math.floor(gap / 2))
+    end
+    local result = {}
+    for i, index in ipairs(indices) do result[i] = values[index] end
+    return result
+end
+
+local function GoldEntry(row, amount)
+    local cat = row.c or row.category or "other"
+    return {
+        category = cat, label = Analytics.GetGoldCategoryLabel(cat),
+        amount = amount or AC.GoldEntryAmount(row),
+        level = tonumber(row.l or rawget(row, "level")),
+        zone = (row.z and row.z ~= "" and row.z) or row.zone or L["未知区域"],
+        recordedAt = AC.GoldRowTime(row),
+    }
+end
+
+local function GoldSampleKey(entry)
+    return table.concat({entry.recordedAt, entry.amount, entry.category, entry.level or 0, entry.zone}, "|")
+end
+
+function Analytics.GetGoldAnalytics(charKey, detailsOnly)
     local db, isLive = Analytics.GetCharacterDB(charKey)
     if not db then
         return {
-            currentCopper = 0, totalIn = 0, totalOut = 0, netCopper = 0,
-            categories = {}, biggestExpenses = {}, levelBars = {},
+            currentCopper = 0, balanceKnown = false, totalIn = 0, totalOut = 0, netCopper = 0,
+            categories = {}, biggestExpenses = {}, levelBars = {}, curve = {},
         }
     end
 
-    local currentCopper = (db.summary and db.summary.lastMoney) or 0
-    if isLive then
-        currentCopper = AC.ReadCounter(AC.SafeCall(GetMoney)) or currentCopper
-    end
-
+    local s = db.summary or EMPTY_TBL
+    local liveMoney = isLive and AC.ReadCounter(AC.SafeCall(GetMoney)) or nil
+    local current = liveMoney or AC.ReadCounter(s.lastMoney)
+    local official = AC.Profile and AC.Profile.GetOfficialGoldPeak and AC.Profile.GetOfficialGoldPeak(db)
+    local now = AC.Now()
     local effKey = charKey or AC.charKey or "__live__"
     local lang = GetLangKey()
-    local epGold = GetEpochSafe("gold")
-    local epMeta = GetEpochSafe("meta")
+    local epGold, epMeta, epGear = GetEpochSafe("gold"), GetEpochSafe("meta"), GetEpochSafe("gear")
     local gl = db.goldLedger or EMPTY_TBL
     local glLen = #gl
     local lastRow = gl[glLen]
-    local lastDelta = lastRow and (lastRow.d or lastRow.deltaCopper or 0) or 0
-    local ru = db.summary and db.summary.rolledUpGold or nil
-    local ruCount = (type(ru) == "table" and ru.count) or 0
+    local lastDelta = lastRow and (lastRow.d or lastRow.deltaCopper or lastRow.delta)
+    local lastBalance = lastRow and AC.GoldRowBalance(lastRow)
+    local ru = AC.GetGoldRollup(db)
+    local totalIn, totalOut, ruCount, unverified = AC.GoldRollupTotals(ru)
+    local archivedIn, archivedOut = totalIn, totalOut
+    local cutoffTs = AC.GoldCutoff(ru)
+    if detailsOnly and ru then
+        effKey = effKey .. "/details"
+    else
+        detailsOnly = false
+    end
 
     local slot = goldCache[effKey]
     if slot and slot.db == db and slot.isLive == isLive and slot.lang == lang
-        and slot.epGold == epGold and slot.epMeta == epMeta
+        and slot.epGold == epGold and slot.epMeta == epMeta and slot.epGear == epGear
         and slot.glLen == glLen and slot.lastRow == lastRow and slot.lastDelta == lastDelta
-        and slot.ru == ru and slot.ruCount == ruCount then
-        slot.result.currentCopper = currentCopper
+        and slot.lastBalance == lastBalance and slot.ru == ru and slot.ruCount == ruCount
+        and slot.archivedIn == archivedIn and slot.archivedOut == archivedOut
+        and slot.uncertain == unverified and slot.cutoffTs == cutoffTs
+        and slot.current == current and slot.liveMoney == liveMoney and slot.official == official and slot.high == s.highestGoldSeen
+        and slot.level == s.highestGoldLevel and slot.at == s.highestGoldAt
+        and slot.oldPeak == s.peakMoneyCopper and now >= slot.builtAt and now < slot.expiresAt then
         return slot.result
     end
 
-    local totalIn, totalOut = 0, 0
-    local catMap = {}
-    local dayNet = {}
-    local levelBalance = {}
-    local expenses = {}
+    local uncertain = unverified
+    local peak = AC.GetRecordedGoldPeak(db)
+    AC.NoteGoldPeak(peak, official)
+    if liveMoney then AC.NoteGoldPeak(peak, liveMoney, AC.SafeCall(UnitLevel, "player"), now) end
 
-    -- 1. Seed lossless Schema v8 rolled-up historical gold buckets first
-    if type(ru) == "table" then
-        totalIn = ru.totalIn or 0
-        totalOut = ru.totalOut or 0
-        for cat, bc in pairs(ru.byCat or EMPTY_TBL) do
+    local catMap, dayNet, levelBalance, expenses, balances = {}, {}, {}, {}, {}
+    local largestIn, archivedSamples
+    if detailsOnly then
+        totalIn, totalOut = 0, 0
+        unverified = Analytics.GetGoldAnalytics(charKey).archiveUnverified
+    elseif ru then
+        local missingIn, missingOut = totalIn, totalOut
+        for cat, bc in pairs(ru.byCat or ru.byCategory or EMPTY_TBL) do
+            local inc, exp, count = AC.GoldBucketTotals(bc)
+            missingIn, missingOut = missingIn - inc, missingOut - exp
             catMap[cat] = {
-                category = cat,
-                label = Analytics.GetGoldCategoryLabel(cat),
-                income = bc.inc or 0,
-                expense = bc.exp or 0,
-                net = bc.net or 0,
-                count = bc.cnt or 0,
+                category = cat, label = Analytics.GetGoldCategoryLabel(cat),
+                income = inc, expense = exp, net = inc - exp, count = count,
             }
         end
-        for dk, net in pairs(ru.dayNet or EMPTY_TBL) do
-            dayNet[dk] = (dayNet[dk] or 0) + net
+        if missingIn > 0 or missingOut > 0 then
+            local bucket = catMap.rollup or { category = "rollup", label = L["未分类归档"], income = 0, expense = 0, count = 0 }
+            bucket.income = bucket.income + math.max(missingIn, 0)
+            bucket.expense = bucket.expense + math.max(missingOut, 0)
+            bucket.net = bucket.income - bucket.expense
+            catMap.rollup = bucket
         end
+        for dk, net in pairs(ru.dayNet or EMPTY_TBL) do dayNet[dk] = net end
         for lv, bal in pairs(ru.byLevel or EMPTY_TBL) do
-            local nLv = tonumber(lv)
-            if nLv and bal > 0 then
-                levelBalance[nLv] = bal
-            end
+            if tonumber(lv) then levelBalance[tonumber(lv)] = AC.ReadCounter(bal) end
         end
+        if type(ru.topIncome) == "table" then largestIn = GoldEntry(ru.topIncome) end
+        archivedSamples = {}
         for _, ex in ipairs(ru.topExpenses or EMPTY_TBL) do
-            local cat = ex.c or ex.category or "other"
-            table.insert(expenses, {
-                category = cat,
-                label = Analytics.GetGoldCategoryLabel(cat),
-                amount = ex.a or ex.amount or 0,
-                level = ex.l or ex.level or 1,
-                zone = (ex.z and ex.z ~= "" and ex.z) or ex.zone or L["未知区域"],
-                recordedAt = ex.t or ex.recordedAt or 0,
-            })
+            local entry = GoldEntry(ex)
+            local key = GoldSampleKey(entry)
+            -- Duplicate old archive samples cannot prove how often a payment
+            -- occurred. Collapse the display only, without rewriting amounts.
+            if archivedSamples[key] and entry.recordedAt > 0 then
+                unverified = true
+            else
+                expenses[#expenses + 1] = entry
+                archivedSamples[key] = true
+            end
         end
     end
 
-    -- 2. Accumulate recent granular goldLedger rows (supports both short & long keys)
-    for i = 1, glLen do
+    gl = AC.GoldHistory(gl)
+    local week = 7 * 86400
+    local cutoff, weekNet, expiresAt = now - week, 0, now + week
+    local covered = false
+    local continuous = not ru or (cutoffTs > 0 and cutoffTs <= cutoff)
+    local previous
+    for i = 1, #gl do
         local row = gl[i]
         local delta = row.d or row.deltaCopper or row.delta or 0
         local cat = row.c or row.category or "other"
-        local ts = row.t or row.recordedAt or row.ts or 0
-        local lv = row.l or row.level or 1
-        local bal = row.b or row.balanceCopper or 0
-        local zn = row.z or row.zone
-        if not zn or zn == "" then zn = L["未知区域"] end
-
+        local ts = AC.GoldRowTime(row)
+        local lv = tonumber(row.l or rawget(row, "level"))
+        local bal = AC.GoldRowBalance(row)
+        if ts < cutoffTs then unverified = true end
         local cRec = catMap[cat]
         if not cRec then
             cRec = { category = cat, label = Analytics.GetGoldCategoryLabel(cat), income = 0, expense = 0, net = 0, count = 0 }
@@ -1339,27 +1401,39 @@ function Analytics.GetGoldAnalytics(charKey)
         if delta >= 0 then
             totalIn = totalIn + delta
             cRec.income = cRec.income + delta
+            if delta > (largestIn and largestIn.amount or 0) then largestIn = GoldEntry(row, delta) end
         else
-            local absD = -delta
-            totalOut = totalOut + absD
-            cRec.expense = cRec.expense + absD
-            table.insert(expenses, {
-                category = cat,
-                label = Analytics.GetGoldCategoryLabel(cat),
-                amount = absD,
-                level = lv,
-                zone = zn,
-                recordedAt = ts,
-            })
+            totalOut = totalOut - delta
+            cRec.expense = cRec.expense - delta
+            local entry = GoldEntry(row, -delta)
+            if archivedSamples and ts > 0 and archivedSamples[GoldSampleKey(entry)] then
+                unverified = true
+            else
+                expenses[#expenses + 1] = entry
+            end
         end
 
         local dayKey = FormatDayKey(ts)
         dayNet[dayKey] = (dayNet[dayKey] or 0) + delta
-
-        if bal > 0 then
-            levelBalance[lv] = bal
+        if bal then
+            balances[#balances + 1] = bal
+            if lv then levelBalance[lv] = bal end
         end
+        -- Require a dated opening balance and a complete chain through now.
+        -- Login gaps and archived transactions invalidate the projection.
+        if ts <= 0 or ts > now then
+            continuous = false
+        elseif ts <= cutoff then
+            covered = bal ~= nil
+        else
+            if not previous or not bal or previous + delta ~= bal then continuous = false end
+            weekNet = weekNet + delta
+            expiresAt = math.min(expiresAt, ts + week)
+        end
+        previous = bal
     end
+    if not covered or not continuous or not current or previous ~= current or (isLive and not liveMoney) then weekNet = nil end
+    if current and current ~= balances[#balances] then balances[#balances + 1] = current end
 
     local categories = {}
     for _, cRec in pairs(catMap) do
@@ -1370,6 +1444,7 @@ function Analytics.GetGoldAnalytics(charKey)
     end)
 
     table.sort(expenses, function(a, b)
+        if a.amount == b.amount then return a.recordedAt < b.recordedAt end
         return a.amount > b.amount
     end)
     local biggestExpenses = {}
@@ -1412,8 +1487,21 @@ function Analytics.GetGoldAnalytics(charKey)
         })
     end
 
+    local largestOut = expenses[1]
+    if not detailsOnly and ru and (ru.maxSingleExpense or 0) > (largestOut and largestOut.amount or 0) then
+        largestOut = { amount = ru.maxSingleExpense, label = L["未知"] }
+    end
     local out = {
-        currentCopper = currentCopper,
+        currentCopper = current or 0, balanceKnown = current ~= nil, balanceLive = liveMoney ~= nil,
+        peakCopper = peak.highestGoldSeen,
+        peakLevel = peak.highestGoldLevel,
+        peakAt = peak.highestGoldAt,
+        peakOfficial = official ~= nil and official == peak.highestGoldSeen,
+        detailCount = #gl, archivedCount = ruCount, archiveUnverified = unverified,
+        hasArchive = ruCount > 0 or archivedIn > 0 or archivedOut > 0,
+        detailsOnly = detailsOnly,
+        curve = SampleBalances(balances), weekNet = weekNet,
+        largestIn = largestIn, largestOut = largestOut,
         totalIn = totalIn,
         totalOut = totalOut,
         netCopper = totalIn - totalOut,
@@ -1428,7 +1516,11 @@ function Analytics.GetGoldAnalytics(charKey)
         isLive = isLive,
         lang = lang,
         epGold = epGold,
-        epMeta = epMeta,
+        epMeta = epMeta, epGear = epGear,
+        archivedIn = archivedIn, archivedOut = archivedOut, uncertain = uncertain, cutoffTs = cutoffTs,
+        builtAt = now, expiresAt = expiresAt, current = current, liveMoney = liveMoney, official = official,
+        lastBalance = lastBalance, high = s.highestGoldSeen, oldPeak = s.peakMoneyCopper,
+        level = s.highestGoldLevel, at = s.highestGoldAt,
         glLen = glLen,
         lastRow = lastRow,
         lastDelta = lastDelta,
@@ -1437,6 +1529,15 @@ function Analytics.GetGoldAnalytics(charKey)
         result = out,
     }
     return out
+end
+
+-- Start with the checkable detail rows when an old archive could overlap.
+function Analytics.GetGoldReport(charKey, includeArchive)
+    local ga = Analytics.GetGoldAnalytics(charKey)
+    if ga.hasArchive and (includeArchive == false or (includeArchive == nil and ga.archiveUnverified)) then
+        return Analytics.GetGoldAnalytics(charKey, true)
+    end
+    return ga
 end
 
 local function ComputeHeritageRank(completed, total)
@@ -1895,7 +1996,7 @@ function Analytics.BuildMarkdownRecap(charKey)
     end
     local leg = Analytics.GetAccountLegacyProgress("all")
     local zf = Analytics.GetZonesAndFlights(charKey)
-    local ga = Analytics.GetGoldAnalytics(charKey)
+    local ga = Analytics.GetGoldReport(charKey)
     local db = select(1, Analytics.GetCharacterDB(charKey))
 
     local legDone = (leg.summary.legacyPointsTotal or 0) > 0 and leg.summary.legacyPointsCompleted or leg.summary.completed

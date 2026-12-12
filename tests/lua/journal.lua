@@ -298,6 +298,60 @@ AC.Drill.Helpers.SetCharKey(AC.charKey)
 AC.RefreshUI()
 print("mirror: historical sets, slot gaps, level comparison, 3D requests and paging passed")
 
+-- The vault must never display today's level, gross receipts or the selected
+-- archive range as evidence of the lifetime balance.
+do
+    local db = AC.db
+    db.summary.lastMoney, db.summary.highestGoldSeen = 800000, 1200000
+    db.serverProfile.statMap = { [334] = "1,200,000" }
+    db.summary.rolledUpGold = { count = 1, totalIn = 400000, totalOut = 0,
+        byCat = { loot = { inc = 400000, cnt = 1 } } }
+    db.goldLedger = {
+        AC.MakeGoldRow(time() - 100, 1000000, 1200000, "mail", 34, "Port"),
+        AC.MakeGoldRow(time() - 80, -400000, 800000, "trainer", 35, "Port"),
+    }
+    AC.MarkDirty("gold")
+    SlashCmdList.FOREVERTALE("gold")
+    local vault = assert(find(function(f) return f.vaultKpis end))
+    local current, peak = vault.vaultKpis[1], vault.vaultKpis[2]
+    assert(peak.val.text == AC.FormatRichMoney(1200000, false))
+    assert(peak.right.text:find("Lv.34", 1, true) and peak.right.text:find("官方"))
+    assert(current.val.text == AC.FormatRichMoney(800000, false))
+    assert(vault.detailBtn.isActive and vault.scaleNote.text:find("仅统计 2 条"))
+    assert(vault.panInLbl.text:find("累计收入") and vault.panInLbl.text:find("100金"))
+    assert(vault.hofIn.text:find("100金") and vault.hofOut.text:find("40金"))
+    assert(vault.dreamEta.text:find("记录不足") and vault.curveEndDot:IsVisible())
+    vault.archiveBtn:Click()
+    assert(vault.archiveBtn.isActive and vault.scaleNote.text:find("仅作参考"))
+    assert(vault.panInLbl.text:find("140金") and vault.hofIn.text:find("100金"))
+    assert(peak.val.text == AC.FormatRichMoney(1200000, false))
+    vault.budgetBtns[1000]:Click()
+    assert(vault.dreamPct.text:find("8.0%%") and vault.dreamGap.text:find("920"))
+    alt.summary.lastMoney = 0
+    alt.serverProfile = { statMap = { [334] = "20000" } }
+    AC.Drill.Helpers.SetCharKey("Player-B")
+    AC.RefreshUI()
+    assert(not vault.archiveBtn:IsVisible() and vault.dreamEta.text:find("离线"))
+    assert(peak.val.text == AC.FormatRichMoney(20000, false) and peak.right.text == "官方")
+    assert(current.val.text == AC.FormatRichMoney(0, false))
+    AC.Drill.Helpers.SetCharKey(AC.charKey)
+    AC.RefreshUI()
+    assert(vault.archiveBtn.isActive and vault.panInLbl.text:find("140金"))
+    vault.detailBtn:Click()
+    vault.inRows[1].button:Click()
+    local ledger = assert(find(function(f) return f.dirBtns and f.txPool end))
+    assert(ledger.dirBtns["in"].isActive and #ledger.txPool == 1)
+    assert(ledger.sumTxt.text:find("100金") and ledger.listTitle.text:find("保留明细"))
+    for i = 1, 398 do
+        db.goldLedger[#db.goldLedger + 1] = AC.MakeGoldRow(time() - 1000 - i, i, i, "mail", 25, "Port")
+    end
+    ledger:Refresh()
+    assert(#ledger.entries == 399 and #ledger.txPool < 25)
+    ledger.txScroll.scrollFrame:Fire("OnVerticalScroll", (399 - 16) * 30)
+    assert(ledger.txPool[16].right.text == AC.FormatSignedMoney(398))
+    print("treasury UI: peak, archive switch, budget, alt, filters and long ledger passed")
+end
+
 -- A single failing handler must be observable and leave later handlers running.
 local nextCalled
 AC.RegisterEvent("TEST_FAILURE", function() error("private error text") end)
