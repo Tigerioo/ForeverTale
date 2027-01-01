@@ -1031,8 +1031,8 @@ UI.RegisterDrilldown("tradingpost", function(parent)
         self.crumb:SetBreadcrumb("藏品与怨念", "本月商栈冲分清单",
             string.format("商栈币 %s 枚", AT.FormatNumber((c.vault and c.vault.tender) or 0)))
         self.progBar:SetRow(
-            tp.remaining > 0 and string.format("本月旅行者日志进度（距满额还差 %d 点）", tp.remaining) or "★ 本月旅行者日志已达成满额！",
-            string.format("%d / %d", tp.points, tp.maxPoints),
+            not tp.known and "等待旅行者日志数据" or tp.remaining > 0 and string.format("本月旅行者日志进度（距满额还差 %d 点）", tp.remaining) or "★ 本月旅行者日志已达成满额！",
+            not tp.known and "--" or string.format("%d / %d", tp.points, tp.maxPoints),
             tp.points / math.max(1, tp.maxPoints),
             tp.remaining == 0 and "green" or "teal"
         )
@@ -1045,7 +1045,7 @@ UI.RegisterDrilldown("tradingpost", function(parent)
                 row._act = act
                 row.name:SetText(act.name)
                 row.desc:SetText(act.desc ~= "" and act.desc or "完成对应活动获取点数")
-                row.pts:SetText(string.format("+%d", act.points))
+                row.pts:SetText(act.points > 0 and string.format("+%d", act.points) or "待同步")
                 row.trkBtn.label:SetText(act.tracked and "已追" or "追踪")
                 row.trkBtn:SetActive(act.tracked)
                 row:Show()
@@ -1060,7 +1060,7 @@ UI.RegisterDrilldown("tradingpost", function(parent)
             local act = tp.done[i]
             if act then
                 row.name:SetText(UI.CHECK_ICON .. " " .. act.name)
-                row.pts:SetText(string.format("+%d", act.points))
+                row.pts:SetText(act.points > 0 and string.format("+%d", act.points) or "待同步")
                 row:Show()
             else
                 row:Hide()
@@ -1076,13 +1076,14 @@ end)
 -- ============================================================================
 UI.RegisterDrilldown("grudge_detail", function(parent)
     local Charts = AT.Charts
+    local FitLine = AT.VisualViews.FitLine
     local p = CreateFrame("Frame", nil, parent)
     p:SetAllPoints(parent)
 
     p.crumb = UI.CreateBreadcrumbBar(p)
     p.btnAddRun = Charts.CreatePillButton(p.crumb, "+1次", 52, 22, function()
         if p._target and not p._target.won then
-            AT.Grudge.RecordAttempt(p._target, 0)
+            AT.Grudge.RecordAttempt(p._target, 0, "manual")
             p:Refresh(AT.GetCharacter(), { target = p._target })
         end
     end)
@@ -1111,10 +1112,12 @@ UI.RegisterDrilldown("grudge_detail", function(parent)
 
     p.heroName = p.hero:CreateFontString(nil, "OVERLAY", "GameFontNormalLarge")
     p.heroName:SetPoint("TOPLEFT", 62, -10)
+    p.heroName:SetJustifyH("LEFT")
     p.heroName:SetTextColor(1, 0.87, 0.54)
 
     p.heroSub = p.hero:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
     p.heroSub:SetPoint("BOTTOMLEFT", 62, 10)
+    p.heroSub:SetJustifyH("LEFT")
     p.heroSub:SetTextColor(0.66, 0.60, 0.52)
 
     p.heroPreviewBtn = Charts.CreatePillButton(p.hero, "试衣间预览", 96, 24, function()
@@ -1136,91 +1139,156 @@ UI.RegisterDrilldown("grudge_detail", function(parent)
     p.hero:SetScript("OnLeave", function() if GameTooltip then GameTooltip:Hide() end end)
 
     local kw = 169
-    p.k1 = Charts.CreateKPICard(p, kw, 62, "累计刷本次数", Charts.COLORS.textGold, Charts.COLORS.borderGold)
+    p.k1 = Charts.CreateKPICard(p, kw, 72, "累计尝试", Charts.COLORS.textGold, Charts.COLORS.borderGold)
     p.k1:SetPoint("TOPLEFT", 0, -106)
-    p.k2 = Charts.CreateKPICard(p, kw, 62, "连续坚持周数", Charts.COLORS.textTeal)
+    p.k2 = Charts.CreateKPICard(p, kw, 72, "本次登录", Charts.COLORS.textTeal)
     p.k2:SetPoint("LEFT", p.k1, "RIGHT", 8, 0)
-    p.k3 = Charts.CreateKPICard(p, kw, 62, "累计耗时", Charts.COLORS.textPurple)
+    p.k3 = Charts.CreateKPICard(p, kw, 72, "累计首领战斗时间", Charts.COLORS.textPurple)
     p.k3:SetPoint("LEFT", p.k2, "RIGHT", 8, 0)
-    p.k4 = Charts.CreateKPICard(p, kw, 62, "本周战团 CD", Charts.COLORS.textGreen)
+    p.k4 = Charts.CreateKPICard(p, kw, 72, "本周战团 CD", Charts.COLORS.textGreen)
     p.k4:SetPoint("LEFT", p.k3, "RIGHT", 8, 0)
 
-    local leftCard = Charts.CreateCard(p, 356, 400, Charts.COLORS.borderGold)
-    leftCard:SetPoint("TOPLEFT", 0, -176)
-    UI.AddCardHeader(leftCard, "逐次刷本记录")
+    local function setMetric(card, value, sub)
+        FitLine(card.value, value, kw - 18, 19)
+        FitLine(card.sub, sub, kw - 18, 16)
+    end
+
+    local odds = Charts.CreateCard(p, 702, 70, Charts.COLORS.borderTeal)
+    odds:SetPoint("TOPLEFT", 0, -186)
+    local function oddsField(x, y, color)
+        local text = odds:CreateFontString(nil, "OVERLAY", y == 12 and "GameFontNormal" or "GameFontHighlightSmall")
+        text:SetPoint("TOPLEFT", x, -y)
+        text:SetJustifyH("LEFT")
+        text:SetTextColor(unpack(color))
+        return text
+    end
+    p.dropRate = oddsField(12, 12, Charts.COLORS.textGold)
+    p.dropChance = oddsField(190, 12, Charts.COLORS.textTeal)
+    p.dropDry = oddsField(412, 12, Charts.COLORS.textWarm)
+    p.dropHint = oddsField(12, 40, Charts.COLORS.textMuted)
+    p.btnRate = Charts.CreatePillButton(odds, "设置掉率", 90, 26, function()
+        if p._target then UI.ShowDropRatePopup(p._target) end
+    end)
+    p.btnRate:SetPoint("TOPRIGHT", -12, -6)
+    p.btnInitial = Charts.CreatePillButton(odds, "补录历史", 90, 26, function()
+        if p._target then UI.ShowInitialCountPopup(p._target) end
+    end)
+    p.btnInitial:SetPoint("BOTTOMRIGHT", -12, 6)
+
+    local leftCard = Charts.CreateCard(p, 356, 312, Charts.COLORS.borderGold)
+    leftCard:SetPoint("TOPLEFT", 0, -264)
+    UI.AddCardHeader(leftCard, "最近尝试记录")
     p.histRows = {}
     for i = 1, 8 do
-        local row = Charts.CreateCard(leftCard, 336, 38, Charts.COLORS.borderSubtle)
-        row:SetPoint("TOPLEFT", 10, -34 - (i - 1) * 44)
+        local row = Charts.CreateCard(leftCard, 336, 29, Charts.COLORS.borderSubtle)
+        row:SetPoint("TOPLEFT", 10, -34 - (i - 1) * 33)
         row.l = row:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
         row.l:SetPoint("LEFT", 10, 0)
+        row.l:SetJustifyH("LEFT")
         row.r = row:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
         row.r:SetPoint("RIGHT", -10, 0)
+        row.r:SetJustifyH("RIGHT")
         row.r:SetTextColor(0.62, 0.56, 0.48)
         p.histRows[i] = row
     end
     p.histEmpty = leftCard:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
     p.histEmpty:SetPoint("CENTER", 0, 0)
     p.histEmpty:SetWidth(280)
-    p.histEmpty:SetText("击杀对应首领或点击右上角「+1次」后自动记录每次刷本明细")
     p.histEmpty:SetTextColor(0.58, 0.52, 0.44)
 
-    local rightCard = Charts.CreateCard(p, 338, 400, Charts.COLORS.borderSubtle)
-    rightCard:SetPoint("TOPLEFT", 364, -176)
-    UI.AddCardHeader(rightCard, "各战团角色贡献排行")
+    local rightCard = Charts.CreateCard(p, 338, 312, Charts.COLORS.borderSubtle)
+    rightCard:SetPoint("TOPLEFT", 364, -264)
+    UI.AddCardHeader(rightCard, "战团角色贡献排行")
+    p.periodTotals = rightCard:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+    p.periodTotals:SetPoint("TOPLEFT", 10, -33)
+    p.periodTotals:SetJustifyH("LEFT")
+    p.periodTotals:SetTextColor(unpack(Charts.COLORS.textTeal))
     p.charBars = {}
     for i = 1, 6 do
         local row = Charts.CreateHorizontalBarRow(rightCard, 316, false)
-        row:SetPoint("TOPLEFT", 10, -38 - (i - 1) * 48)
+        row:SetPoint("TOPLEFT", 10, -64 - (i - 1) * 41)
         p.charBars[i] = row
     end
     p.charEmpty = rightCard:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
     p.charEmpty:SetPoint("CENTER", 0, 0)
     p.charEmpty:SetWidth(260)
-    p.charEmpty:SetText("尚无角色刷本贡献记录")
+    p.charEmpty:SetText("尚无角色尝试记录")
     p.charEmpty:SetTextColor(0.58, 0.52, 0.44)
 
+    local methods = { manual = "手动", boss = "首领", npc = "拾取", recovered = "补回" }
     function p:Refresh(_, params)
         local target = params and params.target
         if not target then return end
         self._target = target
         local eff = AT.Grudge.GetEffectiveAttempts(target)
+        local progress = AT.Grudge.GetDropProgress(target, eff)
         local wks = AT.Grudge.GetPersistenceWeeks(target)
-        local doneCD, totalCD, remCD = AT.Grudge.GetWeeklyWarbandCDStatus(target)
         local ico = AT.Grudge.GetTargetVisual(target)
+        local isNPC = (target.npcID or 0) > 0
+        local isBoss = not isNPC and ((target.encounterID or 0) > 0 or (target.boss or "") ~= "")
+        local hasInstance = AT.Grudge.TracksWeeklyCD(target)
 
         self.crumb:SetBreadcrumb("藏品与怨念", "怨念档案",
-            target.won and "★ 已圆梦" or string.format("本周尚可刷 %d 号", remCD))
+            target.won and "★ 已圆梦" or "正在追踪")
         self.btnAddRun:SetShown(not target.won)
         self.btnMarkWon:SetShown(not target.won)
 
         self.heroIco:SetIcon(ico, target.won and 5 or 4, target.won and UI.CHECK_TEX or nil, false)
-        self.heroName:SetText(target.name or "")
-        self.heroSub:SetText(string.format("%s%s",
-            target.instance ~= "" and ("副本：" .. target.instance) or "自定义稀有掉落",
-            target.boss ~= "" and (" · 首领：" .. target.boss) or ""))
+        FitLine(self.heroName, target.name or "", 520, 20)
+        local source = progress.kindLabel or "物品"
+        if (target.instance or "") ~= "" then source = source .. " · " .. target.instance end
+        if (target.boss or "") ~= "" then source = source .. " · " .. target.boss end
+        if isNPC then source = source .. " · NPC " .. target.npcID end
+        FitLine(self.heroSub, source, 520, 16)
         self.heroPreviewBtn:SetShown((target.mountID or 0) > 0)
 
-        self.k1:SetData(tostring(eff.total) .. " 次",
-            eff.officialTotal > 0
-                and string.format("历史官记 %d · 装后 %d", eff.officialTotal, eff.postInstallTotal)
-                or (target.instance ~= "" and target.instance or "稀有掉落"))
-        self.k2:SetData(tostring(wks) .. " 周", target.won and "已终结怨念" or "持续追踪中")
-        self.k3:SetData(AT.FormatDuration(target.totalFarmSec or 0), "装后刷本耗时")
-        self.k4:SetData(string.format("%d / %d 角色", doneCD, totalCD), string.format("可再刷 %d 个角色", remCD))
+        setMetric(self.k1, AT.FormatNumber(progress.total) .. " 次",
+            (target.initialCount or 0) > 0 and string.format("追踪前 %d · 手账 %d", target.initialCount, eff.postInstallTotal)
+                or eff.officialTotal > 0
+                and string.format("官方 %d · 手账 %d", eff.officialTotal, eff.postInstallTotal)
+                or "战团手账记录")
+        setMetric(self.k2, AT.FormatNumber(progress.session) .. " 次", isBoss
+            and ("首领战斗 " .. AT.FormatDuration(progress.sessionSec)) or AT.charKey)
+        self.k3.title:SetText(isBoss and "累计首领战斗时间" or "最近尝试")
+        local last = (target.lastAttemptTs or 0) > 0 and AT.DateKey(target.lastAttemptTs) or "--"
+        setMetric(self.k3, isBoss and AT.FormatDuration(target.totalFarmSec or 0) or last,
+            string.format("累计尝试 %d 周", wks))
+        self.k4.title:SetText(hasInstance and "本周已刷完" or "计次方式")
+        if hasInstance then
+            local done, total, available, unknown = AT.Grudge.GetWeeklyWarbandCDStatus(target)
+            setMetric(self.k4, string.format("%d / %d 角色", done, total), string.format("可刷 %d · 待同步 %d", available, unknown))
+        else
+            setMetric(self.k4, isNPC and "NPC 拾取" or isBoss and "首领击杀" or "手动补记",
+                isNPC and ("NPC " .. target.npcID) or isBoss and (target.won and "追踪已结束" or "按首领记录") or "无自动计次来源")
+        end
+        FitLine(self.periodTotals, string.format("手账记录  今日 %d · 本周 %d · 本月 %d",
+            progress.day or 0, progress.week or 0, progress.month or 0), 316, 17)
+
+        local percent = AT.Grudge.FormatPercent
+        local known = progress.rate and progress.chance and progress.dry
+        FitLine(self.dropRate, "单次掉率  " .. (known and percent(progress.rate) or "未设置"), 168, 19)
+        FitLine(self.dropChance, "至少掉落一次  " .. (known and percent(progress.chance) or "--"), 212, 19)
+        FitLine(self.dropDry, "一直未出  " .. (known and percent(progress.dry) or "--"), 176, 19)
+        FitLine(self.dropHint, known
+            and string.format("按 %s 次独立尝试、固定掉率估算。理论概率不影响下次掉率，也不代表保底。", AT.FormatNumber(progress.total))
+            or "设置单次掉率后可估算累计概率。掉率未知时可留空，尝试次数照常记录。", 574, 17)
 
         -- Show post-install detailed runs; if none yet, show transparent Blizzard official kill breakdown!
         local hist = target.history or {}
         local offDetails = eff.officialDetails or {}
         local showOfficial = (#hist == 0 and #offDetails > 0)
+        leftCard.hdrTitle:SetText(showOfficial and "官方首领击杀统计" or "最近尝试记录")
+        self.histEmpty:SetText(target.won and "已获得该藏品，暂无逐次尝试记录。"
+            or isNPC and "从指定 NPC 拾取时自动记录，也可用「+1次」手动补记。"
+            or isBoss and "击杀匹配的首领时自动记录，也可用「+1次」手动补记。"
+            or "点击右上角「+1次」手动记录尝试。")
         self.histEmpty:SetShown(#hist == 0 and #offDetails == 0)
-        for i = 1, 8 do
-            local row = self.histRows[i]
+        for i, row in ipairs(self.histRows) do
             if showOfficial then
                 local od = offDetails[i]
                 if od then
-                    row.l:SetText("官记 · " .. AT.TruncateUTF8(od.name, 14))
-                    row.r:SetText(string.format("%s · %d 次", AT.TruncateUTF8(od.charKey, 8), od.count))
+                    FitLine(row.l, od.name or "", 168, 18)
+                    FitLine(row.r, string.format("%s · %d 次", od.charKey, od.count), 140, 18)
                     row:Show()
                 else
                     row:Hide()
@@ -1228,8 +1296,10 @@ UI.RegisterDrilldown("grudge_detail", function(parent)
             else
                 local h = hist[i]
                 if h then
-                    row.l:SetText(string.format("第 %d 次 · %s", math.max(1, eff.total - i + 1), h.charKey or ""))
-                    row.r:SetText(string.format("%s · %s", h.date or "", AT.FormatShortDuration(h.durationSec or 0)))
+                    local method = methods[h.source] or "旧记录"
+                    FitLine(row.l, method .. " · " .. (h.charKey or ""), 168, 18)
+                    local elapsed = (h.durationSec or 0) > 0 and (" · " .. AT.FormatShortDuration(h.durationSec)) or ""
+                    FitLine(row.r, (h.date or "") .. elapsed, 140, 18)
                     row:Show()
                 else
                     row:Hide()
@@ -1249,6 +1319,7 @@ UI.RegisterDrilldown("grudge_detail", function(parent)
             local it = list[i]
             if it then
                 self.charBars[i]:SetRow(it.ck, string.format("%d 次", it.cnt), it.cnt / maxR, i == 1 and "gold" or "teal")
+                FitLine(self.charBars[i].leftText, it.ck, 202, 14)
                 self.charBars[i]:Show()
             else
                 self.charBars[i]:Hide()

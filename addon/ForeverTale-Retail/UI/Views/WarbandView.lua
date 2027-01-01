@@ -30,36 +30,44 @@ UI.RegisterChapter("warband", function(parent)
     end)
     p.rNext:SetPoint("RIGHT", -6, 0)
 
+    local visibleCards, gap, margin = 4, 6, 34
+    local cardWidth = (854 - 2 * margin - (visibleCards - 1) * gap) / visibleCards
+    local innerWidth = cardWidth - 18
     p.rosterCards = {}
-    for i = 1, 5 do
+    for i = 1, visibleCards do
         local rc = CreateFrame("Button", nil, rosterBar, BackdropTemplateMixin and "BackdropTemplate" or nil)
-        rc:SetSize(152, 68)
-        rc:SetPoint("LEFT", 34 + (i - 1) * 158, 0)
+        rc:SetSize(cardWidth, 68)
+        rc:SetPoint("LEFT", margin + (i - 1) * (cardWidth + gap), 0)
         Charts.ApplyBox(rc, { 0.08, 0.07, 0.06, 0.94 }, Charts.COLORS.borderSubtle, 1)
 
-        rc.name = rc:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
-        rc.name:SetPoint("TOPLEFT", 9, -8)
-        rc.name:SetWidth(134)
-        rc.name:SetJustifyH("LEFT")
-        rc.name:SetWordWrap(false)
+        local function field(y, right, color)
+            local text = rc:CreateFontString(nil, "OVERLAY", color and "GameFontHighlightSmall" or "GameFontHighlight")
+            text:SetPoint(right and "TOPRIGHT" or "TOPLEFT", right and -9 or 9, -y)
+            text:SetJustifyH(right and "RIGHT" or "LEFT")
+            if color then text:SetTextColor(unpack(color)) end
+            return text
+        end
+        rc.name = field(6)
+        rc.level = field(6, true, Charts.COLORS.textMuted)
+        rc.class = field(26, false, Charts.COLORS.textWarm)
+        rc.ilvl = field(26, true, Charts.COLORS.textWarm)
+        rc.score = field(45, false, Charts.COLORS.textTeal)
+        rc.vault = field(45, true, Charts.COLORS.textTeal)
 
-        rc.sub1 = rc:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
-        rc.sub1:SetPoint("TOPLEFT", 9, -27)
-        rc.sub1:SetWidth(134)
-        rc.sub1:SetJustifyH("LEFT")
-        rc.sub1:SetWordWrap(false)
-        rc.sub1:SetTextColor(0.66, 0.60, 0.50)
-
-        rc.sub2 = rc:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
-        rc.sub2:SetPoint("BOTTOMLEFT", 9, 8)
-        rc.sub2:SetWidth(134)
-        rc.sub2:SetJustifyH("LEFT")
-        rc.sub2:SetWordWrap(false)
-        rc.sub2:SetTextColor(0.48, 0.90, 0.86)
-
+        rc:SetScript("OnEnter", function(s)
+            local ch = s.character
+            if not ch then return end
+            UI.ShowSimpleTooltip(s, ch.charKey, {
+                string.format("Lv.%d %s · 装等 %d", ch.level, ch.className, ch.ilvl),
+                "大秘境评分 " .. AT.FormatNumber(ch.mplusScore),
+                string.format("本周低保 %d/9（团本 %d · 大秘境 %d · 世界 %d）",
+                    ch.vaultTotal, ch.vaultRaid, ch.vaultMplus, ch.vaultWorld),
+            })
+        end)
+        rc:SetScript("OnLeave", function() if GameTooltip then GameTooltip:Hide() end end)
         rc:SetScript("OnClick", function(s)
-            if s._charKey then
-                p.inspectedKey = s._charKey
+            if s.character then
+                p.inspectedKey = s.character.charKey
                 p:Refresh(AT.GetCharacter())
             end
         end)
@@ -173,7 +181,6 @@ UI.RegisterChapter("warband", function(parent)
     for i = 1, 4 do
         local ln = rightCard:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
         ln:SetPoint("TOPLEFT", 14, -72 - (i - 1) * 20)
-        ln:SetWidth(290)
         ln:SetJustifyH("LEFT")
         ln:SetTextColor(0.88, 0.84, 0.74)
         p.statLines[i] = ln
@@ -218,12 +225,14 @@ UI.RegisterChapter("warband", function(parent)
     -- Bottom Warband Family Superlatives Box
     local supBox = Charts.CreateCard(rightCard, 294, 72, Charts.COLORS.borderSubtle)
     supBox:SetPoint("BOTTOMLEFT", 12, 12)
-    p.supTxt = supBox:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
-    p.supTxt:SetPoint("TOPLEFT", 10, -8)
-    p.supTxt:SetWidth(274)
-    p.supTxt:SetJustifyH("LEFT")
-    p.supTxt:SetWordWrap(true)
-    p.supTxt:SetTextColor(0.76, 0.72, 0.62)
+    p.family = {}
+    for i = 1, 3 do
+        local line = supBox:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+        line:SetPoint("TOPLEFT", 10, -8 - (i - 1) * 20)
+        line:SetJustifyH("LEFT")
+        line:SetTextColor(unpack(i == 1 and Charts.COLORS.textGold or Charts.COLORS.textWarm))
+        p.family[i] = line
+    end
 
     local last3DKey = nil
 
@@ -241,23 +250,30 @@ UI.RegisterChapter("warband", function(parent)
         if not p.inspectedKey then
             p.inspectedKey = (c and c.charKey) or AT.charKey
         end
-        local maxOffset = math.max(1, #roster - 4)
+        local maxOffset = math.max(1, #roster - visibleCards + 1)
         p.rosterOffset = math.max(1, math.min(maxOffset, p.rosterOffset))
+        p.rPrev:SetShown(p.rosterOffset > 1)
+        p.rNext:SetShown(p.rosterOffset < maxOffset)
 
-        for i = 1, 5 do
+        for i = 1, visibleCards do
             local rc = p.rosterCards[i]
             local ch = roster[p.rosterOffset + i - 1]
+            rc.character = ch
             if ch then
                 rc:Show()
-                rc._charKey = ch.charKey
                 local cc = AT.GetClassColor(ch.classFile)
                 local isSel = (ch.charKey == p.inspectedKey)
                 rc:SetBackdropColor(isSel and 0.16 or 0.08, isSel and 0.12 or 0.07, isSel and 0.07 or 0.06, 0.95)
                 rc:SetBackdropBorderColor(isSel and 0.98 or 0.34, isSel and 0.80 or 0.28, isSel and 0.36 or 0.20, 0.94)
-                rc.name:SetText((ch.isCurrent and "★ " or "") .. (ch.name or ""))
+                VV.FitLine(rc.name, (ch.isCurrent and "★ " or "") .. ch.name, innerWidth - 58, 17)
                 rc.name:SetTextColor(cc[1], cc[2], cc[3])
-                rc.sub1:SetText(string.format("Lv.%d %s · 装等 %d", ch.level or 1, ch.className or "", ch.ilvl or 0))
-                rc.sub2:SetText(string.format("M+ %s · 低保 %d/9", AT.FormatNumber(ch.mplusScore or 0), ch.vaultTotal or 0))
+                VV.FitLine(rc.level, "Lv." .. ch.level, 52, 17)
+                -- Two independent columns prevent long class names or five-digit
+                -- scores from pushing item level and vault progress off the edge.
+                VV.FitLine(rc.class, ch.className, innerWidth - 74, 16)
+                VV.FitLine(rc.ilvl, "装等 " .. ch.ilvl, 68, 16)
+                VV.FitLine(rc.score, "M+ " .. AT.FormatNumber(ch.mplusScore), innerWidth - 82, 16)
+                VV.FitLine(rc.vault, string.format("低保 %d/9", ch.vaultTotal), 76, 16)
             else
                 rc:Hide()
             end
@@ -314,10 +330,10 @@ UI.RegisterChapter("warband", function(parent)
         local rCnt, mCnt, wCnt = 0, 0, 0
         if AT.Vault and AT.Vault.GetTrackCounts then rCnt, mCnt, wCnt = AT.Vault.GetTrackCounts(tc) end
         local played = AT.Life and AT.Life.GetLivePlayedSeconds and AT.Life.GetLivePlayedSeconds(tc) or (tc.meta.playedTotal or 0)
-        p.statLines[1]:SetText(string.format("◆ 大秘境评分：%s（最高 +%d）", AT.FormatNumber((tc.season and tc.season.score) or 0), (tc.season and tc.season.highestKey) or 0))
-        p.statLines[2]:SetText(string.format("◆ 本周低保：%d / 9 格（团%d · 秘%d · 堡%d）", rCnt + mCnt + wCnt, rCnt, mCnt, wCnt))
-        p.statLines[3]:SetText(string.format("◆ 随身金币：%s  ·  装等 %d", AT.FormatGoldCompact((tc.gold and tc.gold.current) or 0), tc.meta.ilvl or 0))
-        p.statLines[4]:SetText(string.format("◆ 累计冒险时长：%s", AT.FormatDuration(played)))
+        VV.FitLine(p.statLines[1], string.format("◆ 大秘境评分：%s（最高 +%d）", AT.FormatNumber((tc.season and tc.season.score) or 0), (tc.season and tc.season.highestKey) or 0), 290, 17)
+        VV.FitLine(p.statLines[2], string.format("◆ 本周低保 %d/9（团%d · 秘%d · 堡%d）", rCnt + mCnt + wCnt, rCnt, mCnt, wCnt), 290, 17)
+        VV.FitLine(p.statLines[3], string.format("◆ 随身金币：%s  ·  装等 %d", AT.FormatGoldCompact((tc.gold and tc.gold.current) or 0), tc.meta.ilvl or 0), 290, 17)
+        VV.FitLine(p.statLines[4], string.format("◆ 累计冒险时长：%s", AT.FormatDuration(played)), 290, 17)
 
         local profs = insp.professions or {}
         for i = 1, 2 do
@@ -342,7 +358,8 @@ UI.RegisterChapter("warband", function(parent)
             local cd = cds[i]
             if cd then
                 ln:Show()
-                ln:SetText(string.format("%s %s（%s）", cd.locked and UI.CHECK_ICON or "○", AT.TruncateUTF8(cd.name, 10), cd.instance))
+                local mark = cd.state == "unknown" and "待同步" or cd.locked and UI.CHECK_ICON or "○"
+                VV.FitLine(ln, string.format("%s %s（%s）", mark, cd.name, cd.instance), 274, 16)
                 ln:SetTextColor(cd.locked and 0.45 or 0.92, cd.locked and 0.90 or 0.84, cd.locked and 0.61 or 0.64)
             elseif i == 1 then
                 ln:Show()
@@ -356,8 +373,9 @@ UI.RegisterChapter("warband", function(parent)
         local topP = wb.topPusher and wb.topPusher.name or "--"
         local topV = wb.topVault and wb.topVault.name or "--"
         local topF = wb.topFarmer and wb.topFarmer.name or "--"
-        p.supTxt:SetText(string.format("★ 家族之最\n冲层车头：%s  ·  低保全勤：%s\n怨念劳模：%s  ·  剩余怨念 CD：%d 次",
-            topP, topV, topF, wb.totalGrudgeRemain or 0))
+        VV.FitLine(p.family[1], "★ 家族之最", 274, 16)
+        VV.FitLine(p.family[2], string.format("冲层 %s  ·  低保 %s", topP, topV), 274, 16)
+        VV.FitLine(p.family[3], string.format("怨念劳模 %s  ·  可刷目标 %d 项", topF, wb.totalGrudgeRemain or 0), 274, 16)
     end
 
     return p

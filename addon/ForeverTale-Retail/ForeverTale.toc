@@ -6,7 +6,7 @@
 ## Notes-zhCN: 魔兽世界正式服（11.x / 12.0 至暗之夜）活体 3D 永恒旅行手账——涵盖 360° 3D 英雄封面与五阶火漆印章簿、交互式 3D 幻化试衣间、全页 3D 坐骑展馆、赛季装等时光镜、暴雪实景滚轮缩放地图与热力图、跨战团故人重逢战友录、篝火战团 16 槽纸娃娃巡检、大秘境/宏伟宝库/怨念账本与全模块三级深度下钻。
 ## Notes-zhTW: 魔獸世界正式服（11.x / 12.0 至暗之夜）活體 3D 永恆旅行手帳——涵蓋 360° 3D 英雄封面與五階火漆印章簿、互動式 3D 幻化試衣間、全頁 3D 坐騎展館、賽季裝等時光鏡、暴雪實景滾輪縮放地圖與熱力圖、跨戰團故人重逢戰友錄、篝火戰團 16 槽紙娃娃巡檢、大秘境/宏偉寶庫/怨念帳本與全模組三級深度下鑽。
 ## Author: Tigerio
-## Version: 0.4.0
+## Version: 0.4.5
 ## Category: Collections
 ## Category-zhCN: 藏品与日志
 ## IconTexture: Interface\AddOns\ForeverTale\Media\Logo.tga
@@ -24,6 +24,8 @@ Core\Changelog.lua
 Systems\Season.lua
 Systems\VaultAndGold.lua
 Systems\CollectionsAndGrudge.lua
+Systems\DropLockouts.lua
+Systems\DropSources.lua
 Systems\LifeAndExplore.lua
 Systems\Warband.lua
 Systems\OutfitStudioData.lua

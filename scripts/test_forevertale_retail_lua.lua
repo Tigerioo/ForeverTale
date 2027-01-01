@@ -7,8 +7,7 @@
 --   4. Full L1 / L2 / L3 data pipelines (M+, Raid, Delves, PvP, Vault, Gold, Grudge, Life, Explore, Warband)
 --   5. All 7 UI Chapters + 4 Season Subtabs + Dual-Mode Postcards + Dual-State HUD + Settings + Slash Commands
 
-local ROOT = "/Users/tigerio/workspaces/wowaddons/azeroth-chronicle-retail"
-local ADDON_DIR = ROOT .. "/addon/ForeverTale-Retail"
+local ADDON_DIR = arg[1] and (arg[1] .. "/ForeverTale") or "addon/ForeverTale-Retail"
 
 local function readAll(path)
     local f = assert(io.open(path, "r"), "Cannot open " .. path)
@@ -86,6 +85,7 @@ local function runFullSimulation(localeStr)
 
     local SECRET_SENTINEL = {}
 
+    local warbandPanel, wondersPanel, dropPanel, lifePanel, tradingPanel
     local function makeWidget(wType, name, parent)
         local w = {
             _type = wType, _name = name, _parent = parent,
@@ -97,7 +97,7 @@ local function runFullSimulation(localeStr)
         function w:SetHeight(b) self._h = b end
         function w:GetHeight() return self._h end
         function w:GetWidth() return self._w end
-        function w:SetPoint() end
+        function w:SetPoint(...) self._point = {...} end
         function w:SetAllPoints() end
         function w:ClearAllPoints() end
         function w:SetBackdrop() end
@@ -145,7 +145,18 @@ local function runFullSimulation(localeStr)
         function w:ClearFocus() end
         function w:SetMultiLine() end
         function w:HighlightText() end
-        function w:GetStringHeight() return 28 end
+        -- Approximate a wide replacement UI font. Measure natural glyph
+        -- widths, not the hard limit set on the visible string.
+        function w:GetFont() return "mock", self._fontSize or 18, "" end
+        function w:SetFont(_, size) self._fontSize = size end
+        function w:GetStringWidth()
+            local width = 0
+            for glyph in self._text:gmatch("[%z\1-\127\194-\244][\128-\191]*") do
+                width = width + (#glyph > 1 and 1 or 0.65)
+            end
+            return width * (self._fontSize or 18)
+        end
+        function w:GetStringHeight() return self._fontSize or 18 end
         function w:GetLeft() return 100 end
         function w:GetTop() return 600 end
         function w:SetUnit(u) self._unit = u end
@@ -216,6 +227,11 @@ local function runFullSimulation(localeStr)
     _G.CreateFrame = function(wType, name, parent, tmpl)
         assert(tmpl ~= "InterfaceOptionsCheckButtonTemplate", "Removed 12.0 template instantiated!")
         local w = makeWidget(wType, name, parent)
+        if parent and parent.rosterOffset then warbandPanel = parent end
+        if parent and parent.selectedStampID then lifePanel = parent end
+        if parent and parent.progBar and parent.todoRows == nil then tradingPanel = parent end
+        if parent and parent.mmFilter then wondersPanel = parent end
+        if parent and parent.btnRate then dropPanel = parent end
         if type(name) == "string" and name ~= "" then _G[name] = w end
         return w
     end
@@ -342,7 +358,7 @@ local function runFullSimulation(localeStr)
         IsAddOnLoaded = function(n) return n == "Blizzard_HousingDashboard" and housingLoaded end,
     }
     _G.C_HousingCatalog = {
-        GetNumCollectedDecor = function()
+        GetDecorTotalOwnedCount = function()
             housingCalledCount = housingCalledCount + 1
             return 164
         end,
@@ -368,7 +384,8 @@ local function runFullSimulation(localeStr)
     }
     _G.C_MythicPlus = {
         GetCurrentSeason = function() return 17 end,
-        GetRunHistory = function()
+        GetRunHistory = function(_, _, seasonOnly)
+            if not seasonOnly then return {} end
             local h = {}
             for i = 1, 44 do
                 local mid = 501 + ((i - 1) % 8)
@@ -396,7 +413,8 @@ local function runFullSimulation(localeStr)
     end
     _G.C_DelvesUI = {
         HasActiveDelve = function() return false end,
-        GetCompanionInfoForActivePlayer = function() return { level = 64, name = "布莱恩·铜须" } end,
+        GetCompanionInfoForActivePlayer = function() return 42 end,
+        GetFactionForCompanion = function(id) if id == 42 then return 777 end end,
     }
     _G.UnitHonorLevel = function() return 88 end
     _G.GetPVPLifetimeStats = function() return 14280 end
@@ -428,14 +446,14 @@ local function runFullSimulation(localeStr)
     _G.C_PerksActivities = {
         GetPerksActivitiesInfo = function()
             return {
-                activities = { { completed = true, contributionAmount = 850 } },
+                activities = { { completed = true, thresholdContributionAmount = 850 } },
                 thresholds = { { requiredContributionAmount = 1000 } },
             }
         end,
     }
     _G.C_CurrencyInfo = {
         GetCurrencyInfo = function(id)
-            if id == 2032 then return { quantity = 2450 } end
+            if id == 2032 then return { quantity = 9185 } end
             return { quantity = 0 }
         end,
         GetCurrencyListSize = function() return 1 end,
@@ -546,6 +564,7 @@ local function runFullSimulation(localeStr)
     _G.C_MajorFactions = {
         GetMajorFactionIDs = function() return { 2600, 2601 } end,
         GetMajorFactionData = function(id)
+            if id == 777 then return { name = "布莱恩·铜须", renownLevel = 64 } end
             if id == 2600 then return { name = "银月议会", renownLevel = 25, expansionID = 11 } end
             return { name = "阿曼尼盟约", renownLevel = 21, expansionID = 11 }
         end,
@@ -553,12 +572,16 @@ local function runFullSimulation(localeStr)
         GetRenownRewardsForLevel = function(_, lv) return { { name = "名望" .. lv .. "奖励坐骑" } } end,
         HasMaximumRenown = function(id) return id == 2600 end,
     }
+    -- Only 18 exalted rows are visible. The account has earned 80 and is at 84/90.
     _G.C_Reputation = {
-        GetNumFactions = function() return 2 end,
-        GetFactionDataByIndex = function() return { reaction = 8, isHeader = false } end,
+        GetNumFactions = function() return 18 end,
+        GetFactionDataByIndex = function(i)
+            if i <= 18 then return { factionID = i, reaction = 8, isHeader = false } end
+        end,
     }
     _G.GetStatisticsCategoryList = function() return { 140, 122, 141, 133, 14807, 15062 } end
     _G.GetStatistic = function(id)
+        if id == 12865 then return "84 / 90" end
         if id == 98 then return "4,820" end
         if id == 60 then return "1,346" end
         if id == 108 then return "842" end
@@ -605,6 +628,11 @@ local function runFullSimulation(localeStr)
         return "综合", -1
     end
     _G.GetAchievementInfo = function(catOrId, idx)
+        if not idx and (catOrId == 12864 or catOrId == 12865) then
+            local goal = catOrId == 12864 and 80 or 90
+            local label = localeStr == "zhCN" and "个声望崇拜" or " Exalted Reputations"
+            return catOrId, goal .. label, 10, goal == 80
+        end
         if catOrId == 97 then
             if idx == 1 then return 9001, "探索永歌森林", 10, false, 0, 0, 0, "探索全部区域", 0, 236681 end
             if idx == 2 then return 9002, "探索祖阿曼", 10, true, 11, 20, 26, "已探索", 0, 236681 end
@@ -632,8 +660,12 @@ local function runFullSimulation(localeStr)
         if catOrId == 40001 then return 40001, "钥石传奇：至暗之夜 S1", 20, false, 0, 0, 0, "3000分", 0, 236681 end
         return nil
     end
-    _G.GetAchievementNumCriteria = function(achID) return achID == 9001 and 2 or 1 end
+    _G.GetAchievementNumCriteria = function(achID)
+        if achID == 12864 or achID == 12865 then return 0 end
+        return achID == 9001 and 2 or 1
+    end
     _G.GetAchievementCriteriaInfo = function(achID, ci)
+        if achID == 12864 or achID == 12865 then return nil end
         if achID == 9001 and ci == 1 then return "永歌林地", 0, true, 1, 1 end
         if achID == 9001 and ci == 2 then return "日怒塔", 0, false, 0, 1 end
         return "评分", 0, false, 2845, 3000
@@ -666,12 +698,43 @@ local function runFullSimulation(localeStr)
     assert(AT.state.initialized == true, "Failed to initialize on PLAYER_LOGIN")
     assert(housingCalledCount == 0, "CRITICAL 12.0 BUG: C_HousingCatalog was called on PLAYER_LOGIN!")
 
+    fire("PLAYER_ENTERING_WORLD", true, false)
+    assert(AT.char.collections.mountsTotal == 0, "login performed a full collections scan")
+    AT.EnsureJournalData()
     -- Verify L1 day-1 state
     assert(AT.FormatGoldCompact(0) == "0g" and AT.FormatSignedGoldCompact(0) == "0g", "Zero gold formatting failed")
     assert(AT.char.season.score == 2845, "Expected M+ score 2845")
     assert(AT.char.vault.unlockedCount == 7 or AT.char.vault.unlockedCount == 6, "Unexpected vault count: " .. tostring(AT.char.vault.unlockedCount))
     assert(AT.char.vault.perks.points == 850, "Expected Traveler's Log 850")
-    assert(AT.char.vault.tender == 2450, "Expected Trader's Tender 2450")
+    assert(AT.char.vault.tender == 9185, "Expected Trader's Tender 9185")
+    do
+        local original = C_PerksActivities.GetPerksActivitiesInfo
+        local info = { activePerksMonth = 32, thresholds = {{requiredContributionAmount=1000}},
+            activities = {
+                {completed=true, thresholdContributionAmount=800, contributionAmount=1},
+                {completed=false, thresholdContributionAmount=250},
+            } }
+        C_PerksActivities.GetPerksActivitiesInfo = function() return info end
+        fire("PERKS_ACTIVITIES_UPDATED")
+        assert(AT.char.vault.perks.points == 800)
+        local tp = AT.Vault.GetTradingPostTasks()
+        assert(tp.remaining == 200 and tp.todo[1].points == 250 and #tp.done == 1)
+        info.activities[2].completed = true
+        fire("PERKS_ACTIVITY_COMPLETED", 42)
+        assert(AT.char.vault.perks.points == 1000 and AT.char.vault.tender == 9185)
+        tp = AT.Vault.GetTradingPostTasks()
+        assert(tp.remaining == 0 and #tp.done == 2 and #tp.todo == 0)
+        info.activities = {}
+        assert(AT.Vault.GetTradingPostTasks().points == 1000)
+        info.activePerksMonth = 33
+        assert(not AT.Vault.GetTradingPostTasks().known)
+        info.thresholds = {{requiredContributionAmount=750}}
+        info.activities = {{completed=false, thresholdContributionAmount=150}}
+        tp = AT.Vault.GetTradingPostTasks()
+        assert(tp.known and tp.points == 0 and tp.remaining == 750)
+        C_PerksActivities.GetPerksActivitiesInfo = original
+        AT.Vault.RefreshL1()
+    end
     assert(AT.char.collections.mounts == 3, "Expected 3 owned mounts")
     assert(AT.char.collections.housing == nil, "Housing must remain nil before Blizzard_HousingDashboard loads")
 
@@ -686,6 +749,63 @@ local function runFullSimulation(localeStr)
     fire("ADDON_LOADED", "Blizzard_HousingDashboard")
     assert(housingCalledCount == 1 and AT.char.collections.housing == 164, "Safe deferred housing probe failed")
 
+    do
+        local c = AT.char
+        assert(c.season.runsTotal == 44 and c.season.delves.companionLevel == 64)
+        local getFaction = C_MajorFactions.GetMajorFactionData
+        C_MajorFactions.GetMajorFactionData = function(id)
+            local d = getFaction(id)
+            if id == 777 then d.renownLevel = 65 end
+            if id == 2601 then d.maxLevel, d.renownLevel = 40, 22 end
+            return d
+        end
+        fire("MAJOR_FACTION_RENOWN_LEVEL_CHANGED", 2601, 22, 21)
+        assert(c.season.delves.companionLevel == 65 and c.life.renown[2].maxLevel == 40 and c.life.renown[2].level == 22)
+        C_MajorFactions.GetMajorFactionData = getFaction
+        fire("HOUSING_STORAGE_UPDATED")
+        assert(housingCalledCount == 2)
+        local bank = C_Bank.FetchDepositedMoney
+        C_Bank.FetchDepositedMoney = function() return 0 end
+        fire("ACCOUNT_MONEY")
+        assert(AT.root.warband.bankGold == 0)
+        C_Bank.FetchDepositedMoney = bank
+        local money, before = GetMoney, c.gold.current
+        GetMoney = function() return nil end
+        fire("PLAYER_MONEY")
+        AT.RefreshBasicMeta()
+        assert(c.gold.current == before and AT.state.lastMoney == before)
+        GetMoney = money
+        local pets, toys = C_PetJournal.GetNumPets, C_ToyBox.GetNumLearnedDisplayedToys
+        C_PetJournal.GetNumPets = function() return 4, nil end
+        C_ToyBox.GetNumLearnedDisplayedToys = function() end
+        fire("PET_JOURNAL_LIST_UPDATE")
+        fire("TOYS_UPDATED")
+        assert(c.collections.pets == 3 and c.collections.toys == 618)
+        C_PetJournal.GetNumPets, C_ToyBox.GetNumLearnedDisplayedToys = pets, toys
+        local rated = GetPersonalRatedInfo
+        GetPersonalRatedInfo = function() return 1653, 1800, 1660, 10, 6 end
+        fire("PVP_RATED_STATS_UPDATE")
+        assert(c.season.pvp.brackets.shuffle.rating == 1653)
+        GetPersonalRatedInfo = rated
+        local hist, best = C_MythicPlus.GetRunHistory, C_MythicPlus.GetSeasonBestForMap
+        C_MythicPlus.GetRunHistory = function() return {} end
+        C_MythicPlus.GetSeasonBestForMap = function() end
+        fire("CHALLENGE_MODE_MAPS_UPDATE")
+        assert(c.season.runsTotal == 44 and c.season.maps[501].bestLevel == 13)
+        C_MythicPlus.GetRunHistory, C_MythicPlus.GetSeasonBestForMap = hist, best
+        local link, professions = GetInventoryItemLink, GetProfessions
+        GetInventoryItemID = function(_, slot) if slot == 1 then return 21001 end end
+        GetInventoryItemLink = function(_, slot) if slot ~= 1 then return link("player",slot) end end
+        GetProfessions = function() return nil, 2 end
+        local prior = c.armory.slots
+        assert(not AT.OutfitStudio.CaptureSnapshot("pending", true))
+        assert(c.armory.slots == prior and c.armory.professions[1].name == "制皮")
+        GetInventoryItemLink, GetProfessions = link, professions
+        fire("ITEM_DATA_LOAD_RESULT", 21001, true)
+        assert(c.armory.slots ~= prior and c.armory.slots[1].itemID == 21001)
+        GetInventoryItemID = nil
+    end
+
     -- Verify 12.0 Secret Values Safety
     assert(AT.IsSafeValue(SECRET_SENTINEL) == false, "Secret sentinel not detected")
     assert(AT.SafeString(SECRET_SENTINEL, "safe") == "safe", "SafeString did not guard secret value")
@@ -695,7 +815,19 @@ local function runFullSimulation(localeStr)
 
     -- Verify L2 -> L3 M+ Premade Synergy Unlock (>= 5 runs together)
     AT.SetSetting("autoScreenshot", true)
-    for _ = 1, 6 do
+    local oldCompletion = C_ChallengeMode.GetCompletionInfo
+    C_ChallengeMode.GetCompletionInfo = nil
+    C_ChallengeMode.GetChallengeCompletionInfo = function()
+        local _,_,_,_,_,_,_,_,_,_,_,_,members = oldCompletion()
+        return {mapChallengeModeID=501, level=13, time=1574000, onTime=true,
+            keystoneUpgradeLevels=2, practiceRun=false, oldOverallDungeonScore=2817,
+            newOverallDungeonScore=2845, isMapRecord=true, members=members}
+    end
+    fire("CHALLENGE_MODE_COMPLETED")
+    local latest = AT.char.season.runLog[1]
+    assert(latest.durationSec == 1574 and latest.scoreGain == 28 and #latest.party == 4)
+    C_ChallengeMode.GetCompletionInfo, C_ChallengeMode.GetChallengeCompletionInfo = oldCompletion, nil
+    for _ = 1, 5 do
         fire("CHALLENGE_MODE_COMPLETED")
     end
     local buddiesL3, isL1After = AT.Season.GetPremadeSynergy(AT.char, 5)
@@ -745,11 +877,11 @@ local function runFullSimulation(localeStr)
     assert(cf.burnRateCopperPerHour ~= nil and cf.burnRateCopperPerHour > 0, "L3 burn rate calculation failed")
 
     -- Verify L2/L3 Cross-Warband Grudge Tracker (Boss kill + Mount drop -> Won + Avg attempts)
-    fire("ENCOUNTER_START", 1106, "巫妖王", 15)
-    fire("ENCOUNTER_END", 1106, "巫妖王", 15, 25, 1)
+    fire("ENCOUNTER_START", 1106, "巫妖王", 6)
+    fire("ENCOUNTER_END", 1106, "巫妖王", 6, 25, 1)
     fire("NEW_MOUNT_ADDED", 363)
     local gs = AT.Grudge.GetSummary()
-    assert(gs.wonCount == 1 and gs.avgAttemptsToWin == 27, "Grudge kill + mount win detection (with 27 official historical kills) failed: got " .. tostring(gs.avgAttemptsToWin))
+    assert(gs.wonCount == 1 and gs.avgAttemptsToWin == 28, "27 previous kills + one new attempt expected: got " .. tostring(gs.avgAttemptsToWin))
 
     -- Verify Capital City Filter & 24h Heatmap
     currentMapID = 2393; currentZone = "银月城" -- Midnight capital -> MUST be excluded from wilderness zones
@@ -882,7 +1014,30 @@ local function runFullSimulation(localeStr)
     AT.UI.OpenDrilldown("transmog")
     AT.UI.OpenDrilldown("pets")
     AT.UI.OpenDrilldown("toys")
-    AT.UI.OpenDrilldown("tradingpost")
+    do
+        local original = C_PerksActivities
+        local info = { activePerksMonth = 70, activities = {} }
+        for i = 1, 9 do info.activities[i] = { ID=i, activityName="活动"..i, completed=true, thresholdContributionAmount=0 } end
+        info.activities[10] = {ID=10, activityName="待办", completed=false}
+        C_PerksActivities = {
+            GetPerksActivitiesInfo = function() return info end,
+            GetPerksActivityInfo = function(id) return { ID=id, thresholdContributionAmount=id == 1 and 200 or 100 } end,
+        }
+        AT.UI.OpenDrilldown("tradingpost")
+        assert(tradingPanel and tradingPanel.doneRows)
+        tradingPanel:Refresh(AT.char)
+        assert(AT.char.vault.perks.points == 1000 and tradingPanel.todoRows[1].pts:GetText() == "+100")
+        for i=1,9 do assert(tradingPanel.doneRows[i].pts:GetText() == (i == 1 and "+200" or "+100")) end
+        C_PerksActivities.GetPerksActivityInfo = nil
+        tradingPanel:Refresh(AT.char)
+        assert(tradingPanel.doneRows[1].pts:GetText() == "+200")
+        info.activePerksMonth = 71
+        info.activities[10].thresholdContributionAmount = 100
+        tradingPanel:Refresh(AT.char)
+        assert(not AT.char.vault.perks.known and tradingPanel.doneRows[1].pts:GetText() == "待同步")
+        C_PerksActivities = original
+        AT.Vault.RefreshL1()
+    end
     AT.UI.OpenDrilldown("grudge_detail", { target = AT.root.grudge.targets[1] })
     AT.UI.OpenDrilldown("explore_achieve", { _init = true, mode = "near_all" })
     AT.UI.OpenDrilldown("explore_achieve", { _init = true, mode = "maps_near" })
@@ -939,10 +1094,25 @@ local function runFullSimulation(localeStr)
     SlashCmdList["FOREVERTALE"]("mirror")
     SlashCmdList["FOREVERTALE"]("snap 手动测试")
     SlashCmdList["FOREVERTALE"]("stamps")
+    do
+        local view = assert(lifePanel)
+        view.catBtns.explore._scripts.OnClick()
+        local exalted
+        for _, tile in ipairs(view.sealTiles) do
+            if tile:IsShown() and tile._ev.id == "exalted_rep" then exalted = tile; break end
+        end
+        assert(exalted, "exalted reputation stamp missing from exploration")
+        exalted._scripts.OnClick(exalted, "LeftButton")
+        assert(exalted._ev.value == 84 and exalted._ev.tier == 4 and exalted._ev.currentTitle == "外交宗师",
+            "exalted stamp expected 84/90 from the achievement, got " .. tostring(exalted._ev.value))
+        assert(exalted.val:GetText() == "84 阵营" and view.dosSub:GetText():find("84 阵营", 1, true))
+        assert(view.dosName:GetText():find("外交宗师", 1, true) and view.ladderRows[4].req:GetText():find("已达成"))
+    end
     SlashCmdList["FOREVERTALE"]("atlas")
     SlashCmdList["FOREVERTALE"]("grudge add 星光云端翔龙")
     SlashCmdList["FOREVERTALE"]("grudge")
     SlashCmdList["FOREVERTALE"]("life")
+    assert(lifePanel.lifeStrip.right:GetText():match("%d+") == "84", "life view disagrees with the exalted stamp")
     SlashCmdList["FOREVERTALE"]("explore")
     SlashCmdList["FOREVERTALE"]("warband")
     SlashCmdList["FOREVERTALE"]("changelog")
@@ -966,6 +1136,248 @@ local function runFullSimulation(localeStr)
     AT.SetSetting("hudView", "auto")
     AT.HUD.Refresh()
 
+    -- Recreate the reported 3,010 score, item level 326, and eight-character
+    -- roster. Use a wide font and check both the first and last visible page.
+    local function assertFits(label)
+        assert(label:GetStringWidth() <= label:GetWidth(), "clipped: " .. label:GetText())
+    end
+    local hud = assert(_G.ForeverTaleHUD)
+    AT.SetSetting("hudView", "season")
+    AT.char.meta.ilvl, AT.char.season.score = 326, 3010
+    AT.char.meta.className = "猎人"
+    AT.char.vault.unlockedCount = 0
+    AT.HUD.Refresh()
+    assert(hud.metricValue:GetText() == "3,010" and hud.metricLabel:GetText() == "M+ 评分")
+    assertFits(hud.metricValue)
+    assertFits(hud.metricLabel)
+    assert(hud.progress:IsShown() and hud.progress:GetWidth() == 72)
+    AT.char.season.score = 0
+    AT.HUD.Refresh()
+    assert(not hud.progress:IsShown() and hud.metricValue:GetText() == "0")
+    AT.SetSetting("hudView", "leveling")
+    AT.HUD.Refresh()
+    assert(hud.metricValue:GetText():match("%%$") and hud.metricLabel:GetText() == "Lv.90")
+    AT.char.season.score = 3010
+    for i = 1, 6 do
+        local key = "秘境探险家" .. i
+        AT.root.characters[key] = {
+            charKey = key, meta = { name = key, realm = "死亡之翼", classFile = "DEMONHUNTER",
+                level = 90, className = localeStr == "enUS" and "Demon Hunter" or "恶魔猎手", ilvl = 326 },
+            season = { score = 12345 }, gold = { current = 0 },
+            vault = { weekKey = AT.WeekKey(), unlockedCount = 9, slots = {} },
+        }
+    end
+    local panel = assert(warbandPanel)
+    local cards = panel.rosterCards
+    panel:Refresh(AT.char)
+    assert(#cards == 4 and cards[1].score:GetText() == "M+ 3,010")
+    assert(not panel.rPrev:IsShown() and panel.rNext:IsShown())
+    assert(cards[1].ilvl:GetText() == "装等 326" and cards[1].vault:GetText() == "低保 0/9")
+    local seen = {}
+    for page = 1, 5 do
+        for _, card in ipairs(cards) do
+            seen[card.character.charKey] = true
+            for _, field in ipairs({"name", "level", "class", "ilvl", "score", "vault"}) do assertFits(card[field]) end
+            assert(card.name:GetWidth() + card.level:GetWidth() + 24 <= card:GetWidth())
+            assert(card.class:GetWidth() + card.ilvl:GetWidth() + 24 <= card:GetWidth())
+            assert(card.score:GetWidth() + card.vault:GetWidth() + 24 <= card:GetWidth())
+            assert(card._point[2] + card:GetWidth() <= 854 - 34)
+        end
+        panel.rNext._scripts.OnClick()
+    end
+    local count = 0
+    for _ in pairs(seen) do count = count + 1 end
+    assert(count == 8 and panel.rosterOffset == 5)
+    assert(panel.rPrev:IsShown() and not panel.rNext:IsShown())
+    cards[4]._scripts.OnEnter(cards[4])
+    cards[4]._scripts.OnLeave(cards[4])
+    cards[4]._scripts.OnClick(cards[4])
+    assert(panel.inspectedKey == cards[4].character.charKey)
+    for i = 1, 6 do panel.rPrev._scripts.OnClick() end
+    assert(panel.rosterOffset == 1 and cards[1].character.isCurrent)
+    assert(not panel.rPrev:IsShown() and panel.rNext:IsShown())
+    for _, line in ipairs(panel.statLines) do assertFits(line) end
+    print("[PASS] HUD score, wide font, warband fields, paging and selection")
+
+    -- Exercise the same callbacks used by the popup, list and detail sheet.
+    local command = SlashCmdList.FOREVERTALE
+    for i = 1, 8 do AT.Grudge.AddTarget({ id = "manual_" .. i, name = "手记" .. i }) end
+    command("rarity add")
+    local popup = assert(_G.ForeverTaleGrudgePopup)
+    local function click(button) button._scripts.OnClick(button, "LeftButton") end
+    local targets = AT.root.grudge.targets
+    local before = #targets
+    click(popup.kindButtons.pet)
+    popup.ebName:SetText("|cffa335ee|Hitem:998771:0:0:0|h[测试小宠物]|h|r")
+    popup.ebItem:SetText("1234")
+    click(popup.btnAdd)
+    assert(popup:IsShown() and #targets == before, "accepted conflicting item IDs")
+    popup.ebItem:SetText("")
+    popup.ebNPC:SetText("271802")
+    popup.ebBoss:SetText("Boss")
+    click(popup.btnAdd)
+    assert(popup:IsShown() and #targets == before, "accepted two counting methods")
+    popup.ebBoss:SetText("")
+    popup.ebInitial:SetText("1")
+    popup.ebRate:SetText("101%")
+    click(popup.btnAdd)
+    assert(popup:IsShown() and #targets == before, "accepted invalid rate")
+    popup.ebRate:SetText("1/2")
+    click(popup.btnAdd)
+    assert(not popup:IsShown() and #targets == before + 1)
+    local added = targets[#targets]
+    assert(added.name == "测试小宠物" and added.itemID == 998771 and added.kind == "pet" and added.npcID == 271802)
+    local list = assert(wondersPanel)
+    assert(list.cdTarget:GetText() == added.name and list.cdEmpty:GetText():find("NPC"))
+    assert(not list.cdRows[1]:IsShown() and not list.cdNext:IsShown())
+    local page = list.grudgePage
+    assert(page > 1 and list.grudgePrev:IsShown() and not list.grudgeShowWon)
+    click(list.grudgePrev)
+    assert(list.grudgePage == page - 1 and list.grudgeNext:IsShown())
+    click(list.grudgeNext)
+    local function findRow()
+        for _, row in ipairs(list.grudgeRows) do if row._target == added then return row end end
+        error("new target missing from selected page")
+    end
+    local row = findRow()
+    click(row)
+    assert(row._selected and list.cdTarget:GetText() == row._target.name)
+    click(row.btnPin)
+    assert(AT.Grudge.GetPinnedTarget() == added)
+    command("rarity +1")
+    local progress = AT.Grudge.GetDropProgress(added)
+    assert(progress.total == 2 and progress.session == 1 and progress.chance == 75)
+    row._scripts.OnEnter(row)
+    row._scripts.OnLeave(row)
+    click(row.btnPin)
+    assert(not AT.Grudge.GetPinnedTarget())
+    click(row.btnDetail)
+    assert(dropPanel._target == added and dropPanel.dropChance:GetText():find("75%", 1, true))
+    assert(dropPanel.periodTotals:GetText():find("今日 1") and dropPanel.k2.value:GetText():find("1 次"))
+    click(dropPanel.btnRate)
+    local ratePopup = _G.ForeverTaleTextInputPopup
+    local function enterRate(rate)
+        ratePopup.eb:SetText(rate)
+        ratePopup.eb._scripts.OnEnterPressed(ratePopup.eb)
+    end
+    enterRate("1/0")
+    assert(ratePopup:IsShown() and added.dropRate == 50)
+    enterRate("1/200")
+    assert(not ratePopup:IsShown() and added.dropRate == 0.5 and dropPanel.dropRate:GetText():find("0.5%", 1, true))
+    click(dropPanel.btnRate)
+    enterRate("")
+    assert(not added.dropRate and dropPanel.dropRate:GetText():find("未设置"))
+    click(dropPanel.btnInitial)
+    enterRate("-2")
+    assert(ratePopup:IsShown() and added.initialCount == 1)
+    enterRate("87")
+    assert(not ratePopup:IsShown() and AT.Grudge.GetDropProgress(added).total == 88)
+    assert(AT.Grudge.GetDropProgress(added).session == 1)
+    AT.UI.CloseDrilldown()
+    click(findRow().btnWin)
+    click(list.grudgeWon)
+    assert(list.grudgeShowWon and added.won and not findRow().btnPlus:IsShown())
+    assert(list.cdEmpty:GetText():find("已获得") and not list.cdRows[1]:IsShown())
+    command("rarity add")
+    popup.ebItem:SetText("998771")
+    click(popup.btnAdd)
+    assert(#targets == before + 1 and list.grudgeShowWon and findRow()._target == added)
+    click(list.grudgeActive)
+    assert(not list.grudgeShowWon)
+    print("[PASS] Rare drop form, paging, pinned attempts, odds, completed targets and deduplication")
+
+    -- Different bosses in the same raid must display their own CD and attempts.
+    local function checkCDPanel()
+        local g = AT.root.grudge
+        local savedTargets, savedCDs = g.targets, g.weeklyCDs
+        g.targets, g.weeklyCDs = {}, {}
+        local first = AT.Grudge.AddTarget({ name = "仇怨的缰绳" })
+        local second = AT.Grudge.AddTarget({ name = "圣所阴郁军马", initialCount = 1200, dropRate = "1%" })
+        assert(first.instance == "统御圣所" and second.instance == first.instance and first.boss ~= second.boss)
+        second.perChar[AT.charKey] = 22
+        local manual = AT.Grudge.AddTarget({ name = "无来源测试" })
+        -- The reported warband has 11 characters, more than two full pages.
+        for i = 1, 3 do
+            local key = "团本追踪者" .. i
+            AT.root.characters[key] = { charKey = key, meta = { name = key, realm = "燃烧军团" } }
+        end
+        for key in pairs(AT.root.characters) do
+            g.weeklyCDs[key] = { weekKey = AT.WeekKey(), targets = { [first.id] = { [16] = "locked" } } }
+        end
+        g.weeklyCDs[AT.charKey].targets[second.id] = { [14] = "open", [15] = "kill", [16] = "locked" }
+        click(list.grudgeActive)
+        local rows, cd = list.grudgeRows, list.cdRows
+        assert(rows[1]._selected and list.cdTitle:GetText():find("全部已刷"))
+        assert(rows[1].sub:GetText():find("11/11") and rows[2].sub:GetText():find("0/11"))
+        click(rows[2])
+        rows[2]._scripts.OnLeave(rows[2])
+        assert(not AT.state.drilldown and rows[2]._selected and not rows[1]._selected)
+        assert(list.cdTarget:GetText() == second.name and list.cdSource:GetText():find(second.boss))
+        assert(cd[1].cnt:GetText() == "贡献 22 次" and cd[1].status:GetText() == "可刷")
+        assert(cd[1].insts:GetText() == "已刷 英雄、史诗" and cd[2].status:GetText():find("待同步"))
+        assert(rows[2].chance:GetText():find(">99.99%", 1, true))
+        assertFits(rows[2].chance)
+        assertFits(rows[2].btnDetail.label)
+        assertFits(cd[2].status)
+        click(list.cdNext)
+        assert(list.cdPage == 2 and list.cdPrev:IsShown() and list.cdNext:IsShown())
+        click(list.cdNext)
+        list:Refresh(AT.char)
+        assert(list.cdPage == 3 and list.cdPrev:IsShown() and not list.cdNext:IsShown())
+        assert(cd[1]:IsShown() and not cd[2]:IsShown() and list.cdTarget:GetText() == second.name)
+        click(list.cdPrev)
+        click(list.cdPrev)
+        for _, lock in pairs(g.weeklyCDs) do
+            lock.targets[second.id] = { [17] = "locked", [14] = "locked", [15] = "locked", [16] = "locked" }
+        end
+        list:Refresh(AT.char)
+        assert(rows[2]._selected and list.cdTitle:GetText():find("全部已刷") and cd[1].status:GetText() == "已刷")
+        assertFits(cd[1].insts)
+        click(list.cdNext)
+        click(rows[3])
+        assert(list.cdPage == 1 and list.cdTarget:GetText() == manual.name)
+        assert(list.cdEmpty:GetText():find("没有自动计次来源") and not cd[1]:IsShown())
+        click(rows[2].btnDetail)
+        assert(dropPanel._target == second)
+        AT.UI.CloseDrilldown()
+        assert(rows[2]._selected and list.cdTarget:GetText() == second.name)
+        click(rows[2].btnDel)
+        assert(rows[1]._selected and list.cdTarget:GetText() == first.name)
+        g.targets, g.weeklyCDs = savedTargets, savedCDs
+        for i = 1, 3 do AT.root.characters["团本追踪者" .. i] = nil end
+    end
+    checkCDPanel()
+    print("[PASS] Selected drop, difficulty details, weekly CD paging, refresh, manual and completed targets")
+
+    do
+        AT.HUD.ClearDropNotices()
+        local sent, previous = {}, C_ChatInfo
+        C_ChatInfo = { SendChatMessage = function(msg, channel)
+            sent[#sent+1] = { msg, channel }
+        end }
+        local t = {name="测试坐骑", id="drop-test"}
+        AT.SetSetting("dropAttemptMessages", false)
+        AT.SetSetting("dropAttemptBanner", true)
+        AT.Grudge.RecordAttempt(t, 0, "boss")
+        local f = ForeverTaleDropNotice
+        assert(f:IsShown() and f.title:GetText() == t.name and #sent == 0)
+        AT.Grudge.RecordAttempt(t, 0, "npc")
+        assert(f.counts:GetText():find("累计 2 次"))
+        AT.HUD.ShowDropNotice({name="第二件"}, "累计 10 次")
+        f.yell._scripts.OnClick()
+        f.yell._scripts.OnClick()
+        assert(#sent == 1 and sent[1][2] == "YELL" and sent[1][1]:find("测试坐骑"))
+        flushTimers()
+        assert(f:IsShown() and f.title:GetText() == "第二件" and f.yell:IsShown())
+        flushTimers()
+        assert(not f:IsShown() and #sent == 1)
+        AT.Grudge.RecordAttempt(t, 0, "manual")
+        assert(not f:IsShown())
+        AT.SetSetting("dropAttemptBanner", false)
+        AT.Grudge.RecordAttempt(t, 0, "boss")
+        assert(not f:IsShown() and #sent == 1)
+        C_ChatInfo = previous
+    end
     print(string.format("[PASS] Full Retail 12.0.1 + 14-Drilldown simulation passed for locale=%s", localeStr))
 end
 

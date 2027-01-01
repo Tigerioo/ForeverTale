@@ -16,6 +16,7 @@ local TRACK_WORLD_ALT = 4 -- Fallback enum value in some 11.x builds
 
 local TRADER_TENDER_ID = 2032
 local hookInstalled = false
+local currencyRevision = 0
 
 -- ============================================================================
 -- 1. L1 Server-Direct Sync (Great Vault 9 Slots, Traveler's Log, Currencies)
@@ -34,10 +35,88 @@ local function GetRewardItemLevelForActivity(act)
     return 0
 end
 
+local function ActivityPoints(row)
+    local points = AT.SafeNumber(row.thresholdContributionAmount, 0)
+    if points <= 0 then points = AT.SafeNumber(row.contributionAmount, 0) end
+    return math.max(0, points)
+end
+
+-- The activity list can be empty during login. Never turn that into a
+-- confirmed zero, or carry a prior month's score into a new reward track.
+local function ReadTradingPost(vault, todo, done)
+    local month = AT.MonthKey()
+    local info = C_PerksActivities and AT.SafeCall(C_PerksActivities.GetPerksActivitiesInfo)
+    if type(info) ~= "table" then info = {} end
+    local track = AT.SafeNumber(info.activePerksMonth, 0)
+    local previous = vault.perks or {}
+    local sameMonth = previous.monthKey == month and
+        (track == 0 or not previous.track or track == previous.track)
+    local cap, points, known = 0, 0, false
+    local incomplete = false
+    local detail = C_PerksActivities and C_PerksActivities.GetPerksActivityInfo
+    local scores = sameMonth and previous.scores or {}
+    if type(info.thresholds) == "table" then
+        for _, th in ipairs(info.thresholds) do
+            if type(th) == "table" then
+                cap = math.max(cap, AT.SafeNumber(th.requiredContributionAmount, 0))
+            end
+        end
+    end
+    if cap == 0 then cap = sameMonth and previous.maxPoints or 1000 end
+    if type(info.activities) == "table" then
+        for _, act in ipairs(info.activities) do
+            if type(act) == "table" then
+                local id = AT.SafeNumber(act.ID, 0)
+                local pts = ActivityPoints(act)
+                if pts == 0 and id > 0 then
+                    local row = AT.SafeCall(detail, id)
+                    if type(row) == "table" and AT.SafeNumber(row.ID, id) == id then
+                        pts = ActivityPoints(row)
+                    end
+                    if pts == 0 then pts = scores[id] or 0 end
+                end
+                if id > 0 and pts > 0 then scores[id] = pts end
+                local completed = AT.SafeBool(act.completed)
+                if pts > 0 then known = true end
+                if completed == nil or (completed and pts == 0) then incomplete = true end
+                if completed then points = points + pts end
+                if todo then
+                    local rec = {
+                        id = id,
+                        name = AT.SafeString(act.activityName, "商栈活动"),
+                        desc = AT.SafeString(act.description, ""),
+                        points = pts,
+                        completed = completed,
+                        tracked = AT.SafeBool(act.tracked) == true,
+                    }
+                    if completed then
+                        table.insert(done, rec)
+                    elseif completed == false then
+                        table.insert(todo, rec)
+                    end
+                end
+            end
+        end
+    end
+    if incomplete and points < cap then known = false end
+    if not known and sameMonth and previous.known then
+        points, known = previous.points, true
+    end
+    vault.perks = {
+        points = known and math.min(cap, points) or 0, maxPoints = cap, known = known, scores = scores,
+        monthKey = month, track = track > 0 and track or sameMonth and previous.track or nil,
+    }
+    return vault.perks
+end
+
 function Vault.RefreshL1()
     if not AT.char then return end
     local v = AT.char.vault
-    v.weekKey = AT.WeekKey()
+    local week = AT.WeekKey()
+    if v.weekKey ~= week then
+        v.slots, v.unlockedCount = { raid = {}, mplus = {}, world = {} }, 0
+    end
+    v.weekKey = week
 
     -- 1A. Great Vault 9-slot matrix (L1)
     if C_WeeklyRewards and type(C_WeeklyRewards.GetActivities) == "function" then
@@ -74,39 +153,15 @@ function Vault.RefreshL1()
             for _, arr in pairs(slots) do
                 table.sort(arr, function(a, b) return (a.index or 0) < (b.index or 0) end)
             end
-            v.slots = slots
-            v.unlockedCount = unlocked
+            if #slots.raid + #slots.mplus + #slots.world > 0 then
+                v.slots = slots
+                v.unlockedCount = unlocked
+            end
         end
     end
 
     -- 1B. Trading Post / Traveler's Log (L1)
-    if C_PerksActivities and type(C_PerksActivities.GetPerksActivitiesInfo) == "function" then
-        local info = AT.SafeCall(C_PerksActivities.GetPerksActivitiesInfo)
-        if type(info) == "table" then
-            local curPts = 0
-            if type(info.activities) == "table" then
-                for _, act in ipairs(info.activities) do
-                    if type(act) == "table" and AT.SafeBool(act.completed) then
-                        curPts = curPts + AT.SafeNumber(act.contributionAmount, 0)
-                    end
-                end
-            end
-            local maxPts = 1000
-            if type(info.thresholds) == "table" then
-                local hi = 0
-                for _, th in ipairs(info.thresholds) do
-                    local req = type(th) == "table" and AT.SafeNumber(th.requiredContributionAmount, 0) or 0
-                    if req > hi then hi = req end
-                end
-                if hi > 0 then maxPts = hi end
-            end
-            v.perks = {
-                points = math.min(maxPts, curPts),
-                maxPoints = maxPts,
-                monthKey = AT.MonthKey(),
-            }
-        end
-    end
+    ReadTradingPost(v)
 
     -- 1C. Trader's Tender & Seasonal Capped Currencies (Crests / Valorstones) (L1)
     if C_CurrencyInfo and type(C_CurrencyInfo.GetCurrencyInfo) == "function" then
@@ -117,29 +172,38 @@ function Vault.RefreshL1()
     end
     if C_CurrencyInfo and type(C_CurrencyInfo.GetCurrencyListSize) == "function" and type(C_CurrencyInfo.GetCurrencyListInfo) == "function" then
         local sz = AT.SafeNumber(AT.SafeCall(C_CurrencyInfo.GetCurrencyListSize), 0)
-        local seasonal = {}
-        for i = 1, math.min(sz, 120) do
+        -- Currency indices can change between frames. Only publish the latest
+        -- complete pass, keeping the previous snapshot while data is unavailable.
+        currencyRevision = currencyRevision + 1
+        local revision = currencyRevision
+        local seasonal, complete = {}, true
+        AT.RunScan("currencies", sz, 12, function(i)
+            if revision ~= currencyRevision then return end
             local ci = AT.SafeCall(C_CurrencyInfo.GetCurrencyListInfo, i)
-            if type(ci) == "table" and not AT.SafeBool(ci.isHeader) then
+            if type(ci) ~= "table" then complete = false return end
+            if not AT.SafeBool(ci.isHeader) then
                 local maxQ = AT.SafeNumber(ci.maxQuantity, 0)
                 local totalMax = AT.SafeNumber(ci.maxWeeklyQuantity, 0)
                 local useTotal = AT.SafeBool(ci.useTotalEarnedForMaxQty) == true
-                if useTotal or (totalMax > 0 and maxQ > 0) then
+                if (useTotal and maxQ > 0) or totalMax > 0 then
                     local name = AT.SafeString(ci.name, "")
                     if name ~= "" then
                         table.insert(seasonal, {
                             name = name,
                             quantity = AT.SafeNumber(ci.quantity, 0),
                             totalEarned = AT.SafeNumber(ci.totalEarned, 0),
-                            maxQuantity = maxQ > 0 and maxQ or totalMax,
+                            maxQuantity = useTotal and maxQ > 0 and maxQ or totalMax,
+                            progress = useTotal and maxQ > 0 and AT.SafeNumber(ci.totalEarned, -1)
+                                or AT.SafeNumber(ci.quantityEarnedThisWeek, -1),
                         })
                     end
                 end
             end
-        end
-        if #seasonal > 0 then
-            v.currencies = seasonal
-        end
+        end, function()
+            if complete and revision == currencyRevision and #seasonal > 0 and AT.SafeNumber(AT.SafeCall(C_CurrencyInfo.GetCurrencyListSize), -1) == sz then
+                v.currencies = seasonal
+            end
+        end)
     end
 
     -- 1D. Gold & Warband Bank Sync (L1)
@@ -256,7 +320,8 @@ end
 -- Scene-Attributed Cashflow Logging (PLAYER_MONEY)
 function Vault.OnMoneyChanged()
     if not AT.char or type(GetMoney) ~= "function" then return end
-    local cur = AT.SafeNumber(AT.SafeCall(GetMoney), 0)
+    local cur = AT.SafeNumber(AT.SafeCall(GetMoney), -1)
+    if cur < 0 then return end
     local prev = AT.state.lastMoney
     AT.state.lastMoney = cur
     AT.char.gold.current = cur
@@ -397,46 +462,15 @@ end
 
 function Vault.GetTradingPostTasks()
     local todo, done = {}, {}
-    local curPts, maxPts = 0, 1000
-    if C_PerksActivities and type(C_PerksActivities.GetPerksActivitiesInfo) == "function" then
-        local info = AT.SafeCall(C_PerksActivities.GetPerksActivitiesInfo)
-        if type(info) == "table" then
-            if type(info.thresholds) == "table" then
-                for _, th in ipairs(info.thresholds) do
-                    local req = type(th) == "table" and AT.SafeNumber(th.requiredContributionAmount, 0) or 0
-                    if req > maxPts then maxPts = req end
-                end
-            end
-            for _, act in ipairs(info.activities or {}) do
-                if type(act) == "table" then
-                    local pts = AT.SafeNumber(act.contributionAmount, 0)
-                    local completed = AT.SafeBool(act.completed) == true
-                    if completed then curPts = curPts + pts end
-                    local rec = {
-                        id = AT.SafeNumber(act.ID, 0),
-                        name = AT.SafeString(act.activityName, "商栈活动"),
-                        desc = AT.SafeString(act.description, ""),
-                        points = pts,
-                        completed = completed,
-                        tracked = AT.SafeBool(act.tracked) == true,
-                    }
-                    if completed then
-                        table.insert(done, rec)
-                    elseif pts > 0 then
-                        table.insert(todo, rec)
-                    end
-                end
-            end
-        end
-    end
+    local perks = ReadTradingPost(AT.char and AT.char.vault or {}, todo, done)
     table.sort(todo, function(a, b)
         if a.points ~= b.points then return a.points > b.points end
         return (a.name or "") < (b.name or "")
     end)
     return {
-        points = math.min(maxPts, curPts),
-        maxPoints = maxPts,
-        remaining = math.max(0, maxPts - curPts),
+        points = perks.points, known = perks.known,
+        maxPoints = perks.maxPoints,
+        remaining = perks.maxPoints - perks.points,
         todo = todo,
         done = done,
     }

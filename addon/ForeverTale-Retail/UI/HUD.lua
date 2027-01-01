@@ -15,7 +15,8 @@ local bannerTimerSeq = 0
 local function ShowHUDTooltip(owner)
     if not GameTooltip or not AT.char then return end
     local c = AT.char
-    local rCnt, mCnt, wCnt = AT.Vault and AT.Vault.GetTrackCounts(c) or 0, 0, 0
+    local rCnt, mCnt, wCnt = 0, 0, 0
+    if AT.Vault then rCnt, mCnt, wCnt = AT.Vault.GetTrackCounts(c) end
     local perks = c.vault and c.vault.perks or { points = 0, maxPoints = 1000 }
     local upgrades = AT.Season and AT.Season.GetUpgradeSuggestions(c) or {}
     local ze = AT.Life and AT.Life.GetCurrentZoneExploration(c) or nil
@@ -37,10 +38,15 @@ local function ShowHUDTooltip(owner)
             0.76, 0.72, 0.65, 0.80, 0.58, 0.98)
     end
     if pinned then
-        local status = pinned.won and "已圆梦！" or string.format("第 %d 次", pinned.attempts or 0)
+        local progress = AT.Grudge.GetDropProgress(pinned)
+        local status = string.format("累计 %d 次 · 本次 %d 次", progress.total, progress.session)
         GameTooltip:AddDoubleLine("钉选怨念：",
             string.format("%s (%s)", pinned.name, status),
             0.76, 0.72, 0.65, 0.96, 0.76, 0.40)
+        if progress.rate then
+            GameTooltip:AddDoubleLine("单次设定 / 累计至少一次",
+                AT.Grudge.FormatPercent(progress.rate) .. " / " .. AT.Grudge.FormatPercent(progress.chance))
+        end
     end
     if ze then
         local zStr = ze.completed and "|TInterface\\RaidFrame\\ReadyCheck-Ready:12:12:0:0|t 全图探索完成"
@@ -61,7 +67,7 @@ function HUD.Build()
     local Charts = AT.Charts
 
     local f = CreateFrame("Button", "ForeverTaleHUD", UIParent, BackdropTemplateMixin and "BackdropTemplate" or nil)
-    f:SetSize(296, 74)
+    f:SetSize(348, 76)
     f:SetClampedToScreen(true)
     f:SetMovable(true)
     f:EnableMouse(true)
@@ -73,26 +79,49 @@ function HUD.Build()
     local pt = AT.GetSetting("hudPoint") or AT.DEFAULT_SETTINGS.hudPoint
     f:SetPoint(pt.point or "TOPRIGHT", UIParent, pt.relPoint or "TOPRIGHT", pt.x or -220, pt.y or -110)
 
-    f.ring = Charts.CreateCircularProgressRing(f, 54)
-    f.ring:SetPoint("LEFT", 10, 0)
+    -- Keep the number and the progress indicator in separate rows. A small
+    -- circular gauge did not have room for both a four-digit score and label.
+    local metric = Charts.CreateCard(f, 88, 58, Charts.COLORS.borderSubtle)
+    metric:SetPoint("LEFT", 10, 0)
+    f.metricLabel = metric:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+    f.metricLabel:SetPoint("TOP", 0, -5)
+    f.metricLabel:SetJustifyH("CENTER")
+    f.metricValue = metric:CreateFontString(nil, "OVERLAY", "GameFontNormalLarge")
+    f.metricValue:SetPoint("TOP", 0, -22)
+    f.metricValue:SetJustifyH("CENTER")
+    local track = metric:CreateTexture(nil, "BORDER")
+    track:SetSize(72, 3)
+    track:SetPoint("BOTTOM", 0, 6)
+    track:SetColorTexture(0.26, 0.22, 0.17, 1)
+    f.progress = metric:CreateTexture(nil, "ARTWORK")
+    f.progress:SetPoint("LEFT", track, "LEFT", 0, 0)
+    function f:SetMetric(label, value, pct, color)
+        AT.VisualViews.FitLine(self.metricLabel, label, 78, 15)
+        AT.VisualViews.FitLine(self.metricValue, value, 78, 22)
+        self.metricValue:SetTextColor(unpack(color))
+        self.progress:SetColorTexture(color[1], color[2], color[3], 1)
+        if pct > 0 then
+            self.progress:SetSize(72 * math.min(100, pct) / 100, 3)
+            self.progress:Show()
+        else
+            self.progress:Hide()
+        end
+    end
 
     f.line1 = f:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
-    f.line1:SetPoint("TOPLEFT", f.ring, "TOPRIGHT", 10, -2)
-    f.line1:SetWidth(212)
+    f.line1:SetPoint("TOPLEFT", metric, "TOPRIGHT", 10, 0)
     f.line1:SetJustifyH("LEFT")
     f.line1:SetWordWrap(false)
     f.line1:SetTextColor(0.96, 0.91, 0.80)
 
     f.line2 = f:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
-    f.line2:SetPoint("TOPLEFT", f.line1, "BOTTOMLEFT", 0, -5)
-    f.line2:SetWidth(212)
+    f.line2:SetPoint("TOPLEFT", metric, "TOPRIGHT", 10, -21)
     f.line2:SetJustifyH("LEFT")
     f.line2:SetWordWrap(false)
     f.line2:SetTextColor(0.92, 0.76, 0.38)
 
     f.line3 = f:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
-    f.line3:SetPoint("TOPLEFT", f.line2, "BOTTOMLEFT", 0, -5)
-    f.line3:SetWidth(212)
+    f.line3:SetPoint("TOPLEFT", metric, "TOPRIGHT", 10, -42)
     f.line3:SetJustifyH("LEFT")
     f.line3:SetWordWrap(false)
     f.line3:SetTextColor(0.64, 0.58, 0.49)
@@ -146,45 +175,47 @@ function HUD.Refresh()
     local view = AT.GetSetting("hudView") or "auto"
     local isSeasonMode = (view == "season") or (view == "auto" and AT.IsMaxLevel(c))
 
+    local function line(font, text)
+        AT.VisualViews.FitLine(font, text, 228, 16)
+    end
     if isSeasonMode then
         local score = (c.season and c.season.score) or 0
         local pct = math.min(100, math.floor((score / 3000) * 100))
-        hudFrame.ring:SetTint({ 0.94, 0.76, 0.36 })
-        hudFrame.ring:SetProgress(c.meta.level, pct, AT.FormatNumber(score), "M+评分")
+        hudFrame:SetMetric("M+ 评分", AT.FormatNumber(score), pct, AT.Charts.COLORS.textGold)
 
         local pinned = AT.Grudge and AT.Grudge.GetPinnedTarget() or nil
         if pinned then
-            hudFrame.line1:SetText(string.format("★ 怨念：%s 第%d次", pinned.name, pinned.attempts or 0))
+            local total = AT.Grudge.GetEffectiveAttempts(pinned, true).total
+            line(hudFrame.line1, string.format("★ %s · %d次", AT.TruncateUTF8(pinned.name, 12), total))
         else
             local ze = AT.Life and AT.Life.GetCurrentZoneExploration(c)
             if ze and not ze.completed then
-                hudFrame.line1:SetText(string.format("◎ %s · 探索 %d/%d", ze.zone, ze.cur, ze.max))
+                line(hudFrame.line1, string.format("◎ %s · 探索 %d/%d", ze.zone, ze.cur, ze.max))
             else
-                hudFrame.line1:SetText(string.format("★ %s · 装等 %d", c.meta.name or "", c.meta.ilvl or 0))
+                line(hudFrame.line1, string.format("★ %s · 装等 %d", c.meta.name or "", c.meta.ilvl or 0))
             end
         end
 
         local perks = c.vault and c.vault.perks or { points = 0, maxPoints = 1000 }
-        hudFrame.line2:SetText(string.format("低保 %d/9 · 商栈 %d/%d",
+        line(hudFrame.line2, string.format("低保 %d/9 · 商栈 %d/%d",
             c.vault.unlockedCount or 0, perks.points or 0, perks.maxPoints or 1000))
-        hudFrame.line3:SetText(string.format("ilvl %d · 本次 %s",
+        line(hudFrame.line3, string.format("装等 %d · 本次 %s",
             c.meta.ilvl or 0, AT.FormatSignedGoldCompact(AT.state.sessionGoldDelta or 0)))
     else
         local xp = AT.SafeNumber(AT.SafeCall(UnitXP, "player"), 0)
         local xpMax = math.max(1, AT.SafeNumber(AT.SafeCall(UnitXPMax, "player"), 1))
         local pct = math.min(100, math.floor((xp / xpMax) * 100))
-        hudFrame.ring:SetTint({ 0.75, 0.48, 0.96 })
-        hudFrame.ring:SetProgress(c.meta.level or 1, pct, string.format("%d%%", pct), string.format("Lv.%d", c.meta.level or 1))
+        hudFrame:SetMetric(string.format("Lv.%d", c.meta.level or 1), string.format("%d%%", pct), pct, AT.Charts.COLORS.textPurple)
 
         local ze = AT.Life and AT.Life.GetCurrentZoneExploration(c)
         if ze then
-            hudFrame.line1:SetText(string.format("%s · 探索 %d/%d", ze.zone, ze.cur, ze.max))
+            line(hudFrame.line1, string.format("%s · 探索 %d/%d", ze.zone, ze.cur, ze.max))
         else
-            hudFrame.line1:SetText(AT.SafeString(AT.SafeCall(GetRealZoneText), "艾泽拉斯"))
+            line(hudFrame.line1, AT.SafeString(AT.SafeCall(GetRealZoneText), "艾泽拉斯"))
         end
-        local _, lvPlayed = AT.Life and AT.Life.GetLivePlayedSeconds(c) or 0, 0
-        hudFrame.line2:SetText(string.format("本级耗时 %s · 装等 %d", AT.FormatShortDuration(lvPlayed), c.meta.ilvl or 0))
-        hudFrame.line3:SetText(string.format("任务 %d · 本次 %s",
+        local _, lvPlayed = AT.Life.GetLivePlayedSeconds(c)
+        line(hudFrame.line2, string.format("本级耗时 %s · 装等 %d", AT.FormatShortDuration(lvPlayed), c.meta.ilvl or 0))
+        line(hudFrame.line3, string.format("任务 %d · 本次 %s",
             AT.state.sessionQuests or 0, AT.FormatSignedGoldCompact(AT.state.sessionGoldDelta or 0)))
     end
 end
@@ -199,6 +230,77 @@ function HUD.SetCombatFade(inCombat)
 end
 
 -- Celebratory Glory Banner (Top Center, auto-hides after 7s)
+-- Separate from the milestone banner: a boss kill can trigger both at once.
+local dropFrame, currentDrop
+local waiting = {}
+
+function HUD.ClearDropNotices()
+    waiting, currentDrop = {}, nil
+    if dropFrame then dropFrame:Hide() end
+end
+
+local function NextDrop()
+    currentDrop = table.remove(waiting, 1)
+    if not currentDrop then dropFrame:Hide() return end
+    local notice = currentDrop
+    dropFrame.title:SetText(notice.name)
+    dropFrame.counts:SetText(notice.counts)
+    dropFrame.yell:Show()
+    dropFrame:Show()
+    C_Timer.After(8, function()
+        if currentDrop == notice then NextDrop() end
+    end)
+end
+
+function HUD.ShowDropNotice(target, counts)
+    if not C_Timer or not C_Timer.After then return end
+    if not dropFrame then
+        local f = CreateFrame("Frame", "ForeverTaleDropNotice", UIParent, BackdropTemplateMixin and "BackdropTemplate" or nil)
+        f:SetSize(484, 72)
+        f:SetPoint("TOP", UIParent, "TOP", 0, -170)
+        f:SetFrameStrata("HIGH")
+        f:EnableMouse(false)
+        AT.Charts.ApplyBox(f, {0.07, 0.05, 0.04, 0.96}, AT.Charts.COLORS.borderBright, 1)
+        AT.Charts.AddGoldCorners(f, 10, 2)
+        f.title = f:CreateFontString(nil, "OVERLAY", "GameFontNormalLarge")
+        f.title:SetPoint("TOPLEFT", 16, -12)
+        f.title:SetWidth(352)
+        f.title:SetJustifyH("LEFT")
+        f.title:SetWordWrap(false)
+        f.counts = f:CreateFontString(nil, "OVERLAY", "GameFontHighlightLarge")
+        f.counts:SetPoint("BOTTOMLEFT", 16, 12)
+        f.counts:SetTextColor(1, 0.84, 0.4)
+        f.yell = AT.Charts.CreatePillButton(f, "大喊 /y", 86, 30, function()
+            local notice = currentDrop
+            if not notice or notice.sent or not AT.GetSetting("dropAttemptBanner") then return end
+            local send = C_ChatInfo and C_ChatInfo.SendChatMessage or SendChatMessage
+            notice.sent = true
+            local ok, result = pcall(send, "「" .. notice.name .. "」" .. notice.counts, "YELL")
+            if ok and result ~= false then
+                f.yell:Hide()
+            else
+                notice.sent = false
+                AT.Print("大喊未能发送，计次已保留。")
+            end
+        end, true)
+        f.yell:SetPoint("RIGHT", -16, 0)
+        dropFrame = f
+    end
+    local name = AT.TruncateUTF8(target.name:gsub("[|%c]", ""), 32)
+    local notice = { target = target, name = name, counts = counts }
+    -- Repeated attempts on one target replace its stale countdown.
+    if currentDrop and currentDrop.target == target then
+        table.insert(waiting, 1, notice)
+        NextDrop()
+        return
+    end
+    for i, queued in ipairs(waiting) do
+        if queued.target == target then waiting[i] = notice return end
+    end
+    table.insert(waiting, notice)
+    if not currentDrop then NextDrop() end
+end
+
 function HUD.ShowBanner(title, subtitle, accent)
     if not AT.GetSetting("alertBanner") then return end
     local Charts = AT.Charts
@@ -268,6 +370,7 @@ function HUD.BuildMinimapButton()
     local btn = CreateFrame("Button", "ForeverTaleMinimapButton", Minimap)
     btn:SetSize(31, 31)
     btn:SetFrameStrata("MEDIUM")
+    btn:EnableMouse(true)
     btn:RegisterForClicks("LeftButtonUp", "RightButtonUp")
     btn:RegisterForDrag("LeftButton")
 
@@ -289,19 +392,29 @@ function HUD.BuildMinimapButton()
     end
     UpdatePos()
 
+    -- A minimap drawer can reparent the button or install its own update script.
+    local function UpdateDrag(self)
+        if self:GetScript("OnUpdate") ~= UpdateDrag then return end
+        if not Minimap or self:GetParent() ~= Minimap then
+            self:SetScript("OnUpdate", nil)
+            return
+        end
+        local mx, my = Minimap:GetCenter()
+        if not mx or not my then return end
+        local cx, cy = GetCursorPosition()
+        local scale = Minimap:GetEffectiveScale() or 1
+        cx, cy = cx / scale, cy / scale
+        local deg = math.deg(math.atan2(cy - my, cx - mx))
+        AT.SetSetting("minimapAngle", deg)
+        UpdatePos()
+    end
     btn:SetScript("OnDragStart", function(self)
-        self:SetScript("OnUpdate", function()
-            local mx, my = Minimap:GetCenter()
-            local cx, cy = GetCursorPosition()
-            local scale = Minimap:GetEffectiveScale() or 1
-            cx, cy = cx / scale, cy / scale
-            local deg = math.deg(math.atan2(cy - my, cx - mx))
-            AT.SetSetting("minimapAngle", deg)
-            UpdatePos()
-        end)
+        if Minimap and self:GetParent() == Minimap and not self:GetScript("OnUpdate") then
+            self:SetScript("OnUpdate", UpdateDrag)
+        end
     end)
     btn:SetScript("OnDragStop", function(self)
-        self:SetScript("OnUpdate", nil)
+        if self:GetScript("OnUpdate") == UpdateDrag then self:SetScript("OnUpdate", nil) end
     end)
     btn:SetScript("OnClick", function(_, b)
         if b == "RightButton" then

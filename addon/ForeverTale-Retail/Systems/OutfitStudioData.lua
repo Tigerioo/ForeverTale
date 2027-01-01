@@ -405,7 +405,7 @@ end
 function Studio.CaptureSnapshot(reason, force)
     if not AT.char then return nil end
     if AT.Warband and AT.Warband.SyncCurrentCharacterDetails then
-        AT.Warband.SyncCurrentCharacterDetails()
+        if AT.Warband.SyncCurrentCharacterDetails() == false then return nil end
     end
     AT.char.snapshots = AT.char.snapshots or {}
     local snaps = AT.char.snapshots

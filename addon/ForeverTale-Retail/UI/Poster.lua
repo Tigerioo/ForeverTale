@@ -189,8 +189,13 @@ function Poster.ApplyCleanMode()
     end
 end
 
+function Poster.RefreshIfVisible()
+    if frame and frame:IsShown() then Poster.Refresh() end
+end
+
 function Poster.Refresh()
     if not frame then return end
+    AT.EnsureJournalData()
     local c = AT.GetCharacter()
     if not c then return end
     local Charts = AT.Charts

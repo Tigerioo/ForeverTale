@@ -7,15 +7,31 @@ local L = AT.L
 local Warband = {}
 AT.Warband = Warband
 
-function Warband.GetRoster()
+local function PlayedSeconds(c)
+    return AT.Life and AT.Life.GetLivePlayedSeconds(c) or (c.meta.playedTotal or 0)
+end
+
+-- Stamps and summary labels do not need a sorted roster or per-boss history.
+function Warband.GetTotals()
+    local bank = (AT.root and AT.root.warband and AT.root.warband.bankGold) or 0
+    local count, gold, played = 0, bank, 0
+    for _, c in pairs((AT.root and AT.root.characters) or {}) do
+        if type(c) == "table" and type(c.meta) == "table" then
+            count = count + 1
+            gold = gold + ((c.gold and c.gold.current) or 0)
+            played = played + PlayedSeconds(c)
+        end
+    end
+    return { charCount = count, bankGold = bank, totalGold = gold, totalPlayed = played }
+end
+
+function Warband.GetRoster(skipGrudges)
     local list = {}
     if not AT.root or not AT.root.characters then return list end
     local wk = AT.WeekKey()
-    local grudgeTargets = (AT.root.grudge and AT.root.grudge.targets) or {}
-    local activeGrudgeCount = 0
-    for _, t in ipairs(grudgeTargets) do
-        if not t.won then activeGrudgeCount = activeGrudgeCount + 1 end
-    end
+    local maxLevel = AT.GetMaxLevel()
+    local grudgeSummary = not skipGrudges and AT.Grudge and AT.Grudge.GetSummary()
+    local grudgeTargets = not skipGrudges and AT.root.grudge and AT.root.grudge.targets or {}
 
     for charKey, c in pairs(AT.root.characters) do
         if type(c) == "table" and type(c.meta) == "table" then
@@ -28,20 +44,12 @@ function Warband.GetRoster()
                 vaultTotal = c.vault.unlockedCount or (rCnt + mCnt + wCnt)
             end
 
-            local grudgeSummary = AT.Grudge and AT.Grudge.GetSummary and AT.Grudge.GetSummary() or nil
             local postGrudge = (AT.root.grudge and AT.root.grudge.perCharRuns and AT.root.grudge.perCharRuns[charKey]) or 0
             local grudgeRuns = math.max(postGrudge, (grudgeSummary and grudgeSummary.perCharTotal and grudgeSummary.perCharTotal[charKey]) or 0)
-            local cdInfo = AT.root.grudge and AT.root.grudge.weeklyCDs and AT.root.grudge.weeklyCDs[charKey]
-            local cdDone = 0
-            if cdInfo and cdInfo.weekKey == wk and cdInfo.instances then
-                for _, t in ipairs(grudgeTargets) do
-                    if not t.won and t.instance ~= "" and cdInfo.instances[t.instance] then
-                        cdDone = cdDone + 1
-                    end
-                end
+            local cdRemain = 0
+            for _, t in ipairs(grudgeTargets) do
+                if AT.Grudge.GetWeeklyCDState(t, charKey, wk) == "available" then cdRemain = cdRemain + 1 end
             end
-            local cdRemain = math.max(0, activeGrudgeCount - cdDone)
-            local playedTotal = AT.Life and AT.Life.GetLivePlayedSeconds(c) or (c.meta.playedTotal or 0)
 
             table.insert(list, {
                 charKey = charKey,
@@ -57,12 +65,12 @@ function Warband.GetRoster()
                 vaultWorld = wCnt,
                 vaultTotal = vaultTotal,
                 gold = (c.gold and c.gold.current) or 0,
-                playedTotal = playedTotal,
+                playedTotal = PlayedSeconds(c),
                 grudgeRuns = grudgeRuns,
                 cdRemain = cdRemain,
                 lastLoginAt = c.meta.lastLoginAt or 0,
                 isCurrent = (charKey == AT.charKey),
-                isMax = (c.meta.level or 1) >= AT.GetMaxLevel(),
+                isMax = (c.meta.level or 1) >= maxLevel,
             })
         end
     end
@@ -147,12 +155,18 @@ function Warband.SyncCurrentCharacterDetails()
     if not AT.char then return end
     AT.char.armory = AT.char.armory or { slots = {}, professions = {}, updatedAt = 0 }
 
+    local complete = true
+    AT.state.pendingGear = {}
     -- 1. 16 Equipped Gear Slots (link + itemID + real icon + detailed ilvl + quality)
     if type(GetInventoryItemLink) == "function" then
         local slots = {}
         for _, sp in ipairs(Warband.GEAR_SLOTS) do
             local link = AT.SafeString(AT.SafeCall(GetInventoryItemLink, "player", sp.id), "")
-            if link ~= "" then
+            local equipped = AT.SafeNumber(AT.SafeCall(GetInventoryItemID, "player", sp.id), 0)
+            if link == "" and equipped > 0 then
+                complete = false
+                AT.state.pendingGear[equipped] = true
+            elseif link ~= "" then
                 local itemName = link:match("%[(.-)%]") or ""
                 local itemID = tonumber(link:match("item:(%d+)")) or 0
                 local icon = 0
@@ -184,6 +198,11 @@ function Warband.SyncCurrentCharacterDetails()
                     quality = AT.SafeNumber(AT.SafeCall(GetInventoryItemQuality, "player", sp.id), quality)
                 end
 
+                if ilvl == 0 and itemID > 0 then
+                    AT.state.pendingGear[itemID] = true
+                    local prior = AT.char.armory.slots and AT.char.armory.slots[sp.id]
+                    if prior and prior.link == link then ilvl = prior.ilvl or 0 end
+                end
                 slots[sp.id] = {
                     slotID = sp.id,
                     label = sp.label,
@@ -196,14 +215,14 @@ function Warband.SyncCurrentCharacterDetails()
                 }
             end
         end
-        AT.char.armory.slots = slots
+        if complete then AT.char.armory.slots = slots end
     end
 
     -- 2. Primary Professions (with real profession icons)
     if type(GetProfessions) == "function" and type(GetProfessionInfo) == "function" then
         local p1, p2 = AT.SafeCall(GetProfessions)
         local profs = {}
-        for _, pidx in ipairs({ p1, p2 }) do
+        for _, pidx in ipairs({ p1 or false, p2 or false }) do
             if type(pidx) == "number" and pidx > 0 then
                 local pname, picon, skillLv, maxLv = AT.SafeCall(GetProfessionInfo, pidx)
                 pname = AT.SafeString(pname, "")
@@ -219,7 +238,8 @@ function Warband.SyncCurrentCharacterDetails()
         end
         AT.char.armory.professions = profs
     end
-    AT.char.armory.updatedAt = AT.Now()
+    if complete then AT.char.armory.updatedAt = AT.Now() end
+    return complete
 end
 
 function Warband.GetCharacterInspection(charKey)
@@ -256,12 +276,11 @@ function Warband.GetCharacterInspection(charKey)
         })
     end
     local wk = AT.WeekKey()
-    local cdInfo = AT.root and AT.root.grudge and AT.root.grudge.weeklyCDs and AT.root.grudge.weeklyCDs[c.charKey]
     local grudgeCDs = {}
     for _, t in ipairs((AT.root and AT.root.grudge and AT.root.grudge.targets) or {}) do
-        if not t.won and t.instance ~= "" then
-            local locked = cdInfo and cdInfo.weekKey == wk and cdInfo.instances and cdInfo.instances[t.instance] == true
-            table.insert(grudgeCDs, { name = t.name, instance = t.instance, locked = locked })
+        local state = AT.Grudge.GetWeeklyCDState(t, c.charKey, wk)
+        if state then
+            table.insert(grudgeCDs, { name = t.name, instance = t.instance, locked = state == "done", state = state })
         end
     end
     return {

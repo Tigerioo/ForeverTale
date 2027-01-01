@@ -8,7 +8,7 @@ _G.ForeverTale = AT
 AT.ADDON_NAME = ADDON_NAME or "ForeverTale"
 AT.BRAND_ZH = "艾泽拉斯永恒手账"
 AT.BRAND_EN = "ForeverTale"
-AT.VERSION = "0.4.0"
+AT.VERSION = "0.4.5"
 AT.SCHEMA_VERSION = 4
 AT.MEDIA_PATH = "Interface\\AddOns\\ForeverTale\\Media\\"
 AT.LOGO_TEXTURE = AT.MEDIA_PATH .. "Logo.tga"
@@ -25,6 +25,7 @@ AT.L = setmetatable({}, {
 
 AT.state = {
     initialized = false,
+    perf = { scanPeak = 0 },
     sessionStart = 0,
     sessionGoldDelta = 0,
     sessionQuests = 0,
@@ -63,9 +64,6 @@ AT.state = {
 -- ============================================================================
 
 function AT.IsSafeValue(v)
-    if v == nil then
-        return true
-    end
     if type(issecretvalue) == "function" then
         local ok, secret = pcall(issecretvalue, v)
         return ok and not secret
@@ -73,15 +71,18 @@ function AT.IsSafeValue(v)
     return true
 end
 
+-- A nil texture or other optional result must not hide later return values.
+-- Lua 5.1's table length is undefined across holes, so forward the tuple intact.
+local function SafeResults(ok, ...)
+    if ok then return ... end
+    return nil
+end
+
 function AT.SafeCall(fn, ...)
     if type(fn) ~= "function" then
         return nil
     end
-    local results = { pcall(fn, ...) }
-    if not results[1] then
-        return nil
-    end
-    return unpack(results, 2)
+    return SafeResults(pcall(fn, ...))
 end
 
 function AT.SafeString(v, fallback)
@@ -359,6 +360,9 @@ AT.DEFAULT_SETTINGS = {
     hudPoint = { point = "TOPRIGHT", relPoint = "TOPRIGHT", x = -220, y = -110 },
     alertBanner = true,
     alertSound = true,
+    dropTooltips = true,
+    dropAttemptMessages = true,
+    dropAttemptBanner = true,
     alertExploreRadar = true,
     autoScreenshot = false,
     autoShotGrudge = true,
@@ -458,7 +462,6 @@ local function CreateCharacterRecord(charKey, name, realm, className, classFile,
         },
         life = {
             renown = {},
-            exaltedCount = 0,
             stats = {
                 quests = 0,
                 deaths = 0,
@@ -622,10 +625,10 @@ function AT.RefreshBasicMeta()
         if eq > 0 then AT.char.meta.ilvlEquipped = math.floor(eq + 0.5) end
     end
     if type(GetMoney) == "function" then
-        local money = AT.SafeNumber(AT.SafeCall(GetMoney), 0)
-        AT.char.gold.current = money
-        if AT.state.lastMoney == nil then
-            AT.state.lastMoney = money
+        local money = AT.SafeNumber(AT.SafeCall(GetMoney), -1)
+        if money >= 0 then
+            AT.char.gold.current = money
+            if AT.state.lastMoney == nil then AT.state.lastMoney = money end
         end
     end
     AT.char.meta.lastWeekKey = AT.WeekKey()
@@ -711,6 +714,83 @@ function AT.TryAutoScreenshot(eventSettingKey)
     return false
 end
 
+-- Long scans share one frame budget. Finish the current pass before running
+-- the latest pending request, even if notifications arrive faster than we scan.
+local scans, scanOrder = {}, {}
+local pumpScheduled = false
+local onIdle = {}
+
+function AT.AfterScans(callback)
+    if pumpScheduled then onIdle[callback] = true else callback() end
+end
+
+local function RunBatch(job, deadline)
+    for _ = 1, job.batch do
+        if job.step() then
+            job.commit()
+            AT.ScheduleRefresh()
+            return true
+        end
+        if deadline and GetTimePreciseSec() >= deadline then break end
+    end
+end
+
+local function PumpScans()
+    local start = type(GetTimePreciseSec) == "function" and GetTimePreciseSec()
+    local deadline = start and start + 0.0015
+    for _ = 1, #scanOrder do
+        local key = table.remove(scanOrder, 1)
+        local job = scans[key]
+        local ok, done = pcall(RunBatch, job, deadline)
+        if not ok or done then scans[key] = job.followup end
+        if scans[key] then scanOrder[#scanOrder + 1] = key end
+        if not ok and type(geterrorhandler) == "function" then geterrorhandler()(done) end
+        if deadline and GetTimePreciseSec() >= deadline then break end
+    end
+    if start then
+        AT.state.perf.scanPeak = math.max(AT.state.perf.scanPeak, GetTimePreciseSec() - start)
+    end
+    pumpScheduled = #scanOrder > 0
+    if pumpScheduled then
+        C_Timer.After(0, PumpScans)
+    else
+        local finished = onIdle
+        onIdle = {}
+        for callback in pairs(finished) do callback() end
+    end
+end
+
+-- One step may be a single criterion or the next category. The step returns
+-- true when the complete result is ready to publish, including empty scans.
+function AT.RunSteps(key, batch, step, commit)
+    if not C_Timer or type(C_Timer.After) ~= "function" then
+        repeat until step()
+        commit()
+        AT.ScheduleRefresh()
+        return
+    end
+    local job = { batch = batch, step = step, commit = commit }
+    if scans[key] then
+        scans[key].followup = job
+        return
+    end
+    scanOrder[#scanOrder + 1] = key
+    scans[key] = job
+    if not pumpScheduled then
+        pumpScheduled = true
+        C_Timer.After(0, PumpScans)
+    end
+end
+
+function AT.RunScan(key, count, batch, visit, commit)
+    local index = 0
+    AT.RunSteps(key, batch, function()
+        index = index + 1
+        if index <= count then visit(index) end
+        return index >= count
+    end, commit)
+end
+
 function AT.ScheduleRefresh()
     if AT.state.pendingRefresh then return end
     AT.state.pendingRefresh = true
@@ -718,6 +798,9 @@ function AT.ScheduleRefresh()
         AT.state.pendingRefresh = false
         if AT.UI and AT.UI.RefreshIfVisible then
             pcall(AT.UI.RefreshIfVisible)
+        end
+        if AT.Poster and AT.Poster.RefreshIfVisible then
+            pcall(AT.Poster.RefreshIfVisible)
         end
         if AT.HUD and AT.HUD.Refresh then
             pcall(AT.HUD.Refresh)

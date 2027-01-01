@@ -466,7 +466,7 @@ UI.RegisterDrilldown("warband_inspect", function(parent)
             { "随身金币", AT.FormatGoldCompact((ch.gold and ch.gold.current) or 0), { 0.95, 0.80, 0.45 } },
             { "大秘境评分", AT.FormatNumber((ch.season and ch.season.score) or 0), { 0.43, 0.90, 0.60 } },
             { "商栈币", AT.FormatNumber((ch.vault and ch.vault.tender) or 0) .. " 枚", { 0.45, 0.89, 0.85 } },
-            { crest and AT.TruncateUTF8(crest.name, 6) or "赛季纹章", crest and string.format("%d/%d", crest.quantity or 0, crest.maxQuantity or 0) or "--", { 0.78, 0.56, 0.98 } },
+            { crest and AT.TruncateUTF8(crest.name, 6) or "赛季纹章", crest and (crest.progress or -1) >= 0 and string.format("%d/%d", crest.progress, crest.maxQuantity or 0) or "--", { 0.78, 0.56, 0.98 } },
         }
         for i = 1, 4 do
             self.currRows[i].l:SetText(currList[i][1])
@@ -479,7 +479,7 @@ UI.RegisterDrilldown("warband_inspect", function(parent)
             local cd = info.grudgeCDs[i]
             if cd then
                 cr.l:SetText(cd.instance .. " · " .. cd.name)
-                cr.r:SetText(cd.locked and (UI.CHECK_ICON .. " 已刷") or "○ 可刷")
+                cr.r:SetText(cd.state == "unknown" and "待同步" or cd.locked and (UI.CHECK_ICON .. " 已刷") or "○ 可刷")
                 cr.r:SetTextColor(cd.locked and 0.43 or 0.95, cd.locked and 0.90 or 0.80, cd.locked and 0.60 or 0.45)
                 cr:Show()
             else

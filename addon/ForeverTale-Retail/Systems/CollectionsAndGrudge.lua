@@ -14,17 +14,20 @@ AT.Grudge = Grudge
 Grudge.PRESETS = {
     {
         id = "invincible",
+        mapID = 631,
         name = "无敌的缰绳",
         instance = "冰冠堡垒",
         boss = "巫妖王",
         bossAliases = { "巫妖王", "Lich King" },
         diffFilter = { "25", "英雄", "Heroic" }, -- Drops only on 25H!
+        difficultyID = 6,
         encounterID = 1106,
         mountID = 363,
         itemID = 50818,
     },
     {
         id = "mimiron",
+        mapID = 603,
         name = "米米尔隆的头部",
         instance = "奥杜尔",
         boss = "尤格-萨隆",
@@ -35,6 +38,7 @@ Grudge.PRESETS = {
     },
     {
         id = "ashes",
+        mapID = 550,
         name = "奥的灰烬",
         instance = "风暴要塞",
         boss = "凯尔萨斯·逐日者",
@@ -45,7 +49,8 @@ Grudge.PRESETS = {
     },
     {
         id = "midnight_kara",
-        name = "午夜的永恒缰绳",
+        mapID = 1651,
+        name = "午夜的不朽缰绳",
         instance = "重返卡拉赞",
         boss = "猎手阿图门",
         bossAliases = { "阿图门", "Attumen" },
@@ -55,6 +60,7 @@ Grudge.PRESETS = {
     },
     {
         id = "astral_serpent",
+        mapID = 1008,
         name = "星光云端翔龙",
         instance = "魔古山宝库",
         boss = "伊拉贡",
@@ -65,16 +71,19 @@ Grudge.PRESETS = {
     },
     {
         id = "gmod",
-        name = "幽冥铁幼龙 (G.M.O.D.)",
+        mapID = 2070,
+        difficulties = { 17, 14, 15, 16 },
+        name = "加氏灭世机甲 (G.M.O.D.)",
         instance = "达萨罗之战",
-        boss = "大工匠梅卡托克",
+        boss = "梅卡托克（随机团为吉安娜）",
         bossAliases = { "梅卡托克", "吉安娜", "Mekkatorque", "Jaina" },
         encounterID = 2276,
-        mountID = 1219,
+        mountID = 1217,
         itemID = 166518,
     },
     {
         id = "fiery_warhorse",
+        mapID = 532,
         name = "炽热战马",
         instance = "卡拉赞",
         boss = "猎手阿图门",
@@ -85,14 +94,57 @@ Grudge.PRESETS = {
     },
     {
         id = "sylvanas_vengeance",
-        name = "复仇的缰绳",
+        mapID = 2450,
+        name = "仇怨的缰绳",
+        aliases = { "仇怨", "Vengeance", "Vengeance's Reins" },
         instance = "统御圣所",
         boss = "希尔瓦娜斯·风行者",
-        bossAliases = { "希尔瓦娜斯", "Sylvanas" },
+        bossAliases = { "希尔瓦娜斯", "Sylvanas", "Sylvanas Windrunner" },
         diffFilter = { "史诗", "Mythic" }, -- Drops only on Mythic!
+        difficultyID = 16,
         encounterID = 2435,
         mountID = 1471,
         itemID = 186642,
+    },
+    {
+        id = "anurelos",
+        name = "阿努雷洛丝，烈焰启迪",
+        aliases = { "阿努雷洛丝，烈焰启迪的缰绳", "Anu'relos, Flame's Guidance", "Reins of Anu'relos, Flame's Guidance" },
+        instance = "阿梅达希尔，梦境之愿",
+        mapID = 2549,
+        boss = "火光之龙菲莱克",
+        bossAliases = { "菲莱克", "Fyrakk", "Fyrakk the Blazing" },
+        difficultyID = 16,
+        diffFilter = { "史诗", "Mythic" },
+        encounterID = 2677,
+        mountID = 1818,
+        itemID = 210061,
+    },
+    {
+        id = "sanctum_gloomcharger",
+        name = "圣所阴郁军马",
+        aliases = { "圣所阴郁军马的缰绳", "Sanctum Gloomcharger", "Sanctum Gloomcharger's Reins" },
+        instance = "统御圣所",
+        mapID = 2450,
+        boss = "九武神",
+        bossAliases = { "九武神", "The Nine" },
+        difficulties = { 17, 14, 15, 16 },
+        encounterID = 2429,
+        mountID = 1500,
+        itemID = 186656,
+    },
+    {
+        id = "prototype_asmr",
+        name = "原型A.S.M.R.",
+        aliases = { "Prototype A.S.M.R." },
+        instance = "解放安德麦",
+        mapID = 2769,
+        boss = "铬武大王加里维克斯",
+        bossAliases = { "铬武大王加里维克斯", "Chrome King Gallywix" },
+        difficulties = { 17, 14, 15, 16 },
+        encounterID = 3016,
+        mountID = 2507,
+        itemID = 236960,
     },
 }
 
@@ -100,68 +152,72 @@ Grudge.PRESETS = {
 -- 1. L1 Collections Sync (Mounts, Transmog, Battle Pets, Toys)
 -- ============================================================================
 
-function Grudge.RefreshCollectionsL1()
+function Grudge.RefreshCollectionsL1(dirty)
     if not AT.char then return end
     local col = AT.char.collections
+    dirty = dirty or { full = true }
+    Grudge.InvalidateCaches(dirty)
 
     -- Mounts (L1)
-    if C_MountJournal and type(C_MountJournal.GetMountIDs) == "function" and type(C_MountJournal.GetMountInfoByID) == "function" then
+    if (dirty.full or dirty.mounts) and C_MountJournal and type(C_MountJournal.GetMountIDs) == "function" and type(C_MountJournal.GetMountInfoByID) == "function" then
         local ids = AT.SafeCall(C_MountJournal.GetMountIDs)
         if type(ids) == "table" and #ids > 0 then
-            local owned, total = 0, 0
-            for _, mid in ipairs(ids) do
+            local owned, total, complete = 0, 0, true
+            AT.RunScan("mounts", #ids, 80, function(i)
+                local mid = ids[i]
                 local _, _, _, _, _, _, _, _, _, hideOnChar, isCollected = AT.SafeCall(C_MountJournal.GetMountInfoByID, mid)
+                if AT.SafeBool(isCollected) == nil then complete = false return end
                 if not AT.SafeBool(hideOnChar) then
                     total = total + 1
                     if AT.SafeBool(isCollected) then
                         owned = owned + 1
                     end
                 end
-            end
-            col.mounts = owned
-            col.mountsTotal = total
+            end, function()
+                if not complete then return end
+                col.mounts = owned
+                col.mountsTotal = total
+                Grudge.ReconcileOwnedMounts()
+            end)
         end
     end
 
     -- Transmog Appearances (L1 safe count)
-    if C_TransmogCollection and type(C_TransmogCollection.GetCategoryCollectedCount) == "function" then
+    if (dirty.full or dirty.transmog) and C_TransmogCollection and type(C_TransmogCollection.GetCategoryCollectedCount) == "function" then
         local owned, total = 0, 0
-        for catID = 1, 29 do
+        AT.RunScan("transmog", 29, 4, function(catID)
             local c = AT.SafeNumber(AT.SafeCall(C_TransmogCollection.GetCategoryCollectedCount, catID), 0)
             local t = AT.SafeNumber(AT.SafeCall(C_TransmogCollection.GetCategoryTotal, catID), 0)
             owned = owned + c
             total = total + t
-        end
-        if total > 0 then
-            col.transmog = owned
-            col.transmogTotal = total
-        end
+        end, function()
+            if total > 0 then
+                col.transmog = owned
+                col.transmogTotal = total
+            end
+        end)
     end
 
     -- Battle Pets (L1)
-    if C_PetJournal and type(C_PetJournal.GetNumPets) == "function" then
+    if (dirty.full or dirty.pets) and C_PetJournal and type(C_PetJournal.GetNumPets) == "function" then
         local numTotal, numOwned = AT.SafeCall(C_PetJournal.GetNumPets)
-        numTotal = AT.SafeNumber(numTotal, 0)
-        numOwned = AT.SafeNumber(numOwned, 0)
-        if numTotal > 0 or numOwned > 0 then
+        numTotal = AT.SafeNumber(numTotal, -1)
+        numOwned = AT.SafeNumber(numOwned, -1)
+        if numTotal > 0 and numOwned >= 0 then
             col.pets = numOwned
             col.petsTotal = math.max(numTotal, numOwned)
         end
     end
 
     -- Toys (L1)
-    if C_ToyBox and type(C_ToyBox.GetNumLearnedDisplayedToys) == "function" then
-        local learned = AT.SafeNumber(AT.SafeCall(C_ToyBox.GetNumLearnedDisplayedToys), 0)
+    if (dirty.full or dirty.toys) and C_ToyBox and type(C_ToyBox.GetNumLearnedDisplayedToys) == "function" then
+        local learned = AT.SafeNumber(AT.SafeCall(C_ToyBox.GetNumLearnedDisplayedToys), -1)
         local total = AT.SafeNumber(AT.SafeCall(C_ToyBox.GetNumTotalDisplayedToys), 0)
-        if total > 0 or learned > 0 then
+        if total > 0 and learned >= 0 then
             col.toys = learned
             col.toysTotal = math.max(total, learned)
         end
     end
-
-    -- Auto-check if any active tracked mount was already collected + sync Blizzard historical boss kills!
-    Grudge.ReconcileOwnedMounts()
-    Grudge.SyncOfficialBossKills()
 end
 
 -- Safe 12.0 Player Housing Deferred Probe
@@ -174,20 +230,13 @@ function Grudge.SafeProbeHousing()
             return
         end
     end
-    if C_HousingCatalog and type(C_HousingCatalog.GetNumCollectedDecor) == "function" then
-        local cnt = AT.SafeNumber(AT.SafeCall(C_HousingCatalog.GetNumCollectedDecor), -1)
-        if cnt >= 0 then
-            AT.char.collections.housing = cnt
-            AT.char.collections.housingSyncedAt = AT.Now()
-            AT.ScheduleRefresh()
-        end
-    elseif C_Housing and type(C_Housing.GetDecorCollectionCount) == "function" then
-        local cnt = AT.SafeNumber(AT.SafeCall(C_Housing.GetDecorCollectionCount), -1)
-        if cnt >= 0 then
-            AT.char.collections.housing = cnt
-            AT.char.collections.housingSyncedAt = AT.Now()
-            AT.ScheduleRefresh()
-        end
+    local read = C_HousingCatalog and (C_HousingCatalog.GetDecorTotalOwnedCount or C_HousingCatalog.GetNumCollectedDecor)
+        or C_Housing and C_Housing.GetDecorCollectionCount
+    local cnt = AT.SafeNumber(AT.SafeCall(read), -1)
+    if cnt >= 0 then
+        AT.char.collections.housing = cnt
+        AT.char.collections.housingSyncedAt = AT.Now()
+        AT.ScheduleRefresh()
     end
 end
 
@@ -195,11 +244,75 @@ end
 -- 2. L2 Cross-Warband Grudge Tracker Management & Event Hooks
 -- ============================================================================
 
+local presetsByID, byMount, byItem, byName = {}, {}, {}, {}
+local function NameKey(name)
+    return (name:lower():gsub("，", ","):gsub("’", "'"):gsub("%s+", ""))
+end
+for _, p in ipairs(Grudge.PRESETS) do
+    presetsByID[p.id], byMount[p.mountID], byItem[p.itemID] = p, p, p
+    byName[NameKey(p.name)] = p
+    for _, alias in ipairs(p.aliases or {}) do byName[NameKey(alias)] = p end
+end
+
+function Grudge.GetPreset(t)
+    return presetsByID[t.sourcePreset or t.id]
+end
+
+-- Older journal rows used mount_<id> or a custom ID. Keep that key (also used
+-- by pins and official history), the player's label, and any explicit source.
+local function BindDropSource(t)
+    if (t.npcID or 0) > 0 or t.kind == "pet" or t.kind == "toy" then return end
+    local p = Grudge.GetPreset(t) or byMount[t.mountID] or byItem[t.itemID]
+    if not p and (t.mountID or 0) == 0 and (t.itemID or 0) == 0 then
+        p = byName[NameKey(t.name or "")]
+    end
+    if not p or ((t.itemID or 0) > 0 and p.itemID ~= t.itemID)
+        or ((t.mountID or 0) > 0 and p.mountID ~= t.mountID) then return end
+    if not Grudge.GetPreset(t) then
+        if (t.encounterID or 0) > 0 and t.encounterID ~= p.encounterID then return end
+        if (t.encounterID or 0) == 0 and (t.boss or "") ~= "" and t.boss ~= p.boss then
+            local matched = false
+            for _, name in ipairs(p.bossAliases) do if name == t.boss then matched = true; break end end
+            if not matched then return end
+        end
+    end
+    t.sourcePreset, t.kind, t.mountID, t.itemID = p.id, "mount", p.mountID, p.itemID
+    t.instance, t.boss, t.encounterID = p.instance, p.boss, p.encounterID
+    t.difficultyID = p.difficultyID or t.difficultyID or 0
+end
+
 function Grudge.EnsureDefaults()
     if not AT.root or not AT.root.grudge then return end
-    -- Leave empty by default on fresh install? No: pre-seed 3 iconic presets ONLY if user has 0 targets AND hasn't dismissed them,
-    -- OR let user click 1-click presets in UI. Pre-seeding 3 unowned classics makes Day-1 immediately actionable!
     local g = AT.root.grudge
+    -- Earlier copies linked G.M.O.D. to Glacial Tidestorm. Repair just the
+    -- built-in records, preserving every attempt and user-entered result.
+    if not g.correctedPresets then
+        for _, t in ipairs(g.targets) do
+            local preset = presetsByID[t.id]
+            if preset and t.itemID == preset.itemID then
+                t.name, t.boss, t.mountID = preset.name, preset.boss, preset.mountID
+            end
+        end
+        g.correctedPresets = true
+    end
+    -- Prefer explicit IDs if a user had also entered the same mount by name.
+    -- Never merge, delete, or silently double-count the second ledger row.
+    local bound = {}
+    for _, t in ipairs(g.targets) do
+        local p = Grudge.GetPreset(t) or byMount[t.mountID] or byItem[t.itemID]
+        if p then
+            if not bound[p.id] then BindDropSource(t) end
+            bound[p.id] = true
+        end
+    end
+    for _, t in ipairs(g.targets) do
+        local p = byName[NameKey(t.name or "")]
+        if p and not bound[p.id] then
+            BindDropSource(t)
+            if t.sourcePreset then bound[p.id] = true end
+        end
+    end
+    if Grudge.InvalidateSources then Grudge.InvalidateSources() end
     if not g.seeded then
         g.seeded = true
         for i = 1, 3 do
@@ -210,18 +323,62 @@ function Grudge.EnsureDefaults()
                 isOwned = AT.SafeBool(collected) == true
             end
             if not isOwned then
-                Grudge.AddTarget({
-                    id = p.id,
-                    name = p.name,
-                    instance = p.instance,
-                    boss = p.boss,
-                    encounterID = p.encounterID,
-                    mountID = p.mountID,
-                    itemID = p.itemID,
-                })
+                Grudge.AddTarget(p)
             end
         end
     end
+end
+
+local kinds = { mount = "坐骑", pet = "宠物", toy = "玩具", item = "物品" }
+local sessions = setmetatable({}, { __mode = "k" })
+
+-- Percentages are opt-in. Do not infer a drop chance from kill statistics.
+function Grudge.ParseRate(input)
+    local text = AT.SafeString(input, ""):match("^%s*(.-)%s*$")
+    if text == "" then return nil end
+    local oneIn = text:match("^1%s*/%s*(%d+)$")
+    local n = oneIn and 100 / tonumber(oneIn) or tonumber(text:match("^(%d*%.?%d+)%s*%%?$") or "")
+    if not n or n <= 0 or n > 100 or n < 0.00000001 then
+        return nil, "掉率可填 0.00000001 到 100 的百分数，或 1/200 这样的分数。未知请留空。"
+    end
+    return n
+end
+
+function Grudge.FormatPercent(n)
+    if not n then return "--" end
+    if n > 0 and n < 0.01 then return "<0.01%" end
+    if n < 100 and n > 99.99 then return ">99.99%" end
+    return (string.format("%.2f", n):gsub("0+$", ""):gsub("%.$", "")) .. "%"
+end
+
+local function PeriodKeys()
+    return { day = AT.DateKey(), week = AT.WeekKey(), month = AT.MonthKey() }
+end
+
+function Grudge.GetDropProgress(target, eff)
+    eff = eff or Grudge.GetEffectiveAttempts(target, true)
+    local session = sessions[target] or {}
+    local result = {
+        total = eff.total, officialTotal = eff.officialTotal, session = session.count or 0,
+        sessionSec = session.seconds or 0,
+        kindLabel = kinds[target.kind] or ((target.mountID or 0) > 0 and "坐骑" or "物品"),
+    }
+    for period, key in pairs(PeriodKeys()) do
+        local bucket = target.periods and target.periods[period]
+        result[period] = bucket and bucket.key == key and bucket.count or 0
+    end
+    local rate = target.dropRate
+    if type(rate) == "number" and rate > 0 and rate <= 100 then
+        result.rate = rate
+        local dry = 100 * (1 - rate / 100) ^ eff.total
+        result.dry, result.chance = dry, 100 - dry
+        -- A long streak never makes the next independent roll guaranteed.
+        if rate < 100 and eff.total > 0 then
+            result.dry = math.max(1e-10, math.min(100 - 1e-10, result.dry))
+            result.chance = math.max(1e-10, math.min(100 - 1e-10, result.chance))
+        end
+    end
+    return result
 end
 
 function Grudge.AddTarget(spec)
@@ -231,12 +388,18 @@ function Grudge.AddTarget(spec)
     if name == "" then return nil end
     local id = AT.SafeString(spec.id, "")
     if id == "" then
-        id = "custom_" .. tostring(AT.Now()) .. "_" .. tostring(math.random(100, 999))
+        id = "custom_" .. tostring(AT.Now()) .. "_" .. tostring(#g.targets + 1) .. "_" .. tostring(math.random(100, 999))
     end
-    for _, existing in ipairs(g.targets) do
-        if existing.id == id or (spec.itemID and existing.itemID == spec.itemID and spec.itemID > 0) then
-            return existing
-        end
+    local itemID = AT.SafeNumber(spec.itemID, 0)
+    local mountID = AT.SafeNumber(spec.mountID, 0)
+    if spec.kind == "mount" and mountID == 0 and itemID > 0 and C_MountJournal then
+        mountID = AT.SafeNumber(AT.SafeCall(C_MountJournal.GetMountFromItem, itemID), 0)
+    end
+    local rate, err = Grudge.ParseRate(spec.dropRate)
+    if err then return nil, err end
+    local npcID = AT.SafeNumber(spec.npcID, 0)
+    if npcID > 0 and (AT.SafeNumber(spec.encounterID, 0) > 0 or AT.SafeString(spec.boss, "") ~= "") then
+        return nil, "首领击杀与 NPC 拾取只能选一种计次方式。"
     end
     local entry = {
         id = id,
@@ -244,8 +407,13 @@ function Grudge.AddTarget(spec)
         instance = AT.SafeString(spec.instance, ""),
         boss = AT.SafeString(spec.boss, ""),
         encounterID = AT.SafeNumber(spec.encounterID, 0),
-        mountID = AT.SafeNumber(spec.mountID, 0),
-        itemID = AT.SafeNumber(spec.itemID, 0),
+        difficultyID = AT.SafeNumber(spec.difficultyID, 0),
+        mountID = mountID,
+        itemID = itemID,
+        npcID = npcID,
+        kind = mountID > 0 and "mount" or (kinds[spec.kind] and spec.kind or "item"),
+        dropRate = rate,
+        initialCount = math.max(0, math.floor(AT.SafeNumber(spec.initialCount, 0))),
         attempts = math.max(0, AT.SafeNumber(spec.attempts, 0)),
         startedAt = AT.Now(),
         lastAttemptTs = 0,
@@ -258,13 +426,27 @@ function Grudge.AddTarget(spec)
         wonChar = "",
         wonPhoto = false,
     }
+    BindDropSource(entry)
+    for _, existing in ipairs(g.targets) do
+        if existing.id == id or (entry.itemID > 0 and existing.itemID == entry.itemID)
+            or (entry.mountID > 0 and existing.mountID == entry.mountID) then
+            return existing, false
+        end
+    end
     table.insert(g.targets, entry)
-    if not g.pinnedId then
+    if not g.pinnedId and not g.pinDisabled then
         g.pinnedId = entry.id
     end
-    Grudge.SyncOfficialBossKills()
+    if Grudge.InvalidateSources then Grudge.InvalidateSources() end
+    if entry.boss ~= "" and (Grudge.GetPreset(entry) or (entry.encounterID == 0 and entry.difficultyID == 0)) then
+        AT.RequestRefresh("boss")
+    end
+    if Grudge.TracksWeeklyCD(entry) then
+        if g.recoveredWeeklyKills then Grudge.RecoverWeeklyKills(entry) end
+        AT.RequestRefresh("lockouts")
+    end
     AT.ScheduleRefresh()
-    return entry
+    return entry, true
 end
 
 function Grudge.RemoveTarget(id)
@@ -276,21 +458,22 @@ function Grudge.RemoveTarget(id)
             break
         end
     end
-    if AT.root.grudge.pinnedId == id then
-        AT.root.grudge.pinnedId = list[1] and list[1].id or nil
-    end
+    if AT.root.grudge.pinnedId == id then AT.root.grudge.pinnedId = nil end
+    if Grudge.InvalidateSources then Grudge.InvalidateSources() end
     AT.ScheduleRefresh()
 end
 
 function Grudge.PinTarget(id)
     if not AT.root or not AT.root.grudge then return end
     AT.root.grudge.pinnedId = id
+    AT.root.grudge.pinDisabled = id == nil
     AT.ScheduleRefresh()
 end
 
 function Grudge.GetPinnedTarget()
     if not AT.root or not AT.root.grudge then return nil end
     local g = AT.root.grudge
+    if g.pinDisabled then return nil end
     if g.pinnedId then
         for _, t in ipairs(g.targets) do
             if t.id == g.pinnedId and not t.won then
@@ -298,45 +481,74 @@ function Grudge.GetPinnedTarget()
             end
         end
     end
-    for _, t in ipairs(g.targets) do
-        if not t.won then return t end
-    end
-    return g.targets[1]
+    -- A finished or removed pin must not redirect a subsequent +1 command.
+    return nil
 end
 
-function Grudge.RecordAttempt(target, farmSec)
+function Grudge.RecordAttempt(target, farmSec, source, recovered)
     if not target or target.won or not AT.root or not AT.root.grudge then return end
     local g = AT.root.grudge
     local wk = AT.WeekKey()
+    source = source or "manual"
+    local ck = recovered and recovered.charKey or AT.charKey or ""
+    local ts = recovered and recovered.ts or AT.Now()
+    local official = (g.officialKills[target.id] or {})[ck]
+    -- A locally observed kill may predate the server's next statistics update.
+    -- Advance a per-character floor, then take the larger value on sync.
+    -- A recovered kill can already be in the server's total. It belongs to
+    -- the original character and date, never to the current login session.
+    if not recovered then
+        target.countFloor = target.countFloor or {}
+        target.countFloor[ck] = math.max(target.countFloor[ck] or 0, official and official.count or 0,
+            (target.perChar and target.perChar[ck]) or 0) + 1
+        local session = sessions[target] or { count = 0, seconds = 0 }
+        sessions[target] = session
+        session.count = session.count + 1
+        session.seconds = session.seconds + math.max(0, farmSec or 0)
+    end
+    target.periods = target.periods or {}
+    for period, key in pairs({ day = AT.DateKey(ts), week = wk, month = AT.MonthKey(ts) }) do
+        local bucket = target.periods[period]
+        if not bucket or not bucket.key or (bucket.key ~= key and (not recovered or bucket.key < key)) then
+            bucket = { key = key, count = 0 }
+            target.periods[period] = bucket
+        end
+        if bucket.key == key then bucket.count = bucket.count + 1 end
+    end
     target.attempts = (target.attempts or 0) + 1
-    target.lastAttemptTs = AT.Now()
-    target.lastAttemptChar = AT.charKey or ""
+    if ts >= (target.lastAttemptTs or 0) then
+        target.lastAttemptTs, target.lastAttemptChar = ts, ck
+    end
     target.totalFarmSec = (target.totalFarmSec or 0) + math.max(0, farmSec or 0)
     target.weeksActive = target.weeksActive or {}
     target.weeksActive[wk] = true
     target.perChar = target.perChar or {}
-    target.perChar[AT.charKey or ""] = (target.perChar[AT.charKey or ""] or 0) + 1
+    target.perChar[ck] = (target.perChar[ck] or 0) + 1
     target.history = target.history or {}
-    table.insert(target.history, 1, {
-        ts = AT.Now(),
-        date = AT.DateKey(),
-        charKey = AT.charKey or "",
+    local pos = 1
+    while target.history[pos] and (target.history[pos].ts or 0) > ts do pos = pos + 1 end
+    table.insert(target.history, pos, {
+        source = source,
+        ts = ts,
+        date = AT.DateKey(ts),
+        charKey = ck,
         durationSec = math.max(0, farmSec or 0),
     })
     while #target.history > 50 do table.remove(target.history) end
 
     g.totalRuns = (g.totalRuns or 0) + 1
-    g.perCharRuns[AT.charKey or ""] = (g.perCharRuns[AT.charKey or ""] or 0) + 1
-
-    -- Mark this character's weekly CD for this instance immediately
-    if target.instance and target.instance ~= "" then
-        g.weeklyCDs[AT.charKey or ""] = g.weeklyCDs[AT.charKey or ""] or { weekKey = wk, instances = {} }
-        if g.weeklyCDs[AT.charKey or ""].weekKey ~= wk then
-            g.weeklyCDs[AT.charKey or ""] = { weekKey = wk, instances = {} }
+    g.perCharRuns[ck] = (g.perCharRuns[ck] or 0) + 1
+    if recovered then return true end
+    if source ~= "manual" then
+        local progress = Grudge.GetDropProgress(target)
+        local counts = string.format("累计 %d 次 · 本次登录 %d 次", progress.total, progress.session)
+        if AT.GetSetting("dropAttemptMessages") then AT.Print("「" .. target.name .. "」" .. counts) end
+        if AT.GetSetting("dropAttemptBanner") and AT.HUD and AT.HUD.ShowDropNotice then
+            AT.HUD.ShowDropNotice(target, counts)
         end
-        g.weeklyCDs[AT.charKey or ""].instances[target.instance] = true
     end
     AT.ScheduleRefresh()
+    return true
 end
 
 function Grudge.MarkWon(target)
@@ -344,16 +556,14 @@ function Grudge.MarkWon(target)
     target.won = true
     target.wonAt = AT.Now()
     target.wonChar = AT.charKey or ""
-    if (target.attempts or 0) <= 0 then
-        target.attempts = 1
-    end
+    local count = Grudge.GetEffectiveAttempts(target, true).total
     local photo = AT.TryAutoScreenshot("autoShotGrudge")
     target.wonPhoto = photo
 
     local title = string.format("★ 怨念圆梦：获得「%s」！", target.name)
-    local detail = string.format("%s · 第 %d 次刷本终结怨念%s",
+    local detail = string.format("%s · %s%s",
         target.instance ~= "" and target.instance or "稀有掉落",
-        target.attempts,
+        count > 0 and string.format("累计 %d 次尝试", count) or "未记录尝试次数",
         photo and " · 已自动留影" or "")
     AT.AddTimeline("grudge", title, detail, photo)
     if AT.HUD and AT.HUD.ShowBanner then
@@ -362,43 +572,97 @@ function Grudge.MarkWon(target)
     AT.ScheduleRefresh()
 end
 
-function Grudge.OnBossKill(encounterID, bossName, instanceName, pullSec)
+local lastKill
+function Grudge.OnBossKill(encounterID, bossName, instanceName, pullSec, difficultyID, pull)
     if not AT.root or not AT.root.grudge then return end
+    encounterID = AT.SafeNumber(encounterID, 0)
+    if encounterID <= 0 then return end
+    difficultyID = AT.SafeNumber(difficultyID, 0)
     bossName = AT.SafeString(bossName, "")
     instanceName = AT.SafeString(instanceName, "")
+    -- A repeated END has no new START. A genuinely new pull gets its own
+    -- encounter record even when a fast kill lands in the same second.
+    local now = AT.Now()
+    if lastKill and lastKill.char == AT.charKey and lastKill.id == encounterID
+        and lastKill.difficulty == difficultyID and now - lastKill.ts < 3
+        and (not pull or lastKill.pull == pull) then return end
+    local recorded = false
     for _, t in ipairs(AT.root.grudge.targets) do
         if not t.won then
-            local matchID = (t.encounterID or 0) > 0 and t.encounterID == encounterID
-            local matchBoss = (not matchID) and t.boss ~= "" and bossName ~= "" and bossName:find(t.boss, 1, true)
-            if matchID or matchBoss then
-                Grudge.RecordAttempt(t, pullSec)
+            local expected = Grudge.EncounterForDifficulty(t, difficultyID)
+            local match = expected == encounterID or (expected == 0 and bossName ~= "" and bossName == t.boss
+                and ((t.instance or "") == "" or instanceName == t.instance))
+            if match and Grudge.AcceptKill(t, difficultyID) then
+                Grudge.RecordAttempt(t, pullSec, "boss")
+                recorded = true
             end
+        end
+    end
+    if recorded then
+        lastKill = { char = AT.charKey, id = encounterID, difficulty = difficultyID, ts = now, pull = pull }
+        AT.RequestRefresh("boss")
+        AT.RequestRefresh("lockouts")
+    end
+end
+
+-- The loot chat, encounter loot and mount journal can all report a single
+-- reward. MarkWon sets won immediately, so later reports are harmless.
+local function MarkCollected(field, id)
+    if not AT.root or not AT.root.grudge then return end
+    id = AT.SafeNumber(id, 0)
+    if id <= 0 then return end
+    for _, t in ipairs(AT.root.grudge.targets) do
+        if not t.won and t[field] == id then
+            Grudge.MarkWon(t)
         end
     end
 end
 
 function Grudge.OnMountAdded(mountID)
-    if not AT.root or not AT.root.grudge then return end
-    mountID = AT.SafeNumber(mountID, 0)
-    if mountID <= 0 then return end
-    for _, t in ipairs(AT.root.grudge.targets) do
-        if not t.won and t.mountID == mountID then
-            Grudge.MarkWon(t)
-        end
-    end
-    Grudge.RefreshCollectionsL1()
+    MarkCollected("mountID", mountID)
 end
 
-function Grudge.OnLootMessage(msg)
-    if not AT.root or not AT.root.grudge then return end
-    msg = AT.SafeString(msg, "")
-    local itemID = tonumber(msg:match("|Hitem:(%d+):"))
-    if not itemID or itemID <= 0 then return end
-    for _, t in ipairs(AT.root.grudge.targets) do
-        if not t.won and t.itemID == itemID then
-            Grudge.MarkWon(t)
-        end
+function Grudge.OnPersonalLoot(itemID)
+    MarkCollected("itemID", itemID)
+end
+
+function Grudge.IsPlayerLootRecipient(playerName)
+    playerName = AT.SafeString(playerName, "")
+    if playerName == "" then return false end
+    local full = AT.SafeUnitFullName("player")
+    if full == "" then return false end
+    if playerName:find("-", 1, true) then
+        -- Do not strip a realm suffix: two cross-realm players can have the same name.
+        return playerName:gsub("%s+", "") == full:gsub("%s+", "")
     end
+    return playerName == full:match("^[^-]+")
+end
+
+local function IsSelfLootText(msg)
+    -- Some loot system messages have neither a recipient nor a GUID. Only
+    -- accept a localized, player-specific prefix in front of the item link.
+    for _, key in ipairs({ "LOOT_ITEM_SELF", "LOOT_ITEM_SELF_MULTIPLE",
+        "LOOT_ITEM_PUSHED_SELF", "LOOT_ITEM_PUSHED_SELF_MULTIPLE" }) do
+        local fmt = _G[key]
+        local prefix = fmt and fmt:match("^(.-)%%[%d%$]*s")
+        if prefix and prefix ~= "" and msg:sub(1, #prefix) == prefix then return true end
+    end
+    return false
+end
+
+function Grudge.OnLootMessage(msg, sender, senderGUID)
+    msg = AT.SafeString(msg, "")
+    local itemID = tonumber(msg:match("|Hitem:(%d+)[:|]"))
+    if not itemID or not AT.IsSafeValue(sender) or not AT.IsSafeValue(senderGUID) then return end
+    sender = AT.SafeString(sender, "")
+    senderGUID = AT.SafeString(senderGUID, "")
+    if sender ~= "" and not Grudge.IsPlayerLootRecipient(sender) then return end
+    if senderGUID ~= "" and not senderGUID:match("^0+$") then
+        if senderGUID ~= AT.SafeString(AT.SafeCall(UnitGUID, "player"), "") then return end
+    elseif sender == "" and not IsSelfLootText(msg) then
+        return
+    end
+    Grudge.OnPersonalLoot(itemID)
 end
 
 function Grudge.ReconcileOwnedMounts()
@@ -430,35 +694,7 @@ function Grudge.GetPersistenceWeeks(target)
     return cnt
 end
 
--- Cross-Warband Weekly Lockout Check for a tracked target
-function Grudge.GetWeeklyWarbandCDStatus(target)
-    if not AT.root or not AT.root.characters then
-        return 0, 0, 0
-    end
-    local wk = AT.WeekKey()
-    local totalChars, doneChars = 0, 0
-    local inst = (target and target.instance) or ""
-    for charKey, _ in pairs(AT.root.characters) do
-        totalChars = totalChars + 1
-        local cd = AT.root.grudge.weeklyCDs[charKey]
-        if cd and cd.weekKey == wk and inst ~= "" and cd.instances and cd.instances[inst] then
-            doneChars = doneChars + 1
-        end
-    end
-    return doneChars, totalChars, math.max(0, totalChars - doneChars)
-end
-
 -- Day-1 Historical Boss Kills Sync via Blizzard's GetStatisticsCategoryList() + GetStatistic(id)
--- Automatically fills pre-install historical kill counts for every tracked raid boss across the Warband!
-local PRESET_BY_ID = nil
-local function GetPresetMeta(target)
-    if not PRESET_BY_ID then
-        PRESET_BY_ID = {}
-        for _, pr in ipairs(Grudge.PRESETS) do PRESET_BY_ID[pr.id] = pr end
-    end
-    return target and PRESET_BY_ID[target.id] or nil
-end
-
 function Grudge.SyncOfficialBossKills()
     if not AT.root or not AT.root.grudge or not AT.charKey then return end
     if type(GetStatisticsCategoryList) ~= "function" or type(GetCategoryNumAchievements) ~= "function"
@@ -470,99 +706,113 @@ function Grudge.SyncOfficialBossKills()
     local targets = g.targets or {}
     if #targets == 0 then return end
 
-    -- Locate all Dungeons & Raids statistics categories dynamically (parentID == 14807 or matching name)
-    local allCats = AT.SafeCall(GetStatisticsCategoryList)
-    if type(allCats) ~= "table" then return end
-    local raidCats = {}
-    for _, cid in ipairs(allCats) do
-        local cName, parentID = AT.SafeCall(GetCategoryInfo, cid)
-        local pid = AT.SafeNumber(parentID, 0)
-        local cn = AT.SafeString(cName, "")
-        if cid == 14807 or pid == 14807
-            or cn:find("团队", 1, true) or cn:find("地下城", 1, true)
-            or cn:find("Raid", 1, true) or cn:find("Dungeon", 1, true) then
-            table.insert(raidCats, cid)
-        end
-    end
-    if #raidCats == 0 then return end
-
-    -- Collect all non-zero boss kill statistics once
-    local bossStats = {}
-    for _, cid in ipairs(raidCats) do
-        local num = AT.SafeNumber(AT.SafeCall(GetCategoryNumAchievements, cid), 0)
-        for idx = 1, math.min(num, 200) do
-            local sid, sName = AT.SafeCall(GetAchievementInfo, cid, idx)
-            sid = AT.SafeNumber(sid, 0)
-            sName = AT.SafeString(sName, "")
-            if sid > 0 and sName ~= "" then
-                local raw = AT.SafeString(AT.SafeCall(GetStatistic, sid), "")
-                local parsed = AT.ParseBlizzardStatValue(raw)
-                if parsed and parsed.kind == "number" and parsed.value > 0 then
-                    table.insert(bossStats, { id = sid, name = sName, count = parsed.value })
-                end
-            end
-        end
-    end
-
+    -- Match names and difficulty before asking for the statistic. Unrelated
+    -- bosses account for most entries, and some targets share a single row.
+    local matches = {}
     for _, t in ipairs(targets) do
-        local pr = GetPresetMeta(t)
-        local aliases = {}
-        if pr and pr.bossAliases then
-            for _, a in ipairs(pr.bossAliases) do table.insert(aliases, a) end
-        elseif t.boss and t.boss ~= "" then
-            table.insert(aliases, t.boss)
-        end
-
-        if #aliases > 0 then
-            local diffFilter = pr and pr.diffFilter or nil
-            local total = 0
-            local details = {}
-            for _, bs in ipairs(bossStats) do
-                local matchedAlias = false
-                for _, al in ipairs(aliases) do
-                    if al ~= "" and bs.name:find(al, 1, true) then
-                        matchedAlias = true
-                        break
-                    end
-                end
-                if matchedAlias then
-                    local okDiff = true
-                    if diffFilter then
-                        -- Require difficulty match (e.g. Invincible: must contain "25" AND ("英雄" or "Heroic"))
-                        local hasNum, hasDiffWord = true, false
-                        local needs25 = false
-                        for _, df in ipairs(diffFilter) do
-                            if df == "25" then needs25 = true end
-                        end
-                        if needs25 then
-                            hasNum = (bs.name:find("25", 1, true) ~= nil)
-                        end
-                        for _, df in ipairs(diffFilter) do
-                            if df ~= "25" and bs.name:find(df, 1, true) then
-                                hasDiffWord = true
-                                break
-                            end
-                        end
-                        okDiff = hasNum and hasDiffWord
-                    end
-                    if okDiff then
-                        total = total + bs.count
-                        table.insert(details, { name = bs.name, count = bs.count })
-                    end
-                end
-            end
-            g.officialKills[t.id] = g.officialKills[t.id] or {}
-            g.officialKills[t.id][AT.charKey] = {
-                count = total,
-                details = details,
-                syncedAt = AT.Now(),
+        local pr = Grudge.GetPreset(t)
+        local aliases = pr and pr.bossAliases or { t.boss }
+        -- Statistics have localized names but no encounter ID. Keep explicit
+        -- custom IDs tied to live kills rather than guessing from substrings.
+        if not t.won and (pr or ((t.encounterID or 0) == 0 and (t.difficultyID or 0) == 0))
+            and aliases[1] and aliases[1] ~= "" then
+            matches[#matches + 1] = {
+                target = t, id = t.id, preset = pr and pr.id, aliases = aliases, filter = pr and pr.diffFilter,
+                count = 0, details = {},
             }
         end
     end
+    if #matches == 0 then return end
+    local allCats = AT.SafeCall(GetStatisticsCategoryList)
+    if type(allCats) ~= "table" then return end
+
+    local function MatchesBoss(row, name)
+        if not row.preset then return name == row.target.boss end
+        local found = false
+        for _, alias in ipairs(row.aliases) do
+            if name:find(alias, 1, true) then found = true; break end
+        end
+        if not found then return false end
+        if row.preset == "gmod" then
+            local finder = name:find("随机", 1, true) or name:find("Raid Finder", 1, true) or name:find("LFR", 1, true)
+            local jaina = name:find("吉安娜", 1, true) or name:find("Jaina", 1, true)
+            return (finder ~= nil) == (jaina ~= nil)
+        end
+        if row.preset == "midnight_kara" or row.preset == "fiery_warhorse" then
+            -- The two versions of Karazhan share a boss name. Ignore statistics
+            -- that do not identify which version of the encounter they cover.
+            local modern = name:find("重返卡拉赞", 1, true) or name:find("Return to Karazhan", 1, true)
+                or name:find("史诗", 1, true) or name:find("英雄", 1, true)
+                or name:find("Mythic", 1, true) or name:find("Heroic", 1, true)
+            if modern then return row.preset == "midnight_kara" end
+            return row.preset == "fiery_warhorse" and (name:find("卡拉赞", 1, true) or name:find("Karazhan", 1, true))
+        end
+        if not row.filter then return true end
+        local difficulty = false
+        for _, token in ipairs(row.filter) do
+            if token == "25" then
+                if not name:find(token, 1, true) then return false end
+            elseif name:find(token, 1, true) then
+                difficulty = true
+            end
+        end
+        return difficulty
+    end
+
+    local charKey = AT.charKey
+    -- Category discovery shares the same budget as each individual boss.
+    local category, index, size = 0, 0, 0
+    local haveRows = false
+    AT.RunSteps("boss", 32, function()
+        if index >= size then
+            category = category + 1
+            local cid = allCats[category]
+            if not cid then return true end
+            local name, parentID = AT.SafeCall(GetCategoryInfo, cid)
+            name = AT.SafeString(name, "")
+            if cid == 14807 or AT.SafeNumber(parentID, 0) == 14807
+                or name:find("团队", 1, true) or name:find("地下城", 1, true)
+                or name:find("Raid", 1, true) or name:find("Dungeon", 1, true) then
+                size = math.min(200, AT.SafeNumber(AT.SafeCall(GetCategoryNumAchievements, cid), 0))
+                index = 0
+            end
+            return
+        end
+        index = index + 1
+        local sid, name = AT.SafeCall(GetAchievementInfo, allCats[category], index)
+        sid, name = AT.SafeNumber(sid, 0), AT.SafeString(name, "")
+        if sid <= 0 or name == "" then return end
+        haveRows = true
+        local count
+        for _, row in ipairs(matches) do
+            if MatchesBoss(row, name) then
+                if not count then
+                    local raw = AT.SafeString(AT.SafeCall(GetStatistic, sid), "")
+                    local parsed = AT.ParseBlizzardStatValue(raw)
+                    count = parsed and parsed.kind == "number" and parsed.value or 0
+                end
+                if count > 0 then
+                    row.count = row.count + count
+                    row.details[#row.details + 1] = { name = name, count = count }
+                end
+            end
+        end
+    end, function()
+        if not haveRows then return end
+        for _, row in ipairs(matches) do
+            local records = g.officialKills[row.id] or {}
+            g.officialKills[row.id] = records
+            -- Incomplete server data must not lower known lifetime totals.
+            local previous = records[charKey]
+            if not row.target.won and (not previous or row.count >= (previous.count or 0)) then
+                records[charKey] = { count = row.count, details = row.details, syncedAt = AT.Now() }
+            end
+        end
+    end)
 end
 
 -- Aggregate Warband attempts cleanly with ZERO double-counting between Blizzard official history & post-install runs
-function Grudge.GetEffectiveAttempts(target)
+function Grudge.GetEffectiveAttempts(target, totalsOnly)
     if not target then
         return { total = 0, officialTotal = 0, postInstallTotal = 0, perChar = {}, officialDetails = {} }
     end
@@ -581,14 +831,14 @@ function Grudge.GetEffectiveAttempts(target)
         local offRec = offMap[ck]
         local offCnt = type(offRec) == "table" and (offRec.count or 0) or 0
         local postCnt = postMap[ck] or 0
-        local eff = math.max(offCnt, postCnt)
+        local eff = math.max(offCnt, postCnt, (target.countFloor and target.countFloor[ck]) or 0)
         officialTotal = officialTotal + offCnt
         postTotal = postTotal + postCnt
         total = total + eff
         if eff > 0 then
             perChar[ck] = eff
         end
-        if type(offRec) == "table" and offRec.details then
+        if not totalsOnly and type(offRec) == "table" and offRec.details then
             for _, d in ipairs(offRec.details) do
                 table.insert(officialDetails, { charKey = ck, name = d.name, count = d.count })
             end
@@ -600,8 +850,9 @@ function Grudge.GetEffectiveAttempts(target)
         total = total + manualDelta
         postTotal = target.attempts or 0
     end
+    -- A starting total supplied by a player may overlap official history.
     return {
-        total = total,
+        total = math.max(total, (target.initialCount or 0) + postTotal),
         officialTotal = officialTotal,
         postInstallTotal = postTotal,
         perChar = perChar,
@@ -613,21 +864,23 @@ function Grudge.GetSummary()
     local g = (AT.root and AT.root.grudge) or {}
     local targets = g.targets or {}
     local wonCount, activeCount, sumWonAttempts, totalEffective = 0, 0, 0, 0
+    local knownWins = 0
     local perCharTotal = {}
     for _, t in ipairs(targets) do
-        local eff = Grudge.GetEffectiveAttempts(t)
+        local eff = Grudge.GetEffectiveAttempts(t, true)
         totalEffective = totalEffective + eff.total
         for ck, cnt in pairs(eff.perChar) do
             perCharTotal[ck] = (perCharTotal[ck] or 0) + cnt
         end
         if t.won then
             wonCount = wonCount + 1
+            if eff.total > 0 then knownWins = knownWins + 1 end
             sumWonAttempts = sumWonAttempts + eff.total
         else
             activeCount = activeCount + 1
         end
     end
-    local avgWon = wonCount > 0 and math.floor((sumWonAttempts / wonCount) + 0.5) or 0
+    local avgWon = knownWins > 0 and math.floor(sumWonAttempts / knownWins + 0.5) or 0
 
     local topFarmerKey, topFarmerRuns = nil, 0
     for ck, runs in pairs(g.perCharRuns or {}) do
@@ -660,10 +913,10 @@ local mountCache = nil
 local transmogCache = nil
 local petCache = nil
 
-function Grudge.InvalidateCaches()
-    mountCache = nil
-    transmogCache = nil
-    petCache = nil
+function Grudge.InvalidateCaches(dirty)
+    if not dirty or dirty.full or dirty.mounts then mountCache = nil end
+    if not dirty or dirty.full or dirty.transmog then transmogCache = nil end
+    if not dirty or dirty.full or dirty.pets then petCache = nil end
 end
 
 local SOURCE_BUCKET_MAP = {
@@ -783,7 +1036,7 @@ function Grudge.TrackMountAsGrudge(mount)
     return Grudge.AddTarget({
         id = "mount_" .. tostring(mount.mountID or AT.Now()),
         name = mount.name,
-        instance = AT.TruncateUTF8(mount.sourceText or "", 14),
+        instance = "",
         boss = "",
         mountID = mount.mountID or 0,
     })

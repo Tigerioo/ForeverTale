@@ -9,6 +9,28 @@ AT.VisualViews = VV
 VV.CONTENT_W = 854
 VV.CONTENT_H = 600
 
+-- Single-line fields use the player's font, including any custom UI font.
+-- Measure the unwrapped string before constraining it to its own column.
+function VV.FitLine(label, value, width, height)
+    if label._fittedValue == value then return end
+    label._fittedValue = value
+    if label._baseFont then label:SetFont(unpack(label._baseFont)) end
+    label:SetWordWrap(false)
+    label:SetWidth(0)
+    label:SetText(value)
+    if label.GetStringWidth and label.GetFont then
+        local path, size, flags = label:GetFont()
+        local measured = label.GetUnboundedStringWidth and label:GetUnboundedStringWidth() or label:GetStringWidth()
+        local scale = math.min(1, (width - 2) / math.max(1, measured),
+            height / math.max(1, label:GetStringHeight()))
+        if path and size and size > 10 and scale < 1 then
+            label._baseFont = label._baseFont or { path, size, flags }
+            label:SetFont(path, math.max(10, math.floor(size * scale)), flags)
+        end
+    end
+    label:SetWidth(width)
+end
+
 function VV.ClearPool(pool)
     if not pool then return end
     for i = 1, #pool do

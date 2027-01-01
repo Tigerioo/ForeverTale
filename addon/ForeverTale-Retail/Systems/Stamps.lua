@@ -36,12 +36,17 @@ Stamps.COLLECTOR_RANKS = {
     { minStars = 132, title = "传世赤金宗师", color = { 1.00, 0.58, 0.18 } },
 }
 
-local function GetGrudgeSum()
-    return (AT.Grudge and AT.Grudge.GetSummary and AT.Grudge.GetSummary()) or {}
+-- Each evaluation owns its snapshot so a later event always sees changes.
+local function GetGrudgeSum(snapshot)
+    snapshot = snapshot or {}
+    snapshot.grudge = snapshot.grudge or (AT.Grudge and AT.Grudge.GetSummary and AT.Grudge.GetSummary()) or {}
+    return snapshot.grudge
 end
 
-local function GetWbSum()
-    return (AT.Warband and AT.Warband.GetSuperlatives and AT.Warband.GetSuperlatives()) or {}
+local function GetWbSum(snapshot)
+    snapshot = snapshot or {}
+    snapshot.warband = snapshot.warband or (AT.Warband and AT.Warband.GetTotals()) or {}
+    return snapshot.warband
 end
 
 local function CountRaidBossKills(c)
@@ -147,14 +152,14 @@ Stamps.LINES = {
         unit = "次", thresholds = { 5, 25, 60, 120, 250 },
         titles = { "初试运气", "执着刷本", "铁人毅力", "百年怨念", "天道酬勤" },
         desc = "怨念账本累计真实刷本次数（含历史官方击杀）",
-        eval = function() return GetGrudgeSum().totalRuns or 0 end,
+        eval = function(_, snapshot) return GetGrudgeSum(snapshot).totalRuns or 0 end,
     },
     {
         id = "grudge_won", cat = "collect", name = "圆梦时刻", icon = "Interface\\Icons\\INV_Misc_Gem_Diamond_02",
         unit = "项", thresholds = { 1, 2, 4, 7, 12 },
         titles = { "初次圆梦", "双喜临门", "欧气常伴", "稀有收割者", "命运宠儿" },
         desc = "怨念账本成功圆梦出货项数",
-        eval = function() return GetGrudgeSum().wonCount or 0 end,
+        eval = function(_, snapshot) return GetGrudgeSum(snapshot).wonCount or 0 end,
     },
 
     -- Category 3: 探索伟业 (6)
@@ -197,8 +202,11 @@ Stamps.LINES = {
         id = "exalted_rep", cat = "explore", name = "崇拜声望", icon = "Interface\\Icons\\Achievement_Reputation_08",
         unit = "阵营", thresholds = { 5, 20, 45, 80, 120 },
         titles = { "声名鹊起", "名动诸族", "四海崇敬", "外交宗师", "万邦来朝" },
-        desc = "历史崇拜阵营总数",
-        eval = function(c) return (c.life and c.life.exaltedCount) or 0 end,
+        desc = "按战团声望崇拜成就统计",
+        eval = function()
+            local progress = AT.Life.GetExaltedProgress()
+            return progress and progress.count or 0
+        end,
     },
 
     -- Category 4: 财富生活 (6)
@@ -254,21 +262,21 @@ Stamps.LINES = {
         unit = "人", thresholds = { 1, 2, 4, 7, 12 },
         titles = { "孤狼启程", "双星并耀", "四人小队", "七雄齐聚", "十二全职业" },
         desc = "已建档战团角色数量",
-        eval = function() return GetWbSum().charCount or 1 end,
+        eval = function(_, snapshot) return GetWbSum(snapshot).charCount or 1 end,
     },
     {
         id = "wb_gold", cat = "warband", name = "战团合库", icon = "Interface\\Icons\\INV_Misc_Bag_CoreFelclothBag",
         unit = "万金", thresholds = { 5, 25, 100, 300, 1000 },
         titles = { "家族起步", "家业渐丰", "百万战团", "三百万财团", "千万豪门" },
         desc = "全战团角色随身 + 战团银行总金币（万金）",
-        eval = function() return math.floor((GetWbSum().totalGold or 0) / 100000000) end,
+        eval = function(_, snapshot) return math.floor((GetWbSum(snapshot).totalGold or 0) / 100000000) end,
     },
     {
         id = "wb_played", cat = "warband", name = "薪火长河", icon = "Interface\\Icons\\Spell_Holy_MindVision",
         unit = "小时", thresholds = { 50, 200, 600, 1500, 3500 },
         titles = { "初聚微光", "双百同途", "六百春秋", "千五长卷", "三千五史诗" },
         desc = "全战团累计冒险总时长",
-        eval = function() return math.floor((GetWbSum().totalPlayed or 0) / 3600) end,
+        eval = function(_, snapshot) return math.floor((GetWbSum(snapshot).totalPlayed or 0) / 3600) end,
     },
     {
         id = "allies_met", cat = "warband", name = "故人重逢", icon = "Interface\\Icons\\Spell_Holy_PrayerOfSpirit",
@@ -297,16 +305,37 @@ Stamps.LINES = {
     },
 }
 
-local function EvaluateLine(line, c)
+function Stamps.FormatValue(ev, value)
+    if ev.id == "exalted_rep" then return AT.Life.FormatExaltedCount() end
+    return AT.FormatNumber(value or ev.value)
+end
+
+local function EvaluateTier(line, c, snapshot)
     local val = 0
     if type(line.eval) == "function" then
-        local ok, res = pcall(line.eval, c)
+        local ok, res = pcall(line.eval, c, snapshot)
         if ok and type(res) == "number" then val = math.max(0, math.floor(res)) end
     end
     local tier = 0
     for t = 1, 5 do
         if val >= line.thresholds[t] then
             tier = t
+        end
+    end
+    return val, tier
+end
+
+local function EvaluateLine(line, c, snapshot)
+    local val, tier = EvaluateTier(line, c, snapshot)
+    local desc = line.desc
+    if line.id == "exalted_rep" then
+        local progress = AT.Life.GetExaltedProgress()
+        if not progress then
+            desc = "等待同步战团声望成就"
+        elseif progress.exact then
+            desc = string.format("战团声望成就进度 %d/%d", val, progress.goal)
+        else
+            desc = "战团成就已确认的最低数量"
         end
     end
     local nextTarget = tier < 5 and line.thresholds[tier + 1] or line.thresholds[5]
@@ -322,7 +351,7 @@ local function EvaluateLine(line, c)
         name = line.name,
         icon = line.icon,
         unit = line.unit,
-        desc = line.desc,
+        desc = desc,
         thresholds = line.thresholds,
         titles = line.titles,
         value = val,
@@ -347,9 +376,10 @@ function Stamps.GetSummary(char, catFilter)
     local earnedStars = 0
     local unlockedLines = 0
     local legendaryCount = 0
+    local snapshot = {}
 
     for _, line in ipairs(Stamps.LINES) do
-        local ev = EvaluateLine(line, c)
+        local ev = EvaluateLine(line, c, snapshot)
         earnedStars = earnedStars + ev.tier
         if ev.tier > 0 then unlockedLines = unlockedLines + 1 end
         if ev.tier >= 5 then legendaryCount = legendaryCount + 1 end
@@ -441,36 +471,52 @@ function Stamps.ToggleEquip(stampID)
     return true, string.format("已佩戴「%s · %s」至行者小传 3D 封面", ev.name, ev.currentTitle)
 end
 
-function Stamps.CheckTierUps()
+function Stamps.CheckTierUps(lightOnly, onlyLine)
     local c = AT.char
     if not c then return end
     c.stamps = c.stamps or { equipped = {}, notifiedTiers = {} }
     c.stamps.notifiedTiers = c.stamps.notifiedTiers or {}
-    local isFirstSeed = (next(c.stamps.notifiedTiers) == nil)
-    local sum = Stamps.GetSummary(c)
-    for _, ev in ipairs(sum.items) do
-        local prev = c.stamps.notifiedTiers[ev.id] or 0
-        if ev.tier > prev then
-            c.stamps.notifiedTiers[ev.id] = ev.tier
-            if not isFirstSeed then
+    local tiers = c.stamps.notifiedTiers
+    local isFirstSeed = next(tiers) == nil
+    -- A new character may log out before opening the journal. Seed the
+    -- deferred lines quietly when their first complete results finally land.
+    if lightOnly and isFirstSeed then c.stamps.pendingJournalSeed = true end
+    local snapshot = {}
+    for _, line in ipairs(Stamps.LINES) do
+        local deferred = line.cat == "collect" or line.cat == "explore"
+            or line.id == "quests_done" or line.id == "hearthstone_cnt"
+        if (not onlyLine or onlyLine == line.id) and not (lightOnly and deferred) then
+            local value, tier = EvaluateTier(line, c, snapshot)
+            local prev = tiers[line.id] or 0
+            -- Replacing the per-character panel count is a correction, not
+            -- an award. Seed this line on the first confirmed account read.
+            if line.id == "exalted_rep" and not c.stamps.exaltedSynced and AT.Life.GetExaltedProgress() then
+                c.stamps.exaltedSynced = true
+                tiers[line.id], prev = tier, tier
+            end
+            if tier > prev then tiers[line.id] = tier end
+            if tier > prev and not isFirstSeed and not (deferred and c.stamps.pendingJournalSeed) then
+                local tierName, title = Stamps.TIER_NAMES[tier], line.titles[tier]
+                local display = Stamps.FormatValue(line, value)
                 AT.AddTimeline("explore",
-                    string.format("火漆印章晋阶：%s（%s · %s）", ev.name, ev.tierName, ev.currentTitle),
-                    string.format("当前实绩：%s %s", AT.FormatNumber(ev.value), ev.unit), false)
+                    string.format("火漆印章晋阶：%s（%s · %s）", line.name, tierName, title),
+                    string.format("当前实绩：%s %s", display, line.unit), false)
                 if AT.HUD and AT.HUD.ShowBanner then
                     AT.HUD.ShowBanner(
-                        string.format("火漆印章晋阶 · %s", ev.tierName),
-                        string.format("「%s」解锁 %s 称号（%s %s）", ev.name, ev.currentTitle, AT.FormatNumber(ev.value), ev.unit),
+                        string.format("火漆印章晋阶 · %s", tierName),
+                        string.format("「%s」解锁 %s 称号（%s %s）", line.name, title, display, line.unit),
                         "gold")
                 end
             end
         end
     end
+    if not lightOnly and not onlyLine then c.stamps.pendingJournalSeed = nil end
 end
 
 function Stamps.ShareToGuild(ev)
     if not ev or ev.tier <= 0 then return false end
     local msg = string.format("[ForeverTale] 亮出一枚 %s 火漆印章：「%s · %s」（%s %s）",
-        ev.tierName, ev.name, ev.currentTitle, AT.FormatNumber(ev.value), ev.unit)
+        ev.tierName, ev.name, ev.currentTitle, Stamps.FormatValue(ev), ev.unit)
     if type(IsInGuild) == "function" and IsInGuild() and type(SendChatMessage) == "function" then
         pcall(SendChatMessage, msg, "GUILD")
         AT.Print("已将火漆印章分享至公会频道。")
@@ -485,7 +531,7 @@ function Stamps.ShareToGuild(ev)
 end
 
 -- Auto-narrated daily travel chronicle for Hero Codex 3D Cover (100% genuine facts)
-function Stamps.BuildDailyStory(char)
+function Stamps.BuildDailyStory(char, summary)
     local c = char or AT.GetCharacter()
     if not c then return "欢迎翻开艾泽拉斯永恒手账，每一次出征与收集都将铭刻于此。" end
     local parts = {}
@@ -496,8 +542,9 @@ function Stamps.BuildDailyStory(char)
     local mounts = (c.collections and c.collections.mounts) or 0
     local transmog = (c.collections and c.collections.transmog) or 0
     local expDone = (c.explore and c.explore.exploreDone) or 0
-    local gr = GetGrudgeSum()
-    local st = Stamps.GetSummary(c)
+    local st = summary or Stamps.GetSummary(c)
+    local runs = st.byID.grudge_runs.value
+    local won = st.byID.grudge_won.value
 
     if AT.IsMaxLevel(c) and score > 0 then
         table.insert(parts, string.format("身披 %d 装等战甲，本季大秘境已斩获 %s 分。", ilvl, AT.FormatNumber(score)))
@@ -512,9 +559,9 @@ function Stamps.BuildDailyStory(char)
             AT.FormatNumber(mounts), AT.FormatNumber(transmog), expDone))
     end
 
-    if (gr.totalRuns or 0) > 0 then
+    if runs > 0 then
         table.insert(parts, string.format("怨念账本累计执着冲锋 %d 次（已圆梦 %d 项），并点亮 %d/%d 颗火漆星阶（%s）。",
-            gr.totalRuns, gr.wonCount or 0, st.earnedStars, st.maxStars, st.rankTitle))
+            runs, won, st.earnedStars, st.maxStars, st.rankTitle))
     else
         table.insert(parts, string.format("目前已点亮 %d/%d 颗火漆印章星阶，荣膺「%s」。",
             st.earnedStars, st.maxStars, st.rankTitle))

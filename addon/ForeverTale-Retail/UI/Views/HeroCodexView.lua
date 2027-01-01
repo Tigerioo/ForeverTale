@@ -129,7 +129,7 @@ UI.RegisterChapter("overview", function(parent)
             if ev then
                 UI.ShowSimpleTooltip(s, string.format("%s · %s（%s）", ev.name, ev.currentTitle, ev.tierName), {
                     { ev.desc or "", 0.86, 0.82, 0.74 },
-                    { string.format("当前实绩：%s %s", AT.FormatNumber(ev.value), ev.unit), 0.48, 0.90, 0.86 },
+                    { string.format("当前实绩：%s %s", AT.Stamps.FormatValue(ev), ev.unit), 0.48, 0.90, 0.86 },
                     { "点击前往「五阶火漆印章簿」更换封面印章", 0.96, 0.82, 0.46 },
                 }, "ANCHOR_RIGHT")
             else
@@ -296,7 +296,7 @@ UI.RegisterChapter("overview", function(parent)
         local stamps = AT.Stamps and AT.Stamps.GetSummary and AT.Stamps.GetSummary(c) or { earnedStars = 0, maxStars = 150, rankTitle = "艾泽初行者", equipped = {} }
         local gr = AT.Grudge and AT.Grudge.GetSummary and AT.Grudge.GetSummary() or {}
         local cf = AT.Vault and AT.Vault.GetCashflowStats and AT.Vault.GetCashflowStats(c) or {}
-        local wb = AT.Warband and AT.Warband.GetSuperlatives and AT.Warband.GetSuperlatives() or { charCount = 1, totalGold = 0 }
+        local wb = AT.Warband and AT.Warband.GetTotals and AT.Warband.GetTotals() or { charCount = 1, totalGold = 0 }
 
         -- Left 3D Pedestal
         p.halo:SetVertexColor(cc[1], cc[2], cc[3], 0.28)
@@ -358,7 +358,7 @@ UI.RegisterChapter("overview", function(parent)
         -- Auto-Narrated Story
         p.rankBadge:SetText(string.format("%s · 火漆 %d/%d · 历险 %s",
             stamps.rankTitle, stamps.earnedStars or 0, stamps.maxStars or 150, AT.FormatDuration(played)))
-        p.storyText:SetText(AT.Stamps and AT.Stamps.BuildDailyStory and AT.Stamps.BuildDailyStory(c) or "")
+        p.storyText:SetText(AT.Stamps and AT.Stamps.BuildDailyStory and AT.Stamps.BuildDailyStory(c, stamps) or "")
 
         -- 4 Clickable KPIs
         local score = (c.season and c.season.score) or 0

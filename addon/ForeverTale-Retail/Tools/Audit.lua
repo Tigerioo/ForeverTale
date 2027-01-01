@@ -46,7 +46,7 @@ function Audit.Run()
 
     add("")
     add("--- Retail C_* API Availability ---")
-    add(SafeCheck("C_MythicPlus.GetOverallDungeonScore", C_MythicPlus and C_MythicPlus.GetOverallDungeonScore))
+    add(SafeCheck("C_ChallengeMode.GetOverallDungeonScore", C_ChallengeMode and C_ChallengeMode.GetOverallDungeonScore))
     add(SafeCheck("C_WeeklyRewards.GetActivities", C_WeeklyRewards and C_WeeklyRewards.GetActivities))
     add(SafeCheck("C_MountJournal.GetMountIDs", C_MountJournal and function()
         local ids = C_MountJournal.GetMountIDs()
@@ -87,6 +87,11 @@ function Audit.Run()
         #wb, grudge.activeCount or 0, grudge.wonCount or 0, grudge.totalRuns or 0))
     add(string.format("Wax Seals: %d / %d stars | Rank: %s | Equipped: %d",
         stamps.earnedStars or 0, stamps.maxStars or 150, tostring(stamps.rankTitle or "--"), #(stamps.equipped or {})))
+    local rep = AT.Life and AT.Life.GetExaltedProgress()
+    if rep then
+        add(string.format("Warband exalted: %s%d | Achievement %d | Goal %d",
+            rep.exact and "" or ">=", rep.count, rep.id, rep.goal))
+    end
     add(string.format("Companions: %d allies | Saved Outfits: %d | Gear Snapshots: %d | Death Coords: %d",
         #allies, #outfits, #snaps, #deaths))
 

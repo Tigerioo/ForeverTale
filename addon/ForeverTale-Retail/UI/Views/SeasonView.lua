@@ -528,7 +528,7 @@ UI.RegisterChapter("season", function(parent)
             local dv = s.delves or {}
             p.delvePartner:SetText(string.format("%s · Lv.%d",
                 (dv.companionName and dv.companionName ~= "") and dv.companionName or "地下堡伙伴", dv.companionLevel or 0))
-            p.delveMeta:SetText(string.format("建档以来累计通关 %d 次地下堡（其中无伤通关 %d 次）",
+            p.delveMeta:SetText(string.format("建档以来累计通关 %d 次地下堡（其中零阵亡通关 %d 次）",
                 dv.completedSinceInstall or 0, dv.t11ZeroDeathSinceInstall or 0))
             local dlog = dv.log or {}
             p.delveEmpty:SetShown(#dlog == 0)
@@ -539,7 +539,7 @@ UI.RegisterChapter("season", function(parent)
                     row:Show()
                     row.name:SetText(AT.TruncateUTF8(it.zone or "地下堡", 18))
                     row.sub:SetText(string.format("%s · 耗时 %s", VV.FormatShortDate(it.ts), AT.FormatDuration(it.durationSec or 0)))
-                    row.tag:SetText(it.zeroDeath and (UI.CHECK_ICON .. " 无伤") or string.format("阵亡 %d 次", it.deaths or 0))
+                    row.tag:SetText(it.zeroDeath and (UI.CHECK_ICON .. " 零阵亡") or string.format("阵亡 %d 次", it.deaths or 0))
                     row.tag:SetTextColor(it.zeroDeath and 0.45 or 0.92, it.zeroDeath and 0.90 or 0.50, it.zeroDeath and 0.61 or 0.46)
                 else
                     row:Hide()

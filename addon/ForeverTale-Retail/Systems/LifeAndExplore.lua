@@ -1,5 +1,5 @@
 -- ForeverTale: Azeroth Life Chronicle, Major Factions Renown, 24h Heatmap,
--- Zero-Lag O(1) Achievements & Exploration Radar (catID = 97 ONLY), and L3 Player Archetype Engine.
+-- Batched Achievements & Exploration Radar (catID = 97 ONLY), and L3 Player Archetype Engine.
 
 local _, AT = ...
 local L = AT.L
@@ -21,6 +21,92 @@ local TOP_ACH_CATEGORIES = {
 
 local EXPLORE_ROOT_CAT_ID = 97
 
+-- Account achievements, ordered by their required number of exalted factions.
+-- The character's reputation panel can hide entire expansions. Its rows
+-- neither enumerate the warband nor reflect the achievement's exclusions.
+local EXALTED = {
+    { 523, 5 }, { 524, 10 }, { 521, 15 }, { 520, 20 }, { 519, 25 },
+    { 518, 30 }, { 1014, 35 }, { 1015, 40 }, { 5374, 45 }, { 5723, 50 },
+    { 6826, 55 }, { 6742, 60 }, { 11177, 70 }, { 12864, 80 },
+    { 12865, 90 }, { 12866, 100 }, { 18471, 110 },
+}
+local earnedFloor = 0
+
+function Life.GetExaltedProgress()
+    local wb = AT.root and AT.root.warband
+    return wb and wb.exalted
+end
+
+function Life.FormatExaltedCount()
+    local progress = Life.GetExaltedProgress()
+    if not progress then return "--" end
+    return (progress.exact and "" or "至少 ") .. AT.FormatNumber(progress.count)
+end
+
+-- A capped bar proves only a minimum. Never concatenate the digits of
+-- "84 / 90" or mistake individual 0/1 faction criteria for the total.
+local function ParseExaltedBar(raw, goal)
+    local text = AT.SafeString(raw, ""):gsub("|c%x%x%x%x%x%x%x%x", ""):gsub("|r", "")
+    local cur, max = text:match("^%s*(%d+)%s*/%s*(%d+)%s*$")
+    if tonumber(max) == goal and tonumber(cur) <= goal then return tonumber(cur) end
+end
+
+local function ReadExaltedProgress(id, goal)
+    local raw, _, statID = AT.SafeCall(GetStatistic, id)
+    if AT.SafeNumber(statID, id) == id then
+        local count = ParseExaltedBar(raw, goal)
+        if count then return count end
+    end
+    if AT.SafeNumber(AT.SafeCall(GetAchievementNumCriteria, id), 0) ~= 1 then return end
+    local _, _, _, qty, required, _, _, _, bar = AT.SafeCall(GetAchievementCriteriaInfo, id, 1)
+    qty = AT.SafeNumber(qty, -1)
+    if AT.SafeNumber(required, 0) == goal and qty >= 0 and qty <= goal and qty == math.floor(qty) then
+        return qty
+    end
+    return ParseExaltedBar(bar, goal)
+end
+
+function Life.RefreshExalted()
+    local wb = AT.root and AT.root.warband
+    if not wb then return end
+    local i, checkingAwards = #EXALTED, true
+    local floor, result = 0, nil
+    -- Find the highest earned milestone, then read the next available bar.
+    -- Publish once, keeping the previous account record while APIs load.
+    AT.RunSteps("reputation", 4, function()
+        local id, goal = unpack(EXALTED[i])
+        if checkingAwards then
+            local actualID, _, _, earned = AT.SafeCall(GetAchievementInfo, id)
+            if (AT.SafeNumber(actualID, 0) == id and AT.SafeBool(earned))
+                or goal <= earnedFloor or (wb.exalted and goal <= wb.exalted.floor) then
+                floor = goal
+                result = { count = floor, floor = floor, exact = false, id = id, goal = goal }
+            else
+                i = i - 1
+                if i > 0 then return end
+            end
+            checkingAwards = false
+        else
+            local count = ReadExaltedProgress(id, goal)
+            if count and count >= floor then
+                if count == goal then floor = goal end
+                result = { count = count, floor = floor, exact = count < goal, id = id, goal = goal }
+                if result.exact then return true end
+            end
+        end
+        i = i + 1
+        return i > #EXALTED
+    end, function()
+        if not result or result.count < earnedFloor then return end
+        local old = wb.exalted
+        if old and (result.count == 0 or (not result.exact and result.count <= old.count)) then
+            old.floor = math.max(old.floor, result.floor)
+            return
+        end
+        wb.exalted = result
+    end)
+end
+
 -- Verified Retail Lifetime Statistic IDs (safely read via pcall)
 local STAT_IDS = {
     quests = 98,       -- Quests completed
@@ -30,13 +116,12 @@ local STAT_IDS = {
 }
 
 -- ============================================================================
--- 1. L1 Major Factions Renown, Lifetime Stats & Zero-Lag Achievements
+-- 1. L1 Major Factions Renown, Lifetime Stats & Achievements
 -- ============================================================================
 
-function Life.RefreshL1()
+function Life.RefreshRenown()
     if not AT.char then return end
     local lf = AT.char.life
-    local ex = AT.char.explore
 
     -- 1A. Current Expansion Major Factions (Renown) (L1)
     if C_MajorFactions and type(C_MajorFactions.GetMajorFactionIDs) == "function" and type(C_MajorFactions.GetMajorFactionData) == "function" then
@@ -47,8 +132,8 @@ function Life.RefreshL1()
                 local data = AT.SafeCall(C_MajorFactions.GetMajorFactionData, fid)
                 if type(data) == "table" and AT.SafeString(data.name, "") ~= "" then
                     local lv = AT.SafeNumber(data.renownLevel, 0)
-                    local maxLv = 0
-                    if type(C_MajorFactions.GetRenownLevels) == "function" then
+                    local maxLv = AT.SafeNumber(data.maxLevel, 0)
+                    if maxLv <= 0 and type(C_MajorFactions.GetRenownLevels) == "function" then
                         local levels = AT.SafeCall(C_MajorFactions.GetRenownLevels, fid)
                         if type(levels) == "table" and #levels > 0 then
                             maxLv = #levels
@@ -81,24 +166,17 @@ function Life.RefreshL1()
                 return a.level > b.level
             end)
             while #list > 8 do table.remove(list) end
-            lf.renown = list
+            if #list > 0 then lf.renown = list end
         end
     end
 
-    -- 1B. Exalted / Maxed Factions Count (L1)
-    if C_Reputation and type(C_Reputation.GetNumFactions) == "function" and type(C_Reputation.GetFactionDataByIndex) == "function" then
-        local n = AT.SafeNumber(AT.SafeCall(C_Reputation.GetNumFactions), 0)
-        local exalted = 0
-        for i = 1, math.min(n, 300) do
-            local fd = AT.SafeCall(C_Reputation.GetFactionDataByIndex, i)
-            if type(fd) == "table" and not AT.SafeBool(fd.isHeader) then
-                if AT.SafeNumber(fd.reaction, 0) >= 8 then
-                    exalted = exalted + 1
-                end
-            end
-        end
-        if exalted > 0 then lf.exaltedCount = exalted end
-    end
+end
+
+function Life.RefreshL1()
+    if not AT.char then return end
+    local lf, ex = AT.char.life, AT.char.explore
+    Life.RefreshRenown()
+    Life.RefreshExalted()
 
     -- 1C. Lifetime Official Statistics (L1)
     if type(GetStatistic) == "function" then
@@ -111,19 +189,20 @@ function Life.RefreshL1()
         end
     end
 
-    -- 1D. Zero-Lag O(1) Achievements, Titles & Feats of Strength Overview (L1)
+    -- 1D. Achievements, Titles & Feats of Strength Overview (L1)
     if type(GetTotalAchievementPoints) == "function" then
         ex.totalPoints = AT.SafeNumber(AT.SafeCall(GetTotalAchievementPoints), ex.totalPoints or 0)
     end
     if type(GetNumTitles) == "function" and type(IsTitleKnown) == "function" then
         local nTitles = AT.SafeNumber(AT.SafeCall(GetNumTitles), 0)
         local known = 0
-        for ti = 1, math.min(nTitles, 1200) do
+        AT.RunScan("titles", math.min(nTitles, 1200), 100, function(ti)
             if AT.SafeBool(AT.SafeCall(IsTitleKnown, ti)) == true then
                 known = known + 1
             end
-        end
-        ex.titleCount = known
+        end, function()
+            if nTitles > 0 then ex.titleCount = known end
+        end)
     end
     if type(GetCategoryNumAchievements) == "function" then
         local featTot, featDone = AT.SafeCall(GetCategoryNumAchievements, 81, true)
@@ -153,19 +232,46 @@ function Life.RefreshL1()
 
     -- 1E. Targeted Deep-Scan ONLY for Exploration (catID = 97 and children)
     Life.ScanExplorationOnly()
-    -- Sync Exploration category bar with exact total from children so KPI and bar match 100%
-    if (ex.exploreTotal or 0) > 0 then
-        for _, cat in ipairs(ex.categories or {}) do
-            if cat.id == EXPLORE_ROOT_CAT_ID then
-                cat.done = ex.exploreDone
-                cat.total = ex.exploreTotal
-                cat.pct = math.floor((cat.done / math.max(1, cat.total)) * 100 + 0.5)
-                break
-            end
-        end
-    end
     -- 1F. Targeted Query for User-Pinned Achievements
     Life.RefreshPinnedAchievements()
+end
+
+local pendingUnlocks = {}
+local function RecordUnlock(name, zone)
+    local photo = AT.TryAutoScreenshot("autoShotExplore")
+    AT.AddTimeline("explore", "◎ 达成追踪成就：" .. name, zone, photo)
+    table.insert(AT.char.explore.recentUnlocks, 1, { ts = AT.Now(), date = AT.DateKey(), name = name })
+    while #AT.char.explore.recentUnlocks > 20 do table.remove(AT.char.explore.recentUnlocks) end
+    if AT.HUD and AT.HUD.ShowBanner then
+        AT.HUD.ShowBanner("◎ 成就达成：" .. name, "已自动记录至探索与高光时间轴", "teal")
+    end
+end
+
+-- Step zero reads the count, then each step reads at most one criterion.
+-- A single pinned criterion can represent a quantity (e.g. 37/100).
+local function ReadCriterion(row, index, pinned)
+    if index == 0 then
+        local count = AT.SafeNumber(AT.SafeCall(GetAchievementNumCriteria, row.id), 0)
+        row.max = math.max(1, count)
+        row.cur = row.completed and row.max or 0
+        if count < 1 or type(GetAchievementCriteriaInfo) ~= "function" then return end
+        if row.completed and not (pinned and count == 1) then return end
+        return 1
+    end
+
+    local desc, _, done, qty, required = AT.SafeCall(GetAchievementCriteriaInfo, row.id, index)
+    if pinned and row.max == 1 then
+        row.max = math.max(1, AT.SafeNumber(required, 1))
+        row.cur = row.completed and row.max or AT.SafeNumber(qty, AT.SafeBool(done) and row.max or 0)
+        return
+    end
+    if AT.SafeBool(done) then
+        row.cur = row.cur + 1
+    elseif not pinned and #row.missing < 5 then
+        desc = AT.SafeString(desc, "")
+        if desc ~= "" then row.missing[#row.missing + 1] = desc end
+    end
+    if index < math.min(row.max, pinned and 60 or 40) then return index + 1 end
 end
 
 function Life.ScanExplorationOnly()
@@ -174,69 +280,63 @@ function Life.ScanExplorationOnly()
     end
     local ex = AT.char.explore
     local catIDs = { EXPLORE_ROOT_CAT_ID }
-    if type(GetCategoryList) == "function" and type(GetCategoryInfo) == "function" then
-        local allCats = AT.SafeCall(GetCategoryList)
-        if type(allCats) == "table" then
-            for _, cid in ipairs(allCats) do
-                local _, parentID = AT.SafeCall(GetCategoryInfo, cid)
-                if AT.SafeNumber(parentID, 0) == EXPLORE_ROOT_CAT_ID then
-                    table.insert(catIDs, cid)
-                end
-            end
-        end
-    end
-
+    local allCats, nextCat = nil, 1
+    local category, idx, size = 0, 0, 0
+    local row, criterion
     local doneCount, totalCount = 0, 0
     local byName = {}
-    for _, cid in ipairs(catIDs) do
-        local num = AT.SafeNumber(AT.SafeCall(GetCategoryNumAchievements, cid), 0)
-        for idx = 1, math.min(num, 80) do
-            local achID, achName, _, completed = AT.SafeCall(GetAchievementInfo, cid, idx)
-            achID = AT.SafeNumber(achID, 0)
-            achName = AT.SafeString(achName, "")
-            local isDone = AT.SafeBool(completed) == true
-            if achID > 0 and achName ~= "" then
-                totalCount = totalCount + 1
-                if isDone then doneCount = doneCount + 1 end
-
-                local critNum = type(GetAchievementNumCriteria) == "function"
-                    and AT.SafeNumber(AT.SafeCall(GetAchievementNumCriteria, achID), 0) or 0
-                local critDone = 0
-                local missing = {}
-                if critNum > 0 and type(GetAchievementCriteriaInfo) == "function" then
-                    for ci = 1, math.min(critNum, 40) do
-                        local cDesc, _, cDone = AT.SafeCall(GetAchievementCriteriaInfo, achID, ci)
-                        if AT.SafeBool(cDone) == true then
-                            critDone = critDone + 1
-                        else
-                            local d = AT.SafeString(cDesc, "")
-                            if d ~= "" and #missing < 5 then
-                                table.insert(missing, d)
-                            end
-                        end
-                    end
-                elseif isDone then
-                    critNum = 1
-                    critDone = 1
-                end
-
-                byName[achName] = {
-                    id = achID,
-                    name = achName,
-                    completed = isDone,
-                    cur = isDone and math.max(1, critNum) or critDone,
-                    max = math.max(1, critNum),
-                    missing = missing,
-                }
-            end
+    AT.RunSteps("exploration", 24, function()
+        if not allCats then
+            allCats = AT.SafeCall(GetCategoryList)
+            if type(allCats) ~= "table" or type(GetCategoryInfo) ~= "function" then allCats = {} end
+            return
+        elseif nextCat <= #allCats then
+            local cid = allCats[nextCat]
+            nextCat = nextCat + 1
+            local _, parentID = AT.SafeCall(GetCategoryInfo, cid)
+            if AT.SafeNumber(parentID, 0) == EXPLORE_ROOT_CAT_ID then catIDs[#catIDs + 1] = cid end
+            return
+        elseif criterion then
+            criterion = ReadCriterion(row, criterion, false)
+            return
+        elseif idx >= size then
+            category = category + 1
+            if not catIDs[category] then return true end
+            idx = 0
+            size = math.min(80, AT.SafeNumber(AT.SafeCall(GetCategoryNumAchievements, catIDs[category]), 0))
+            return
         end
-    end
 
-    if totalCount > 0 then
+        idx = idx + 1
+        local achID, achName, _, completed = AT.SafeCall(GetAchievementInfo, catIDs[category], idx)
+        achID = AT.SafeNumber(achID, 0)
+        achName = AT.SafeString(achName, "")
+        if achID <= 0 or achName == "" then return end
+        local isDone = AT.SafeBool(completed) == true
+        totalCount = totalCount + 1
+        if isDone then doneCount = doneCount + 1 end
+
+        row = { id = achID, name = achName, completed = isDone, missing = {} }
+        byName[achName] = row
+        criterion = 0
+    end, function()
+        if totalCount == 0 then return end
         ex.exploreDone = doneCount
         ex.exploreTotal = totalCount
         ex.exploreByName = byName
-    end
+        for id, award in pairs(pendingUnlocks) do
+            local entry = byName[award.name]
+            if entry and entry.id == id then RecordUnlock(award.name, award.zone) end
+        end
+        pendingUnlocks = {}
+        for _, cat in ipairs(ex.categories or {}) do
+            if cat.id == EXPLORE_ROOT_CAT_ID then
+                cat.done, cat.total = doneCount, totalCount
+                cat.pct = math.floor(doneCount / totalCount * 100 + 0.5)
+                break
+            end
+        end
+    end)
 end
 
 function Life.PinAchievement(achID)
@@ -278,34 +378,33 @@ end
 
 function Life.RefreshPinnedAchievements()
     if not AT.char or type(GetAchievementInfo) ~= "function" then return end
-    for _, p in ipairs(AT.char.explore.pinned or {}) do
-        local _, name, _, completed = AT.SafeCall(GetAchievementInfo, p.id)
-        if AT.SafeString(name, "") ~= "" then
-            p.name = AT.SafeString(name, p.name)
-            p.completed = AT.SafeBool(completed) == true
-            local cNum = type(GetAchievementNumCriteria) == "function"
-                and AT.SafeNumber(AT.SafeCall(GetAchievementNumCriteria, p.id), 0) or 0
-            if cNum == 1 and type(GetAchievementCriteriaInfo) == "function" then
-                local _, _, cDone, qty, reqQty = AT.SafeCall(GetAchievementCriteriaInfo, p.id, 1)
-                reqQty = math.max(1, AT.SafeNumber(reqQty, 1))
-                qty = AT.SafeNumber(qty, AT.SafeBool(cDone) and reqQty or 0)
-                p.cur = p.completed and reqQty or qty
-                p.max = reqQty
-            elseif cNum > 1 and type(GetAchievementCriteriaInfo) == "function" then
-                local done = 0
-                for ci = 1, math.min(cNum, 60) do
-                    local _, _, cDone = AT.SafeCall(GetAchievementCriteriaInfo, p.id, ci)
-                    if AT.SafeBool(cDone) == true then done = done + 1 end
-                end
-                p.cur = p.completed and cNum or done
-                p.max = cNum
-            else
-                p.cur = p.completed and 1 or 0
-                p.max = 1
-            end
-            p.pct = math.min(100, math.floor((p.cur / math.max(1, p.max)) * 100 + 0.5))
+    local pinned = AT.char.explore.pinned
+    if not pinned or #pinned == 0 then return end
+    -- Keep references to the original pins so removing one during the scan
+    -- cannot shift results onto its neighbour or add it back to the list.
+    local pins, results = { unpack(pinned) }, {}
+    local index, row, criterion = 0
+    AT.RunSteps("pinned", 24, function()
+        if criterion then
+            criterion = ReadCriterion(row, criterion, true)
+            return
         end
-    end
+        index = index + 1
+        local p = pins[index]
+        if not p then return true end
+        local _, name, _, completed = AT.SafeCall(GetAchievementInfo, p.id)
+        name = AT.SafeString(name, "")
+        if name == "" then return end
+        row = { id = p.id, name = name, completed = AT.SafeBool(completed) == true }
+        results[p] = row
+        criterion = 0
+    end, function()
+        for p, result in pairs(results) do
+            p.name, p.completed = result.name, result.completed
+            p.cur, p.max = result.cur, result.max
+            p.pct = math.min(100, math.floor(p.cur / p.max * 100 + 0.5))
+        end
+    end)
 end
 
 function Life.GetCurrentZoneExploration(char)
@@ -333,6 +432,14 @@ function Life.OnAchievementEarned(achID)
     if not AT.char then return end
     achID = AT.SafeNumber(achID, 0)
     if achID <= 0 then return end
+    -- The award can precede the achievement cache and its localized name.
+    for _, milestone in ipairs(EXALTED) do
+        if milestone[1] == achID then
+            earnedFloor = math.max(earnedFloor, milestone[2])
+            AT.RequestRefresh("reputation")
+            break
+        end
+    end
     local _, name = AT.SafeCall(GetAchievementInfo, achID)
     name = AT.SafeString(name, "")
     if name == "" then return end
@@ -342,20 +449,31 @@ function Life.OnAchievementEarned(achID)
     for _, p in ipairs(AT.char.explore.pinned or {}) do
         if p.id == achID then isTracked = true; break end
     end
-    if not isTracked and AT.char.explore.exploreByName[name] then
+    local ex = AT.char.explore
+    local entry = ex.exploreByName[name]
+    if entry and entry.id == achID then
         isTracked = true
-    end
-    if isTracked then
-        local photo = AT.TryAutoScreenshot("autoShotExplore")
-        AT.AddTimeline("explore", "◎ 达成追踪成就：" .. name, AT.SafeString(AT.SafeCall(GetRealZoneText), ""), photo)
-        table.insert(AT.char.explore.recentUnlocks, 1, { ts = AT.Now(), date = AT.DateKey(), name = name })
-        while #AT.char.explore.recentUnlocks > 20 do table.remove(AT.char.explore.recentUnlocks) end
-        if AT.HUD and AT.HUD.ShowBanner then
-            AT.HUD.ShowBanner("◎ 成就达成：" .. name, "已自动记录至探索与高光时间轴", "teal")
+        -- The HUD can be visible long before the journal is opened.
+        if not entry.completed then
+            entry.completed, entry.cur, entry.missing = true, entry.max, {}
+            ex.exploreDone = math.min(ex.exploreTotal, ex.exploreDone + 1)
+        end
+    elseif not isTracked and not next(ex.exploreByName) then
+        -- Classify a single award even on a new character with no index.
+        local cid = AT.SafeNumber(AT.SafeCall(GetAchievementCategory, achID), 0)
+        if cid > 0 then
+            local _, parentID = AT.SafeCall(GetCategoryInfo, cid)
+            isTracked = cid == EXPLORE_ROOT_CAT_ID or AT.SafeNumber(parentID, 0) == EXPLORE_ROOT_CAT_ID
         end
     end
-    Life.RefreshL1()
-    AT.ScheduleRefresh()
+    if isTracked then
+        pendingUnlocks[achID] = nil
+        RecordUnlock(name, AT.SafeString(AT.SafeCall(GetRealZoneText), ""))
+    elseif not next(ex.exploreByName) then
+        -- On a new character the exploration index might still be building.
+        pendingUnlocks[achID] = { name = name, zone = AT.SafeString(AT.SafeCall(GetRealZoneText), "") }
+    end
+    AT.RequestRefresh("life")
 end
 
 -- ============================================================================

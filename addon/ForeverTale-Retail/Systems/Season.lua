@@ -27,24 +27,97 @@ local DIFFICULTY_SHORT = {
 -- 1. L1 Server-Direct Sync (Instant Day-1 Data)
 -- ============================================================================
 
-function Season.RefreshL1()
+local syncWeek, lastRequest
+function Season.RequestLockouts()
+    local now = AT.Now()
+    if lastRequest and now - lastRequest < 2 then return end
+    lastRequest = now
+    AT.SafeCall(RequestRaidInfo)
+end
+
+-- A request is asynchronous. A pre-login empty snapshot does not establish
+-- availability for every boss, and UPDATE_INSTANCE_INFO must never re-request.
+function Season.RefreshLockouts(received)
+    if not AT.char then return end
+    local count = AT.SafeNumber(AT.SafeCall(GetNumSavedInstances), -1)
+    local rows, raids = {}, {}
+    local complete = count >= 0 and type(GetSavedInstanceInfo) == "function"
+    if not complete then count = 0 end
+    for i = 1, count do
+        local name, _, reset, diffID, locked, _, _, raid, _, diffName, numEnc, encProg, _, mapID =
+            AT.SafeCall(GetSavedInstanceInfo, i)
+        name, reset = AT.SafeString(name, ""), AT.SafeNumber(reset, -1)
+        local d = AT.SafeNumber(diffID, 0)
+        if AT.SafeBool(locked) == nil or name == "" or d == 0 or reset < 0 then
+            complete = false
+        elseif locked and reset > 0 then
+            local total = AT.SafeNumber(numEnc, 0)
+            rows[#rows + 1] = { index = i, name = name, difficultyID = d, total = total,
+                mapID = AT.SafeNumber(mapID, 0) }
+            if AT.SafeBool(raid) then
+                raids[#raids + 1] = {
+                    name = name, difficultyID = d, diffShort = DIFFICULTY_SHORT[d] or AT.SafeString(diffName, ""),
+                    diffName = AT.SafeString(diffName, ""), killed = AT.SafeNumber(encProg, 0),
+                    total = total, reset = reset,
+                }
+            end
+        end
+    end
+    if complete then AT.char.season.raidLockouts = raids end
+    local wk = AT.WeekKey()
+    if received then syncWeek = wk end
+    if AT.Grudge then AT.Grudge.SyncWeeklyCDs(rows, syncWeek == wk, complete) end
+end
+
+function Season.RefreshCompanion()
+    if not AT.char or not C_DelvesUI then return end
+    local info = AT.SafeCall(C_DelvesUI.GetCompanionInfoForActivePlayer)
+    local d = AT.char.season.delves
+    if type(info) == "table" then
+        d.companionLevel = AT.SafeNumber(info.level or info.companionLevel, d.companionLevel)
+        d.companionName = AT.SafeString(info.name or info.companionName, d.companionName)
+    elseif AT.SafeNumber(info, 0) > 0 and C_MajorFactions then
+        local faction = AT.SafeNumber(AT.SafeCall(C_DelvesUI.GetFactionForCompanion, info), 0)
+        if faction <= 0 then return end
+        local data = AT.SafeCall(C_MajorFactions.GetMajorFactionData, faction)
+        local level = AT.SafeNumber(AT.SafeCall(C_MajorFactions.GetCurrentRenownLevel, faction), 0)
+        if level == 0 and type(data) == "table" then level = AT.SafeNumber(data.renownLevel, 0) end
+        if level > 0 then
+            d.companionLevel = level
+            d.companionName = type(data) == "table" and AT.SafeString(data.name, "") or ""
+        end
+    end
+end
+
+function Season.RefreshL1(received)
     if not AT.char then return end
     local s = AT.char.season
 
     -- 1A. Mythic+ Overall Score & Current Season
     if C_MythicPlus and type(C_MythicPlus.GetCurrentSeason) == "function" then
         local sid = AT.SafeNumber(AT.SafeCall(C_MythicPlus.GetCurrentSeason), 0)
-        if sid > 0 then AT.char.meta.seasonID = sid end
+        if sid > 0 then
+            local last = AT.char.meta.seasonID or 0
+            if last > 0 and last ~= sid then
+                s.maps, s.highestKey, s.highestMapName, s.score = {}, 0, "", 0
+                s.runsTotal, s.runsTimed, s.runsThisWeek = 0, 0, 0
+            end
+            AT.char.meta.seasonID = sid
+        end
     end
     if C_ChallengeMode and type(C_ChallengeMode.GetOverallDungeonScore) == "function" then
-        s.score = AT.SafeNumber(AT.SafeCall(C_ChallengeMode.GetOverallDungeonScore), s.score or 0)
+        local score = AT.SafeNumber(AT.SafeCall(C_ChallengeMode.GetOverallDungeonScore), -1)
+        if score > 0 then s.score = score end
     end
 
     -- 1B. Run History Totals (L1 server history for current season)
-    local mapCounts = {}
+    local mapCounts, historyReady = {}, false
+    local week = AT.WeekKey()
+    if s.historyWeek ~= week then s.historyWeek, s.runsThisWeek = week, 0 end
     if C_MythicPlus and type(C_MythicPlus.GetRunHistory) == "function" then
-        local history = AT.SafeCall(C_MythicPlus.GetRunHistory, true, true)
-        if type(history) == "table" then
+        local history = AT.SafeCall(C_MythicPlus.GetRunHistory, true, true, true)
+        if type(history) == "table" and (#history > 0 or (s.runsTotal or 0) == 0) then
+            historyReady = true
             local total, timed, thisWeek = 0, 0, 0
             for _, run in ipairs(history) do
                 if type(run) == "table" then
@@ -113,7 +186,13 @@ function Season.RefreshL1()
                         end
                     end
 
+                    local prior = s.maps and s.maps[mapID]
+                    if prior and bestLv == 0 and (prior.bestLevel or 0) > 0 then
+                        bestLv, bestDur, bestScore = prior.bestLevel, prior.bestDurationSec or 0, prior.bestScore or 0
+                        bestOnTime, bestMembers = prior.bestOnTime, prior.bestMembers or {}
+                    end
                     local mc = mapCounts[mapID] or { total = 0, timed = 0 }
+                    if not historyReady and prior then mc.total, mc.timed = prior.runsTotal or 0, prior.runsTimed or 0 end
                     local stars = 0
                     if bestOnTime and timeLimit > 0 and bestDur > 0 then
                         local ratio = bestDur / timeLimit
@@ -149,49 +228,9 @@ function Season.RefreshL1()
     end
 
     -- 1D. Weekly Raid Lockouts (L1)
-    if type(GetNumSavedInstances) == "function" and type(GetSavedInstanceInfo) == "function" then
-        local count = AT.SafeNumber(AT.SafeCall(GetNumSavedInstances), 0)
-        local lockouts = {}
-        local weekCDNames = {}
-        for i = 1, count do
-            local name, _, reset, diffID, locked, _, _, isRaid, _, diffName, numEnc, encProg =
-                AT.SafeCall(GetSavedInstanceInfo, i)
-            name = AT.SafeString(name, "")
-            reset = AT.SafeNumber(reset, 0)
-            if name ~= "" and AT.SafeBool(locked) and reset > 0 then
-                weekCDNames[name] = true
-                if AT.SafeBool(isRaid) then
-                    local dID = AT.SafeNumber(diffID, 0)
-                    table.insert(lockouts, {
-                        name = name,
-                        difficultyID = dID,
-                        diffShort = DIFFICULTY_SHORT[dID] or AT.SafeString(diffName, ""),
-                        diffName = AT.SafeString(diffName, ""),
-                        killed = AT.SafeNumber(encProg, 0),
-                        total = AT.SafeNumber(numEnc, 0),
-                        reset = reset,
-                    })
-                end
-            end
-        end
-        s.raidLockouts = lockouts
-        -- Also share current character's weekly locked instance names for cross-Warband Grudge CD checks
-        if AT.root and AT.root.grudge then
-            AT.root.grudge.weeklyCDs[AT.charKey] = {
-                weekKey = AT.WeekKey(),
-                instances = weekCDNames,
-            }
-        end
-    end
+    Season.RefreshLockouts(received)
 
-    -- 1E. Delves Companion Level (L1)
-    if C_DelvesUI and type(C_DelvesUI.GetCompanionInfoForActivePlayer) == "function" then
-        local info = AT.SafeCall(C_DelvesUI.GetCompanionInfoForActivePlayer)
-        if type(info) == "table" then
-            s.delves.companionLevel = AT.SafeNumber(info.level or info.companionLevel, s.delves.companionLevel or 0)
-            s.delves.companionName = AT.SafeString(info.name or info.companionName, s.delves.companionName or "")
-        end
-    end
+    Season.RefreshCompanion()
 
     -- 1F. Rated PvP & Honor (L1)
     if type(UnitHonorLevel) == "function" then
@@ -205,16 +244,20 @@ function Season.RefreshL1()
         local brackets = {}
         for _, b in ipairs(PVP_BRACKETS) do
             local rating, seasonBest, weeklyBest, seasonPlayed, seasonWon = AT.SafeCall(GetPersonalRatedInfo, b.id)
-            brackets[b.key] = {
-                id = b.id,
-                key = b.key,
-                label = b.label,
-                rating = AT.SafeNumber(rating, 0),
-                seasonBest = AT.SafeNumber(seasonBest, 0),
-                weeklyBest = AT.SafeNumber(weeklyBest, 0),
-                played = AT.SafeNumber(seasonPlayed, 0),
-                won = AT.SafeNumber(seasonWon, 0),
-            }
+            if AT.SafeNumber(rating, -1) < 0 then
+                brackets[b.key] = s.pvp.brackets[b.key]
+            else
+                brackets[b.key] = {
+                    id = b.id,
+                    key = b.key,
+                    label = b.label,
+                    rating = AT.SafeNumber(rating, 0),
+                    seasonBest = AT.SafeNumber(seasonBest, 0),
+                    weeklyBest = AT.SafeNumber(weeklyBest, 0),
+                    played = AT.SafeNumber(seasonPlayed, 0),
+                    won = AT.SafeNumber(seasonWon, 0),
+                }
+            end
         end
         s.pvp.brackets = brackets
     end
@@ -226,20 +269,29 @@ end
 -- 2. L2 Native Event Handlers (Post-Run / Out-of-Combat / Zero CLEU)
 -- ============================================================================
 
-function Season.OnChallengeModeCompleted()
-    if not AT.char or not C_ChallengeMode or type(C_ChallengeMode.GetCompletionInfo) ~= "function" then
-        return
+local function ReadCompletion()
+    local info = AT.SafeCall(C_ChallengeMode.GetChallengeCompletionInfo)
+    if type(info) == "table" then
+        return info.mapChallengeModeID, info.level, info.time, info.onTime, info.keystoneUpgradeLevels,
+            info.practiceRun, info.oldOverallDungeonScore, info.newOverallDungeonScore, info.isMapRecord, info.members
     end
-    local mapID, level, durationMs, onTime, upgradeLv, practiceRun, oldScore, newScore, isMapRecord, _, _, _, members =
+    local id, level, ms, timed, upgrade, practice, old, new, record, _, _, memberList, members =
         AT.SafeCall(C_ChallengeMode.GetCompletionInfo)
+    return id, level, ms, timed, upgrade, practice, old, new, record, members or memberList
+end
+
+function Season.OnChallengeModeCompleted()
+    if not AT.char or not C_ChallengeMode then return end
+    local mapID, level, durationMs, onTime, upgradeLv, practiceRun, oldScore, newScore, isMapRecord, members =
+        ReadCompletion()
 
     mapID = AT.SafeNumber(mapID, 0)
     level = AT.SafeNumber(level, 0)
     durationMs = AT.SafeNumber(durationMs, 0)
     onTime = AT.SafeBool(onTime) == true
     upgradeLv = AT.SafeNumber(upgradeLv, 0)
-    oldScore = AT.SafeNumber(oldScore, 0)
     newScore = AT.SafeNumber(newScore, 0)
+    oldScore = AT.SafeNumber(oldScore, newScore)
     isMapRecord = AT.SafeBool(isMapRecord) == true
 
     if mapID <= 0 or level <= 0 or AT.SafeBool(practiceRun) == true then
@@ -308,8 +360,8 @@ function Season.OnChallengeModeCompleted()
         table.remove(s.runLog)
     end
 
-    if newScore > 0 then s.score = newScore end
     Season.RefreshL1()
+    if newScore > 0 then s.score = newScore; Season.RecordWeeklySnapshot() end
 
     local scoreGain = math.max(0, newScore - oldScore)
     if isMapRecord or scoreGain > 0 then
@@ -350,6 +402,18 @@ function Season.OnEncounterStart(encounterID, encounterName, difficultyID)
     }
 end
 
+function Season.OnBossKill(encounterID, name)
+    local id = AT.SafeNumber(encounterID, 0)
+    if id <= 0 or not AT.Grudge then return end
+    local active = AT.state.activeEncounter
+    if active and active.encounterID ~= id then active = nil end
+    local instance, _, difficulty = AT.SafeCall(GetInstanceInfo)
+    local diff = active and active.difficultyID or AT.SafeNumber(difficulty, 0)
+    if diff <= 0 then return end
+    AT.Grudge.OnBossKill(id, name, active and active.instanceName or instance,
+        active and math.max(1, AT.Now() - active.startTs) or 0, diff, active)
+end
+
 function Season.OnEncounterEnd(encounterID, encounterName, difficultyID, _, success)
     if not AT.char then return end
     local eid = AT.SafeNumber(encounterID, 0)
@@ -359,6 +423,8 @@ function Season.OnEncounterEnd(encounterID, encounterName, difficultyID, _, succ
 
     local active = AT.state.activeEncounter
     AT.state.activeEncounter = nil
+    if eid <= 0 then return end
+    if active and (active.encounterID ~= eid or active.difficultyID ~= diffID) then active = nil end
     local pullSec = (active and active.startTs) and math.max(1, AT.Now() - active.startTs) or 0
     local instName = (active and active.instanceName) or AT.SafeString(AT.SafeCall(GetInstanceInfo), "")
 
@@ -368,7 +434,7 @@ function Season.OnEncounterEnd(encounterID, encounterName, difficultyID, _, succ
 
     -- Forward boss kill to Grudge Tracker (for old raids / rare drops)
     if isWin and AT.Grudge and AT.Grudge.OnBossKill then
-        AT.Grudge.OnBossKill(eid, ename, instName, pullSec)
+        AT.Grudge.OnBossKill(eid, ename, instName, pullSec, diffID, active)
     end
 
     -- Track raid progression resilience (Normal=14, Heroic=15, Mythic=16)
@@ -427,8 +493,7 @@ function Season.CheckDelveState()
     if not C_DelvesUI or type(C_DelvesUI.HasActiveDelve) ~= "function" then
         return false
     end
-    local mapID = C_Map and C_Map.GetBestMapForUnit and AT.SafeNumber(AT.SafeCall(C_Map.GetBestMapForUnit, "player"), 0) or 0
-    local active = AT.SafeBool(AT.SafeCall(C_DelvesUI.HasActiveDelve, mapID)) == true
+    local active = AT.SafeBool(AT.SafeCall(C_DelvesUI.HasActiveDelve)) == true
     if active and not AT.state.inDelve then
         AT.state.inDelve = true
         AT.state.delveDeaths = 0

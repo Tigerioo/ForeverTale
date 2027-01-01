@@ -118,7 +118,7 @@ UI.RegisterChapter("life", function(parent)
             s:SetBackdropBorderColor(1.0, 0.84, 0.36, 1)
             UI.ShowSimpleTooltip(s, string.format("%s · %s（%s）", s._ev.name, s._ev.currentTitle, s._ev.tierName), {
                 { s._ev.desc or "", 0.86, 0.82, 0.74 },
-                { string.format("当前：%s %s  |  下阶门槛：%s %s", AT.FormatNumber(s._ev.value), s._ev.unit, AT.FormatNumber(s._ev.nextTarget), s._ev.unit), 0.48, 0.90, 0.86 },
+                { string.format("当前：%s %s  |  下阶门槛：%s %s", AT.Stamps.FormatValue(s._ev), s._ev.unit, AT.FormatNumber(s._ev.nextTarget), s._ev.unit), 0.48, 0.90, 0.86 },
                 { "左键：右侧展开五阶档案  |  右键：快捷佩戴至首页 3D 封面", 0.96, 0.82, 0.44 },
             }, "ANCHOR_RIGHT")
         end)
@@ -363,7 +363,7 @@ UI.RegisterChapter("life", function(parent)
                     tile.name:SetTextColor(ev.tier > 0 and 0.96 or 0.56, ev.tier > 0 and 0.92 or 0.52, ev.tier > 0 and 0.80 or 0.46)
                     tile.title:SetText(ev.currentTitle)
                     tile.title:SetTextColor(tc[1], tc[2], tc[3])
-                    tile.val:SetText(string.format("%s %s", AT.FormatNumber(ev.value), ev.unit))
+                    VV.FitLine(tile.val, string.format("%s %s", AT.Stamps.FormatValue(ev), ev.unit), 114, 16)
                 else
                     tile:Hide()
                 end
@@ -376,7 +376,7 @@ UI.RegisterChapter("life", function(parent)
                 p.dosIco:SetAlpha(selEv.tier > 0 and 1.0 or 0.35)
                 p.dosName:SetText(string.format("%s · %s", selEv.name, selEv.currentTitle))
                 p.dosName:SetTextColor(sc[1], sc[2], sc[3])
-                p.dosSub:SetText(string.format("当前：%s %s（%s）", AT.FormatNumber(selEv.value), selEv.unit, selEv.tierName))
+                VV.FitLine(p.dosSub, string.format("当前：%s %s（%s）", AT.Stamps.FormatValue(selEv), selEv.unit, selEv.tierName), 276, 18)
                 p.dosDesc:SetText(selEv.desc or "")
 
                 for t = 1, 5 do
@@ -411,7 +411,7 @@ UI.RegisterChapter("life", function(parent)
             p.lifeStrip:SetTexts(
                 "◆ 艾泽浮生录 · 名望与生活志",
                 string.format("历险 %s · 炉石 %s 次", AT.FormatDuration(played), AT.FormatNumber(st.hearthstones or 0)),
-                string.format("崇拜声望 %d 个", lf.exaltedCount or 0)
+                string.format("战团崇拜声望 %s 个", AT.Life.FormatExaltedCount())
             )
 
             local renown = lf.renown or {}

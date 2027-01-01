@@ -467,7 +467,7 @@ function UI.ShowTextInputPopup(titleText, initialText, onSubmit)
         p.eb = eb
 
         local function Submit()
-            if p._onSubmit then p._onSubmit(eb:GetText() or "") end
+            if p._onSubmit and p._onSubmit(eb:GetText() or "") == false then return end
             p:Hide()
             UI.RefreshIfVisible()
         end
@@ -479,11 +479,38 @@ function UI.ShowTextInputPopup(titleText, initialText, onSubmit)
         cBtn:SetPoint("BOTTOMRIGHT", -14, 14)
         textInputPopup = p
     end
-    textInputPopup.title:SetText(titleText or "编辑备注")
+    textInputPopup.title:SetJustifyH("LEFT")
+    AT.VisualViews.FitLine(textInputPopup.title, titleText or "编辑备注", 362, 22)
     textInputPopup._onSubmit = onSubmit
     textInputPopup.eb:SetText(initialText or "")
     textInputPopup:Show()
     textInputPopup.eb:SetFocus()
+end
+
+local function ParseDropInteger(text, allowZero)
+    if text == "" then return 0 end
+    if #text > 9 or not text:match("^%d+$") then return nil end
+    local n = tonumber(text)
+    if n > 0 or allowZero then return n end
+end
+
+function UI.ShowInitialCountPopup(target)
+    UI.ShowTextInputPopup("追踪前总次数（与官方历史取较大值）", tostring(target.initialCount or 0), function(text)
+        local initial = ParseDropInteger(text:match("^%s*(.-)%s*$"), true)
+        if not initial then AT.Print("请填写不超过 9 位的非负整数。"); return false end
+        target.initialCount = initial
+        AT.ScheduleRefresh()
+    end)
+end
+
+function UI.ShowDropRatePopup(target)
+    local initial = target.dropRate and string.format("%.10f", target.dropRate):gsub("0+$", ""):gsub("%.$", "") or ""
+    UI.ShowTextInputPopup("单次掉率（%）· 例 0.5 或 1/200 · 留空清除", initial, function(text)
+        local rate, err = AT.Grudge.ParseRate(text)
+        if err then AT.Print(err); return false end
+        target.dropRate = rate
+        AT.ScheduleRefresh()
+    end)
 end
 
 function UI.ShowNotePopup()
@@ -537,7 +564,8 @@ function UI.ShowGrudgePopup()
     if not grudgePopup then
         local Charts = AT.Charts
         local p = CreateFrame("Frame", "ForeverTaleGrudgePopup", UIParent, BackdropTemplateMixin and "BackdropTemplate" or nil)
-        p:SetSize(440, 304)
+        local extra = math.max(0, math.ceil(#AT.Grudge.PRESETS / 2) - 4) * 29
+        p:SetSize(516, 532 + extra)
         p:SetPoint("CENTER", 0, 40)
         p:SetFrameStrata("FULLSCREEN_DIALOG")
         p:SetMovable(true)
@@ -553,66 +581,118 @@ function UI.ShowGrudgePopup()
         t:SetText("★ 新增稀有掉落追踪")
         t:SetTextColor(0.96, 0.82, 0.46)
 
-        local presetHint = p:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
-        presetHint:SetPoint("TOPLEFT", 14, -36)
-        presetHint:SetText("经典坐骑快捷添加：")
-        presetHint:SetTextColor(0.70, 0.64, 0.54)
-
-        for i, preset in ipairs(AT.Grudge.PRESETS) do
-            local col = (i - 1) % 2
-            local row = math.floor((i - 1) / 2)
-            local btn = Charts.CreatePillButton(p, preset.name, 200, 24, function()
-                AT.Grudge.AddTarget(preset)
-                AT.Print("已加入怨念账本：" .. preset.name)
-                p:Hide()
-                UI.RefreshIfVisible()
-            end)
-            btn:SetPoint("TOPLEFT", 14 + col * 210, -56 - row * 29)
+        p:SetClampedToScreen(true)
+        local function label(text, x, y)
+            local fs = p:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+            fs:SetPoint("TOPLEFT", x, -y)
+            fs:SetTextColor(0.86, 0.78, 0.62)
+            fs:SetText(text)
+            return fs
         end
 
-        local custHint = p:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
-        custHint:SetPoint("TOPLEFT", 14, -180)
-        custHint:SetText("或自定义追踪：")
-        custHint:SetTextColor(0.70, 0.64, 0.54)
+        label("常见坐骑 · 点击直接追踪", 14, 38)
+        local function Error(message)
+            p.status:SetTextColor(1, 0.49, 0.36)
+            p.status:SetText(message)
+        end
+        local function Add(spec)
+            local target, created = AT.Grudge.AddTarget(spec)
+            if not target then return Error(created or "请填写掉落名称或物品 ID。") end
+            AT.state.revealGrudgeID = target.id
+            AT.Print((created and "已添加追踪 · " or "账本已有该目标 · ") .. target.name)
+            p:Hide()
+            UI.RefreshIfVisible()
+        end
 
-        local ebName = CreateInputBox(p, 198, 26)
-        ebName:SetPoint("TOPLEFT", 14, -200)
-        p.ebName = ebName
+        for i, preset in ipairs(AT.Grudge.PRESETS) do
+            local btn = Charts.CreatePillButton(p, preset.name, 238, 24, function() Add(preset) end)
+            AT.VisualViews.FitLine(btn.label, preset.name, 228, 17)
+            btn:SetPoint("TOPLEFT", 14 + (i - 1) % 2 * 250, -56 - math.floor((i - 1) / 2) * 29)
+        end
 
-        local ebInst = CreateInputBox(p, 102, 26)
-        ebInst:SetPoint("LEFT", ebName, "RIGHT", 6, 0)
-        p.ebInst = ebInst
+        label("自定义目标", 14, 187 + extra)
+        p.kindButtons = {}
+        function p:SelectKind(kind)
+            self.kind = kind
+            for key, btn in pairs(self.kindButtons) do btn:SetActive(key == kind) end
+        end
+        for i, pair in ipairs({ {"mount", "坐骑"}, {"pet", "宠物"}, {"toy", "玩具"}, {"item", "物品"} }) do
+            local key = pair[1]
+            local btn = Charts.CreatePillButton(p, pair[2], 90, 25, function() p:SelectKind(key) end)
+            btn:SetPoint("TOPLEFT", 118 + (i - 1) * 98, -181 - extra)
+            p.kindButtons[key] = btn
+        end
 
-        local ebBoss = CreateInputBox(p, 102, 26)
-        ebBoss:SetPoint("LEFT", ebInst, "RIGHT", 6, 0)
-        p.ebBoss = ebBoss
+        p.fields = {}
+        local function field(title, x, y, width, limit)
+            y = y + extra
+            local prompt = label(title, x, y)
+            prompt:SetJustifyH("LEFT")
+            AT.VisualViews.FitLine(prompt, title, width, 16)
+            local eb = CreateInputBox(p, width, 25)
+            eb:SetPoint("TOPLEFT", x, -y - 18)
+            eb:SetMaxLetters(limit)
+            table.insert(p.fields, eb)
+            return eb
+        end
+        p.ebName = field("掉落名称或物品链接", 14, 218, 238, 512)
+        p.ebItem = field("物品 ID 或链接 · 用于识别本人获得", 264, 218, 238, 512)
+        p.ebInst = field("副本名称（选填）", 14, 274, 238, 80)
+        p.ebBoss = field("首领全名（有首领 ID 可省略）", 264, 274, 238, 80)
+        p.ebEncounter = field("首领 ID（Encounter）", 14, 330, 164, 12)
+        p.ebDifficulty = field("副本难度 ID", 190, 330, 112, 12)
+        p.ebNPC = field("或填 NPC ID · 拾取计次", 314, 330, 188, 12)
+        p.ebRate = field("单次掉率（%）· 例 0.5 或 1/200", 14, 386, 238, 24)
+        p.ebInitial = field("已有总次数（与官方历史取较大值）", 264, 386, 238, 12)
 
-        local lblHint = p:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
-        lblHint:SetPoint("TOPLEFT", 14, -230)
-        lblHint:SetText("左：掉落名称（必填）  中：副本名（选填）  右：首领名（选填）")
-        lblHint:SetTextColor(0.55, 0.50, 0.42)
-
-        local addBtn = Charts.CreatePillButton(p, "添加", 86, 26, function()
-            local nm = (ebName:GetText() or ""):gsub("^%s+", ""):gsub("%s+$", "")
-            if nm ~= "" then
-                AT.Grudge.AddTarget({
-                    name = nm,
-                    instance = (ebInst:GetText() or ""):gsub("^%s+", ""):gsub("%s+$", ""),
-                    boss = (ebBoss:GetText() or ""):gsub("^%s+", ""):gsub("%s+$", ""),
-                })
-                AT.Print("已添加追踪：" .. nm)
-                ebName:SetText(""); ebInst:SetText(""); ebBoss:SetText("")
-                p:Hide()
-                UI.RefreshIfVisible()
+        p.status = label("", 14, 444 + extra)
+        p.status:SetWidth(488)
+        p.status:SetJustifyH("LEFT")
+        local function value(box)
+            return (box:GetText() or ""):match("^%s*(.-)%s*$")
+        end
+        local function Submit()
+            local name, item = value(p.ebName), value(p.ebItem)
+            local fromName = name:match("|Hitem:(%d+)")
+            local fromItem = item:match("|Hitem:(%d+)")
+            local itemID = ParseDropInteger(fromItem or (item == "" and fromName) or item)
+            if not itemID then return Error("请填写正整数物品 ID，或粘贴物品链接。") end
+            if fromName and tonumber(fromName) ~= itemID then return Error("名称里的物品链接与物品 ID 不一致。") end
+            if fromName then name = name:match("|h%[(.-)%]|h") or "" end
+            if name == "" and fromItem then name = item:match("|h%[(.-)%]|h") or "" end
+            if name == "" and itemID > 0 then
+                name = AT.SafeString(AT.SafeCall(C_Item and C_Item.GetItemNameByID, itemID), "物品 #" .. itemID)
             end
-        end, true)
-        addBtn:SetPoint("BOTTOMRIGHT", -90, 14)
-
-        local closeBtn = Charts.CreatePillButton(p, "关闭", 68, 26, function() p:Hide() end)
+            if name == "" then return Error("请填写掉落名称或物品 ID。") end
+            if name:find("|", 1, true) then return Error("请填写纯文字名称或单个物品链接。") end
+            local encounter = ParseDropInteger(value(p.ebEncounter))
+            local difficulty = ParseDropInteger(value(p.ebDifficulty))
+            local npc = ParseDropInteger(value(p.ebNPC))
+            if not encounter or not difficulty or not npc then return Error("首领、难度和 NPC 的 ID 请填写正整数，或留空。") end
+            local boss = value(p.ebBoss)
+            if difficulty > 0 and encounter == 0 and boss == "" then return Error("指定难度时还需要填写首领全名或首领 ID。") end
+            local initial = ParseDropInteger(value(p.ebInitial), true)
+            if not initial then return Error("已有总次数请填写非负整数，或留空。") end
+            Add({
+                name = name, kind = p.kind, itemID = itemID, instance = value(p.ebInst), boss = boss,
+                encounterID = encounter, difficultyID = difficulty, npcID = npc,
+                dropRate = value(p.ebRate), initialCount = initial,
+            })
+        end
+        for i, eb in ipairs(p.fields) do
+            eb:SetScript("OnEnterPressed", Submit)
+            eb:SetScript("OnTabPressed", function() p.fields[i % #p.fields + 1]:SetFocus() end)
+        end
+        p.btnAdd = Charts.CreatePillButton(p, "添加追踪", 100, 26, Submit, true)
+        p.btnAdd:SetPoint("BOTTOMRIGHT", -94, 14)
+        local closeBtn = Charts.CreatePillButton(p, "取消", 68, 26, function() p:Hide() end)
         closeBtn:SetPoint("BOTTOMRIGHT", -14, 14)
-
         grudgePopup = p
     end
+    for _, eb in ipairs(grudgePopup.fields) do eb:SetText("") end
+    grudgePopup:SelectKind("item")
+    grudgePopup.status:SetTextColor(0.72, 0.82, 0.80)
+    grudgePopup.status:SetText("常见坐骑自动匹配来源。其他目标请填写首领或 NPC 拾取来源，留空时需手动补记。")
     grudgePopup:Show()
 end
 
@@ -1032,6 +1112,7 @@ end
 
 function UI.SelectTab(tabKey, subKey)
     if not mainFrame then UI.Build() end
+    AT.EnsureJournalData()
     tabKey = tabKey or "overview"
     AT.state.activeTab = tabKey
     AT.state.drilldown = nil
@@ -1111,7 +1192,7 @@ function UI.Refresh()
     if not c then return end
 
     local cc = AT.GetClassColor(c.meta.classFile)
-    local wb = AT.Warband and AT.Warband.GetSuperlatives() or { charCount = 1 }
+    local wb = AT.Warband and AT.Warband.GetTotals() or { charCount = 1 }
     mainFrame.charName:SetText((c.meta.name or "") .. (wb.charCount > 1 and "  ▼" or ""))
     mainFrame.charName:SetTextColor(cc[1], cc[2], cc[3])
     mainFrame.charMeta1:SetText(string.format("Lv.%d %s · %s", c.meta.level or 1, c.meta.className or "", c.meta.realm or ""))
